@@ -8441,6 +8441,10 @@ it: **the owner allowed `main` under Settings → Environments → github-pages 
 stayed at 1d5e8dc, published from the old branch). **Published from main since 27 Nov 2026** — the first: 754d1b5 (run 523,
 its deploy job re-run once the setting was made). A push that passes the unit suites goes live within about four minutes;
 a run whose deploy job was refused or failed is published by re-running its failed jobs (the build's artifact is kept).
+**The deploy step (`actions/deploy-pages@v4`) waits 30 minutes, not its default 10** (`timeout: 1800000` in
+`pages.yml`; owner, 11 Dec 2026 — the #43 build was fine, but GitHub Pages' file-sync for this large site ran past the
+10-minute wait and was aborted "Timeout reached, aborting!" on three attempts; a stall on GitHub's side still fails, and
+is re-run once Pages recovers).
 GitHub's runner is Ubuntu 26.04 (`ubuntu-latest`): its coreutils are uutils (Rust), not GNU — a unit check that runs a
 system tool must work with both. GitHub Pages limits: a published site ≤ 1 GB (512 MB on 20 Nov 2026, after Speech to Text was removed: 488 MB of room), 100 GB / month soft
 bandwidth, 10 minutes per deployment.

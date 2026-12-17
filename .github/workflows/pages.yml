@@ -44,3 +44,9 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          # GitHub Pages' file-sync for this large site (2,700+ files) sometimes runs past the
+          # action's default 10-minute wait and is aborted ("Timeout reached, aborting!"), as it
+          # was on 11 Dec 2026 (the #43 build was fine; only the publish stalled). 30 minutes gives
+          # the sync room; the Actions job itself may run up to 6 hours.
+          timeout: 1800000

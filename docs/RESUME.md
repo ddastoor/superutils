@@ -15,7 +15,19 @@ changes to main, and also … make the site live off of main"). The old working 
 merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site is published from main since 27 Nov 2026**
 (the owner allowed main in the `github-pages` environment; first deploy 754d1b5 — CLAUDE.md §7, Deploy).
 
-## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 11 Dec 2026 (latest) — to-do #43: the mobile "Hide apps" toggle made lighter
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 (latest) — deploy: raise the Pages publish timeout
+- **Owner: "Raise the timeout."** The #43 deploy (`ea91e07`) failed on 11 Dec 2026 on three attempts: the **build** job
+  passed every time, but GitHub Pages' file-sync stalled and `actions/deploy-pages@v4` aborted at its **default 10-minute
+  wait** ("Timeout reached, aborting!"). Not the code, not 2FA — a GitHub-side publish stall on a large site (2,700+ files).
+- **Fix:** `pages.yml`'s deploy step now passes **`timeout: 1800000`** (30 min), so the sync has room — the durable fix for
+  this recurring timeout (it bit deploys on 10 Dec too). Pushing it to main also re-deploys `main` (ea91e07 + this change),
+  which carries the #43 CSS live. Docs: CLAUDE.md §7 Deploy.
+- **If GitHub Pages is itself stalled (no sync progress), even 30 min can abort** — then it is a Pages incident: re-run the
+  failed deploy job once Pages recovers (the build artifact is kept).
+- **Next steps:** watch this deploy to success (then #43 is live — a hard-refresh shows the chevron). The open todo.md items
+  (#42 in progress, #44) still wait for the owner's pick.
+
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 11 Dec 2026 — to-do #43: the mobile "Hide apps" toggle made lighter
 - **Owner picked to-do #43** (10 Dec 2026: "On mobile, this hide apps drop down is spoiling the aesthetic a bit.. can you
   improve?"). On a phone the folding-list toggle (#27) is now a compact, quieter **chevron** (up when open, down when
   folded) — no bordered pill — set off from the category tabs by a full-height **left divider** on a clean surface strip,
