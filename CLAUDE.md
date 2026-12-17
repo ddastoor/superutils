@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **236 tabs in 11 categories — 163 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **237 tabs in 11 categories — 164 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -630,7 +630,8 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 
 **Everyday** (all both): `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
 `worldclock` World Clock (**BUILT** 28 Nov 2026, potentials #73 — §3 "World Clock") · `magnifier` Magnifier (**BUILT** 29 Nov 2026, potentials #100 —
-§3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `stopwatch` · `countdown` ·
+§3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
+Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -3987,6 +3988,36 @@ measure anything in the same plane — a window, a wall, a sofa, a TV — straig
   tap and snapped within 0.04 – 0.42 px, which way round it lies right, every object's size inside the range given and within 0.5 % (the window
   1203.9 × 1351.5 mm, the TV a 55″ screen); in the browser the same through taps at the page's resolution, within 2 % (a phone's whole-photo view
   too); the page finder takes the large sheet by itself and leaves the small one to a tap.
+
+### Medicine Expiry Check — BUILT (potentials #125; owner, 17 Dec 2026, "build out the rest" — the first of group 1 of the suggested order)
+(`medicine` in `src/tools/medicine.ts` + `.css`, the label reader and the verdict `src/lib/medicine.ts` (no DOM); unit `tests/unit/medicine.test.mjs`
+33, e2e `tests/e2e/medicine.e2e.mjs` 21 (+ the camera sweep's entry); fixtures `tests/fixtures/snaps/medicine-a.jpg` (good) and `medicine-b.jpg`
+(expired) with `truth.json`, by `python3 scripts/make-snap-photos.py`.) The owner's row (potentials #125): "photograph a medicine strip or bottle
+→ its name, batch, expiry date and MRP read; 'expired' or how long is left, in big letters and aloud — for elders".
+- **PC + mobile, not mobile-only.** The row said mobile, and Round 11 grouped it "mobile only", but §2 reserves mobile-only for apps that need
+  phone hardware, and the start page tells PC users those phone apps "need a phone's sensors or touchscreen" — false for a camera-OCR checker (a PC
+  webcam reads a strip, by the standing camera rule). So it is `'both'`; flagged to the owner (17 Dec 2026), one word flips it to phone-only.
+- **Reading the label** (the camera helpers' way, `SNAP_READ` in `src/lib/snaptext.ts` — the Router Sticker / Paper Deadlines path: the page found
+  and straightened, set upright and level, cleaned up, `layout: 'both'`, `small`, `invertDark`, PaddleOCR for a soft photo); a line with the expiry (or
+  another date, a batch) Tesseract was unsure of read again by PaddleOCR's recogniser (`src/lib/snapsecond.ts`) — one digit wrong makes an expiry
+  useless; the surer reading kept.
+- **The fields** (`readMed` in `src/lib/medicine.ts`, pure): the **expiry** — an EXP / Expiry / Use before / Best before label and the date after it,
+  a strip's month-and-year (`medDates`: MM/YY, MM/YYYY, MON YYYY, YYYY-MM — **good through the END of that month** —, and full dates with a day from
+  the Paper Deadlines reader); no labelled expiry → two month-year dates are the make date (earlier) and the expiry (later), a lone date the expiry;
+  the **make date** (MFG / Mfd), the **batch** (B.No / Batch / Lot), the **MRP** (M.R.P / ₹), and the **name** (the line printed largest that is not a
+  label, a date, a batch, the MRP or the maker's small print — by the line heights from `linesOf`; a form / strength line of the same prominence joins
+  it). The **verdict** (`expiryStatus`, against the reader's date): **Expired** (how long ago, in months / years), **Use it soon** (≤ 90 days left) or
+  **Still good** (the time left) — shown big with an icon and the word (colour is never the only signal), and read aloud (`spoken`: the name, the
+  expiry month and the verdict; "Do not use it" when expired).
+- **The tab:** a photo (the back camera on phones, a webcam on PCs; a file; Paste image) → the verdict banner, the name / expiry (a month input that
+  re-reckons the verdict when edited) / batch / make date / MRP (editable, so a misread is fixed), **Read aloud** (the Text-to-Speech voices — Kokoro,
+  Piper — or a device voice, kept while the page is open; on phones in the fixed bar), **What was read on the label** (Copy). A photo with no expiry is
+  said, with "snap again, closer and flatter". The photo and its text never leave the device; **≈ 0 MB** added (every engine — the OCR path, the
+  Paper Deadlines readers, the voices — is already on the site). Nothing at open: the OCR comes with the first photo, the voice with the first Read aloud.
+- **Measured:** unit — `medDates` (month-year → end of month; full dates keep their day), `readMed` (labelled MFG + EXP, the two-date and one-date
+  fallbacks, the name, batch and MRP), `expiryStatus` (expired / soon / ok, expires-today, years-and-months), `spoken`; e2e — the two strips read in
+  the browser (medicine-a still good, expiry July 2032, name, MRP, batch; medicine-b expired, how long ago), the expiry edited by hand re-reckoning the
+  verdict, a photo that is no label, WCAG 2.2 A / AA in both themes, the phone.
 
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
@@ -7380,6 +7411,11 @@ and pixel comparison is imgproc.wasm's (`pdq.c`, `dup.c`), the exact copies' fin
 Dec 2026 (Photo Organizer, potentials #63): `src/lib/photoorg.ts` — which of a file's dates is its date taken (a list in order of trust), a pattern filled in,
 the names (a sort and a set of names taken), shifts written as ExifTool takes them, the CSV; the tab renames with the browser's File System Access; every
 date read, shifted or written is ExifTool's (Perl on zeroperl), the Perl that drives it ours (`src/lib/photoorg-perl.ts`; `docs/WASM-AUDIT.md`, tab 236).
+Dec 2026 (Medicine Expiry Check, potentials #125): `src/lib/medicine.ts` — a medicine label's fields read off the lines (regular expressions for the
+EXP / MFG / batch / MRP labels and the month-year dates; the name the largest line by the heights `linesOf` gives), and the expiry verdict (whole
+months between two dates, a few comparisons); string glue around the readers' output — the OCR path is Tesseract + imgproc + PaddleOCR, the full
+dates the Paper Deadlines reader's (`datesIn`), the voice espeak.wasm + ONNX Runtime (`src/lib/sayer.ts`). No new engine, nothing to compute in bulk
+(`docs/WASM-AUDIT.md`, tab 238).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

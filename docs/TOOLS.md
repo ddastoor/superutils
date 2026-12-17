@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**236 tabs** in 11 categories — 163 PC + mobile, 70 PC only, 3 mobile only.
+**237 tabs** in 11 categories — 164 PC + mobile, 70 PC only, 3 mobile only.
 
 ## Images (28)
 
@@ -261,7 +261,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `zip` | Create Zip | PC + mobile | Zip files, optionally with a password. | zip, compress, archive, password zip, aes |
 | `unzip` | Extract Archive | PC + mobile | Open zip, 7z, rar, tar, gz files. | unzip, extract, open, zip, 7z, rar, tar, gz, … |
 
-## Everyday (13)
+## Everyday (14)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -269,6 +269,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `worldclock` | World Clock | PC + mobile | Live clocks for any city: day or night, sunrise and sunset, the next clock change. | world clock, world time, new york time, london time, dubai time, singapore time, sydney time, us time, … |
 | `measure` | Measure from a Photo | PC + mobile | Photograph something with an A4 sheet or a bank card lying flat on it: lengths, a window’s width and height, a TV’s size, areas — each with how sure it is. | measure from a photo, measure from photo, measure from picture, measure with camera, measure with phone, measure photo, measure in photo, measure picture, … |
 | `magnifier` | Magnifier | PC + mobile | Your phone’s camera — or a webcam — as a magnifying glass for small print: zoom, freeze the picture, high-contrast looks, the light. | magnifier, magnifying glass, magnify, magnification, loupe, hand lens, reading glass, reading aid, … |
+| `medicine` | Medicine Expiry Check | PC + mobile | Photograph a medicine strip or bottle: its name and expiry read, and whether it is expired or how long is left — in big letters and read aloud, for elders. | medicine expiry, expiry date, expiry checker, is this expired, expired medicine, medicine expired, drug expiry, tablet expiry, … |
 | `stopwatch` | Stopwatch | PC + mobile | Stopwatch with laps. | stopwatch, timer, lap, time, chronometer |
 | `countdown` | Countdown Timer | PC + mobile | Countdown with alarm. | timer, minute timer, egg timer, countdown, timer, alarm, kitchen timer, minutes |
 | `pomodoro` | Pomodoro | PC + mobile | Focus / break cycles. | focus timer, study timer, pomodoro, focus, study, work, break, productivity |

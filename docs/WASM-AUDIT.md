@@ -2828,3 +2828,27 @@ Looked at first (STANDING RULE #1):
   `:root[data-theme="dark"]` and `@media (prefers-color-scheme: dark) :root:not([data-theme="light"])` (the dispute-note icons, the status colours, the
   flagged-row tints, the DPD cells) — the statement-tab contract (237c) — so the axe sweep is clean in both themes with no fix needed. The DPD cells and
   status colours carry their meaning in text too (the number in each box, the status word), colour secondary (dataviz).
+
+### 238. `medicine` — Medicine Expiry Check (17 Dec 2026; potentials #125 — group 1 of the suggested order, "build out the rest")
+- **What it computes:** a medicine strip or bottle photographed → its name, batch, expiry (and make date and MRP) read off the label, and whether it
+  is expired or how long is left, shown big and read aloud.
+- **Existing modules (rule 1), all already on the site — nothing new (≈ 0 MB):** the label is read by the OCR's camera-helper path (**Tesseract** +
+  **imgproc.wasm** for the page finding / clean-up / upright-levelling, **PaddleOCR** on **ONNX Runtime Web** as the second reader for a soft or unsure
+  line — `src/lib/readpage.ts`, `snaptext.ts`, `snapsecond.ts`); the full dates by the Paper Deadlines reader (`datesIn` in `src/lib/deadlines.ts`);
+  the read-aloud voice by **espeak.wasm** + ONNX Runtime (Kokoro / Piper) through `src/lib/sayer.ts`. Every engine the tab needs was built for an
+  earlier tab.
+- **What is left for us** is **reading the label's fields and the expiry verdict** — which is string work on the readers' output: the EXP / MFG / batch
+  / MRP labels and a strip's **month-year** dates ("EXP 12/27", "DEC 2028") by regular expressions (month-year is not a full date, so the Paper
+  Deadlines reader does not give it — `medDates` adds it, a month-only date meaning the end of that month), the name picked as the largest line by the
+  heights `linesOf` gives, and the verdict (whole months between two dates, a few comparisons).
+- **Decision (the §7 compute rule — TypeScript glue):** `src/lib/medicine.ts` is pure string parsing and a little date arithmetic, the same shape as
+  the other camera-helper tabs (`deadlines.ts`, `wifilabel.ts`). No pixel loop, no parser, no codec, no search, no heavy maths — those are the reused
+  wasm engines. It is pure (no DOM), so the unit suite runs it in Node on hand-written readings; the photos go through the real path in the e2e suite.
+- **Measured:** `tests/unit/medicine.test.mjs` 33 (`medDates` month-year / full; `readMed` labelled, two-date and one-date fallbacks, name / batch /
+  MRP; `expiryStatus` expired / soon / ok, expires-today, years-and-months; `spoken`) and `tests/e2e/medicine.e2e.mjs` 21 (the two fixture strips read
+  in the browser — still good / expired, the expiry, name, MRP, batch; the expiry edited re-reckoning the verdict; a photo that is no label; nothing
+  fetched at open; WCAG 2.2 A / AA both themes; the phone) + the camera sweep's entry.
+- **Platform:** PC + mobile (`'both'`), not mobile-only — §2 reserves mobile-only for phone-hardware apps, and a camera-OCR checker reads a strip from
+  a PC webcam too (the standing camera rule). Flagged to the owner.
+- **Theming:** `medicine.css` uses the shared status tokens (`--ok` / `--warn` / `--err` and their soft backgrounds, defined in both themes in
+  `styles.css`), so the axe sweep is clean in both themes; the verdict's state is carried by an icon and a word ("Expired"), colour secondary (dataviz).

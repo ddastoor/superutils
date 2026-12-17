@@ -375,5 +375,21 @@
    "Yours faithfully,",
    "Branch Manager"
   ]
+ },
+ "medicine-a": {
+  "name": "DOLO 650",
+  "batch": "DLA2291",
+  "mfg": "2024-08",
+  "expiry": "2032-07",
+  "mrp": "₹30.00",
+  "state": "ok"
+ },
+ "medicine-b": {
+  "name": "ZINCOVIT",
+  "batch": "ZV5107",
+  "mfg": "2019-11",
+  "expiry": "2022-03",
+  "mrp": "₹105.00",
+  "state": "expired"
  }
 }

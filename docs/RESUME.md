@@ -28,9 +28,14 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
 - **The order being built:** group 1 **The camera reads it** (≈1 MB, reusing the OCR reading path / devcore-ids / zxing / imgproc /
   the voices): 125 Medicine Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object
   Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order.
-- **Next steps:** build group 1 app by app (start **125 Medicine Expiry Check**), each its own commit + push to main, with its unit +
-  e2e suites; take each app off potentials.md and add it to CLAUDE.md §2/§3 and docs/TOOLS.md (`npm run docs`); keep this file current;
-  surface the bigger / data-host items one by one. The removal of World-faith is the commit below.
+- **Built so far:** **#125 Medicine Expiry Check** (17 Dec 2026 — `src/lib/medicine.ts`, `src/tools/medicine.ts` + `.css`; unit 33, e2e 21 + the
+  camera sweep; fixtures `tests/fixtures/snaps/medicine-a|b.jpg`; §3 "Medicine Expiry Check", §3a glue, WASM-AUDIT 238; **PC + mobile**, not mobile-only —
+  reasoned in §3). Commit below.
+- **Next steps:** carry on group 1 — next is **#127 Vehicle Number → RTO** (the OCR + devcore-ids tables), then 126 Meter Reading Snap, 128 Sudoku
+  from a Photo, 123 Object Counter, 122 Colour Picker & Namer, 141 Stock Counter, 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its
+  own commit + push to main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md §2/§3/§3a, WASM-AUDIT and docs/TOOLS.md (`npm run
+  docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC + mobile**
+  (webcam), not mobile-only (flagged to the owner).
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — to-do #44 (Stitcher ↔ Screenshot cross-link) and the new India-first ideas pruned from potentials.md
 - **Owner: "Ok do todo 44 and then ask me again."** → **to-do #44 done** (17 Dec 2026). "Long Screenshot Stitcher" over-promised: by

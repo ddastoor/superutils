@@ -3,6 +3,7 @@
 // must find a tab are in tests/search-cases.mjs.
 export const KEYWORDS: Record<string, string> = {
   'image': 'make photo smaller, smaller image, shrink photo, photo size reducer, kb reducer, photo, picture, edit, crop, rotate, flip, resize, brightness, contrast, saturation, hue, exposure, sharpen, compress, reduce size, jpeg, jpg, png, webp, kb, quality, straighten',
+  'medicine': 'medicine expiry, expiry date, expiry checker, is this expired, expired medicine, medicine expired, drug expiry, tablet expiry, medicine strip, pill strip, blister pack, exp date, use before, best before, mfg date, batch number, mrp, read medicine label, scan medicine, medicine scanner, pharmacy, chemist, elders, elderly, out of date, past expiry, how long is left, medicine name, read aloud',
   'batch': 'many photos, resize many, bulk resize, bulk, batch, many, multiple, resize, convert, jpg, png, webp, avif, compress, folder, zip',
   'heic': 'heic to jpg, heic to png, heif to jpg, heic, heif, iphone, apple, convert, jpg, jpeg, png, photo',
   'passport': 'passport, visa, id photo, oci, pan, aadhaar, 35x45, 2x2, white background, camera, selfie, print, 4x6, india',

@@ -46,9 +46,10 @@ being built out at the owner's word of 17 Dec 2026, "build out the rest"; only #
 The site: **675.7 MB** of 1 GB (≈ 324 MB of room). Every app still waiting is in one of the lines below, grouped by what it shares
 with the others; the groups in the order suggested — the camera and the phone first, then the PC. Each pick gets its size check
 before it is built (CLAUDE.md, top).
-1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 125 Medicine
-   Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object Counter · 122 Colour
-   Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt.
+1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 127 Vehicle
+   Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object Counter · 122 Colour Picker & Namer · 141 Stock
+   Counter · 142 QR Treasure Hunt. **Built:** 125 Medicine Expiry Check (17 Dec 2026 — PC + mobile, not mobile-only: a webcam
+   reads a strip too; CLAUDE.md §3 "Medicine Expiry Check").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter · 163 Back to My Spot · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
@@ -413,7 +414,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | 122 | **Colour Picker & Namer**: the crosshair names the colour under it ("dusty rose · #C8A2A8"), the scene's palette, the nearest of the paint shades you type in; says it aloud — and a view of the scene as colour-blind people see it | imgproc's k-means (on the site), open colour-name lists (CC0) · < 0.1 MB | mobile | waiting |
 | 123 | **Object Counter**: photograph pills, coins, seeds, screws, bricks or eggs → each counted and numbered on the picture; a tap adds or takes one away | imgproc's regions (on the site) · ≈ 0 MB | mobile | waiting |
 | 124 | **Bowling Speed (cricket)**: film a delivery in slow motion from beside the pitch → tap the release and the bounce → the speed in km/h from the pitch's 20.12 m, frame by frame; a throw, a kick or a smash the same way | WebCodecs' frame times (the browser's own), our arithmetic · ≈ 0 MB | mobile (slow motion where the camera offers it) | waiting |
-| 125 | **Medicine Expiry Check**: photograph a medicine strip or bottle → its name, batch, expiry date and MRP read; "expired" or how long is left, in big letters and aloud — for elders | the OCR's reading path, the Paper Deadlines tab's date readers, the Text-to-Speech voices (all on the site) · ≈ 0 MB | mobile | waiting |
 | 126 | **Meter Reading Snap**: photograph the electricity, water or gas meter's seven-segment display → the reading, the units since the last reading you type in, the bill by your state's slab tariff | ssocr (GPL-3.0, C → our WebAssembly) · < 0.2 MB | mobile | waiting |
 | 127 | **Vehicle Number → RTO**: photograph a number plate → its state, district and RTO (the Number Detective's tables) — not the owner, which is not public | the OCR + devcore-ids.wasm (on the site) · ≈ 0 MB | mobile | waiting |
 | 128 | **Sudoku from a Photo**: photograph the newspaper's sudoku → the grid read, solved, and the answer (or one hint at a time) drawn over the photo | the OCR's page finder and Tesseract's digits (on the site), our solver in C · < 0.1 MB | mobile | waiting |

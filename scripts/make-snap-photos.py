@@ -296,5 +296,28 @@ truth['letter'] = {'say': ['14 Gangapur Road', 'Nashik 422013', '27/11/2026', 'D
   'Your pension for December will be credited on 1st December.', 'Please bring your pass book to the branch on any working day between 10:00 am and 2:00 pm.',
   'Yours faithfully,', 'Branch Manager']}
 
+# ---- medicine strips (Medicine Expiry Check, #125): the name big, the generic/strength medium, small print with B.No / Mfg /
+#      Exp / M.R.P. — one good (expiry years ahead), one long expired
+def mstrip(name, generic, batch, mfg, exp, mrp, seed, size=(1040, 360)):
+    W, H = size
+    im = Image.new('RGB', size, (250, 249, 246)); d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, W - 1, 70], fill=(206, 224, 238)); d.rectangle([6, 6, W - 7, H - 7], outline=(150, 150, 150), width=2)
+    for x in range(40, W, 150): d.line([(x, 0), (x, H)], fill=(232, 231, 227), width=1)  # faint foil seams
+    d.text((36, 92), name, font=font(BOLD, 56), fill=(22, 36, 70))
+    d.text((38, 160), generic, font=font(REG, 30), fill=(40, 40, 46))
+    rows = [f'B.No. {batch}', f'Mfg. {mfg}', f'Exp. {exp}', f'M.R.P. {mrp}']
+    for i, t in enumerate(rows): d.text((38, 214 + 36 * i), t, font=font(MONO, 26), fill=(30, 30, 34))
+    barcode(d, W - 320, H - 96, 270, 60, seed)
+    return im
+meds = {
+  'medicine-a': (mstrip('DOLO 650', 'Paracetamol Tablets IP 650 mg', 'DLA2291', '08/2024', '07/2032', '\u20b930.00', 211),
+                 {'name': 'DOLO 650', 'batch': 'DLA2291', 'mfg': '2024-08', 'expiry': '2032-07', 'mrp': '\u20b930.00', 'state': 'ok'}),
+  'medicine-b': (mstrip('ZINCOVIT', 'Multivitamin Tablets', 'ZV5107', '11/2019', '03/2022', '\u20b9105.00', 223),
+                 {'name': 'ZINCOVIT', 'batch': 'ZV5107', 'mfg': '2019-11', 'expiry': '2022-03', 'mrp': '\u20b9105.00', 'state': 'expired'}),
+}
+mcorn = {'medicine-a': [(300, 360), (1300, 320), (1330, 760), (280, 800)], 'medicine-b': [(320, 340), (1320, 360), (1300, 800), (300, 760)]}
+for k, (pic, t) in meds.items():
+    photo(pic, mcorn[k], zlib.crc32(k.encode()) % 1000 + 5, tone=(150, 152, 158)).save(OUT / f'{k}.jpg', quality=88); truth[k] = t
+
 (OUT / 'truth.json').write_text(json.dumps(truth, indent=1, ensure_ascii=False) + '\n')
 print('wrote', sorted(p.name for p in OUT.iterdir()))
