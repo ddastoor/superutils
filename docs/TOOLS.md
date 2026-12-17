@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**237 tabs** in 11 categories — 164 PC + mobile, 70 PC only, 3 mobile only.
+**238 tabs** in 11 categories — 165 PC + mobile, 70 PC only, 3 mobile only.
 
 ## Images (28)
 
@@ -261,7 +261,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `zip` | Create Zip | PC + mobile | Zip files, optionally with a password. | zip, compress, archive, password zip, aes |
 | `unzip` | Extract Archive | PC + mobile | Open zip, 7z, rar, tar, gz files. | unzip, extract, open, zip, 7z, rar, tar, gz, … |
 
-## Everyday (14)
+## Everyday (15)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -270,6 +270,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `measure` | Measure from a Photo | PC + mobile | Photograph something with an A4 sheet or a bank card lying flat on it: lengths, a window’s width and height, a TV’s size, areas — each with how sure it is. | measure from a photo, measure from photo, measure from picture, measure with camera, measure with phone, measure photo, measure in photo, measure picture, … |
 | `magnifier` | Magnifier | PC + mobile | Your phone’s camera — or a webcam — as a magnifying glass for small print: zoom, freeze the picture, high-contrast looks, the light. | magnifier, magnifying glass, magnify, magnification, loupe, hand lens, reading glass, reading aid, … |
 | `medicine` | Medicine Expiry Check | PC + mobile | Photograph a medicine strip or bottle: its name and expiry read, and whether it is expired or how long is left — in big letters and read aloud, for elders. | medicine expiry, expiry date, expiry checker, is this expired, expired medicine, medicine expired, drug expiry, tablet expiry, … |
+| `vehicle` | Vehicle Number → RTO | PC + mobile | Photograph a number plate: the registration read off it, and which state and RTO office issued it — Bharat series and the old state codes too. | vehicle number, number plate, numberplate, licence plate, license plate, car number, car plate, bike number, … |
 | `stopwatch` | Stopwatch | PC + mobile | Stopwatch with laps. | stopwatch, timer, lap, time, chronometer |
 | `countdown` | Countdown Timer | PC + mobile | Countdown with alarm. | timer, minute timer, egg timer, countdown, timer, alarm, kitchen timer, minutes |
 | `pomodoro` | Pomodoro | PC + mobile | Focus / break cycles. | focus timer, study timer, pomodoro, focus, study, work, break, productivity |

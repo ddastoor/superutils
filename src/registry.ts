@@ -299,6 +299,7 @@ export const TOOLS: Tool[] = [
   t('measure', 'Measure from a Photo', 'Photograph something with an A4 sheet or a bank card lying flat on it: lengths, a window’s width and height, a TV’s size, areas — each with how sure it is.', 'everyday', 'RulerDimensionLine', () => import('./tools/measure').then((m) => m.mount)),
   t('magnifier', 'Magnifier', 'Your phone’s camera — or a webcam — as a magnifying glass for small print: zoom, freeze the picture, high-contrast looks, the light.', 'everyday', 'ZoomIn', () => import('./tools/magnifier').then((m) => m.mount)),
   t('medicine', 'Medicine Expiry Check', 'Photograph a medicine strip or bottle: its name and expiry read, and whether it is expired or how long is left — in big letters and read aloud, for elders.', 'everyday', 'Pill', () => import('./tools/medicine').then((m) => m.mount)),
+  t('vehicle', 'Vehicle Number → RTO', 'Photograph a number plate: the registration read off it, and which state and RTO office issued it — Bharat series and the old state codes too.', 'everyday', 'Car', () => import('./tools/vehicle').then((m) => m.mount)),
   t('stopwatch', 'Stopwatch', 'Stopwatch with laps.', 'everyday', 'Timer', () => every().then((m) => m.stopwatch)),
   t('countdown', 'Countdown Timer', 'Countdown with alarm.', 'everyday', 'Hourglass', () => every().then((m) => m.countdown)),
   t('pomodoro', 'Pomodoro', 'Focus / break cycles.', 'everyday', 'AlarmClock', () => every().then((m) => m.pomodoro)),

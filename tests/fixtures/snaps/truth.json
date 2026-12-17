@@ -391,5 +391,12 @@
   "expiry": "2022-03",
   "mrp": "₹105.00",
   "state": "expired"
+ },
+ "vehicle-a": {
+  "plate": "MH 12 DE 3456",
+  "state": "MH",
+  "rto": "12",
+  "series": "DE",
+  "number": "3456"
  }
 }

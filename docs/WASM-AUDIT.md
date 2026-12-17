@@ -2850,5 +2850,28 @@ Looked at first (STANDING RULE #1):
   fetched at open; WCAG 2.2 A / AA both themes; the phone) + the camera sweep's entry.
 - **Platform:** PC + mobile (`'both'`), not mobile-only — §2 reserves mobile-only for phone-hardware apps, and a camera-OCR checker reads a strip from
   a PC webcam too (the standing camera rule). Flagged to the owner.
+
+### 239. `vehicle` — Vehicle Number → RTO (17 Dec 2026; potentials #127 — group 1 of the suggested order, "build out the rest")
+- **What it computes:** a number plate photographed → the registration read off it → which state and RTO office issued it, the series and the number
+  (the Bharat series and the old state codes too).
+- **Existing modules (rule 1), all already on the site — nothing new (≈ 0 MB):** the plate is read by the OCR's camera-helper path (**Tesseract** +
+  **imgproc.wasm** for the page finding / clean-up / upright-levelling, **PaddleOCR** on **ONNX Runtime Web** as the second reader for an unsure line);
+  the reading itself is the Number Detective's **devcore-ids.wasm** `vehicle()` (Verhoeff/Luhn-free: it names the state of a two-letter RTO code,
+  the office, the series and number, the Bharat series, a Delhi class letter and the old codes — built for tab 186). Every engine was built for an
+  earlier tab.
+- **What is left for us** is picking the plate out of the OCR lines and handing it to the engine as one code: `cleanPlate` (upper; A–Z, 0–9 and single
+  spaces; a leading "IND" HSRP strip dropped) and `candidates` (whole plate-looking lines best first by a shape score, and the join of a stacked plate).
+  The candidate is fed to the engine as its **alnum** form (no spaces) — a plate is one registration, and "DL …" with a space is otherwise read as the
+  engine's driving-licence **label** and yields no vehicle reading (found while building it).
+- **Decision (the §7 compute rule — TypeScript glue):** `src/lib/vehicle.ts` is pure string work (a few regular expressions and a sort), the same shape
+  as the other camera-helper tabs. No pixel loop, no parser, no checksum — the engine does the identifying, imgproc/Tesseract/PaddleOCR the pixels. Pure
+  (no DOM), so the unit suite runs it in Node; the photo goes through the real path.
+- **Measured:** `tests/unit/vehicle.test.mjs` 30 (`cleanPlate` / `alnum` / `looksLikePlate` / `plateScore` / `candidates`; the engine's vehicle reading
+  for a Maharashtra plate, the Bharat series, a Delhi class letter, the old code OR → Odisha, an unknown code → none; the fixture plate MH 12 DE 3456
+  read as the tab reads it) and `tests/e2e/vehicle.e2e.mjs` 18 (the photo read in the browser — plate, state, RTO, number, the box filled, the VAHAN
+  pointer, "What was read"; the Bharat and Delhi examples; a bad plate; a photo without a plate; leaving mid-reading; WCAG 2.2 A / AA both themes; the
+  phone) + the camera sweep's entry.
+- **Platform:** PC + mobile (`'both'`), not mobile-only — a camera-OCR plate reader reads from a PC webcam too (the standing camera rule; §2 reserves
+  mobile-only for phone-hardware apps). Flagged to the owner.
 - **Theming:** `medicine.css` uses the shared status tokens (`--ok` / `--warn` / `--err` and their soft backgrounds, defined in both themes in
   `styles.css`), so the axe sweep is clean in both themes; the verdict's state is carried by an icon and a word ("Expired"), colour secondary (dataviz).

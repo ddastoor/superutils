@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **237 tabs in 11 categories — 164 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **238 tabs in 11 categories — 165 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -631,7 +631,8 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 **Everyday** (all both): `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
 `worldclock` World Clock (**BUILT** 28 Nov 2026, potentials #73 — §3 "World Clock") · `magnifier` Magnifier (**BUILT** 29 Nov 2026, potentials #100 —
 §3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
-Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `stopwatch` · `countdown` ·
+Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `vehicle` Vehicle Number → RTO (**BUILT**
+17 Dec 2026, potentials #127 — §3 "Vehicle Number → RTO") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4018,6 +4019,34 @@ measure anything in the same plane — a window, a wall, a sofa, a TV — straig
   fallbacks, the name, batch and MRP), `expiryStatus` (expired / soon / ok, expires-today, years-and-months), `spoken`; e2e — the two strips read in
   the browser (medicine-a still good, expiry July 2032, name, MRP, batch; medicine-b expired, how long ago), the expiry edited by hand re-reckoning the
   verdict, a photo that is no label, WCAG 2.2 A / AA in both themes, the phone.
+
+### Vehicle Number → RTO — BUILT (potentials #127; group 1 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`vehicle` in `src/tools/vehicle.ts` + `.css`, the plate cleaner and candidate picker `src/lib/vehicle.ts` (no DOM), the reading itself the
+Number Detective's engine (devcore-ids.wasm, `vehicle()`); unit `tests/unit/vehicle.test.mjs` 30, e2e `tests/e2e/vehicle.e2e.mjs` 18 (+ the camera
+sweep's entry); fixture `tests/fixtures/snaps/vehicle-a.jpg` (MH 12 DE 3456) with `truth.json`, by `python3 scripts/make-snap-photos.py`.) The owner's
+row (potentials #127): "photograph a number plate → its state, district and RTO (the Number Detective's tables) — not the owner, which is not public".
+- **PC + mobile, not mobile-only** (the row said mobile; §2 reserves mobile-only for phone-hardware apps, and the start page tells PC users those
+  phone apps "need a phone's sensors or touchscreen" — false for a camera-OCR reader, which a PC webcam serves by the standing camera rule): `'both'`.
+- **Reading the plate** (the OCR's camera-helper path, `SNAP_READ` in `src/lib/snaptext.ts`: the plate found and straightened, set upright and level,
+  cleaned up, `layout: 'both'`, `small`, `invertDark` — a green or black plate's white text turned dark on light): a plate-looking line Tesseract was
+  unsure of (`plateScore ≥ 40`, under `SURE`) read again by PaddleOCR's recogniser (`src/lib/snapsecond.ts`) — one letter wrong is another vehicle;
+  the surer kept.
+- **The candidate** (`src/lib/vehicle.ts`): `cleanPlate` (upper; A–Z, 0–9 and single spaces; a leading "IND" HSRP strip dropped), `candidates`
+  (whole plate-looking lines best first by `plateScore`, and the join of a stacked plate — "MH 12" over "DE 3456"), fed to the engine as its **alnum**
+  form (`alnum`): a plate is one code, and "DL …" with a space is otherwise read as the driving-licence **label** (the engine's label map) and yields
+  no vehicle reading. The engine runs on the device; its `vehicle()` names the state of the RTO code, the office (the two-digit code), the series and
+  the number, the Bharat series (DD BH NNNN LL), a Delhi class letter, and the old codes (OR, UA, TS, DN) — with a note pointing to Parivahan (VAHAN) /
+  mParivahan for whose vehicle it is (not public, so not here).
+- **The tab:** a photo (the back camera on phones, a webcam on PCs; a file; Paste image) → the big normalized plate (Copy), the summary, the state /
+  RTO / series / number (and Bharat / Delhi class) as a kv grid, the VAHAN note with a plain link to parivahan.gov.in (nothing sent there); an
+  **editable plate box** (always shown — type or correct; on edit it re-parses) and example chips (typed, no photo: MH, a Delhi class, the Bharat
+  series, an old OR code); "What was read on the plate". The box text is kept while the page is open; nothing leaves the device. **≈ 0 MB** added
+  (the OCR path and devcore-ids are already on the site). **Lazy:** nothing at open; the OCR with the first photo, devcore-ids with the first number.
+- **Measured:** unit — `cleanPlate` / `alnum` / `looksLikePlate` / `plateScore` / `candidates`; the engine's vehicle reading for a Maharashtra plate
+  (state, RTO, series, number, the VAHAN note), the Bharat series, a Delhi class letter, the old code OR → Odisha, and an unknown state code → no
+  vehicle reading; the test number plate read as the tab reads it (MH 12 DE 3456, Maharashtra, number 3456). e2e — the photo read in the browser
+  (plate, state, RTO and number, the box filled, the VAHAN pointer, "What was read"), the Bharat and Delhi examples, a bad plate said, a photo without
+  a plate, leaving mid-reading, WCAG 2.2 A / AA in both themes, the phone.
 
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
@@ -7416,6 +7445,11 @@ EXP / MFG / batch / MRP labels and the month-year dates; the name the largest li
 months between two dates, a few comparisons); string glue around the readers' output — the OCR path is Tesseract + imgproc + PaddleOCR, the full
 dates the Paper Deadlines reader's (`datesIn`), the voice espeak.wasm + ONNX Runtime (`src/lib/sayer.ts`). No new engine, nothing to compute in bulk
 (`docs/WASM-AUDIT.md`, tab 238).
+Dec 2026 (Vehicle Number → RTO, potentials #127): `src/lib/vehicle.ts` — the plate cleaned (one regular expression, a leading "IND" dropped) and the
+candidate plate lines picked from the OCR output by a shape score (a stacked plate joined); string glue around the readers' output and the engine. The
+reading itself — the state of the RTO code, the office, the series, the number, the Bharat series, a Delhi class letter, the old codes — is
+devcore-ids.wasm's `vehicle()` (the Number Detective's, already on the site, fed the plate's alnum form so it is one code, not a labelled entry); the
+OCR path is Tesseract + imgproc + PaddleOCR. No new engine, nothing to compute in bulk (`docs/WASM-AUDIT.md`, tab 239).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

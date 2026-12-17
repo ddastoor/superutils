@@ -319,5 +319,24 @@ mcorn = {'medicine-a': [(300, 360), (1300, 320), (1330, 760), (280, 800)], 'medi
 for k, (pic, t) in meds.items():
     photo(pic, mcorn[k], zlib.crc32(k.encode()) % 1000 + 5, tone=(150, 152, 158)).save(OUT / f'{k}.jpg', quality=88); truth[k] = t
 
+def plate(txt, size=(1200, 320)):
+    W, H = size
+    im = Image.new('RGB', size, (252, 252, 250)); d = ImageDraw.Draw(im)
+    d.rectangle([8, 8, W - 9, H - 9], outline=(20, 20, 24), width=6)
+    s = 150
+    while s > 40:
+        f = font(MONOB, s); b = d.textbbox((0, 0), txt, font=f)
+        if b[2] - b[0] <= W - 90 and b[3] - b[1] <= H - 70: break
+        s -= 4
+    f = font(MONOB, s); b = d.textbbox((0, 0), txt, font=f)
+    d.text(((W - (b[2] - b[0])) / 2 - b[0], (H - (b[3] - b[1])) / 2 - b[1]), txt, font=f, fill=(20, 20, 24))
+    return im
+plates = {
+  'vehicle-a': (plate('MH 12 DE 3456'), {'plate': 'MH 12 DE 3456', 'state': 'MH', 'rto': '12', 'series': 'DE', 'number': '3456'}),
+}
+pcorn = {'vehicle-a': [(240, 420), (1360, 380), (1380, 800), (220, 840)]}
+for k, (pic, t) in plates.items():
+    photo(pic, pcorn[k], zlib.crc32(k.encode()) % 1000 + 9, tone=(60, 64, 72)).save(OUT / f'{k}.jpg', quality=88); truth[k] = t
+
 (OUT / 'truth.json').write_text(json.dumps(truth, indent=1, ensure_ascii=False) + '\n')
 print('wrote', sorted(p.name for p in OUT.iterdir()))
