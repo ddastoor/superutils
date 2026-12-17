@@ -40,43 +40,40 @@ Platform: "both" = PC + mobile.
 **Picked by the owner, 10 Dec 2026: "Build in whichever order you feel fit"** — being built in the order below, each app taken off the
 lists when it is built. A group that needs a new model or engine gets its measured size first, and waits for the owner's word
 (CLAUDE.md, size check). The bigger ones and those that need a data host are asked about one by one. (The India-first app ideas —
-the whole of Round 14, Round 3's "India-first" list (#30-34) and the India groups of this order — were removed at the owner's word on 17 Dec 2026.)
+the whole of Round 14, Round 3's "India-first" list (#30-34) and the India groups of this order — were removed at the owner's word on 17 Dec 2026,
+and the world-faith calendars and times — the whole of Round 15 (#213-228) and group 2 of this order — the same day. Everything else below is
+being built out at the owner's word of 17 Dec 2026, "build out the rest"; only #74, the JS/TS → WebAssembly sweep, stays on hold.)
 The site: **675.7 MB** of 1 GB (≈ 324 MB of room). Every app still waiting is in one of the lines below, grouped by what it shares
 with the others; the groups in the order suggested — the camera and the phone first, then the PC. Each pick gets its size check
 before it is built (CLAUDE.md, top).
 1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 125 Medicine
    Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object Counter · 122 Colour
    Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt.
-2. **Times and calendars of the world's faiths** (≈ 5 MB, the texts the most, each fetched when opened — Astronomy Engine, our
-   WebAssembly build, shared): 215 Panchang & Hindu Calendar · 213 Prayer Times & Ramadan Timetable · 217 Parsi Calendar & Gahs · 218
-   Sikh Calendar & Nitnem · 220 Jewish Calendar & Zmanim · 219 Christian Calendar & Daily Readings · 221 Buddhist Calendar · 222 Jain
-   Calendar & Pachchakkhan Times · 223 Bahá'í Calendar · 214 Crescent Moon Watch · 216 Religious Anniversaries · 224 World Festivals
-   Calendar · 225 Prayer Bead Counter · 228 Visiting a Place of Worship · 226 Sacred Texts Library.
-3. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
+2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter · 163 Back to My Spot · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
    240 Compass Darts · 242 Waypoint Logger · 243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker · 246
-   Location Test · 164 Qibla (with 213's times) · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
-4. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
+   Location Test · 164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
+3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
    151 Pothole Mapper · 158 Tilt Maze · 157 Metal Detector.
-5. **More from the phone's camera** (mobile only; ≈ 19 MB, MediaPipe's hand, pose and object models — the rest ≈ 0): 129 Light
+4. **More from the phone's camera** (mobile only; ≈ 19 MB, MediaPipe's hand, pose and object models — the rest ≈ 0): 129 Light
    Painting & Long Exposure · 130 Time-lapse Camera · 131 Motion Watch · 132 Clap or Smile Shutter · 133 Funny Face Camera · 137 Drowsy
    Driver Alert · 140 Level Line · 124 Bowling Speed · 94 Pulse from Your Fingertip · 182 Remote Control Tester · 183 Hidden Camera
    Finder · 232 Dashcam with GPS · 241 Geotag Photo Camera (an address only where Nominatim is approved) · 134 Air Drawing · 135 Rep
    Counter & Yoga Check · 136 What's in Front of Me?
-6. **Phone hardware only Android's Chrome gives a page** (mobile; ≈ 0 MB — iPhones show the "sorry" message): 173 Heart-Rate Monitor ·
+5. **Phone hardware only Android's Chrome gives a page** (mobile; ≈ 0 MB — iPhones show the "sorry" message): 173 Heart-Rate Monitor ·
    174 Bluetooth Health Gadgets · 175 Bluetooth Explorer · 176 NFC Tags · 177 Charger Speed Test · 179 Contact → QR · 180 Phone Health
    Check · 138 AR Tape Measure · 139 Will It Fit? · 185 Depth Camera · 186 Thermal Camera Viewer · 184 TV & AC Remote by the Headphone
    Socket (≈ 1 – 5 MB).
-7. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 9 Shamir Secret Split · 8 age Encrypt · 62 Authenticator Export Reader · 68
+6. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 9 Shamir Secret Split · 8 age Encrypt · 62 Authenticator Export Reader · 68
    KeePass Vault Viewer · 27 WireGuard Config · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker (Mbed TLS) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
-8. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
+7. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
     Effects · 57 Lottie Viewer · 35 DjVu · 37 Hidden Message · U4 JBIG2 in Compress PDF · U5 unpaper in the Doc Scanner · 188 Song ID
     for your own music.
-9. **Between devices** (≈ 2 MB): 79 Phone ⇄ PC Beam · 105 Air-Gap File Transfer (148 Sound Share is group 4's).
-10. **Science and makers** (≈ 35 – 45 MB): 45 PARI/GP · U6 GMP in Prime / LCM / GCD · U7 PROJ in Coordinates · 23 Circuit Simulator ·
+8. **Between devices** (≈ 2 MB): 79 Phone ⇄ PC Beam · 105 Air-Gap File Transfer (148 Sound Share is group 3's).
+9. **Science and makers** (≈ 35 – 45 MB): 45 PARI/GP · U6 GMP in Prime / LCM / GCD · U7 PROJ in Coordinates · 23 Circuit Simulator ·
     46 OpenSCAD → STL · 48 ESP32 Flasher · 47 Offline Wikipedia Reader · 86 Your Handwriting as a Font.
 
 **Bigger — each after its size check:** U3 our own FFmpeg (+ 5 – 15 MB) · 4 Document Converter (Pandoc, 58.6) · 2 Photo Upscaler (4.8;
@@ -86,8 +83,7 @@ SQL (37) · 24 Sky Map (20 – 50) · 144 Bird Song ID (≈ 50) · 28 Code Runne
 (15.3) · 59 Retro DOS (8 – 18) · 58 Map Converter (40) · U2 Full Python (≈ 45) · 49 R Console (48.7) · 69 Data Notebook (≈ 70) · 50
 Packet Capture (76) · 51 Scratch (87). **Held back for room:** 5 Vocal Remover (180), 67 Object Eraser (208), 22 LaTeX (≈ 175).
 **A data host to approve first:** 29 Breach Check · 52 Food Label · 53 Book Lookup · 167 ISS Overhead · 168 Earthquakes · 169 Air
-Quality · 170 Where Am I? · 171 Nearby by Compass · 178 Wi-Fi Dead-Spot Finder · 187 Song ID (and a key of your own) · 227 Places of
-Worship Nearby · 231 Route Watch · 234 Nature Around Me · 235 Planes Overhead · 236 Peak Finder · 237 Talking Surroundings. **Not tabs:**
+Quality · 170 Where Am I? · 171 Nearby by Compass · 178 Wi-Fi Dead-Spot Finder · 187 Song ID (and a key of your own) · 231 Route Watch · 234 Nature Around Me · 235 Planes Overhead · 236 Peak Finder · 237 Talking Surroundings. **Not tabs:**
 74 the JS/TS → WebAssembly sweep · 119 Fetch ahead (needs the owner's word on lazy loading). **Not suggested:** 118 (no gain). **From the older `docs/IDEAS.md`, not above:** 1 Office → PDF (MuPDF, ≈ 0), 8 Grammar Check
 (Harper), 10 Symbolic Maths (Giac, ≈ 12 MB), and its shorter list (Image Compare, Minisign, Braille, Sheet Music, 3D and DWG viewers,
 Font Converter, Gamepad and Mouse tests …).
@@ -524,49 +520,11 @@ use them took it apart — not legal to build on), and a Pixel's own "Now Playin
 Not suggested: **"what is playing on this World Radio station"** from the stream itself (the song titles many stations send inside their stream):
 a page can read them only from stations that let it (CORS), which few do.
 
-## Round 15 — world religions: calendars, prayer times, rituals, texts (owner, 28 Nov 2026)
-Owner, 28 Nov 2026: "what about new ideas for potentials.md about very useful info, prayers, calenders, schedules, ritual info etc about world
-religions?" How they would work:
-- **Computed on the device, for your city** (the browser's location, or a city chosen — the World Clock's list): the sun's and the moon's
-  positions, rising and setting, phases and equinoxes by **Astronomy Engine** (Don Cross, MIT, C — our WebAssembly build, ≈ 0.2 MB, shared by
-  every idea of this round); the Hebrew, Islamic (Umm al-Qura and civil), Persian, Indian (Saka), Chinese, Buddhist and Ethiopic calendars by the
-  browser's own Intl (compiled ICU); each tradition's rules for its feasts and fasts written out as the tradition sets them.
-- **Each tab says which method or school it follows and lets you choose** (prayer-time methods, Shafi'i or Hanafi Asr, amanta or purnimanta
-  months, the Nanakshahi or the SGPC's dates, Shahenshahi, Kadmi or Fasli), and that a community's own announcement (a moon sighting, a temple's
-  calendar) decides.
-- **Texts:** old translations that are free (public domain in India); the original scripts shown as text — English first, nothing built for Hindi
-  (the owner's rule). Already waiting: #34 Calendar Converter, #164 Qibla & Prayer Times (the phone's compass); a Panchang (docs/IDEAS.md #11) is
-  brought in here as #215. Not suggested: horoscope matching and other predictions.
-
-| # | New tab | Engine | Platform | Status |
-|---|---|---|---|---|
-| **Times and calendars** | | | | |
-| 213 | **Prayer Times & Ramadan Timetable**: the five prayers for your city by the method chosen (Muslim World League, ISNA, Egypt, Umm al-Qura, Karachi — the University of Islamic Sciences, usual in India —, Tehran, Jafari), Asr by Shafi'i or Hanafi, high-latitude rules, minutes added per prayer as a mosque's timetable does; Jumu'ah, Tahajjud (the last third of the night); a month's timetable to print (PDF); Sehri and Iftar through Ramadan; the Hijri date; the Qibla's bearing from your city along the great circle (#164 adds the compass on phones) | Astronomy Engine + the methods' angles (as adhan, MIT, sets them) + geo.wasm (on the site) · ≈ 0.2 MB | both | waiting |
-| 214 | **Crescent Moon Watch**: for the start of an Islamic month — the moon's age, altitude and distance from the sun at sunset tonight for your city, and whether the new crescent may be seen (Odeh's criterion: by eye, with binoculars, not at all), the evenings to look; "the sighting your community follows decides" | Astronomy Engine · ≈ 0 MB | both | waiting |
-| 215 | **Panchang & Hindu Calendar** (from docs/IDEAS.md #11): for a place and day — tithi, nakshatra, yoga, karana, the weekday, sunrise, sunset and moonrise, the lunar month (amanta and purnimanta) and the samvat; Rahu kaal, Yamaganda, Gulika, Abhijit and the Choghadiya, as the tradition reckons them; Ekadashi with its parana (breaking) window, Pradosh, Sankashti, Purnima, Amavasya; the year's festivals (Makar Sankranti, Maha Shivaratri, Holi, Ram Navami, Janmashtami, Ganesh Chaturthi, Navratri, Dussehra, Diwali …) by the rules that fix them; Lahiri's ayanamsa (the Rashtriya Panchang's); a calendar file | Astronomy Engine + our rules · ≈ 0.2 MB | both | waiting |
-| 216 | **Religious Anniversaries**: a date → the same day each year in the calendar a family keeps it by — a Hindu shraddha or birthday by tithi and lunar month (an adhik maas handled), a Jewish yahrzeit or bar / bat mitzvah date (the Hebrew date; Adar in leap years), a Parsi roj-mah birthday or death anniversary (Shahenshahi, Kadmi or Fasli), a Hijri anniversary — the next ten years as a list and a calendar file | the engines of #215, #217, #220 + Intl · ≈ 0 MB | both | waiting |
-| 217 | **Parsi (Zoroastrian) Calendar & Gahs**: today's roj and mah in the Shahenshahi, Kadmi and Fasli calendars (the 30 rojs and 12 mahs with their yazatas), the Gatha days and the Muktad, Navroz (Jamshedi Navroz and the Parsi New Year), Khordad Sal, Zarthost no Diso, the jashans (a roj and a mah of one name — Avan, Adar …); the five gahs of today for your city from its sunrise and sunset — Havan, Rapithwin (the Second Havan in the winter months), Uzirin, Aiwisruthrem, Ushahin — with each gah's prayers in Avestan (transliterated) and an English rendering in the public domain (Darmesteter and Mills, Sacred Books of the East); a roj-mah date finder | Astronomy Engine + our calendar tables · ≈ 0.1 MB | both | waiting |
-| 218 | **Sikh Calendar & Nitnem**: the Gurpurabs (Prakash and Joti Jot purabs) by the Nanakshahi calendar and by the SGPC's dates, Vaisakhi, Bandi Chhor Divas, Hola Mohalla, the Sangrand, Masya and Puranmashi; the times of Amrit vela, Rehras (at sunset) and Kirtan Sohila for your city; the Nitnem banis in Gurmukhi with transliteration and Macauliffe's English (1909, public domain) where it covers them, searchable, read at your own pace | Astronomy Engine + our tables + an open Gurmukhi text · ≈ 0.5 MB (est.) | both | waiting |
-| 219 | **Christian Calendar & Daily Readings**: the liturgical year (Advent to Christ the King, its seasons and colours), Easter by the Western and the Orthodox (Julian) reckonings and the feasts that move with it (Ash Wednesday, Palm Sunday, Good Friday, Ascension, Pentecost), the Roman calendar's solemnities, feasts and saints' days; the day's Mass readings (the Sunday cycle A / B / C, the weekday cycle I / II) shown in a public-domain Bible (World English Bible, Douay-Rheims, King James); the Rosary's mysteries for the weekday; the hours of prayer | our computus + the Lectionary's references + the Bible texts, fetched when the tab is used · ≈ 3 MB | both | waiting |
-| 220 | **Jewish Calendar & Zmanim**: the Hebrew date; Shabbat candle-lighting and Havdalah for your city (the minutes your community uses); the week's Torah portion (Israel or the Diaspora); Rosh Chodesh, the holidays and fasts with their start and end times; the Omer count each evening; the day's zmanim — dawn, sunrise, the latest Shema and Tefillah (GRA and Magen Avraham), midday, Mincha, Plag, sunset, nightfall | Intl's Hebrew calendar + our rules for the holidays and portions + Astronomy Engine · ≈ 0.1 MB | both | waiting |
-| 221 | **Buddhist Calendar & Observance Days**: the Uposatha days by the moon (full, new and the half moons), Vesak, Asalha Puja, Magha Puja, the Rains Retreat (Vassa) and Kathina, as the Theravada calendars of Sri Lanka, Thailand and Myanmar keep them (where they differ, said), and the Mahayana days by the Chinese lunar calendar; the Refuges, the Five Precepts and the Metta Sutta in Pali with English renderings in the public domain; a meditation timer with bells | Astronomy Engine + Intl's Chinese calendar · ≈ 0.1 MB | both | waiting |
-| 222 | **Jain Calendar & Pachchakkhan Times**: the Jain tithis (the Panchang's engine; Vira Nirvana Samvat), Paryushan and Das Lakshan, Mahavir Janma Kalyanak, Ashtami and Chaturdashi, Ayambil Oli; today's times for your city from its sunrise and sunset — Navkarshi (48 minutes after sunrise), Porsi (a quarter of the day), Sadh-porsi, Purimaddh (half the day), Avaddh, and Chauvihar before sunset; the Navkar Mantra in Prakrit with an English rendering | Astronomy Engine + #215's rules · ≈ 0.1 MB | both | waiting |
-| 223 | **Bahá'í Calendar**: the Badíʿ date (19 months of 19 days, Ayyám-i-Há), the Nineteen-Day Feasts, the Holy Days (Naw-Rúz by the March equinox at Tehran; the Twin Holy Birthdays by the eighth new moon after Naw-Rúz), the month of the Fast with each day's sunrise and sunset for your city | Astronomy Engine · ≈ 0 MB | both | waiting |
-| 224 | **World Festivals Calendar**: one calendar of the year's festivals and holy days across faiths — Hindu, Muslim, Christian, Sikh, Buddhist, Jain, Jewish, Parsi, Bahá'í — each by its own tradition's rule (the engines of #213 – #223), filtered by faith and month, each with a line on what it marks and how it is kept; a calendar file of the ones you choose | the engines above · ≈ 0.1 MB (the descriptions) | both | waiting |
-| **Prayer and reading** | | | | |
-| 225 | **Prayer Bead Counter**: japa (108 beads to a mala), tasbih (33 × 3 + 1), the Rosary (decades of ten), the Sikh mala — a tap anywhere or a key for each bead, the phone buzzing at each round, rounds and the total, the screen kept on; counts kept while the page is open only (the site keeps nothing) | ≈ 0 MB | both (phones first) | waiting |
-| 226 | **Sacred Texts Library**: free (public-domain) translations — the Bhagavad Gita (Sanskrit with Edwin Arnold's and Annie Besant's English), the Dhammapada (Max Müller), the Bible (King James, World English Bible, Douay-Rheims), the Quran (Arabic — Tanzil's text — with Yusuf Ali's and Pickthall's English), Japji Sahib and the banis (Gurmukhi with Macauliffe's English), the Gathas (Mills), the Tao Te Ching and the Analects (Legge), the Jain Sutras (Jacobi) — each fetched from the site when opened; searched (textcore), a verse of the day, chapters read aloud by the site's English voices | textcore + the Text-to-Speech voices (on the site) + the texts · ≈ 2 – 8 MB, a book fetched when opened | both | waiting |
-| **Places and customs** | | | | |
-| 227 | **Places of Worship Nearby**: temples, mosques, gurdwaras, churches, agiaries (fire temples), synagogues, viharas and derasars near you or a place, from OpenStreetMap — each with its faith, address, website and service or opening times where mapped — on a list and a map, with the distance and the way | OpenStreetMap's Overpass (**a data API: the owner's approval first**, as #170) · ≈ 0.1 MB | both | waiting |
-| 228 | **Visiting a Place of Worship**: faith by faith, what visitors are asked — the head covered in a gurdwara, shoes off, modest dress, photography, agiaries open to Parsis only, the langar's customs, Friday prayers, the order of a church service — from each community's own guidance; for travel, and for guests at weddings and funerals of another faith | our text · ≈ 0.05 MB | both | waiting |
-
-In all, about 5 MB if every one were built (the texts the most, each fetched only when opened); one data API (#227), asked for first.
-
 ## Round 16 — location, mobile only (owner, 29 Nov 2026)
 Owner, 29 Nov 2026: "any more cool ideas to add to potentials.md for mobile only involving location services?" Only new ones: round 11's
 location apps (#159 – #172 — the train stop alarm, a field's area, the fare meter, the speedometer, back to a spot, the Qibla, solar panels,
-the sun's path, the ISS, earthquakes, air quality, "Where am I?", nearby places, lightning), #24 Sky Map, #31 DIGIPIN & Plus Codes, #213 and
-#227 are not repeated. As in round 11:
+the sun's path, the ISS, earthquakes, air quality, "Where am I?", nearby places, lightning), #24 Sky Map and #31 DIGIPIN & Plus Codes are
+not repeated. As in round 11:
 - **Mobile only** (`platform: 'mobile'`); **code** only from this site, **data** (the hosts named) from their servers while the app runs, each
   host approved when the app is picked. **The phone says when it cannot:** no location given, or only an approximate one (Android's "approximate
   location", an iPhone with "Precise" off — a circle kilometres wide) — the app's first page says so, and where to switch precise location on.
@@ -591,7 +549,7 @@ the sun's path, the ISS, earthquakes, air quality, "Where am I?", nearby places,
 | 234 | **Nature Around Me**: the plants, birds, butterflies and animals people have photographed near you, with their names and the months they are seen — what is in flower now; a nature walk's checklist for children | iNaturalist's open API (data; only photos under Creative Commons licences, each credited; whether its picture host answers a page — CORS — to check) · ≈ 0 MB | mobile | waiting |
 | 235 | **Planes Overhead (AR)**: point the phone at a plane → its flight number and airline, its type, height and speed, and where it flies from and to where the network knows the route; without the camera, a list of the planes above you | the planes' own ADS-B broadcasts as an open network collects them — adsb.lol or the OpenSky Network (data, anonymous; CORS to check); the camera and the compass · ≈ 0 MB | mobile | waiting |
 | 236 | **Peak Finder**: point the phone at a range → each peak named with its height and distance on the skyline — Kanchenjunga from Darjeeling, Nanda Devi from Kausani, the Dhauladhar from McLeod Ganj | our C draws the skyline from open elevation tiles (AWS's Terrain Tiles — data, about 10 MB a view, est.), the earth's curve and the air's bending allowed for; the peaks from OpenStreetMap at build time · ≈ 1 MB (est.) | mobile | waiting |
-| 237 | **Talking Surroundings** (for blind people): turn and listen — which way you face, the road you are on, the next crossing, the bus stop, the shops and gates ahead and how far, read aloud as you turn (BlindSquare's idea) | OpenStreetMap's Overpass (data — the host of #171 and #227), the compass, the voices (on the site) · ≈ 0 MB | mobile | waiting |
+| 237 | **Talking Surroundings** (for blind people): turn and listen — which way you face, the road you are on, the next crossing, the bus stop, the shops and gates ahead and how far, read aloud as you turn (BlindSquare's idea) | OpenStreetMap's Overpass (data — the host of #171), the compass, the voices (on the site) · ≈ 0 MB | mobile | waiting |
 
 **Pointing the way**
 | # | New tab | Engine | Platform | Status |
@@ -627,7 +585,7 @@ network, the terrain tiles, Overpass and Nominatim — asked for first.
 - **Cheapest wins:** the "reuse engines" tabs still waiting (17, 18), ~~Duplicate Photo Finder~~ (built 10 Dec 2026), WireGuard Config.
 - **Heavy ones:** Pandoc, Demucs, the upscaler models, LaTeX and Sky Map download only when their tab is used.
 - **JavaScript-only (tier 4, reason recorded if accepted):** Excalidraw and CircuitJS1 have no compiled equivalent.
-- **Data API:** #29, #52, #53, round 11's 167 – 171 and 178, #187, #227 and round 16's 231, 234 – 237 and 241 contact another host, each only after the owner approves it
+- **Data API:** #29, #52, #53, round 11's 167 – 171 and 178, #187 and round 16's 231, 234 – 237 and 241 contact another host, each only after the owner approves it
   (CLAUDE.md §3a "Approved data APIs").
 - **Round 7 favourites (Claude's pick when suggesting them):** 76 Screenshot Finder, 77 Paper Deadlines, 78 Bill Splitter
   by Photo, 83 Scam & QR Check, 85 Lecture Video → Slides.
@@ -649,5 +607,5 @@ network, the terrain tiles, Overpass and Nominatim — asked for first.
 
 ## Related
 `docs/IDEAS.md` is an earlier, longer research list from 15 Nov 2026, also waiting for the owner. It overlaps with this
-one and adds Office → PDF, Redact PDF, AI Magic Eraser, Grammar Check (Harper), Indic Script Converter, Symbolic Math,
-Panchang and more.
+one and adds Office → PDF, Redact PDF, AI Magic Eraser, Grammar Check (Harper), Indic Script Converter, Symbolic Math
+and more.

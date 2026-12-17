@@ -15,7 +15,24 @@ changes to main, and also … make the site live off of main"). The old working 
 merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site is published from main since 27 Nov 2026**
 (the owner allowed main in the `github-pages` environment; first deploy 754d1b5 — CLAUDE.md §7, Deploy).
 
-## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 (latest) — to-do #44 (Stitcher ↔ Screenshot cross-link) and the new India-first ideas pruned from potentials.md
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 (latest) — "Build out the rest": the whole potentials.md backlog, minus World-faith (removed) and #74 (on hold)
+- **Owner: "remove 'World-faith calendars & times'.. still keep 'the JS/TS → WebAssembly sweep (#74);' on hold. build out the rest."**
+  → the standing directive now: **build out the entire potentials.md backlog**, group by group in the 10-Dec suggested order, each app
+  size-checked inline, built to the full §8 checklist, committed and pushed on its own. Two carve-outs: **group 2 "World-faith calendars
+  & times" removed** (the whole of Round 15, #213–228, and that group of the order — like the India ideas; #164 Qibla was *kept*, it is a
+  Round-11 compass/location app, and flagged to the owner in case he wants it gone too), and **#74 the JS/TS → WebAssembly sweep stays on hold**.
+- **The two side buckets stay per-item** (the owner's own hard rules): the "Bigger — each after its size check" list and the "needs a
+  data host" list are surfaced one at a time as reached — a new data host needs the owner's explicit CSP approval, and the three
+  held-back-for-room giants (Vocal Remover 180 MB, Object Eraser 208, LaTeX ≈175) cannot all fit the ≈324 MB of room, so those wait for
+  the owner's call. The small / no-host groups (1 and 2–9 of the order, ≈90 MB in all) are covered by "build out the rest".
+- **The order being built:** group 1 **The camera reads it** (≈1 MB, reusing the OCR reading path / devcore-ids / zxing / imgproc /
+  the voices): 125 Medicine Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object
+  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order.
+- **Next steps:** build group 1 app by app (start **125 Medicine Expiry Check**), each its own commit + push to main, with its unit +
+  e2e suites; take each app off potentials.md and add it to CLAUDE.md §2/§3 and docs/TOOLS.md (`npm run docs`); keep this file current;
+  surface the bigger / data-host items one by one. The removal of World-faith is the commit below.
+
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — to-do #44 (Stitcher ↔ Screenshot cross-link) and the new India-first ideas pruned from potentials.md
 - **Owner: "Ok do todo 44 and then ask me again."** → **to-do #44 done** (17 Dec 2026). "Long Screenshot Stitcher" over-promised: by
   "long screenshot" the owner meant capturing a long page by scrolling, not stitching uploads. A web page cannot scroll-capture (no
   browser API), so this is a **cross-link, not auto-capture**. The Stitcher's intro is platform-aware — PC: a note + button to the
