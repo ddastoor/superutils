@@ -40,7 +40,7 @@ Platform: "both" = PC + mobile.
 **Picked by the owner, 10 Dec 2026: "Build in whichever order you feel fit"** — being built in the order below, each app taken off the
 lists when it is built. A group that needs a new model or engine gets its measured size first, and waits for the owner's word
 (CLAUDE.md, size check). The bigger ones and those that need a data host are asked about one by one. (The India-first app ideas —
-the whole of Round 14 and the India groups of this order — were removed at the owner's word on 17 Dec 2026.)
+the whole of Round 14, Round 3's "India-first" list (#30-34) and the India groups of this order — were removed at the owner's word on 17 Dec 2026.)
 The site: **675.7 MB** of 1 GB (≈ 324 MB of room). Every app still waiting is in one of the lines below, grouped by what it shares
 with the others; the groups in the order suggested — the camera and the phone first, then the PC. Each pick gets its size check
 before it is built (CLAUDE.md, top).
@@ -71,8 +71,7 @@ before it is built (CLAUDE.md, top).
    Check · 138 AR Tape Measure · 139 Will It Fit? · 185 Depth Camera · 186 Thermal Camera Viewer · 184 TV & AC Remote by the Headphone
    Socket (≈ 1 – 5 MB).
 7. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 9 Shamir Secret Split · 8 age Encrypt · 62 Authenticator Export Reader · 68
-   KeePass Vault Viewer · 27 WireGuard Config · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker and 32 PDF
-   Digital Signatures (one Mbed TLS build) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
+   KeePass Vault Viewer · 27 WireGuard Config · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker (Mbed TLS) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
 8. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
     Effects · 57 Lottie Viewer · 35 DjVu · 37 Hidden Message · U4 JBIG2 in Compress PDF · U5 unpaper in the Doc Scanner · 188 Song ID
     for your own music.
@@ -89,8 +88,7 @@ Packet Capture (76) · 51 Scratch (87). **Held back for room:** 5 Vocal Remover 
 **A data host to approve first:** 29 Breach Check · 52 Food Label · 53 Book Lookup · 167 ISS Overhead · 168 Earthquakes · 169 Air
 Quality · 170 Where Am I? · 171 Nearby by Compass · 178 Wi-Fi Dead-Spot Finder · 187 Song ID (and a key of your own) · 227 Places of
 Worship Nearby · 231 Route Watch · 234 Nature Around Me · 235 Planes Overhead · 236 Peak Finder · 237 Talking Surroundings. **Not tabs:**
-74 the JS/TS → WebAssembly sweep · 119 Fetch ahead (needs the owner's word on lazy loading). **Not suggested:** 118 (no gain), 33 (the
-Number Detective reads phone numbers). **From the older `docs/IDEAS.md`, not above:** 1 Office → PDF (MuPDF, ≈ 0), 8 Grammar Check
+74 the JS/TS → WebAssembly sweep · 119 Fetch ahead (needs the owner's word on lazy loading). **Not suggested:** 118 (no gain). **From the older `docs/IDEAS.md`, not above:** 1 Office → PDF (MuPDF, ≈ 0), 8 Grammar Check
 (Harper), 10 Symbolic Maths (Giac, ≈ 12 MB), and its shorter list (Image Compare, Minisign, Braille, Sheet Music, 3D and DWG viewers,
 Font Converter, Gamepad and Mouse tests …).
 
@@ -255,15 +253,6 @@ from the sandbox (GitHub is not reachable there): measure it before building.
 | U3 | **Our own FFmpeg build** for the FFmpeg tab (owner, 26 Nov 2026: the three new FFmpeg uses that need it go here — the other 22 are to-do #32): **(1) a good video stabiliser** — vid.stab (GPL-2.0; `vidstabdetect` + `vidstabtransform`, two passes; FFmpeg 5.1's `deshake` only moves the picture against the shake); **(2) high-quality pitch and speed change** — Rubber Band (GPL-2.0; `rubberband`; `atempo` crossfades its pieces — 1.3 dB lower on noise-like sound, to-do #23); **(3) VP9 and H.265 encoding** — libvpx-vp9 and x265 built without threads (in ffmpeg.wasm 0.12 they wait for ever for worker threads; GitHub Pages cannot give SharedArrayBuffer) | current FFmpeg (8.x) + the libraries the tab uses now (x264, LAME, Opus, Vorbis, libvpx, libwebp, freetype / fribidi / libass, zimg) + vid.stab + Rubber Band, compiled by us to WebAssembly (Emscripten, as ffmpeg.wasm's own build scripts, or libav.js's "fat" variant — docs/WASM-AUDIT.md, tab 149) | ≈ 1 – 2 days, then every FFmpeg job's suites again (FFmpeg changed some filters since 5.1: `silenceremove`); the stereo Opus workaround of to-do #23 (`OPUS_SAFE`) comes out if the new build passes the stereo checks; size ≈ 36 – 46 MB in place of today's 31 (est.) | waiting |
 
 ## Round 3 — open-source projects from anywhere (not only GitHub)
-
-### India-first
-| # | New tab | Open-source project / spec | Engine | Platform | Status |
-|---|---|---|---|---|---|
-| 30 | **Aadhaar & e-Invoice QR Verifier**: scan the Secure QR on an Aadhaar card / e-Aadhaar or a GST e-invoice; show the fields (and Aadhaar photo) and check the government's digital signature, offline | UIDAI Secure QR specification + UIDAI public certificate; GST e-invoice signed QR (NIC public key) | zxing (on the site) + own C (decompress, field layout) + the browser's WebCrypto RSA check | both | **built 5 Dec 2026** — CLAUDE.md §3 "Aadhaar & e-Invoice QR Verifier" (33 KB: the tab; the browser's DecompressionStream and WebCrypto in place of own C — the same zlib, compiled — zxing, MuPDF, devcore-x509 and devcore-ids on the site — docs/WASM-AUDIT.md 230). UIDAI's key of 2026 could not be fetched (uidai.gov.in is not reachable from where the site is built): pinned by its fingerprint, added by the reader in the tab; the e-invoice portals' keys are not published where a page can fetch them: added by the reader |
-| 31 | **DIGIPIN & Plus Codes**: India Post's 10-character digital address ⇄ latitude/longitude, plus Google Plus Codes | DIGIPIN (India Post, Apache-2.0, `INDIAPOST-gov/digipin`); Open Location Code (Apache-2.0) | own C (tiny) | both | **built 10 Dec 2026** (`digipin` — CLAUDE.md §3 "DIGIPIN & Plus Codes") |
-| 32 | **PDF Digital Signatures**: verify signed PDFs (DSC-signed, Aadhaar eSign) and sign with your own .pfx certificate | MuPDF (on the site) + Mbed TLS (Apache-2.0) | own wasm build of Mbed TLS | both | waiting |
-| 33 | **Phone Number Checker**: valid or not, mobile/landline, country, E.164 / national format | Google libphonenumber (Apache-2.0, C++) | own wasm build | both | waiting |
-| 34 | **Calendar Converter**: Gregorian ⇄ Indian National (Saka), Hijri, Hebrew, Persian, Chinese, Buddhist | ICU (in every browser, compiled C++) | browser `Intl` + own glue | both | **built 10 Dec 2026** (`calendars` — CLAUDE.md §3 "Calendar Converter": 14 calendars; ICU's Chinese, Korean and Umm al-Qura dates measured wrong in some years — the official tables carried beside it) |
 
 ### Documents, images, media
 | # | New tab | Open-source project | Engine | Platform | Status |

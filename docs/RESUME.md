@@ -25,14 +25,17 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   green on a fresh build: e2e `stitch` 36, `screenshot` 74. CLAUDE.md §3 (both tabs); todo.md #44 → Done.
 - **Owner: "Remove all the new india first app ideas in potentials.md and tell me what's left."** → removed **Round 14** in full
   ("India: government sites, Aadhaar, PAN and other Indian services", items #189–212; the 6 already built, #189–194, live on in
-  CLAUDE.md §2/§3) and the two India groups of the 10-Dec suggested order, renumbering the rest 1–10. **Left in place:** the older
-  Round 3 "India-first" (#30–34) — not this new batch; asked the owner whether to remove those too. Commit **2d5c0a8** (pushed).
+  CLAUDE.md §2/§3) and the two India groups of the 10-Dec suggested order, renumbering the rest 1–10 (commit **2d5c0a8**). The owner
+  then said **"Remove those too"**, so the older **Round 3 "India-first"** (#30–34 — Aadhaar QR Verifier, DIGIPIN and Calendar
+  Converter already built; PDF Digital Signatures and Phone Number Checker waiting) was removed as well: its subsection is gone, and
+  #32 / #33 were dropped from the active build plan. The built three live on in CLAUDE.md; the dated historical snapshots (the 20-Nov
+  size check, the 28-Nov log) and feature cross-refs keep their mentions. Follow-up commit below.
 - **Build note:** this fresh container's `node_modules` was incomplete (missing the Perspective worker, Literata fonts, the Spell
   dictionaries) and `vite build` failed on `pivotengine.ts` — unrelated to the edits. `npm ci` fixed it; then the build and the two
   touched suites passed. The full a11y / touch-target / scroll-focus sweeps were not run here (they need the fetched models — CI and
   the owner run those); the Stitcher suite's own axe pass is green.
-- **Next steps:** (1) **pending question** — also remove the old Round 3 "India-first" (#30–34), or leave them? (2) the open todo.md
-  items (#42 PDF → EPUB, in progress) wait for the owner's pick. #44 is committed with these docs; the potentials removal is 2d5c0a8.
+- **Next steps:** the open todo.md items (#42 PDF → EPUB, in progress) wait for the owner's pick — show the open items and ask which
+  to build next (todo.md rule). #44 is committed; the India-first removals are 2d5c0a8 and the follow-up commit below.
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — deploy: raise the Pages publish timeout
 - **Owner: "Raise the timeout."** The #43 deploy (`ea91e07`) failed on 11 Dec 2026 on three attempts: the **build** job
