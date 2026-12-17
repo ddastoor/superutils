@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **238 tabs in 11 categories — 165 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **239 tabs in 11 categories — 166 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -632,7 +632,8 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 `worldclock` World Clock (**BUILT** 28 Nov 2026, potentials #73 — §3 "World Clock") · `magnifier` Magnifier (**BUILT** 29 Nov 2026, potentials #100 —
 §3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
 Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `vehicle` Vehicle Number → RTO (**BUILT**
-17 Dec 2026, potentials #127 — §3 "Vehicle Number → RTO") · `stopwatch` · `countdown` ·
+17 Dec 2026, potentials #127 — §3 "Vehicle Number → RTO") · `meter` Meter Reading Snap (**BUILT** 17 Dec 2026, potentials #126 —
+§3 "Meter Reading Snap") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4048,6 +4049,37 @@ row (potentials #127): "photograph a number plate → its state, district and RT
   (plate, state, RTO and number, the box filled, the VAHAN pointer, "What was read"), the Bharat and Delhi examples, a bad plate said, a photo without
   a plate, leaving mid-reading, WCAG 2.2 A / AA in both themes, the phone.
 
+### Meter Reading Snap — BUILT (potentials #126; group 1 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`meter` in `src/tools/meter.ts` + `.css`, the engine `wasm/sevenseg/sevenseg.c` → **sevenseg.wasm** (4.8 KB; binding `src/wasm/sevenseg.ts`), the crop
+the shared `cropBox` (`src/lib/imgtools.ts`); unit `tests/unit/sevenseg.test.mjs` 21, e2e `tests/e2e/meter.e2e.mjs` 13 (+ the camera sweep's entry);
+fixture `tests/fixtures/snaps/meter-a.jpg` (an LED display reading 73415) with `truth.json`, by `python3 scripts/make-snap-photos.py`.) The owner's row
+(potentials #126): "photograph the electricity, water or gas meter's seven-segment display → the reading, the units since the last reading you type in,
+the bill by your state's slab tariff".
+- **The engine — a port of ssocr's method** (`wasm/sevenseg/sevenseg.c`; ssocr = Seven Segment OCR, Erik Auerswald, **GPL-3.0**). ssocr is the
+  tried-and-tested open-source seven-segment reader, but it is written against **Imlib2** for every pixel access (254 calls), which has no WebAssembly
+  build — so, per STANDING RULE #1 step 2 (build our own module from the open-source method when no module exists), its recognition is reimplemented
+  reading a plain greyscale buffer: the horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the seven-segment scanline
+  sampling with the charset and segment bits of ssocr's `defines.h` / `charset.c`. Otsu's threshold (the plateau midpoint, so a two-tone display is
+  split between its tones, not at 0) or a given level; the foreground (dark LCD digits or bright LED digits) by which tone is the minority, or forced.
+  Because it carries ssocr's GPL method the file is GPL-3.0 (the repository is already AGPL/GPL via MuPDF / FFmpeg and public). **≈ 0 MB added** to the
+  site beyond the 4.8 KB module (the rest — decode, crop — is the browser's).
+- **The tab:** a photo (the back camera on phones, a webcam on PCs; a file; Paste image) → the photo on a canvas with a **draggable crop box** over it
+  (ssocr expects a cropped display; the box defaults to a central band that lands on the digits, and you drag it over just the digits). The crop is
+  greyscaled at ~160 px tall and read on every change; the reading shows in an **editable box** (fix any misread digit by hand). A **"Digits" look**
+  toggle (Find it / Dark digits / Bright digits), a **Kind** (electricity kWh, gas/water m³, water kL, units). A **previous reading** → the units used
+  (a larger previous reading is flagged as a roll-over or misread); a **₹/unit rate** → the cost (units × the rate). Kept while the page is open; nothing
+  leaves the device.
+- **No baked tariffs (a judgement call, like the platform calls for #125/#127; documented):** India's electricity / water / gas tariffs are slab-based
+  and differ by state, category and year (fixed charges, fuel surcharges …) — baking them would go stale, the very reason §2 leaves out an income-tax
+  calculator. So the cost is **units × a rate you enter**, not a baked state tariff. An easy addition later if the owner wants per-state slabs.
+- **Lazy:** at open the tab's code (its canvas and controls) — nothing else; sevenseg.wasm with the first photo.
+- **Measured:** unit — rendered seven-segment digits (dark-on-light LCD and bright-on-dark LED) read back: every digit 0–9, readings, the "1" by aspect
+  ratio, the decimal point and minus by relative size, the foreground auto-detected, Otsu and a fixed threshold, a blank image → nothing. e2e — the meter
+  photo read in the browser by the default crop (73415), the units since a previous reading (3415) and the cost at a rate (₹27320.00), a roll-over
+  flagged, a hand-edited reading re-reckoned, the look toggle, leaving mid-reading, WCAG 2.2 A / AA in both themes, the phone.
+- **Platform:** PC + mobile (`'both'`), not mobile-only — a webcam reads a meter too (the standing camera rule; §2 reserves mobile-only for
+  phone-hardware apps).
+
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
 `picker` 18, `teams` 18; docs/BUGHUNT.md tabs 157 – 165, docs/WASM-AUDIT.md 154 – 155.)
@@ -7282,6 +7314,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | Signalsmith Stretch 1.3.2 (tempo and pitch, polyphonic) | C++ | Signalsmith Audio (official `signalsmith-stretch`, WebAssembly in an AudioWorklet) — rendered offline by `src/lib/stretch.ts` | pitch (replaced our WSOLA in Nov 2026: `docs/WASM-AUDIT.md`, tab 145) |
 | espeak: **eSpeak NG 1.52.0** (+ English phoneme tables and dictionary compiled from the same release, linked in, served to its fopen/stat from memory) + glue (IPA for Kokoro, piper-phonemize-style sentences) | C | **us** (`wasm/espeak`) | tts, audiobook, camreader |
 | geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`) and **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) | C | **us** (`wasm/geo`, 53 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231) | coords, digipin |
+| sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |
 | subsync: **Earshot 2.0** (pykeio's voice detector — a 19-KB network in pure Rust, with WebAssembly SIMD), **chardetng 1.0 / encoding_rs** (a subtitle file's legacy encoding), **realfft / rustfft** (the cross-correlation) + ours: the five subtitle formats read and their times written back in place, **ffsubsync 0.5.1's alignment ported** (its FFT over frame-rate ratios, its split for cuts — held to ffsubsync's own aligners), a streaming resampler (audio.wasm's kernel) | Rust | **us** (`wasm/subsync`, 0.63 MB — §5.1x; ffsubsync is Python, and RNNoise — on the site — heard less speech and more music, 11 – 14 × slower: `docs/WASM-AUDIT.md`, tab 222) | subsync |
 | textcore: tool-search ranking, rare-word ranking (tokeniser, lemmatiser, wordfreq hash table), XY-cut reading order (columns numbered only where they are real: `minh`), **the Screenshot Finder's index** (`find.c`: pictures' words, a query's words the same, a prefix or inside, read apart or together, the OCR's slips, one slip of the keyboard, the words that matched), **the tables of a page** (`table.c`, `t_tables`: ruled grids and columns that line up — Tabula's and Camelot's two ways; MuPDF's own `table-hunt` loses columns: docs/WASM-AUDIT.md 191) | C (own code) | **us** (`wasm/textcore`) | search box, emoji (search), photodict, epub, clipper (the order of a story's parts), kindlepdf (a page's regions), pdf-tables, worldclock (the city search), finder (the search of the pictures' words) |
@@ -7450,6 +7483,11 @@ candidate plate lines picked from the OCR output by a shape score (a stacked pla
 reading itself — the state of the RTO code, the office, the series, the number, the Bharat series, a Delhi class letter, the old codes — is
 devcore-ids.wasm's `vehicle()` (the Number Detective's, already on the site, fed the plate's alnum form so it is one code, not a labelled entry); the
 OCR path is Tesseract + imgproc + PaddleOCR. No new engine, nothing to compute in bulk (`docs/WASM-AUDIT.md`, tab 239).
+Dec 2026 (Meter Reading Snap, potentials #126): `src/tools/meter.ts` — the crop greyscaled by the browser's canvas (drawImage downscale, one
+multiply-add a pixel), the reading parsed to a number, the units and cost (one subtraction and one multiply); glue around the engine. The
+recognition — partitioning the digits and sampling the seven segments — is **sevenseg.wasm** (our port of ssocr's method, GPL-3.0); the crop is the
+shared `cropBox`. The cost is units × a user-entered rate, not a baked tariff (a documented judgement call — state slab tariffs go stale, as §2's
+left-out income-tax calculator). No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 240).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
@@ -8236,6 +8274,17 @@ once, for the tests), `ss_rs_*` (the resampler alone), `ss_alloc` / `ss_free` an
 aligners on them → `tests/fixtures/subsync/reference.json`, `voice-*.u8`). **To update:** bump a crate in `Cargo.toml`, `cargo update -p <crate>`,
 build.sh, the two references if Earshot changed, `node tests/unit.mjs subsync`, `node tests/e2e.mjs subsync`.
 
+### 5.1y sevenseg → `src/wasm/bin/sevenseg.wasm`
+`ZIG=/path/to/zig wasm/sevenseg/build.sh` (seconds; one file, no external source). `wasm/sevenseg/sevenseg.c` is a port of **ssocr**'s seven-segment
+recognition method (Erik Auerswald, ssocr 2.23.1, GPL-3.0): the horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the
+scanline seven-segment sampling with the charset and segment bits of ssocr's `defines.h` / `charset.c`, reading a plain greyscale buffer (ssocr itself
+accesses every pixel through Imlib2, which has no WebAssembly build — so the method is reimplemented, not the source compiled). Otsu's threshold is the
+max-variance **plateau's midpoint** so a two-tone display is split between its tones, not at 0. Exports `ss_buf` (the greyscale input buffer, ≤ 2000×800),
+`ss_read(w, h, foreground, threshold, needPercent)`, `ss_text`, `ss_boxes`, `ss_count`, `ss_threshold`. Binding `src/wasm/sevenseg.ts` (`bindSevenseg`,
+environment-neutral for the Node tests). Tests: `tests/unit/sevenseg.test.mjs` 21 (rendered seven-segment digits, LCD and LED, read back). The file is
+GPL-3.0 (it carries ssocr's method); the repository is already AGPL/GPL via MuPDF / FFmpeg and public. **To update:** check ssocr's segment bits / charset
+against a newer ssocr release, edit sevenseg.c, rebuild, `node tests/unit.mjs sevenseg`.
+
 ### 5.1e markdown → `src/wasm/bin/markdown.wasm`
 `ZIG=… wasm/markdown/build.sh`: downloads the `cmarkgfm` 2025.10.22 sdist from PyPI (SHA-256 `5bec6100…`), which vendors
 cmark-gfm 0.29.0.gfm.13 (latest upstream) plus its CMake-generated headers (`generated/unix`), and links all of
@@ -8287,6 +8336,7 @@ npm packages (pinned in `package-lock.json`) are bundled by Vite or copied to `p
 | vscode-oniguruma 2.0.1 (Oniguruma) | MIT (Oniguruma: BSD-2-Clause) | Regex Tester (Ruby) |
 | *built in:* Go's standard library (regexp, the runtime) in regex-go.wasm | BSD-3-Clause (the Go licence) | Regex Tester (Go) |
 | *built in:* gnulib's regex (from GNU grep 3.12) in posix-re.wasm | LGPL-2.1-or-later | Regex Tester (POSIX ERE) |
+| *ported method, not a package:* ssocr's seven-segment recognition (Erik Auerswald, ssocr 2.23.1) reimplemented in `wasm/sevenseg/sevenseg.c` reading a greyscale buffer — ssocr itself is Imlib2-coupled and not compiled in | GPL-3.0 (this file, and so sevenseg.wasm; the repository is already AGPL/GPL via MuPDF / FFmpeg and public) | Meter Reading Snap |
 | *built in:* regex 2026.11.19 (mrab-regex, PyPI) in python.wasm + python314.zip | Apache-2.0 AND CNRI-Python | Regex Tester (Python regex module), Python Scratchpad |
 | *built in:* SQLite 3.54.1, bzip2 1.0.8 and liblzma (xz 5.8.4) in python.wasm (the modules sqlite3, bz2, lzma) | public domain (SQLite) / bzip2's BSD-style licence / 0BSD (liblzma) | Python Scratchpad |
 | *built in:* OpenJDK 21's java.util.regex, java.lang.Character and its Unicode data (uniName.dat) in java-regex.wasm | GPL-2.0 WITH Classpath-exception-2.0 | Regex Tester (Java) |

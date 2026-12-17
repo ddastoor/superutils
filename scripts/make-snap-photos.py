@@ -6,7 +6,7 @@
 # DejaVu Sans Mono and Literata (OFL), then "photographed" on a desk: perspective, a shadow, light falling off, a little blur,
 # noise and JPEG. truth.json says what each photo holds.
 # Needs: pip install pillow numpy segno.   python3 scripts/make-snap-photos.py
-import io, json, zlib
+import io, json, zlib, random
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -337,6 +337,46 @@ plates = {
 pcorn = {'vehicle-a': [(240, 420), (1360, 380), (1380, 800), (220, 840)]}
 for k, (pic, t) in plates.items():
     photo(pic, pcorn[k], zlib.crc32(k.encode()) % 1000 + 9, tone=(60, 64, 72)).save(OUT / f'{k}.jpg', quality=88); truth[k] = t
+
+SEG = {'0': 119, '1': 36, '2': 93, '3': 109, '4': 46, '5': 107, '6': 123, '7': 37, '8': 127, '9': 111}
+def seg7(d, x, y, cw, ch, t, c, col):  # draw one seven-segment digit at (x,y)
+    s = SEG[c]; mid = y + ch / 2
+    if s & 1: d.rectangle([x + t, y, x + cw - t, y + t], fill=col)
+    if s & 8: d.rectangle([x + t, mid - t / 2, x + cw - t, mid + t / 2], fill=col)
+    if s & 64: d.rectangle([x + t, y + ch - t, x + cw - t, y + ch], fill=col)
+    if s & 2: d.rectangle([x, y + t, x + t, mid], fill=col)
+    if s & 4: d.rectangle([x + cw - t, y + t, x + cw, mid], fill=col)
+    if s & 16: d.rectangle([x, mid, x + t, y + ch - t], fill=col)
+    if s & 32: d.rectangle([x + cw - t, mid, x + cw, y + ch - t], fill=col)
+def meter(reading, seed, led=True):
+    # a casual photo of a meter: a seven-segment display centred in the frame so a central crop box lands on the digits.
+    W, H = 1600, 1200
+    im = Image.new('RGB', (W, H), (150, 152, 156)); d = ImageDraw.Draw(im)
+    for yy in range(H):  # a light body gradient
+        d.line([(0, yy), (W, yy)], fill=(150 - yy // 30, 152 - yy // 30, 158 - yy // 28))
+    # the display panel fills the central band (so the default crop is entirely inside it)
+    px0, px1, py0, py1 = int(0.05 * W), int(0.95 * W), int(0.30 * H), int(0.70 * H)
+    panel = (18, 22, 26) if led else (196, 214, 200)
+    digit = (150, 230, 160) if led else (22, 30, 24)
+    d.rectangle([px0, py0, px1, py1], fill=panel)
+    d.rectangle([px0, py0, px1, py1], outline=(40, 44, 48), width=6)
+    n = len(reading); cw, ch, t, gap = 150, 340, 30, 40
+    total = n * cw + (n - 1) * gap
+    x = (W - total) / 2; y = (py0 + py1) / 2 - ch / 2
+    for c in reading:
+        seg7(d, x, y, cw, ch, t, c, digit); x += cw + gap
+    # labels outside the central band so they are not in the crop
+    d.text((px0 + 20, 70), 'ELECTRICITY METER', font=font(BOLD, 40), fill=(40, 42, 46))
+    d.text((px1 - 150, H - 110), 'kWh', font=font(BOLD, 48), fill=(40, 42, 46))
+    im = im.rotate(1.5, resample=Image.BICUBIC, fillcolor=(150, 152, 156), expand=False).filter(ImageFilter.GaussianBlur(0.8))
+    r = random.Random(seed); px = im.load()
+    for _ in range(26000):  # light sensor noise
+        xx, yy = r.randrange(W), r.randrange(H); b = r.randint(-14, 14)
+        pxv = px[xx, yy]; px[xx, yy] = tuple(min(255, max(0, v + b)) for v in pxv)
+    return im
+meters = {'meter-a': (meter('73415', 31, led=True), {'reading': '73415'})}
+for k, (pic, t) in meters.items():
+    pic.save(OUT / f'{k}.jpg', quality=88); truth[k] = t
 
 (OUT / 'truth.json').write_text(json.dumps(truth, indent=1, ensure_ascii=False) + '\n')
 print('wrote', sorted(p.name for p in OUT.iterdir()))

@@ -1,0 +1,60 @@
+/* Meter Reading Snap (potentials #126) */
+.meter-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.meter-value-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.meter-value {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.meter-read-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.meter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+}
+.meter-controls > * {
+  flex: 1 1 200px;
+}
+.meter-sums {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meter-sum {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.meter-sum > span {
+  color: var(--muted);
+}
+.meter-sum > b {
+  font-size: 18px;
+  color: var(--text);
+}
+.meter-cost {
+  border: 1px solid var(--border);
+}

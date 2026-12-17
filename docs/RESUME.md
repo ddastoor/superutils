@@ -28,17 +28,23 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
 - **The order being built:** group 1 **The camera reads it** (≈1 MB, reusing the OCR reading path / devcore-ids / zxing / imgproc /
   the voices): 125 Medicine Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object
   Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order.
-- **Built so far (group 1):** **#125 Medicine Expiry Check** (unit 33, e2e 21) and **#127 Vehicle Number → RTO** (17 Dec 2026 — `src/lib/vehicle.ts`,
-  `src/tools/vehicle.ts` + `.css`; unit 30, e2e 18 + the camera sweep; fixture `tests/fixtures/snaps/vehicle-a.jpg` MH 12 DE 3456; §3 "Vehicle Number →
-  RTO", §3a glue, WASM-AUDIT 239; **PC + mobile**). #127 reuses the OCR camera-helper path (SNAP_READ) + the Number Detective's engine (devcore-ids
-  `vehicle()`), fed the plate's **alnum** form so "DL …" is not read as the driving-licence label. Both committed and pushed to main; each confirmed green
-  on a fresh build (incl. sweeps: lazy/every-tab/shell 1249, camera 62, other-device 36). ≈ 0 MB each (reused engines).
-- **Next steps:** carry on group 1 — next is **#126 Meter Reading Snap** (photograph an electricity/water/gas seven-segment meter → the reading, the
-  units since a typed last reading, the bill by a state slab tariff; its engine ssocr — GPL-3.0 C → our WebAssembly, < 0.2 MB — is NEW, so this one is a
-  real build, not pure reuse), then 128 Sudoku from a Photo, 123 Object Counter, 122 Colour Picker & Namer, 141 Stock Counter, 142 QR Treasure Hunt —
-  then groups 2–9 of the 10-Dec order. Each its own commit + push to main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md
-  §2/§3/§3a, WASM-AUDIT and docs/TOOLS.md (`npm run docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold.
-  The camera-OCR group-1 apps are **PC + mobile** (webcam), not mobile-only (flagged to the owner).
+- **Built so far (group 1):** **#125 Medicine Expiry Check** (unit 33, e2e 21), **#127 Vehicle Number → RTO** (unit 30, e2e 18; reuses the OCR
+  camera-helper path + devcore-ids `vehicle()`, fed the plate's **alnum** form so "DL …" is not read as the driving-licence label), and **#126 Meter
+  Reading Snap** (17 Dec 2026 — `src/tools/meter.ts` + `.css`, engine `wasm/sevenseg/sevenseg.c` → `src/wasm/bin/sevenseg.wasm` (our **port of ssocr's**
+  seven-segment method, GPL-3.0, 4.8 KB; binding `src/wasm/sevenseg.ts`); unit 21, e2e 13 + the camera sweep; fixture `tests/fixtures/snaps/meter-a.jpg`
+  = LED "73415"; §3 "Meter Reading Snap", §3a glue + engine row + §6 licence, §5.1y build note, WASM-AUDIT 240; **PC + mobile**). #126's UX is **crop-first**
+  (drag a box over the digits, faithful to ssocr; the default box lands on the digits), the reading is editable, and the **cost is units × a rate you set,
+  not a baked state tariff** (documented judgement call — slab tariffs go stale, like §2's left-out income-tax calculator). All three committed and pushed
+  to main; each confirmed green on a fresh build (lazy/every-tab/shell 1249 for #125; camera 62/63, other-device 36). ≈ 0 MB each.
+- **Next steps:** carry on group 1 — next is **#128 Sudoku from a Photo** (photograph a newspaper sudoku → the grid read by the OCR's page finder +
+  Tesseract's digits, solved by our own solver in C, drawn over the photo; a new tiny solver module, like sevenseg), then 123 Object Counter (imgproc's
+  regions — counting blobs), 122 Colour Picker & Namer (a pixel's colour named — mostly TS + a colour-name table, LOW risk), 141 Stock Counter, 142 QR
+  Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to main, with unit + e2e suites; take each off potentials.md, add it to
+  CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md (`npm run docs`); keep this file current; surface the bigger / data-host
+  items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC + mobile** (webcam), not mobile-only (flagged to the owner).
+  **Pattern for a new-engine camera app (as #126):** port the open-source method into a tiny `wasm/<name>` module (Zig build.sh, `src/wasm/bin/<name>.wasm`
+  committed, binding `src/wasm/<name>.ts`, add to `wasm/build-all.sh`), unit-test the engine on synthetic inputs, pre-process with the browser/imgproc +
+  the shared `cropBox`, fixture via `scripts/make-snap-photos.py`.
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — to-do #44 (Stitcher ↔ Screenshot cross-link) and the new India-first ideas pruned from potentials.md
 - **Owner: "Ok do todo 44 and then ask me again."** → **to-do #44 done** (17 Dec 2026). "Long Screenshot Stitcher" over-promised: by

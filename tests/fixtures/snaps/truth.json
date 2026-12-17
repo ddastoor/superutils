@@ -398,5 +398,8 @@
   "rto": "12",
   "series": "DE",
   "number": "3456"
+ },
+ "meter-a": {
+  "reading": "73415"
  }
 }

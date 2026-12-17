@@ -2850,6 +2850,8 @@ Looked at first (STANDING RULE #1):
   fetched at open; WCAG 2.2 A / AA both themes; the phone) + the camera sweep's entry.
 - **Platform:** PC + mobile (`'both'`), not mobile-only — §2 reserves mobile-only for phone-hardware apps, and a camera-OCR checker reads a strip from
   a PC webcam too (the standing camera rule). Flagged to the owner.
+- **Theming:** `medicine.css` uses the shared status tokens (`--ok` / `--warn` / `--err` and their soft backgrounds, defined in both themes in
+  `styles.css`), so the axe sweep is clean in both themes; the verdict's state is carried by an icon and a word ("Expired"), colour secondary (dataviz).
 
 ### 239. `vehicle` — Vehicle Number → RTO (17 Dec 2026; potentials #127 — group 1 of the suggested order, "build out the rest")
 - **What it computes:** a number plate photographed → the registration read off it → which state and RTO office issued it, the series and the number
@@ -2873,5 +2875,29 @@ Looked at first (STANDING RULE #1):
   phone) + the camera sweep's entry.
 - **Platform:** PC + mobile (`'both'`), not mobile-only — a camera-OCR plate reader reads from a PC webcam too (the standing camera rule; §2 reserves
   mobile-only for phone-hardware apps). Flagged to the owner.
-- **Theming:** `medicine.css` uses the shared status tokens (`--ok` / `--warn` / `--err` and their soft backgrounds, defined in both themes in
-  `styles.css`), so the axe sweep is clean in both themes; the verdict's state is carried by an icon and a word ("Expired"), colour secondary (dataviz).
+
+### 240. `meter` — Meter Reading Snap (17 Dec 2026; potentials #126 — group 1 of the suggested order, "build out the rest")
+- **What it computes:** an electricity / water / gas meter's seven-segment display photographed → the reading read on the device, the units used since
+  a previous reading, and (at a rate you set) the cost.
+- **The decision — our own module from an open-source method (rule 2):** the tried-and-tested open-source seven-segment reader is **ssocr** (Erik
+  Auerswald, GPL-3.0), but it accesses every pixel through **Imlib2** (254 calls), which has no WebAssembly build — so a faithful compile is not
+  possible. Per STANDING RULE #1 step 2 (build our own module from the open-source method when no module exists), ssocr's recognition is reimplemented
+  in `wasm/sevenseg/sevenseg.c` reading a plain greyscale buffer: its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and
+  the scanline seven-segment sampling with the charset and segment bits of ssocr's `defines.h` / `charset.c`. The file carries ssocr's GPL method, so it
+  is GPL-3.0 (the repository is already AGPL/GPL via MuPDF / FFmpeg and public). 4.8 KB; **≈ 0 MB** beyond it (decode/crop are the browser's / the shared
+  `cropBox`). No existing WebAssembly seven-segment module exists to reuse.
+- **Why not Tesseract:** general OCR reads printed glyphs, not the lit-segment patterns of an LCD/LED meter (Tesseract reads a seven-segment display
+  poorly — the very reason ssocr exists). ssocr's segment-scanline method is the right, tried-and-tested approach; it expects a cropped, roughly
+  axis-aligned display, which the tab's draggable crop provides.
+- **What is left for us (TypeScript glue):** `src/tools/meter.ts` greyscales the crop with the browser's canvas, parses the reading to a number and does
+  the units/cost arithmetic (one subtraction, one multiply). No baked state tariffs (slab tariffs go stale — §2's left-out income-tax calculator): the
+  cost is units × a rate the user enters. A documented judgement call.
+- **Measured:** `tests/unit/sevenseg.test.mjs` 21 (rendered seven-segment digits dark-on-light (LCD) and bright-on-dark (LED) read back — every digit,
+  readings, the "1" by aspect ratio, decimal and minus by relative size, foreground auto-detect, Otsu's plateau-midpoint threshold and a fixed one, a
+  blank image → nothing) and `tests/e2e/meter.e2e.mjs` 13 (the meter photo read in the browser by the default crop (73415), units since a previous
+  reading (3415) and the cost (₹27320.00), a roll-over flagged, a hand-edited reading re-reckoned, the look toggle, leaving mid-reading, WCAG 2.2 A / AA
+  both themes, the phone) + the camera sweep's entry.
+- **Platform:** PC + mobile (`'both'`), not mobile-only — a webcam reads a meter too (the standing camera rule; §2 reserves mobile-only for
+  phone-hardware apps).
+- **Theming:** `meter.css` uses `--text` / `--muted` on `--surface-2` (the cost value is `--text`, not a status colour — a green failed contrast on
+  surface-2), so the axe sweep is clean in both themes.
