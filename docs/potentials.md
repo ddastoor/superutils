@@ -38,55 +38,46 @@ Platform: "both" = PC + mobile.
 
 ## Suggested order (10 Dec 2026 — Claude's third suggestion, once the seven groups of 28 Nov were built)
 **Picked by the owner, 10 Dec 2026: "Build in whichever order you feel fit"** — being built in the order below, each app taken off the
-lists when it is built. Groups 1 and 2 need nothing new (≈ 0.8 MB); a group that needs a new model or engine (from group 3's 210 and 211
-on) gets its measured size first, and waits for the owner's word (CLAUDE.md, size check). The bigger ones and those that need a data host
-are asked about one by one.
+lists when it is built. A group that needs a new model or engine gets its measured size first, and waits for the owner's word
+(CLAUDE.md, size check). The bigger ones and those that need a data host are asked about one by one. (The India-first app ideas —
+the whole of Round 14 and the India groups of this order — were removed at the owner's word on 17 Dec 2026.)
 The site: **675.7 MB** of 1 GB (≈ 324 MB of room). Every app still waiting is in one of the lines below, grouped by what it shares
-with the others; the groups in the order suggested — India first and what costs nothing, then the phone, then the PC. Each pick gets
-its size check before it is built (CLAUDE.md, top).
-1. **India's files and papers** (PC + phone; ≈ 0.2 MB — MuPDF, PDF Tables' engine, SliceDiceGrapher, the Resume Builder's layout and
-   mathcore's number to words, all on the site): ~~190 Statement PDF Unlocker~~ (built 10 Dec 2026) · ~~189 Aadhaar Offline e-KYC Reader~~ (built 10 Dec 2026) · ~~193 UPI & Bank
-   Statement Analyser~~ (built 10 Dec 2026) · ~~192 EPF Passbook Reader~~ (built 10 Dec 2026) · ~~191 Form 16 / AIS / 26AS Reader~~ (built 10 Dec 2026) · ~~194 Credit Report Reader~~ (built 10 Dec 2026) · 195 Rent Agreement Maker
-   · 196 RTI Application Maker · 197 Affidavits & Annexures · 198 Cheque Writer.
-2. **India: look-ups, money and dates** (≈ 0.6 MB — devcore-ids' tables, textcore's search, mathcore, Paper Deadlines' readers): 199
-   Bank Branch & IFSC Finder · 200 Post Office & PIN Finder · 201 Official Helpline Check · 212 Official Links for Government Services
-   · 202 HSN / SAC Code Finder · 203 Land Measure Converter · 204 Small Savings Calculator · 205 Gratuity & Leave Encashment · 206 Exam
-   Age Calculator · 207 Child Vaccination Schedule · 208 Train Ticket → Calendar.
-3. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 125 Medicine
-   Expiry Check · 209 ID Card Reader · 210 Cheque Details Reader · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from
-   a Photo · 123 Object Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt; 211 Rupee Note Reader (≈ 2 MB
-   more: a small classifier).
-4. **Times and calendars of the world's faiths** (≈ 5 MB, the texts the most, each fetched when opened — Astronomy Engine, our
+with the others; the groups in the order suggested — the camera and the phone first, then the PC. Each pick gets its size check
+before it is built (CLAUDE.md, top).
+1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 125 Medicine
+   Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object Counter · 122 Colour
+   Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt.
+2. **Times and calendars of the world's faiths** (≈ 5 MB, the texts the most, each fetched when opened — Astronomy Engine, our
    WebAssembly build, shared): 215 Panchang & Hindu Calendar · 213 Prayer Times & Ramadan Timetable · 217 Parsi Calendar & Gahs · 218
    Sikh Calendar & Nitnem · 220 Jewish Calendar & Zmanim · 219 Christian Calendar & Daily Readings · 221 Buddhist Calendar · 222 Jain
    Calendar & Pachchakkhan Times · 223 Bahá'í Calendar · 214 Crescent Moon Watch · 216 Religious Anniversaries · 224 World Festivals
    Calendar · 225 Prayer Bead Counter · 228 Visiting a Place of Worship · 226 Sacred Texts Library.
-5. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
+3. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter · 163 Back to My Spot · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
    240 Compass Darts · 242 Waypoint Logger · 243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker · 246
    Location Test · 164 Qibla (with 213's times) · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
-6. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
+4. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
    151 Pothole Mapper · 158 Tilt Maze · 157 Metal Detector.
-7. **More from the phone's camera** (mobile only; ≈ 19 MB, MediaPipe's hand, pose and object models — the rest ≈ 0): 129 Light
+5. **More from the phone's camera** (mobile only; ≈ 19 MB, MediaPipe's hand, pose and object models — the rest ≈ 0): 129 Light
    Painting & Long Exposure · 130 Time-lapse Camera · 131 Motion Watch · 132 Clap or Smile Shutter · 133 Funny Face Camera · 137 Drowsy
    Driver Alert · 140 Level Line · 124 Bowling Speed · 94 Pulse from Your Fingertip · 182 Remote Control Tester · 183 Hidden Camera
    Finder · 232 Dashcam with GPS · 241 Geotag Photo Camera (an address only where Nominatim is approved) · 134 Air Drawing · 135 Rep
    Counter & Yoga Check · 136 What's in Front of Me?
-8. **Phone hardware only Android's Chrome gives a page** (mobile; ≈ 0 MB — iPhones show the "sorry" message): 173 Heart-Rate Monitor ·
+6. **Phone hardware only Android's Chrome gives a page** (mobile; ≈ 0 MB — iPhones show the "sorry" message): 173 Heart-Rate Monitor ·
    174 Bluetooth Health Gadgets · 175 Bluetooth Explorer · 176 NFC Tags · 177 Charger Speed Test · 179 Contact → QR · 180 Phone Health
    Check · 138 AR Tape Measure · 139 Will It Fit? · 185 Depth Camera · 186 Thermal Camera Viewer · 184 TV & AC Remote by the Headphone
    Socket (≈ 1 – 5 MB).
-9. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 9 Shamir Secret Split · 8 age Encrypt · 62 Authenticator Export Reader · 68
+7. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 9 Shamir Secret Split · 8 age Encrypt · 62 Authenticator Export Reader · 68
    KeePass Vault Viewer · 27 WireGuard Config · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker and 32 PDF
    Digital Signatures (one Mbed TLS build) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
-10. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
+8. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
     Effects · 57 Lottie Viewer · 35 DjVu · 37 Hidden Message · U4 JBIG2 in Compress PDF · U5 unpaper in the Doc Scanner · 188 Song ID
     for your own music.
-11. **Between devices** (≈ 2 MB): 79 Phone ⇄ PC Beam · 105 Air-Gap File Transfer (148 Sound Share is group 6's).
-12. **Science and makers** (≈ 35 – 45 MB): 45 PARI/GP · U6 GMP in Prime / LCM / GCD · U7 PROJ in Coordinates · 23 Circuit Simulator ·
+9. **Between devices** (≈ 2 MB): 79 Phone ⇄ PC Beam · 105 Air-Gap File Transfer (148 Sound Share is group 4's).
+10. **Science and makers** (≈ 35 – 45 MB): 45 PARI/GP · U6 GMP in Prime / LCM / GCD · U7 PROJ in Coordinates · 23 Circuit Simulator ·
     46 OpenSCAD → STL · 48 ESP32 Flasher · 47 Offline Wikipedia Reader · 86 Your Handwriting as a Font.
 
 **Bigger — each after its size check:** U3 our own FFmpeg (+ 5 – 15 MB) · 4 Document Converter (Pandoc, 58.6) · 2 Photo Upscaler (4.8;
@@ -543,55 +534,6 @@ use them took it apart — not legal to build on), and a Pixel's own "Now Playin
 
 Not suggested: **"what is playing on this World Radio station"** from the stream itself (the song titles many stations send inside their stream):
 a page can read them only from stations that let it (CORS), which few do.
-
-## Round 14 — India: government sites, Aadhaar, PAN and other Indian services (owner, 28 Nov 2026)
-Owner, 28 Nov 2026: "Any new ideas to add to potentials.md for mobile and/or PC dealing with useful Indian government websites, Aadhaar card,
-PAN card, or any other Indian services?" What a page can and cannot do:
-- **Not possible from a page:** asking a government portal anything — PAN–Aadhaar link status, PNR status, e-challans, a vehicle's owner, the EPF
-  balance, ITR status, DigiLocker's documents. The portals need a login or a captcha and let no other site ask them (no open API that allows a
-  page — CORS); #212 links to the right official page instead.
-- **Possible:** reading the files those sites give you (e-Aadhaar, offline e-KYC, Form 16, AIS, EPF passbooks, statements), making the papers
-  offices ask for, look-ups in data already on the site (RBI's branches, India Post's PIN codes — the Number Detective's), and the camera.
-- Already on the site for these: the Number Detective, Safe ID Copy, PDF Redact, Passport Photo, Photo & Signature Resizer, GST Invoice, Rent
-  Receipt, the PPF / EPF / NPS calculators, Scam & QR Check, the Aadhaar & e-Invoice QR Verifier (#30, built 5 Dec 2026); and waiting: #31 DIGIPIN, #32 PDF Digital
-  Signatures (DSC, Aadhaar eSign), #127 Vehicle Number → RTO. A Panchang is in docs/IDEAS.md (#11). Left out on purpose: tax calculators (the
-  owner's rule — they change every year) and mutual-fund returns (removed by the owner, 21 Nov 2026).
-
-| # | New tab | Engine | Platform | Status |
-|---|---|---|---|---|
-| **Files from government and bank sites, read on the device** | | | | |
-| 189 | **Aadhaar Offline e-KYC Reader**: UIDAI's Paperless Offline e-KYC (myaadhaar.uidai.gov.in → Offline eKYC: a ZIP locked with your four-digit share code) → name, date of birth, sex, address and the photo; UIDAI's digital signature on it checked ("issued by UIDAI, unchanged"); a mobile number or e-mail checked against the hashes inside, as a bank's offline KYC does; a copy with the number masked. Nothing sent | 7-Zip (on the site) for the ZIP; our Rust in devcore for the XML's canonical form; the browser's WebCrypto for UIDAI's RSA signature (its public certificate bundled); hash-wasm (on the site) · ≈ 0.1 MB | both | **BUILT** (10 Dec 2026 — §3 "Aadhaar Offline e-KYC Reader") |
-| 190 | **Statement PDF Unlocker**: the password-protected PDFs India sends — e-Aadhaar (the first four letters of the name in capitals and the year of birth), e-PAN, bank and credit-card statements, CAMS / KFintech / NSDL / CDSL statements, EPFO, insurers — you type your name, date of birth, PAN or customer ID; the tab builds the password by the rule each issuer publishes (the date checked shown) and opens the file → an unlocked copy | MuPDF (PDF Unlock's engine, on the site) · ≈ 0 MB | both | **BUILT** (10 Dec 2026 — §3 "Statement PDF Unlocker") |
-| 191 | **Form 16 / AIS / 26AS Reader**: Form 16 (Parts A and B), the Annual Information Statement (its JSON or PDF) and Form 26AS → salary, deductions claimed, TDS by quarter and by deductor; where they disagree (TDS in Form 16 missing from 26AS, interest a bank reported that you did not) — to put right before filing. No tax worked out | MuPDF + PDF Tables' engine (on the site) · ≈ 0 MB | both | **built 10 Dec 2026** |
-| 192 | **EPF Passbook Reader**: EPFO's passbook PDF (one per employer) → every month's employee, employer and pension shares, the interest credited each year, months missing or paid late, the balance over the years as a graph; CSV / Excel | MuPDF + PDF Tables' engine + SliceDiceGrapher's charts (on the site) · ≈ 0 MB | both | **built 10 Dec 2026** (§3 "EPF Passbook Reader") |
-| 193 | **UPI & Bank Statement Analyser**: a statement (PDF, Excel or CSV) → each UPI narration decoded ("UPI/DR/412345678901/SWIGGY/YESB/…": to whom, which bank, the reference), spending by month and by kind (food, travel, bills, EMIs, people), recurring payments (UPI AutoPay, subscriptions, EMIs), cash withdrawals, the largest payments — graphs and Excel | PDF Tables' engine + sheet.wasm + SliceDiceGrapher (on the site) · ≈ 0 MB | both | **BUILT** (10 Dec 2026 — §3 "UPI & Bank Statement Analyser") |
-| 194 | **Credit Report Reader**: a CIBIL, Experian, Equifax or CRIF report PDF (free once a year) → every loan and card, the payment history month by month (days past due), the enquiries; what to dispute flagged (an account not yours, a closed loan still open, a wrong amount), the bureau's dispute page linked | MuPDF + PDF Tables' engine (on the site) · ≈ 0 MB | both | **built 10 Dec 2026** (§3 "Credit Report Reader") |
-| **Papers that offices ask for** | | | | |
-| 195 | **Rent Agreement Maker**: an 11-month leave-and-licence (or rent) agreement in the usual Indian form — the parties, the premises, rent, deposit, due date, maintenance, lock-in and notice, the yearly rise, the fittings, the witnesses; the first page left for e-stamp paper (the stamp duty by state, where known, said); the tenant's details that police verification asks for. "Save details" to a file of your own | MuPDF's HTML layout (the Resume Builder's engine, on the site) · ≈ 0 MB | both | waiting |
-| 196 | **RTI Application Maker**: a request under section 6(1) of the RTI Act, 2005 — the department and its Public Information Officer, your questions as numbered points, the ₹10 fee (postal order, demand draft or court-fee stamp; none below the poverty line, with proof), the date the reply is due (30 days) and the first appeal (section 19) after it — a PDF to post, or text to paste into rtionline.gov.in; the dates into the calendar (.ics) | MuPDF's HTML layout (on the site) · ≈ 0 MB | both | waiting |
-| 197 | **Affidavits & Annexures**: the passport annexures as Passport Seva lists them, a name-change affidavit with its gazette notice, an address self-declaration, a gap certificate, a self-declared income — your details typed once ("Save details" to a file of your own), each as a PDF to print on stamp or plain paper | MuPDF's HTML layout (on the site) · ≈ 0 MB | both | waiting |
-| 198 | **Cheque Writer**: an Indian CTS-2010 cheque filled and printed straight onto your leaf — the date in its boxes, the payee, the amount in words (lakh, crore) and in figures, "A/c Payee" crossing, "Not over ₹…" — the common banks' leaves laid out, a trial print on plain paper to line it up | the Number to Words engine (mathcore) + MuPDF (on the site) · ≈ 0 MB | both (printing from a PC) | waiting |
-| **Look-ups in data already on the site** | | | | |
-| 199 | **Bank Branch & IFSC Finder**: a bank and a town or area → its branches with IFSC, MICR and address; an IFSC or MICR code → its branch. RBI's list of 176,918 branches is in the Number Detective's engine since 27 Nov 2026 (docs/IDEAS.md's reason for not recommending it — a large dataset to fetch and keep up — no longer holds) | devcore-ids.wasm + textcore's search (on the site) · ≈ 0 MB | both | waiting |
-| 200 | **Post Office & PIN Finder**: a place, post office or district → its PIN code; a PIN → every post office it serves, its district and head office | India Post's directory in devcore-ids.wasm (on the site) · ≈ 0 MB | both | waiting |
-| 201 | **Official Helpline Check**: the customer-care numbers banks, card networks, telecoms, UIDAI (1947), the Income Tax Department, EPFO, IRCTC, insurers and the big shops publish on their own sites, bundled with the date checked → find one, or paste a number to see whether the company lists it — fake "customer care" numbers in search results and posts are a common scam (beside Scam & QR Check) | our list + textcore's search · ≈ 0.05 MB | both | waiting |
-| 202 | **HSN / SAC Code Finder**: CBIC's codes for goods (HSN) and services (SAC) searched in plain words ("cotton shirt", "repair of mobile phones") → the code, its description and its GST rate as of the list's date (said: the GST Council changes rates); into the GST Invoice | CBIC's list + textcore's search · ≈ 0.5 MB | both | waiting |
-| 203 | **Land Measure Converter, state by state**: bigha, biswa, katha, kanal, marla, guntha, cent, ground, ankanam, decimal, dhur … — each a different size in each state (a bigha of Assam is not one of Rajasthan or Bengal) — to acres, hectares, square feet and metres | our table · ≈ 0 MB | both | waiting |
-| **Money, dates and family** | | | | |
-| 204 | **Small Savings Calculator**: Sukanya Samriddhi (deposits for 15 years, the account to 21), NSC, Kisan Vikas Patra (the months to double), the Senior Citizens' Savings Scheme and the Post Office Monthly Income Scheme (their payouts), Mahila Samman, post-office time deposits — each by its own compounding and payout rule; the quarter's rates filled in and editable (the Finance Ministry sets them every quarter) | mathcore (on the site) · ≈ 0 MB | both | waiting |
-| 205 | **Gratuity & Leave Encashment**: the Payment of Gratuity Act's formula (15 / 26 of the last basic + DA × the years, a part year of six months and more counted; 15 / 30 outside the Act) and its ceiling; leave encashment at retirement. No tax worked out | mathcore · ≈ 0 MB | both | waiting |
-| 206 | **Exam Age Calculator**: your age on an exam's cut-off date and whether it is within the limits with your category's relaxation (OBC, SC / ST, PwBD, ex-servicemen …), the attempts left — UPSC, SSC, IBPS, RRB, NDA, the state commissions; the cut-off date and limits from the notification, editable | our table · ≈ 0 MB | both | waiting |
-| 207 | **Child Vaccination Schedule**: a child's date of birth → every vaccine of India's Universal Immunisation Programme (and the IAP's schedule for the optional ones) with its due date and window, ticked when given, the next ones into the calendar (.ics) as reminders — the Health Ministry's chart | our table · ≈ 0 MB | both | waiting |
-| 208 | **Train Ticket → Calendar**: an IRCTC e-ticket PDF or its SMS → the journey (PNR, train, coach and berth, boarding and arrival) into the calendar with reminders, a card with the PNR and berth for the journey; the time Tatkal opens for a journey date (AC 10 am, others 11 am, the day before) as a reminder | MuPDF + Paper Deadlines' readers (on the site) · ≈ 0 MB | both | waiting |
-| **The camera (phones first)** | | | | |
-| 209 | **ID Card Reader**: photograph a PAN card, Aadhaar (front and back), driving licence, voter ID or a passport's photo page → each field read and checked (the PAN's shape, the Aadhaar's Verhoeff digit, the passport's machine-readable zone and its ICAO 9303 check digits) → copied into a form; nothing kept (Safe ID Copy for sending one) | the OCR + devcore-ids.wasm (on the site) · ≈ 0 MB | both | waiting |
-| 210 | **Cheque Details Reader**: photograph a cheque → the MICR line at its foot (E-13B), the IFSC, the account and cheque numbers → the bank and branch (RBI's list) — for a form or to add a payee | Tesseract with an E-13B model + devcore-ids.wasm · ≈ 1 MB (est.) | both | waiting |
-| 211 | **Rupee Note Reader**: point the camera at a note → its value said aloud (₹10 – ₹500) by its numerals and colour, for low vision — as RBI's MANI app does; a note's security features cannot be checked by a camera (said) | the OCR + colour + a small classifier · ≈ 2 MB (est.) | both (phones first) | waiting |
-| **Getting to the right official page** | | | | |
-| 212 | **Official Links for Government Services**: 100+ tasks with the official address and what to keep ready — link PAN and Aadhaar, download e-Aadhaar, update the Aadhaar address, the EPF passbook and claims, ITR status, a passport appointment, e-challans, DigiLocker, Vahan and Sarathi, the electoral roll, PM-Kisan, the Ayushman card … — each address checked to be the government's own (gov.in, nic.in — Scam & QR Check's engine): look-alike sites that charge a fee are a common trap | our list + devcore-links.wasm (on the site) · ≈ 0.05 MB | both | waiting |
-
-No data API is needed: every list is bundled with the date it was checked (helplines, HSN rates, small-savings rates, the vaccination chart, the
-password rules), to be brought up to date when the owner asks. In all, about 4 MB if every one of them were built.
 
 ## Round 15 — world religions: calendars, prayer times, rituals, texts (owner, 28 Nov 2026)
 Owner, 28 Nov 2026: "what about new ideas for potentials.md about very useful info, prayers, calenders, schedules, ritual info etc about world
