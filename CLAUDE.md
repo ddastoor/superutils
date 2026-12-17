@@ -1391,7 +1391,7 @@ wallpaper': cropped and sized exactly to the screen it is for … The Astronomy 
 
 ### Long Screenshot Stitcher — BUILT (potentials #87; built 28 Nov 2026 — the first of group 2 of the suggested order)
 (`stitch` in `src/tools/stitch.ts` + `.css`, the worker `src/workers/stitch.worker.ts`, the order and the picture `src/lib/stitch.ts` (no DOM), the engine
-`wasm/imgproc/stitch.c` in imgproc.wasm; unit `tests/unit/stitch.test.mjs` 106, e2e `tests/e2e/stitch.e2e.mjs` 32; fixtures `tests/fixtures/stitch/` with
+`wasm/imgproc/stitch.c` in imgproc.wasm; unit `tests/unit/stitch.test.mjs` 106, e2e `tests/e2e/stitch.e2e.mjs` 36; fixtures `tests/fixtures/stitch/` with
 `truth.json` — every screenshot's page offset, the part that scrolls, what floats over it —, made by `python3 scripts/make-stitch-shots.py`.) The owner's
 words (potentials #87): "several overlapping screenshots of a chat or a web page → one tall picture, the overlaps found by themselves".
 - **Every two screenshots placed against each other** (`p_st_pair`): a row is known by the mean luma of bands of 24 px (`p_scroll_sig`, the
@@ -1424,6 +1424,13 @@ words (potentials #87): "several overlapping screenshots of a chat or a web page
   named `<first screenshot>-long.png`. A picture above 100 megapixels (phones 50) is refused with the reason. A note: WhatsApp makes a tall photo
   small — send it as a document. The order, the choices and the screenshots last while the page is open; nothing is stored. **Lazy:** at open the
   tab's code (8 KB, 2 KB of styles); the worker (25 KB) and imgproc.wasm with the first screenshot; the codec worker with the first save.
+- **A pointer to the direct capture (to-do #44; owner, 10 Dec 2026: "Long Screenshot" most naturally means capturing a whole long page by
+  scrolling, Android's own term, not uploading several shots to be stitched):** a web page cannot scroll-capture (no browser API), so this is a
+  cross-link, not auto-capture. The intro, platform-aware: on a PC, "to capture a whole long page in one go, share it and scroll in the Screenshot
+  tab's 'A scrolling page'" with a button to `#/screenshot` (the house pattern, `location.hash`, as cleanlink / camreader); on a phone, where a page
+  cannot scroll-capture and the Screenshot tab is PC-only (hidden on mobile), a note with no link — use the phone's own screenshot (Android's "Capture
+  more" / scroll, iPhone Safari's "Full Page") and take several overlapping shots here. The Screenshot tab's "A scrolling page" carries the reciprocal
+  note (§3 Screenshot). e2e `stitch` 36 (the PC link opens the Screenshot tab; the phone note points to the phone's own screenshot and has no link).
 - **Measured** (the test screenshots, of our own making: a chat over a wallpaper that stays put, its clock and the contact's line changing, a date
   chip and a scroll-down button floating, a scrollbar's thumb; a dark chat; the chat forwarded as JPEGs two thirds the size; a news page whose
   address bar hides, with a header and a cookie banner that stay; repeated "Ok"s; a sliver and nine tenths in common; a forwarded copy among
@@ -7013,7 +7020,7 @@ confirm this. If it is actually so, then fix it."; e2e 50):**
   saved straight to a file are pointed to the FFmpeg tab's "Normalise loudness". e2e: a quiet MP4 with a changing level
   (linear) and a steady WebM tone (dynamic) both −16 ± 0.5 LUFS, the picture's packets identical; one already at −16.
 
-### Screenshot (PC) — BUILT (`src/tools/screenshot.ts`; e2e `tests/e2e/screenshot.e2e.mjs` 68)
+### Screenshot (PC) — BUILT (`src/tools/screenshot.ts`; e2e `tests/e2e/screenshot.e2e.mjs` 74)
 Share once (Chrome's picker: screen, window or tab; own tab excluded; optional mouse pointer) → "Take screenshot"
 now or after 3/5/10 s. With a delay, a small always-on-top **Document Picture-in-Picture** window counts down with
 "Snap now" and "Cancel" (the owner minimises the browser: Win+↓ / Super+H); it closes itself 250 ms before the
@@ -7072,6 +7079,10 @@ jump, sideways, resized, a blank stretch said; a capture off by 2 in every pixel
 640 × 480 view of a 2,400-row page with a sticky header and footer: a tab scrolled by the wheel over its picture and a
 window by hand with a jump of 600 rows on the way — every row of the PNG as the page drawn whole; Stop lets the wheel go;
 leaving the tab ends it).
+**For screenshots already taken (to-do #44; owner, 10 Dec 2026):** with **A scrolling page** chosen, a reciprocal note points to the
+**Long Screenshot Stitcher** — "already have the screenshots (for example several overlapping shots from a phone)? join them into one tall
+picture" — with a button to `#/stitch`; shown only for the scrolling option. (The Stitcher's intro points back here for a direct capture — §3
+"Long Screenshot Stitcher".) e2e: the note shown with the scrolling option and hidden for a whole-picture shot, the button opens the Stitcher.
 
 ### YouTube Clip (PC) — BUILT (`src/tools/youtube.ts`; e2e `tests/e2e/youtube.e2e.mjs` 13)
 Inputs: "Two links" (YouTube's Share → Start at… / right-click → "Copy video URL at current time" at the start and

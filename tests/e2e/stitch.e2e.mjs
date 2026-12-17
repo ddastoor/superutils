@@ -34,6 +34,17 @@ export default async (ctx) => {
   await page.waitForSelector('input[type=file]', { state: 'attached' });
   await page.waitForTimeout(400);
   ok(!asked.length, `nothing of the engine is fetched before a screenshot is chosen (${asked.join(', ')})`);
+
+  // #44: on a PC, the intro points to the Screenshot tab's "A scrolling page" for capturing a whole long page directly
+  {
+    const link = page.locator('.note').getByRole('button', { name: 'Open the Screenshot tab', exact: true });
+    ok(await link.count() === 1, '#44: a PC shows a link to the Screenshot tab');
+    await link.click();
+    await page.waitForFunction(() => location.hash === '#/screenshot', null, { timeout: 5000 });
+    ok(page.url().endsWith('#/screenshot'), `#44: the link opens the Screenshot tab (${page.url()})`);
+    await page.goto(`${base}#/stitch`);
+    await page.waitForSelector('input[type=file]', { state: 'attached' });
+  }
   const btn = (name) => page.getByRole('button', { name, exact: true });
   const items = () => page.locator('.st-item').evaluateAll((els) => els.map((e) => ({ name: e.querySelector('.st-name').textContent, what: e.querySelector('.st-what').textContent })));
   const settled = async (n, p = page) => {
@@ -204,5 +215,10 @@ export default async (ctx) => {
   ok(!small.length, `phone: the list's buttons, the formats and the switches are 44 px and more (${JSON.stringify(small)})`);
   const order = await ph.locator('.st-name').allTextContents();
   ok(order.join() === '1. chat-1.png,2. chat-2.png,3. chat-3.png', `phone: in order (${order.join(', ')})`);
+  // #44: a phone cannot scroll-capture in the browser, and the Screenshot tab is PC-only, so the note points to the
+  // phone's own screenshot and carries no link
+  ok(await ph.getByRole('button', { name: 'Open the Screenshot tab' }).count() === 0, 'phone: no link to the Screenshot tab (it is hidden on mobile)');
+  const pnote = await ph.locator('.note').first().textContent();
+  ok(/phone/i.test(pnote) && /own screenshot/i.test(pnote), `phone: the note points to the phone's own screenshot (${pnote.slice(0, 48)}…)`);
   await ph.close();
 };

@@ -37,27 +37,15 @@ The owner adds items here in chat ("add … to to do"). Newest instructions win.
    pixels too (14 px to the em, at most Okular's 560 × 760) — 4 Dec 2026. **Still open:** the long tail of rare layouts on the corpus.
    What was built before: #42 under Done.
 
-44. **"Long Screenshot Stitcher" — the name over-promises; cross-link it with the real scroll-capture (owner, 10 Dec
-   2026):** "do you think you misunderstood 'Long Screenshot Stitcher'? What I really wanted was to take one screenshot of
-   a long page by scrolling. That's what I meant. I didn't mean to upload many pages and then you stitch them up." The
-   recorded potentials #87 wording was "several overlapping screenshots … → one tall picture", so the `stitch` tab joins
-   screenshots the user already took — but "Long Screenshot" most naturally means scroll-capture (Android's own term).
-   **The scroll-capture already exists:** the Screenshot tab's "A scrolling page" (to-do #28) — share a page, scroll down
-   it, one tall picture — but it is PC only (it needs `getDisplayMedia`). On a phone a web page cannot scroll-capture
-   another app or even its own long content (no browser API; the phone's OS does it — Android scroll / "capture more",
-   iPhone Safari's Full Page), so the Stitcher is the only browser route on a phone (take several overlapping screenshots
-   → joined into one tall picture). So the two are complementary; they were just never linked, and the Stitcher's name /
-   intro did not point to the direct capture. **To do (cross-link and clarify — not auto-capture, which is a hard platform
-   limit):** on the `stitch` tab, a platform-aware note — on a PC, "to capture a long page directly, share it and scroll in
-   the Screenshot tab's 'A scrolling page'" with a button to `#/screenshot` (the house pattern, `location.hash`, as
-   cleanlink / camreader do); on a phone, "a phone can't scroll-capture in the browser — use the phone's own screenshot;
-   here, take several overlapping shots and add them below" (no link — the Screenshot tab is PC-only and hidden on mobile).
-   A light reciprocal note on the Screenshot tab's "A scrolling page" option pointing to the Stitcher for screenshots
-   already taken (e.g. several from a phone). Keep the a11y / touch-target / scroll-focus sweeps green (a desktop link /
-   small button is fine; no sub-44 px control on a phone). Not started (owner, 10 Dec 2026: "Don't do the screenshot thing
-   now. Add it to to-do and then ask me what to do next from potentials.md").
-
 ## Done
+- **44. Long Screenshot Stitcher ↔ Screenshot: cross-linked** (owner, 10 Dec 2026: by "Long Screenshot" he meant capturing a long
+  page by scrolling, not uploading many shots to be stitched) — done 17 Dec 2026: a web page cannot scroll-capture (no browser API),
+  so this is a cross-link, not auto-capture. The Stitcher's intro is platform-aware — on a PC a note with a button to the Screenshot
+  tab's "A scrolling page" (`#/screenshot`) for a direct capture; on a phone a note to use the phone's own screenshot (Android's
+  "Capture more", iPhone Safari's "Full Page") and take several overlapping shots here, no link (the Screenshot tab is PC-only, hidden
+  on mobile). The Screenshot tab's "A scrolling page" option shows a reciprocal note with a button to the Stitcher (`#/stitch`) for
+  shots already taken (e.g. several from a phone). `src/tools/stitch.ts`, `src/tools/screenshot.ts`; the touched suites green on a
+  fresh build: e2e `stitch` 36, `screenshot` 74. CLAUDE.md §3 "Long Screenshot Stitcher" and "Screenshot".
 - **43. The "Hide apps" toggle on mobile: lighter and set apart** (owner, 10 Dec 2026: "On mobile, this hide apps drop
   down is spoiling the aesthetic a bit.. can you improve?") — done 11 Dec 2026: on a phone the folding-list toggle (#27)
   is a compact, quieter **chevron** now (up when open, down when folded) — no bordered pill — set off from the category

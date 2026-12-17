@@ -79,9 +79,19 @@ export const mount: Mount = (root, ctx) => {
     hint: 'or drop / paste (Ctrl+V) · screenshots of one chat or page, in any order',
   });
 
+  // #44: "Long screenshot" most naturally means capturing a whole long page by scrolling (Android's own term). A web page
+  // cannot scroll-capture (no browser API), so this is not auto-capture — just a pointer to the real thing. On a PC that is
+  // the Screenshot tab's "A scrolling page" (to-do #28); on a phone the browser cannot do it at all, so the phone's own
+  // screenshot is the way, and this tab joins the shots. (The Screenshot tab is PC-only, so no link to it on a phone.)
+  const crossNote = ctx.isMobile
+    ? note('“Long screenshot” usually means capturing a whole long page by scrolling. A phone can’t do that from the browser — use your phone’s own screenshot (Android’s “Capture more” or scroll down, iPhone Safari’s “Full Page”). Here, take several overlapping screenshots of the page and add them below: they’re joined into one tall picture.')
+    : note(['To capture a whole long page in one go, share it and scroll in the Screenshot tab’s “A scrolling page”. This tab is for joining screenshots you’ve already taken — for example several overlapping shots from a phone — into one tall picture. ',
+        button('Open the Screenshot tab', () => { location.hash = '#/screenshot'; }, { small: true, variant: 'ghost', icon: 'MonitorUp' })]);
+
   root.append(
     card(null,
       h('p', { class: 'muted' }, 'Screenshots of one chat or web page, taken while scrolling → one tall picture. They may be in any order: the parts two screenshots have in common are found by themselves, and they are joined where both show the same rows.'),
+      crossNote,
       input.el, status),
     resultCard,
   );

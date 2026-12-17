@@ -15,7 +15,26 @@ changes to main, and also … make the site live off of main"). The old working 
 merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site is published from main since 27 Nov 2026**
 (the owner allowed main in the `github-pages` environment; first deploy 754d1b5 — CLAUDE.md §7, Deploy).
 
-## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 (latest) — deploy: raise the Pages publish timeout
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 (latest) — to-do #44 (Stitcher ↔ Screenshot cross-link) and the new India-first ideas pruned from potentials.md
+- **Owner: "Ok do todo 44 and then ask me again."** → **to-do #44 done** (17 Dec 2026). "Long Screenshot Stitcher" over-promised: by
+  "long screenshot" the owner meant capturing a long page by scrolling, not stitching uploads. A web page cannot scroll-capture (no
+  browser API), so this is a **cross-link, not auto-capture**. The Stitcher's intro is platform-aware — PC: a note + button to the
+  Screenshot tab's "A scrolling page" (`#/screenshot`); phone: a note to use the phone's own screenshot (Android "Capture more",
+  iPhone Safari "Full Page") and take several overlapping shots here, no link (Screenshot is PC-only). The Screenshot tab's "A
+  scrolling page" now shows a reciprocal note + button to the Stitcher (`#/stitch`). `src/tools/stitch.ts`, `src/tools/screenshot.ts`;
+  green on a fresh build: e2e `stitch` 36, `screenshot` 74. CLAUDE.md §3 (both tabs); todo.md #44 → Done.
+- **Owner: "Remove all the new india first app ideas in potentials.md and tell me what's left."** → removed **Round 14** in full
+  ("India: government sites, Aadhaar, PAN and other Indian services", items #189–212; the 6 already built, #189–194, live on in
+  CLAUDE.md §2/§3) and the two India groups of the 10-Dec suggested order, renumbering the rest 1–10. **Left in place:** the older
+  Round 3 "India-first" (#30–34) — not this new batch; asked the owner whether to remove those too. Commit **2d5c0a8** (pushed).
+- **Build note:** this fresh container's `node_modules` was incomplete (missing the Perspective worker, Literata fonts, the Spell
+  dictionaries) and `vite build` failed on `pivotengine.ts` — unrelated to the edits. `npm ci` fixed it; then the build and the two
+  touched suites passed. The full a11y / touch-target / scroll-focus sweeps were not run here (they need the fetched models — CI and
+  the owner run those); the Stitcher suite's own axe pass is green.
+- **Next steps:** (1) **pending question** — also remove the old Round 3 "India-first" (#30–34), or leave them? (2) the open todo.md
+  items (#42 PDF → EPUB, in progress) wait for the owner's pick. #44 is committed with these docs; the potentials removal is 2d5c0a8.
+
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — deploy: raise the Pages publish timeout
 - **Owner: "Raise the timeout."** The #43 deploy (`ea91e07`) failed on 11 Dec 2026 on three attempts: the **build** job
   passed every time, but GitHub Pages' file-sync stalled and `actions/deploy-pages@v4` aborted at its **default 10-minute
   wait** ("Timeout reached, aborting!"). Not the code, not 2FA — a GitHub-side publish stall on a large site (2,700+ files).

@@ -281,6 +281,7 @@ export const mount: Mount = (root) => {
     shareBtn.disabled = armed; stopBtn.disabled = false; // another share during the countdown left the shot without a picture
     (pointerT.querySelector('input') as HTMLInputElement).disabled = armed;
     stopBtn.hidden = !stream;
+    stitchNote.hidden = how !== 'scroll';
   }
   const cropOn = toggle('Crop (drag the box)', false, (v) => crop.setEnabled(v));
   // the browser takes the pointer setting when sharing starts and keeps it (Chrome ignores a change on the live track):
@@ -294,6 +295,10 @@ export const mount: Mount = (root) => {
   const stopBtn = button('Stop sharing', () => { scrolling?.end(true); stopShare(); }, { icon: 'MonitorOff', variant: 'ghost' });
   const endBtn = button('Stop', () => scrolling?.end(true), { icon: 'Square', variant: 'primary', title: 'Stop the scrolling capture and keep the picture' });
   endBtn.hidden = true;
+  // #44: for screenshots already taken (for example several overlapping shots from a phone, which cannot scroll-capture),
+  // point to the Long Screenshot Stitcher, which joins them. Shown only with "A scrolling page" selected.
+  const stitchNote = note(['Already have the screenshots — for example several overlapping shots from a phone? Join them into one tall picture in the Long Screenshot Stitcher. ',
+    button('Open the Stitcher', () => { location.hash = '#/stitch'; }, { small: true, variant: 'ghost', icon: 'Images' })]);
   editCard.append(h('div', { class: 'row' }, cropOn), actions(
     button('PNG', () => save('png'), { icon: 'Download', variant: 'primary', title: 'Lossless PNG (optimised with OxiPNG)' }),
     button('JPEG', () => save('jpeg'), { icon: 'Download', title: 'Smaller JPEG (MozJPEG, quality 90)' }),
@@ -307,6 +312,7 @@ export const mount: Mount = (root) => {
         // a shared tab is kept in focus for a scrolling capture only when the share starts that way: say so
         if (v === 'scroll' && stream && (stream.getVideoTracks()[0]?.getSettings() as any)?.displaySurface === 'browser') status.textContent = 'A scrolling capture of this tab: press “Start a scrolling capture” — the shared tab is scrolled from its picture here.';
       })),
+      stitchNote,
       h('div', { class: 'row' },
         field('Delay', select<string>([['0', 'None'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']], String(delay), (v) => { delay = +v; sync(); })),
         pointerT),

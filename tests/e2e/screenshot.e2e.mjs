@@ -352,6 +352,14 @@ export default async ({ base, page: newPage, ok, info, download }) => {
   await sp.getByRole('combobox', { name: /^Delay/ }).selectOption('0');
   await sp.getByRole('radio', { name: 'A scrolling page' }).click();
   ok(await sbtn('Start a scrolling capture').isVisible(), 'the button says what it does: “Start a scrolling capture”');
+  // #44: with "A scrolling page" chosen, a reciprocal note points to the Long Screenshot Stitcher for shots already taken
+  {
+    const toStitch = sp.locator('.note').getByRole('button', { name: 'Open the Stitcher', exact: true });
+    ok(await toStitch.isVisible(), '#44: “A scrolling page” shows a link to the Long Screenshot Stitcher');
+    await sp.getByRole('radio', { name: 'The whole picture' }).click();
+    ok(!(await toStitch.isVisible()), '#44: the Stitcher link is hidden for a whole-picture shot');
+    await sp.getByRole('radio', { name: 'A scrolling page' }).click();
+  }
 
   // a shared tab, scrolled with the wheel over its picture here (Chrome's Captured Surface Control)
   await sbtn('Start a scrolling capture').click();
@@ -404,4 +412,13 @@ export default async ({ base, page: newPage, ok, info, download }) => {
   const live = await sp.evaluate(() => globalThis.__superutilsLive?.());
   ok(!live || live.workers === 0, `leaving the tab during a scrolling capture ends it: no worker left (${JSON.stringify(live)})`);
   ok(!sp.errors.length, `no page errors with the scrolling capture ${sp.errors.slice(0, 3).join(' | ')}`);
+
+  // #44: the Stitcher link opens the Long Screenshot Stitcher
+  const xs = await newPage({ viewport: { width: 1280, height: 900 } });
+  await xs.goto(`${base}#/screenshot`);
+  await xs.getByRole('radio', { name: 'A scrolling page' }).click();
+  await xs.locator('.note').getByRole('button', { name: 'Open the Stitcher', exact: true }).click();
+  await xs.waitForFunction(() => location.hash === '#/stitch', null, { timeout: 5000 });
+  ok(xs.url().endsWith('#/stitch'), `#44: the link opens the Long Screenshot Stitcher (${xs.url()})`);
+  await xs.close();
 };
