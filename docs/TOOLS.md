@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**246 tabs** in 11 categories — 171 PC + mobile, 70 PC only, 5 mobile only.
+**247 tabs** in 11 categories — 172 PC + mobile, 70 PC only, 5 mobile only.
 
 ## Images (28)
 
@@ -287,7 +287,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `picker` | List Picker | PC + mobile | Pick random items from a list. | random pick, choose, list, raffle, winner, lucky draw, decide |
 | `teams` | Team Splitter | PC + mobile | Split names into random teams. | teams, split, groups, random teams, players |
 
-## Device (13)
+## Device (14)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -298,6 +298,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `pixels` | Dead Pixel Test | PC + mobile | Full-screen colours to spot dead pixels. | dead pixel, stuck pixel, screen test, display, monitor, backlight bleed |
 | `touch` | Touch Test | **Mobile only** | Draw to test the touchscreen. | touch, touchscreen, multitouch, test, draw, digitizer |
 | `screen` | Screen Info | PC + mobile | Resolution, pixel ratio, browser and device details. | screen, resolution, dpi, pixel ratio, viewport, browser, user agent, device info |
+| `loctest` | Location Test | PC + mobile | How good your location is right now: the accuracy as it settles, the fixes as dots round their centre, time to first fix, precise or only approximate, and the speed, heading and height as reported. | location test, gps test, gps accuracy, location accuracy, how accurate is my gps, gps signal, gps strength, time to first fix, … |
 | `level` | Bubble Level | **Mobile only** | Spirit level using motion sensors. | level, spirit level, bubble, tilt, angle, inclinometer |
 | `compass` | Compass | **Mobile only** | Compass heading. | compass, north, direction, heading, magnetic |
 | `speedo` | GPS Speedometer & Trip Meter | **Mobile only** | Your phone’s GPS as a speedometer: live speed (km/h or mph), the trip’s distance, top speed and moving time — a windscreen HUD with a mirror flip. | speedometer, gps speedometer, speed, how fast, km/h, kmh, kilometers per hour, mph, … |

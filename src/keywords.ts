@@ -246,6 +246,7 @@ export const KEYWORDS: Record<string, string> = {
   'compass': 'compass, north, direction, heading, magnetic',
   'speedo': 'speedometer, gps speedometer, speed, how fast, km/h, kmh, kilometers per hour, mph, miles per hour, trip meter, tripmeter, odometer, distance travelled, distance traveled, top speed, max speed, average speed, moving time, gps, speed tracker, hud, heads up display, windscreen, windshield, car, bike, cycling, running, speed check, how fast am i going',
   'backspot': 'back to my spot, where did i park, find my car, parked car, car finder, where is my car, remember location, mark location, mark spot, save location, pin location, find my way back, lead me back, arrow to, compass to, tent, campsite, pitch, trailhead, waypoint, bearing, direction to, distance to, gps, i forgot where i parked, locate my car',
+  'loctest': 'location test, gps test, gps accuracy, location accuracy, how accurate is my gps, gps signal, gps strength, time to first fix, ttff, precise location, approximate location, location drift, gps drift, location jumping, wrong location, cab app wrong street, gps not accurate, check gps, test location, position accuracy, location services, altitude, gps speed, gps heading, where am i',
   'soundmeter': 'sound meter, decibel, db, noise, loudness, spl',
   'ruler': 'ruler, measure, cm, inch, length, scale',
 };

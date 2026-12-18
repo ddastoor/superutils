@@ -225,6 +225,7 @@ export default [
   ['compass', 'compass'], ['north', 'compass'],
   ['speedometer', 'speedo'], ['trip meter', 'speedo'], ['how fast am i going', 'speedo'],
   ['where did i park', 'backspot'], ['find my car', 'backspot'], ['back to my spot', 'backspot'],
+  ['gps accuracy', 'loctest'], ['location test', 'loctest'], ['time to first fix', 'loctest'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],
   ['ruler', 'ruler'], ['measure cm', 'ruler'],
 

@@ -89,14 +89,24 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   never writes the address bar) restores the spot on a fresh visit (`parseAt`). Feature-detects geolocation; `PERMISSION_DENIED` fatal, transient
   `POSITION_UNAVAILABLE`/`TIMEOUT` ignored once a fix exists (Playwright emits one per fix). unit 44, e2e 26; §3 "Back to My Spot", §3a TS-kept note,
   WASM-AUDIT 247; in **Device**, **mobile only**. No camera. Committed + pushed to main.
+- **GROUP 2 — #246 Location Test** (18 Dec 2026 — `src/tools/loctest.ts` + `.css`, pure helpers `src/lib/loctest.ts`; **≈ 0 MB** — no engine, the
+  browser's Geolocation API + a per-fix projection, a canvas scatter). **PC + mobile, NOT mobile-only** (flagged to the owner): the row said mobile,
+  but §2 reserves mobile-only for phone-hardware apps and Geolocation is not phone-exclusive — a desktop Wi-Fi fix is a valid, useful test (it shows the
+  wide rough circle; precise GPS off/absent). Consistent with the group-1 apps; #162/#163 stay mobile (moving GPS / compass). The tab: Start/Stop/Start
+  over, a big current-accuracy number + class words (precise ≤20 / good ≤65 / rough ≤500 / approximate), a **canvas scatter** (each fix a dot round the
+  fixes' centre via `project`, a translucent accent accuracy ring, scale rings, a legend), "What the device reports" (TTFF = wall time from Start to the
+  first fix, fixes, best accuracy, spread, coordinates, height, speed, heading — "—" where the device gives none), Copy location, and a
+  precise-location hint when the fix is only rough/approximate; `screenOn`, `onLeave` stop, feature-detect + the usual geolocation error wording
+  (transient POSITION_UNAVAILABLE ignored once a fix exists — Playwright emits one per fix). No camera. unit 52, e2e 24; §3 "Location Test", §3a TS-kept
+  note, WASM-AUDIT 248; in **Device**. 247 tabs / 172 PC+mobile / 5 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162 and #163 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
-  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/242–246 · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163 and #246 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
+  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/242–245 · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
-  ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — Geolocation only, simplest; Waypoint
-  Logger #242 — Geolocation + geo.wasm + sheet.wasm, all on the site; Compass Darts #240 — geo.wasm + compass + the World Clock's cities; Field Area
+  ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
+  Logger #242 — Geolocation + geo.wasm + sheet.wasm, all on the site, NEXT; Compass Darts #240 — geo.wasm + compass + the World Clock's cities; Field Area
   by Walking #160 — needs a geo.wasm **polygon-area export** added (`g_area` via GeographicLib's `geod_polygonarea`, a rebuild with ZIG + the PROJ
   fetch); True North #244 — a new WMM2025 C module; all Geolocation + Device Orientation, no external host); **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is

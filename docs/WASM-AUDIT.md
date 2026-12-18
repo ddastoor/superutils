@@ -3075,3 +3075,22 @@ Looked at first (STANDING RULE #1):
 - **A spurious transient error:** Playwright's headless geolocation emits a `POSITION_UNAVAILABLE` (code 2) alongside each `setGeolocation` fix; the tab
   treats `PERMISSION_DENIED` as fatal but ignores a transient unavailable/timeout once any fix has arrived (the OS re-fixing), so marking and guiding are
   not aborted by it.
+
+### 248. `loctest` — Location Test (18 Dec 2026; potentials #246 — group 2 of the suggested order, "build out the rest")
+- **Our module:** none. The data is the browser's own **Geolocation API** (compiled C++ in every browser). `src/lib/loctest.ts` is pure TS: projecting
+  each fix to a local east/north frame (one formula a reading), summarising a run of fixes (centre the plain mean, best/worst/last accuracy, the spread —
+  a short loop over at most ~120 fixes), classifying how precise a fix is (a couple of comparisons), a nice scale-ring step, and the formatters. The tab
+  draws the scatter on the browser's canvas.
+- **WASM-first (§1):** there is nothing to compute in bulk — one projection and a couple of comparisons per fix, over a hundred-odd fixes at most — so
+  §7 keeps it in TS, like the Coordinates tab's per-reading arithmetic beside geo.wasm. No pixel loop (the canvas is the browser's 2D context), parser,
+  codec or heavy maths. The row (`Geolocation · ≈ 0 MB`) asks for no engine, and none would have real work to do. geo.wasm's geodesic is not needed: the
+  fixes wander a few metres, where a flat local projection is exact to well under a metre (and simpler than a full inverse per dot).
+- **Decision:** the browser's Geolocation API + pure TS + a canvas. ≈ 0 MB added (no engine at all; no model, no data host). `src/lib/loctest.ts` is
+  unit-tested (`tests/unit/loctest.test.mjs` 52 — `project` against known metres, `summarise`, `accClass` boundaries, `ringStep`, every formatter); the
+  tab is e2e-tested (`tests/e2e/loctest.e2e.mjs` 24, Playwright's faked geolocation).
+- **Platform:** **PC + mobile**, not mobile-only. §2 reserves mobile-only for apps that need phone hardware, and Geolocation is not phone-exclusive — a
+  computer locates by Wi-Fi/IP, and the test is honestly useful there (it shows the wide, rough circle, and that precise GPS is off or absent). Speed,
+  heading and height read "—" on a device that reports none, which is itself an answer. Consistent with #122–128/#141/#142 (shipped 'both', flagged to
+  the owner); #162 and #163 stay 'mobile' (a moving GPS / the compass, which a desktop has not).
+- **A spurious transient error:** as with #163, Playwright's headless geolocation emits a `POSITION_UNAVAILABLE` (code 2) alongside each `setGeolocation`
+  fix; the tab ignores a transient unavailable/timeout once a fix has arrived, treating only `PERMISSION_DENIED` as fatal.

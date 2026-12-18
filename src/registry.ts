@@ -324,6 +324,7 @@ export const TOOLS: Tool[] = [
   t('pixels', 'Dead Pixel Test', 'Full-screen colours to spot dead pixels.', 'device', 'Monitor', () => dev().then((m) => m.pixels)),
   t('touch', 'Touch Test', 'Draw to test the touchscreen.', 'device', 'Hand', () => dev().then((m) => m.touch), 'mobile'),
   t('screen', 'Screen Info', 'Resolution, pixel ratio, browser and device details.', 'device', 'MonitorSmartphone', () => dev().then((m) => m.screen)),
+  t('loctest', 'Location Test', 'How good your location is right now: the accuracy as it settles, the fixes as dots round their centre, time to first fix, precise or only approximate, and the speed, heading and height as reported.', 'device', 'LocateFixed', () => import('./tools/loctest').then((m) => m.mount)),
   t('level', 'Bubble Level', 'Spirit level using motion sensors.', 'device', 'Crosshair', () => dev().then((m) => m.level), 'mobile'),
   t('compass', 'Compass', 'Compass heading.', 'device', 'Compass', () => dev().then((m) => m.compass), 'mobile'),
   t('speedo', 'GPS Speedometer & Trip Meter', 'Your phone’s GPS as a speedometer: live speed (km/h or mph), the trip’s distance, top speed and moving time — a windscreen HUD with a mirror flip.', 'device', 'Gauge', () => import('./tools/speedo').then((m) => m.mount), 'mobile'),

@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **246 tabs in 11 categories — 171 PC + mobile, 70 PC only, 5 Mobile only** (regenerate with
+Current total: **247 tabs in 11 categories — 172 PC + mobile, 70 PC only, 5 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -642,7 +642,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
-**Device** (all both): `webcam` · `mic` · `speaker` · `keyboard` · `pixels` · `touch` · `screen` · `level` ·
+**Device** (all both): `webcam` · `mic` · `speaker` · `keyboard` · `pixels` · `touch` · `screen` ·
+`loctest` Location Test (**BUILT** 18 Dec 2026, potentials #246 — §3 "Location Test") · `level` ·
 `compass` · `speedo` GPS Speedometer & Trip Meter (**BUILT** 18 Dec 2026, potentials #162 — §3 "GPS Speedometer & Trip Meter") ·
 `backspot` Back to My Spot (**BUILT** 18 Dec 2026, potentials #163 — §3 "Back to My Spot") ·
 `soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot` are **Mobile only**.
@@ -4314,6 +4315,41 @@ docs/BUGHUNT.md tabs 166 – 176, docs/WASM-AUDIT.md 156.)
   "left–right · front–back". **Sound Meter:** levels kept in dB of full scale, the offset added when shown (min / avg /
   max move with it); avg = the energy average (Leq); unweighted, said.
 
+### Location Test — BUILT (potentials #246; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`loctest` in `src/tools/loctest.ts` + `.css`, the reckoning `src/lib/loctest.ts` (no DOM); unit `tests/unit/loctest.test.mjs` 52, e2e
+`tests/e2e/loctest.e2e.mjs` 24.) The owner's row (potentials #246): "how good the phone's location is right now — the accuracy as it
+settles, the fixes as dots round their centre, the time to the first fix, precise or only approximate (and where to switch precise on),
+the speed, heading and height as reported — when a cab app puts you on the wrong street".
+- **PC + mobile, not mobile-only** (the row said mobile; §2 reserves mobile-only for apps that need phone hardware, and **Geolocation is
+  not phone-exclusive** — a computer locates by Wi-Fi / IP, and a Location Test is honestly useful there too: it shows the wide, rough
+  circle a Wi-Fi fix gives, when precise GPS is off or absent). So `platform: 'both'`, consistent with #122–128/#141/#142 (flagged to the
+  owner, 18 Dec 2026). On a desktop speed, heading and height read "—" (the device reports none), which is itself an answer. #162 and #163
+  stay `'mobile'` — they need a moving GPS / the compass, which a desktop has not.
+- **The reckoning** (`src/lib/loctest.ts`, pure): `project(lat, lon, cLat, cLon)` → east/north metres in a flat local frame (right to well
+  under a metre over the few metres a GPS wanders); `summarise(fixes)` → the centre (the plain mean, where the dots cluster), the best /
+  worst / last accuracy and the spread (the farthest fix from the centre — how much the point jumps); `accClass(acc)` precise (≤ 20 m) /
+  good (≤ 65) / rough (≤ 500) / approximate (> 500 — a Wi-Fi fix or precise location off), with plain words; `ringStep(maxR)` a nice metre
+  step so two or three scale rings fit; the formatters (`fmtAcc`, `fmtMetres`, `fmtCoord` six decimals, `fmtSpeed` km/h, `fmtHeading` with
+  the 16-point compass, `fmtAlt` with its own accuracy, `fmtTtff`).
+- **The tab:** Start (`watchPosition`, `enableHighAccuracy`, `maximumAge: 0`, 20 s), Stop, Start over; a big current-accuracy number with
+  the class in words; **a canvas scatter** — each fix a dot positioned by `project` round the fixes' centre, the latest bright, a
+  translucent accent ring at the current accuracy, scale rings with a metre legend, a centre crosshair (colours read from the theme
+  tokens `--accent` / `--text` / `--muted` / `--border` each draw, so it follows light / dark); "What the device reports" — time to first
+  fix (the wall time from Start to the first fix landing), fixes, best accuracy, how much it jumps, coordinates, height, speed, heading;
+  **Copy location** (the coordinates); and the **precise-location hint** (how to switch Precise Location on — iPhone Settings → Privacy →
+  Location Services → the browser → Precise Location; Android Google Location Accuracy + "Precise" for the browser) shown when the fix is
+  only rough or approximate. The screen is kept on while it runs (`screenOn`); `onLeave` stops the watch. Feature-detects
+  `navigator.geolocation` ("Sorry — this device doesn't support location…"); permission-denied / no-fix / slow said in words
+  (`PERMISSION_DENIED` fatal, transient `POSITION_UNAVAILABLE` / `TIMEOUT` ignored once a fix has arrived — Playwright emits one per fix).
+  No camera (no picture picker — not in the camera sweep). **≈ 0 MB added** (no engine — the browser's Geolocation API and a per-fix
+  projection, §7-allowed TS).
+- **Measured:** unit — `project` (0.001° north ≈ 111.19 m, east shrinking with cos at 60°N), `summarise` (centre the mean, best / worst, the
+  spread), `accClass` boundaries, `ringStep`, all the formatters (including `fmtHeading` wrapping 359.6° → "0° N", not 360). e2e — a desktop
+  run (the accuracy shown, an 18 m fix classed good/precise, the coordinates, the fixes counted, a time to first fix, speed and heading "—",
+  the scatter's scale legend and the canvas drawn), the best accuracy tracking the smallest seen as fixes settle, the spread growing as the
+  point jumps, Copy location to the clipboard, Start over, a 1.5 km fix reading "approximate only" with the precise-location hint, no
+  Geolocation → the "sorry…" note, WCAG 2.2 A / AA in both themes, the phone layout.
+
 ### GPS Speedometer & Trip Meter — BUILT (potentials #162; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
 (`speedo` in `src/tools/speedo.ts` + `.css`, the reckoning `src/lib/speedo.ts` (no DOM); unit `tests/unit/speedo.test.mjs` 65, e2e
 `tests/e2e/speedo.e2e.mjs` 24.) The owner's row (potentials #162): "a big live speed from the phone's GPS, a trip's distance, top
@@ -7778,6 +7814,11 @@ Dec 2026 (Back to My Spot, potentials #163): `src/lib/backspot.ts` — the kept-
 over the marking fixes — trivial per-fix arithmetic, §7): no loop over pixels or data. The distance and the bearing are **geo.wasm's** (`g_inverse`,
 already on the site), the heading the browser's DeviceOrientation (compiled C++, via `headingOf`); there is nothing new to compute in bulk, so no new
 engine (`docs/WASM-AUDIT.md`, tab 247).
+Dec 2026 (Location Test, potentials #246): `src/lib/loctest.ts` — projecting each fix to a local east/north frame (one formula a reading), summarising a
+run of fixes (centre the mean, best / worst accuracy, the spread — a short loop over at most ~120 fixes), classifying how precise a fix is (a couple of
+comparisons), the scale-ring step and the formatters: trivial per-fix arithmetic and string glue, no loop over pixels or data. The data is the browser's
+own Geolocation API (compiled C++); there is nothing to compute in bulk and the row asks for no engine — no new engine, no new host
+(`docs/WASM-AUDIT.md`, tab 248).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
