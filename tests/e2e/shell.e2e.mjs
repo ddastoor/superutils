@@ -203,7 +203,7 @@ export default async ({ base, page: newPage, ok, devices }) => {
   ok(await phone.evaluate(() => { const b = document.querySelector('.tabs-cat'); return b.scrollWidth > b.clientWidth && getComputedStyle(b).overflowX !== 'visible'; }), 'phone: the category row can be swiped');
   await phone.goto(base); await phone.waitForTimeout(200);
   const nPhone = +/(\d+) private tools/.exec(await phone.locator('.view').textContent())?.[1];
-  ok(await phone.locator('.search-input').getAttribute('placeholder') === `Search ${nPhone} tools…` && nPhone > 100 && nPhone < 170 && (await phone.locator('.search-input').getAttribute('enterkeyhint')) === 'go', `phone search box: "Search ${nPhone} tools…" — the tools a phone can open (it said "170+")`);
+  ok(await phone.locator('.search-input').getAttribute('placeholder') === `Search ${nPhone} tools…` && nPhone > 100 && nPhone < 240 && (await phone.locator('.search-input').getAttribute('enterkeyhint')) === 'go', `phone search box: "Search ${nPhone} tools…" — the placeholder matches the ${nPhone} tools a phone can open`);
   // touch targets of at least 44 px in the shell (the owner's rule): the search box, the tabs of both rows, the stars
   await phone.goto(base + '#/emi'); await phone.waitForSelector('.tool-body .card');
   const hit = await phone.evaluate(() => {

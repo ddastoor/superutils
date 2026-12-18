@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **239 tabs in 11 categories — 166 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **240 tabs in 11 categories — 167 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -633,7 +633,8 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 §3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
 Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `vehicle` Vehicle Number → RTO (**BUILT**
 17 Dec 2026, potentials #127 — §3 "Vehicle Number → RTO") · `meter` Meter Reading Snap (**BUILT** 17 Dec 2026, potentials #126 —
-§3 "Meter Reading Snap") · `stopwatch` · `countdown` ·
+§3 "Meter Reading Snap") · `sudoku` Sudoku from a Photo (**BUILT** 18 Dec 2026, potentials #128 — §3 "Sudoku from a Photo") ·
+`stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4080,6 +4081,50 @@ the bill by your state's slab tariff".
 - **Platform:** PC + mobile (`'both'`), not mobile-only — a webcam reads a meter too (the standing camera rule; §2 reserves mobile-only for
   phone-hardware apps).
 
+### Sudoku from a Photo — BUILT (potentials #128; group 1 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`sudoku` in `src/tools/sudoku.ts` + `.css`, the pure helpers `src/lib/sudoku.ts` (no DOM), the solver `wasm/sudoku/sudoku.c` →
+**sudoku.wasm** (1.4 KB; binding `src/wasm/sudoku.ts`), the grid framed with the shared `cropBox` and read by the OCR worker
+(`src/lib/ocr.ts`); unit `tests/unit/sudoku.test.mjs` 27, e2e `tests/e2e/sudoku.e2e.mjs` 19 (+ the camera sweep's entry); fixture
+`tests/fixtures/snaps/sudoku-a.jpg` (the classic puzzle printed, crisp, full-bleed) with `truth.json`, by `python3
+scripts/make-snap-photos.py`.) The owner's row (potentials #128): "photograph the newspaper's sudoku → the grid read, solved, and the
+answer (or one hint at a time) drawn over the photo; the OCR's page finder and Tesseract's digits, our solver in C".
+- **The solver is our own C** (`sudoku.c`): reading the grid off a photo is the OCR's job, but SOLVING is an algorithm/loop, so by the
+  WASM-first rule (§1, §7) it is C, not TypeScript. No open-source WebAssembly Sudoku solver module is published to reuse, so it is our own
+  tiny build from the standard method — **backtracking with the minimum-remaining-values (MRV) heuristic, counting solutions up to two** so the
+  tab tells a unique puzzle from an ambiguous one (a misread digit usually makes the grid ambiguous or contradictory). `su_solve()` returns
+  −1 bad input, 0 no solution (or contradictory givens: a given that already breaks a rule), 1 unique, 2 two or more; `su_in()` / `su_out()`
+  are the 81-byte grid and the first solution. Deterministic; the hardest human puzzles (the 17-clue minimals, "AI escargot") solve in well
+  under a millisecond. docs/WASM-AUDIT.md 241.
+- **Reading the grid — crop-first, editable** (the reliable pattern of #126): a photo (the back camera on phones, a webcam on PCs; a file;
+  Paste image) → the photo on a canvas with the shared **`cropBox`** over it, defaulting to the whole image; you **drag the box's edges so it
+  holds just the grid, square on** (a newspaper Sudoku is a sub-region, so this beats an auto page-finder, which would frame the whole page),
+  then **Read the grid** (no auto-read — no wasted/garbled pass). The crop is rectified to a 504×504 (9×56) greyscale; `cellInk` (pure,
+  `src/lib/sudoku.ts`) splits it into 81 cells and, by Otsu's threshold over the **inset** cell regions (14 % dropped on each side, clearing
+  the grid lines), says which hold a printed digit; **only those cells go to the OCR** — each as a clean black-on-white image (inset, scaled,
+  thresholded) read by **Tesseract in single-character mode** (PSM 10, `tessedit_char_whitelist` 1–9) through the shared `ocrWorker`, with a
+  progress count. The read digits fill the editable grid; the grid is the source of truth, so a misread is fixed by hand.
+- **The grid** is an editable 9×9 of single-character inputs: type a digit and it advances to the next cell, arrow keys and Backspace
+  navigate; the 3×3 blocks are set off by heavier lines; **clashes are highlighted** live (`conflicts`, the lib: every duplicate in a row,
+  column or box). **Solve** runs sudoku.wasm — unique → the empty cells show the answer in the accent colour in place (**Back to the puzzle**
+  restores just the givens; editing a cell exits the answer view); no solution → "a digit is wrong" (clashing cells named); two or more → "a
+  digit was probably misread". **Hint** reveals the first empty cell's correct digit (accent, marked) and leaves the rest. **Clear** empties it.
+  It all works **typed-only**, with no photo.
+- **The answer, drawn** (`drawAnswer`): a canvas with the puzzle in bold and the solution in the accent colour — **over the rectified photo**
+  when one was read (the "drawn over the photo" of the spec), else a clean printed grid; **Save picture** (PNG) and **Copy** (the solution as
+  nine lines). Shown only once solved.
+- **Nothing leaves the device**; the photo and the puzzle are kept only in memory (the puzzle through another tab and back). **Lazy:** at open
+  the tab's code (its grid and canvases) — nothing heavy; Tesseract with the first **Read the grid**, sudoku.wasm with the first Solve/Hint.
+  **Platform: PC + mobile** (`'both'`), not mobile-only — a webcam reads a printed Sudoku, and the editable grid works typed-only (§2 reserves
+  mobile-only for phone-hardware apps; consistent with #125/#126/#127, flagged to the owner).
+- **Measured:** unit — `parseText` / `toText` / `conflicts` (row, column, box clashes) / `emptyCount`; the solver on the classic puzzle
+  (unique, the known first row), a 17-clue minimal and "AI escargot" (unique, each solution validated structurally — complete, conflict-free,
+  keeps the givens), the empty grid (count 2), contradictory givens (0), a solved grid minus one cell (unique, refilled), one row of givens
+  (2), a short grid (−1); `cellInk` on a synthetic rectified grid (white paper, grid lines at the borders, dark blocks in known cells → every
+  cell classified filled/empty correctly, the grid lines excluded by the inset). e2e — typing the classic puzzle → Solve → the known 81-digit
+  solution, the 51 answers shown, Back to the puzzle, a row clash highlighted and cleared, Clear, a hint revealing the first empty cell (4);
+  reading the photo fixture → **28 of the 30 givens read correctly, 0 false digits**; leaving mid-read; WCAG 2.2 A / AA both themes with a
+  solved grid; the phone.
+
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
 `picker` 18, `teams` 18; docs/BUGHUNT.md tabs 157 – 165, docs/WASM-AUDIT.md 154 – 155.)
@@ -7315,6 +7360,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | espeak: **eSpeak NG 1.52.0** (+ English phoneme tables and dictionary compiled from the same release, linked in, served to its fopen/stat from memory) + glue (IPA for Kokoro, piper-phonemize-style sentences) | C | **us** (`wasm/espeak`) | tts, audiobook, camreader |
 | geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`) and **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) | C | **us** (`wasm/geo`, 53 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231) | coords, digipin |
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
+| sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |
 | subsync: **Earshot 2.0** (pykeio's voice detector — a 19-KB network in pure Rust, with WebAssembly SIMD), **chardetng 1.0 / encoding_rs** (a subtitle file's legacy encoding), **realfft / rustfft** (the cross-correlation) + ours: the five subtitle formats read and their times written back in place, **ffsubsync 0.5.1's alignment ported** (its FFT over frame-rate ratios, its split for cuts — held to ffsubsync's own aligners), a streaming resampler (audio.wasm's kernel) | Rust | **us** (`wasm/subsync`, 0.63 MB — §5.1x; ffsubsync is Python, and RNNoise — on the site — heard less speech and more music, 11 – 14 × slower: `docs/WASM-AUDIT.md`, tab 222) | subsync |
 | textcore: tool-search ranking, rare-word ranking (tokeniser, lemmatiser, wordfreq hash table), XY-cut reading order (columns numbered only where they are real: `minh`), **the Screenshot Finder's index** (`find.c`: pictures' words, a query's words the same, a prefix or inside, read apart or together, the OCR's slips, one slip of the keyboard, the words that matched), **the tables of a page** (`table.c`, `t_tables`: ruled grids and columns that line up — Tabula's and Camelot's two ways; MuPDF's own `table-hunt` loses columns: docs/WASM-AUDIT.md 191) | C (own code) | **us** (`wasm/textcore`) | search box, emoji (search), photodict, epub, clipper (the order of a story's parts), kindlepdf (a page's regions), pdf-tables, worldclock (the city search), finder (the search of the pictures' words) |
@@ -7488,6 +7534,11 @@ multiply-add a pixel), the reading parsed to a number, the units and cost (one s
 recognition — partitioning the digits and sampling the seven segments — is **sevenseg.wasm** (our port of ssocr's method, GPL-3.0); the crop is the
 shared `cropBox`. The cost is units × a user-entered rate, not a baked tariff (a documented judgement call — state slab tariffs go stale, as §2's
 left-out income-tax calculator). No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 240).
+Dec 2026 (Sudoku from a Photo, potentials #128): `src/lib/sudoku.ts` — grid parse / serialise, conflict detection (a Map per row, column and box),
+and the cell geometry + ink test that split a rectified grid image into its 81 cells and say which hold a printed digit (`cellInk`: Otsu over the
+inset cell regions, a light per-cell loop over a small rectified grid, once per photo). `src/tools/sudoku.ts` — the editable grid, the crop (the
+shared `cropBox`), and the per-cell OCR calls. Glue around the browser's canvas (the scaling) and Tesseract (the recognition); the SOLVING is the
+engine's — **sudoku.wasm** (our own C: backtracking + MRV, uniqueness up to two). No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 241).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
@@ -8284,6 +8335,17 @@ max-variance **plateau's midpoint** so a two-tone display is split between its t
 environment-neutral for the Node tests). Tests: `tests/unit/sevenseg.test.mjs` 21 (rendered seven-segment digits, LCD and LED, read back). The file is
 GPL-3.0 (it carries ssocr's method); the repository is already AGPL/GPL via MuPDF / FFmpeg and public. **To update:** check ssocr's segment bits / charset
 against a newer ssocr release, edit sevenseg.c, rebuild, `node tests/unit.mjs sevenseg`.
+
+### 5.1z sudoku → `src/wasm/bin/sudoku.wasm`
+`ZIG=/path/to/zig wasm/sudoku/build.sh` (instant; one file, no external source). `wasm/sudoku/sudoku.c` is our own 9×9 Sudoku solver for the
+"Sudoku from a Photo" tab (potentials #128): backtracking with the minimum-remaining-values (MRV) heuristic, counting solutions up to two so the
+tab tells a unique puzzle from an ambiguous one. No open-source WebAssembly Sudoku solver module is published to reuse, and solving is an
+algorithm/loop, so by §1 (rung 2) and the §7 compute rule it is our own tiny C build. Exports `su_in` / `su_out` (the 81-byte grid, 0 = empty, 1–9;
+and the first solution) and `su_solve()` → −1 bad input, 0 no solution (or contradictory givens), 1 unique, 2 two or more. Binding
+`src/wasm/sudoku.ts` (`bindSudoku`, environment-neutral for the Node tests). Tests: `tests/unit/sudoku.test.mjs` 27 (the classic puzzle, a 17-clue
+minimal and "AI escargot" solved and validated structurally; the empty grid and contradictory givens; the cell-ink split of a synthetic grid). The
+reading of the grid is Tesseract's (single-character mode, per cell); only the solving is this module. **To update:** edit sudoku.c, rebuild, `node
+tests/unit.mjs sudoku`.
 
 ### 5.1e markdown → `src/wasm/bin/markdown.wasm`
 `ZIG=… wasm/markdown/build.sh`: downloads the `cmarkgfm` 2025.10.22 sdist from PyPI (SHA-256 `5bec6100…`), which vendors

@@ -2901,3 +2901,32 @@ Looked at first (STANDING RULE #1):
   phone-hardware apps).
 - **Theming:** `meter.css` uses `--text` / `--muted` on `--surface-2` (the cost value is `--text`, not a status colour — a green failed contrast on
   surface-2), so the axe sweep is clean in both themes.
+
+### 241. `sudoku` — Sudoku from a Photo (18 Dec 2026; potentials #128 — group 1 of the suggested order, "build out the rest")
+- **What it computes:** a newspaper or book Sudoku photographed → its 9×9 grid read on the device → **solved**, with the answer drawn in or one hint
+  at a time; it also works typed-only.
+- **The split by the rule:** *reading* the grid and *solving* it are two jobs. **Reading** reuses what is already on the site — the browser's canvas
+  (rectify + greyscale the crop), `cellInk` (a light per-cell loop, §7) to find which cells hold a digit, and **Tesseract** in single-character mode
+  (PSM 10, whitelist 1–9) to read each one; no new engine. **Solving** is a backtracking search — an algorithm/loop — so by STANDING RULE #1 and the
+  §7 compute rule it belongs in WebAssembly, not TypeScript.
+- **The decision — our own C solver (rule 2):** no open-source **WebAssembly** Sudoku-solver module is published to reuse (the npm "sudoku" packages
+  are JavaScript, and a solver is a handful of lines of the standard method), so per rung 2 it is our own tiny C build: `wasm/sudoku/sudoku.c`,
+  backtracking with the **minimum-remaining-values (MRV)** heuristic, **counting solutions up to two** so the tab can tell a unique puzzle from an
+  ambiguous one (a misread digit usually leaves the grid ambiguous or contradictory). 1.4 KB; **≈ 0 MB** (the reading engines — Tesseract, the shared
+  `cropBox` — are already on the site). Deterministic; the hardest human puzzles (17-clue minimals, "AI escargot") solve in well under a millisecond.
+- **Why crop-first, not the Doc Scanner's page finder:** the spec mentions "the OCR's page finder", but a newspaper Sudoku is a *sub-region* of the
+  page, and DocCornerNet frames the whole page/card — so the reliable path is the draggable `cropBox` (the user frames just the grid, as #126's meter),
+  with an **editable grid** as the safety net for any misread digit. The solver's uniqueness count turns a misread into a clear "a digit is wrong"
+  rather than a silent wrong answer.
+- **What is left for us (TypeScript glue):** `src/lib/sudoku.ts` (grid parse / serialise, conflict detection, the `cellInk` geometry — all pure, §7)
+  and `src/tools/sudoku.ts` (the editable grid, the crop, the per-cell OCR calls, the answer drawn on a canvas). No new JS/TS algorithm.
+- **Measured:** `tests/unit/sudoku.test.mjs` 27 (the classic puzzle, a 17-clue minimal and "AI escargot" solved — each solution validated structurally:
+  complete, conflict-free, keeps the givens; the empty grid → count 2, contradictory givens → 0, a solved grid minus one cell → unique and refilled,
+  one row of givens → 2, a short grid → −1; `cellInk` on a synthetic rectified grid — every cell classified filled/empty correctly, grid lines excluded
+  by the 14 % inset) and `tests/e2e/sudoku.e2e.mjs` 19 (typing the classic puzzle → Solve → the known 81-digit solution and 51 answer cells; a row clash
+  highlighted and cleared; Clear; a hint revealing the first empty cell (4); reading the photo fixture → **28 of 30 givens correct, 0 false digits**;
+  leaving mid-read; WCAG 2.2 A / AA both themes with a solved grid; the phone) + the camera sweep's entry.
+- **Platform:** PC + mobile (`'both'`), not mobile-only — a webcam reads a printed Sudoku and the editable grid works typed-only (§2 reserves
+  mobile-only for phone-hardware apps; consistent with #125/#126/#127, flagged to the owner).
+- **Theming:** `sudoku.css` shows the solution/hint digits in `--accent` on `--surface` (≈ 6.1 : 1 light, ≈ 6.0 : 1 dark — both pass), clashes in
+  `--err` on `--err-soft`; the axe sweep is clean in both themes.

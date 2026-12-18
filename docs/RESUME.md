@@ -34,14 +34,22 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   seven-segment method, GPL-3.0, 4.8 KB; binding `src/wasm/sevenseg.ts`); unit 21, e2e 13 + the camera sweep; fixture `tests/fixtures/snaps/meter-a.jpg`
   = LED "73415"; §3 "Meter Reading Snap", §3a glue + engine row + §6 licence, §5.1y build note, WASM-AUDIT 240; **PC + mobile**). #126's UX is **crop-first**
   (drag a box over the digits, faithful to ssocr; the default box lands on the digits), the reading is editable, and the **cost is units × a rate you set,
-  not a baked state tariff** (documented judgement call — slab tariffs go stale, like §2's left-out income-tax calculator). All three committed and pushed
-  to main; each confirmed green on a fresh build (lazy/every-tab/shell 1249 for #125; camera 62/63, other-device 36). ≈ 0 MB each.
-- **Next steps:** carry on group 1 — next is **#128 Sudoku from a Photo** (photograph a newspaper sudoku → the grid read by the OCR's page finder +
-  Tesseract's digits, solved by our own solver in C, drawn over the photo; a new tiny solver module, like sevenseg), then 123 Object Counter (imgproc's
-  regions — counting blobs), 122 Colour Picker & Namer (a pixel's colour named — mostly TS + a colour-name table, LOW risk), 141 Stock Counter, 142 QR
-  Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to main, with unit + e2e suites; take each off potentials.md, add it to
-  CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md (`npm run docs`); keep this file current; surface the bigger / data-host
-  items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC + mobile** (webcam), not mobile-only (flagged to the owner).
+  not a baked state tariff** (documented judgement call — slab tariffs go stale, like §2's left-out income-tax calculator); and **#128 Sudoku from a Photo**
+  (18 Dec 2026 — `src/tools/sudoku.ts` + `.css`, pure helpers `src/lib/sudoku.ts`, solver `wasm/sudoku/sudoku.c` → `src/wasm/bin/sudoku.wasm` (our **own C**
+  9×9 solver, backtracking + MRV, uniqueness up to two, 1.4 KB; binding `src/wasm/sudoku.ts`); unit 27, e2e 19 + the camera sweep; fixture
+  `tests/fixtures/snaps/sudoku-a.jpg`; §3 "Sudoku from a Photo", §3a glue + engine row, §5.1z build note, WASM-AUDIT 241; **PC + mobile**). #128's UX is
+  **crop-first + an editable 9×9 grid**: frame the grid, Read (Tesseract reads each filled cell, PSM 10, digits only — 28/30 on the fixture), fix any
+  misread, Solve (the answer drawn in) or Hint; the solver's uniqueness count turns a misread into "a digit is wrong", never a silent wrong answer. Works
+  typed-only too. All four committed and pushed to main; each confirmed green on a fresh build (lazy/every-tab/shell for #125; camera 62/63, other-device 36;
+  #128 e2e 19/19, unit 27/27). ≈ 0 MB each.
+- **Next steps:** carry on group 1 — next is **#123 Object Counter** (photograph pills/coins/seeds/screws → each counted and numbered on the picture, a tap
+  adds/removes one; imgproc's connected regions — a likely new imgproc op or a small own module), then 122 Colour Picker & Namer (a pixel's colour named —
+  mostly TS + a colour-name table, LOW risk), 141 Stock Counter, 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to
+  main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md
+  (`npm run docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC +
+  mobile** (webcam), not mobile-only (flagged to the owner).
+  **Pattern for a camera-OCR + solver app (as #128):** reuse the OCR worker (`ocrWorker('eng')` + per-item `recognize(blob, { tessedit_pageseg_mode, tessedit_char_whitelist }, { text:true })`), the shared `cropBox` (crop-first, editable fallback), `cellInk`-style pure geometry in a lib; put any real
+  algorithm (solving, counting) in a tiny own wasm module (Zig build.sh, binding, add to `wasm/build-all.sh`), unit-test it on known inputs.
   **Pattern for a new-engine camera app (as #126):** port the open-source method into a tiny `wasm/<name>` module (Zig build.sh, `src/wasm/bin/<name>.wasm`
   committed, binding `src/wasm/<name>.ts`, add to `wasm/build-all.sh`), unit-test the engine on synthetic inputs, pre-process with the browser/imgproc +
   the shared `cropBox`, fixture via `scripts/make-snap-photos.py`.

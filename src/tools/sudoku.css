@@ -1,0 +1,64 @@
+/* Sudoku from a Photo (#128) */
+.sv-photo { display: block; max-width: 100%; height: auto; }
+.sv-phototools, .sv-tools, .sv-answer-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* the 9×9 grid: thin lines between cells, thick lines between the 3×3 blocks and around the edge */
+.sv-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  width: min(100%, 460px);
+  margin: 0 auto;
+  aspect-ratio: 1;
+  border: 2px solid var(--muted);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+  touch-action: manipulation;
+}
+.sv-cell {
+  aspect-ratio: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+  font-size: clamp(16px, 5.4vw, 26px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  background: var(--surface);
+  color: var(--text);
+  appearance: none;
+  -webkit-appearance: none;
+}
+/* no top/left line on the very first row/column (the container border is there) */
+.sv-grid .sv-cell.sv-bt { border-top-width: 2px; border-top-color: var(--muted); }
+.sv-grid .sv-cell.sv-bl { border-left-width: 2px; border-left-color: var(--muted); }
+.sv-cell:focus { outline: 2px solid var(--accent); outline-offset: -2px; position: relative; z-index: 1; }
+.sv-cell::-webkit-inner-spin-button, .sv-cell::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+.sv-cell.sv-hint { color: var(--accent); font-weight: 700; }
+.sv-cell.sv-answer { color: var(--accent); }
+.sv-grid.sv-done .sv-cell { background: var(--surface); cursor: default; }
+.sv-grid.sv-done .sv-cell:not(.sv-answer) { font-weight: 700; } /* the givens, bold */
+.sv-cell.sv-bad { background: var(--err-soft); color: var(--err); font-weight: 700; }
+
+.sv-answer-canvas {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  margin: 4px auto 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+@media (max-width: 760px) {
+  .sv-grid { width: 100%; }
+  .sv-tools > *, .sv-phototools > * { flex: 1 1 auto; }
+}

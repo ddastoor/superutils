@@ -378,5 +378,28 @@ meters = {'meter-a': (meter('73415', 31, led=True), {'reading': '73415'})}
 for k, (pic, t) in meters.items():
     pic.save(OUT / f'{k}.jpg', quality=88); truth[k] = t
 
+# ---- a Sudoku grid, crisply printed and cropped to its own edges (as a tidy clipping), lightly blurred + noisy
+def sudoku(puzzle, size=720):
+    cell = size // 9
+    S = cell * 9
+    im = Image.new('RGB', (S, S), (255, 255, 255)); d = ImageDraw.Draw(im)
+    for k in range(10):
+        w = 5 if k % 3 == 0 else 2
+        col = (18, 18, 22) if k % 3 == 0 else (95, 95, 102)
+        xy = min(k * cell, S - 1)
+        d.line([(xy, 0), (xy, S - 1)], fill=col, width=w)
+        d.line([(0, xy), (S - 1, xy)], fill=col, width=w)
+    f = font(BOLD, int(cell * 0.6))
+    for i, ch in enumerate(puzzle):
+        if ch in '123456789':
+            r, c = divmod(i, 9)
+            b = d.textbbox((0, 0), ch, font=f); tw, th = b[2] - b[0], b[3] - b[1]
+            d.text((c * cell + (cell - tw) / 2 - b[0], r * cell + (cell - th) / 2 - b[1]), ch, font=f, fill=(18, 18, 22))
+    im = im.filter(ImageFilter.GaussianBlur(0.4))
+    a = np.asarray(im).astype(float) + np.random.default_rng(128).normal(0, 2.0, (S, S, 3))
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+SUDOKU = '53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79'
+sudoku(SUDOKU).save(OUT / 'sudoku-a.jpg', quality=92); truth['sudoku-a'] = {'puzzle': SUDOKU}
+
 (OUT / 'truth.json').write_text(json.dumps(truth, indent=1, ensure_ascii=False) + '\n')
 print('wrote', sorted(p.name for p in OUT.iterdir()))
