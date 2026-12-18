@@ -1,0 +1,34 @@
+/* Compass Darts (#240) */
+.cd-prompt { font-size: clamp(22px, 7vw, 32px); font-weight: 700; text-align: center; }
+.cd-sub { text-align: center; margin-top: 4px; font-size: 14px; }
+.cd-sub:empty { display: none; }
+
+.cd-dial {
+  display: block;
+  width: min(320px, 82vw);
+  aspect-ratio: 1 / 1;
+  margin: 14px auto;
+  touch-action: none; /* taps aim the dial, not scroll */
+}
+
+.cd-compassnote { text-align: center; font-size: 13px; }
+.cd-compassnote:empty { display: none; }
+
+.cd-feedback { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.cd-feedback:empty { display: none; }
+.cd-rating { font-size: 20px; font-weight: 700; }
+.cd-rgood { color: var(--ok, #15803d); }
+.cd-rok { color: var(--accent, #2563eb); }
+.cd-rbad { color: var(--warn, #b45309); }
+.cd-detail { display: flex; flex-direction: column; gap: 4px; font-size: 15px; text-align: center; }
+.cd-sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.cd-sw-you { background: var(--accent, #2563eb); }
+.cd-sw-true { background: var(--ok, #15803d); }
+
+.cd-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 14px; }
+.cd-score { text-align: center; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.cd-status { margin-top: 8px; }
+.cd-status:empty { margin-top: 0; }
+
+.cd-setup { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: center; }
+.cd-field { display: flex; flex-direction: column; gap: 4px; }

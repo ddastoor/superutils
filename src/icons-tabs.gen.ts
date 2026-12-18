@@ -159,7 +159,6 @@ Object.assign(ICONS, {
   Superscript: "<path d=\"m4 19 8-8\" /><path d=\"m12 19-8-8\" /><path d=\"M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06\" />",
   SwitchCamera: "<path d=\"M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5\" /><path d=\"M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5\" /><circle cx=\"12\" cy=\"12\" r=\"3\" /><path d=\"m18 22-3-3 3-3\" /><path d=\"m6 2 3 3-3 3\" />",
   Tablets: "<circle cx=\"7\" cy=\"7\" r=\"5\" /><circle cx=\"17\" cy=\"17\" r=\"5\" /><path d=\"M12 17h10\" /><path d=\"m3.46 10.54 7.08-7.08\" />",
-  Target: "<circle cx=\"12\" cy=\"12\" r=\"10\" /><circle cx=\"12\" cy=\"12\" r=\"6\" /><circle cx=\"12\" cy=\"12\" r=\"2\" />",
   Transgender: "<path d=\"M12 16v6\" /><path d=\"M14 20h-4\" /><path d=\"M18 2h4v4\" /><path d=\"m2 2 7.17 7.17\" /><path d=\"M2 5.355V2h3.357\" /><path d=\"m22 2-7.17 7.17\" /><path d=\"M8 5 5 8\" /><circle cx=\"12\" cy=\"12\" r=\"4\" />",
   Trash2: "<path d=\"M10 11v6\" /><path d=\"M14 11v6\" /><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /><path d=\"M3 6h18\" /><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />",
   Triangle: "<path d=\"M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\" />",

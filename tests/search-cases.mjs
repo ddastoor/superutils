@@ -227,6 +227,7 @@ export default [
   ['where did i park', 'backspot'], ['find my car', 'backspot'], ['back to my spot', 'backspot'],
   ['gps accuracy', 'loctest'], ['location test', 'loctest'], ['time to first fix', 'loctest'],
   ['waypoint logger', 'waypoints'], ['field survey', 'waypoints'], ['export gpx', 'waypoints'],
+  ['compass darts', 'compassdarts'], ['geography game', 'compassdarts'], ['point to tokyo', 'compassdarts'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],
   ['ruler', 'ruler'], ['measure cm', 'ruler'],
 

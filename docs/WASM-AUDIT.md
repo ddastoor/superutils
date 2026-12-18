@@ -3112,3 +3112,20 @@ Looked at first (STANDING RULE #1):
 - **Platform:** **mobile only** — you mark points by walking to each with the phone's GPS, which a desktop has not (§2's phone-hardware rule; feature-
   detected with the "sorry … doesn't support location" message). The photo picker is the shared `imageInput` (camera on a phone), mounted only when a
   point is selected — so it is never mounted empty and the camera sweep does not exercise it.
+
+### 250. `compassdarts` — Compass Darts (18 Dec 2026; potentials #240 — group 2 of the suggested order, "build out the rest")
+- **Our module:** none new. The one real computation — the **great-circle (initial) bearing** from where you stand to the target, and the distance — is
+  **geo.wasm's** (`g_inverse`, already on the site, the Coordinates / Back to My Spot engine); the heading you aim with is the browser's own
+  **DeviceOrientation** (compiled C++, read through the Compass tab's `headingOf` / `screenAngle`). `src/lib/compassdarts.ts` is pure TS: the curated
+  target tables (`CITIES`, `COUNTRIES`, `WONDERS` — 24 each, GeoNames-derived coordinates), `angularError` / `turnTo` (one subtraction, normalised across
+  the 0 / 360 seam), `score(err) = max(0, round(100 − |err|·100/90))`, `rating`, `pickTargets` (a shuffle of ≤ 24 entries, no repeats), and the wording.
+- **WASM-first (§1):** the bearing is already a WebAssembly engine's (geo.wasm, reused as-is). Everything else is a subtraction, a lookup and a shuffle of
+  a two-dozen-entry table — trivial glue the §7 compute rule keeps in TS. There is no pixel loop, parser, codec or bulk maths to move into WebAssembly, and
+  the row asks for none; the dial is drawn on the browser's canvas.
+- **Decision:** geo.wasm (the bearing and distance) + the browser's DeviceOrientation (the aim) + pure TS (the targets, the scoring, the round). ≈ 0 MB
+  added (geo.wasm — 52 KB — loads with the first Drop; the tables ship in the tab's chunk). `src/lib/compassdarts.ts` is unit-tested
+  (`tests/unit/compassdarts.test.mjs` 320 — the seam wrap-around, the score at the ends and every 10°, the rating boundaries, `pickTargets`, the tables
+  well-formed, the formatters); the tab is e2e-tested (`tests/e2e/compassdarts.e2e.mjs` 38 — tapping the dial at known bearings cross-checked against the
+  lib, a round whose total is the sum of its points, the compass path via a dispatched orientation reading, WCAG both themes, the phone).
+- **Platform:** **mobile only** — the game is to turn your body and aim with the phone's **compass**, which a desktop has not (§2's phone-hardware rule;
+  feature-detected with the "sorry … doesn't support the compass" message). In Everyday, a party game. No picture picker, so not in the camera sweep.

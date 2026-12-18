@@ -65,7 +65,7 @@ before it is built (CLAUDE.md, top).
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
-   240 Compass Darts · 243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker ·
+   243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
@@ -78,6 +78,10 @@ before it is built (CLAUDE.md, top).
    CLAUDE.md §3 "Location Test"). 242 Waypoint Logger (18 Dec 2026 — mobile only; mark points, each averaged from the GPS over up to a minute
    (weighted mean 1/accuracy² + an RMS-scatter error floor), with a name, note and photo; geo.wasm gives the total distance between them, sheet.wasm the
    Excel; export CSV / Excel / KML (photos embedded) / GPX; ≈ 0 MB, both engines already on the site; in Device; CLAUDE.md §3 "Waypoint Logger").
+   240 Compass Darts (18 Dec 2026 — mobile only; a game: "Point to Tokyo!" — aim with the phone's compass or by tapping a canvas dial, Drop the dart,
+   and see how many degrees off you were and how far the place is; geo.wasm's g_inverse gives the great-circle bearing (the globe surprises — from India
+   Tokyo is east-north-east, not "right a bit"), rounds of 5 cities / countries / wonders scored out of 100 each; ≈ 0 MB, reuses geo.wasm; in Everyday;
+   CLAUDE.md §3 "Compass Darts").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -570,7 +574,6 @@ not repeated. As in round 11:
 |---|---|---|---|---|
 | 238 | **Point to Any Place & Find Each Other**: an arrow along the great circle to any city, coordinates, a DIGIPIN or Plus Code (#31), the place a photo was taken (its EXIF), or a friend's "I am here" link — which way is home, Kashi, Amritsar or Bodh Gaya; at the Kumbh, a stadium or a beach, each phone sends the other its link and follows it (the place in the link's # part, which no server sees; sent again as you move — a page cannot share live without a server, and there is none); the halfway point of two links | geo.wasm, the compass, ExifTool (on the site) · ≈ 0 MB | mobile | waiting |
 | 239 | **GPS Treasure Hunt**: walk round marking spots, each with a clue → one link or QR code holds the hunt, encrypted so the players cannot peek; their phones say warmer or colder, show an arrow near the end, and open each clue only within 10 m of its spot — no server, no account, nothing hidden in the garden (#142 hides QR cards) | geo.wasm, libsodium.js and zxing-wasm (on the site; the Encrypted Share Link's way) · ≈ 0 MB | mobile | waiting |
-| 240 | **Compass Darts** (a game): "Point to Tokyo!" — turn, aim, tap → how many degrees off, and how far it is; rounds of cities, countries and wonders — the earth's shape surprises (from Mumbai, New York lies to the north-north-west, not the west) | geo.wasm, the compass, the World Clock's cities (on the site) · ≈ 0 MB | mobile | waiting |
 
 **Records with the place**
 | # | New tab | Engine | Platform | Status |

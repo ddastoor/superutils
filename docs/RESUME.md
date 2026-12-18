@@ -107,15 +107,23 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   photos embedded in CDATA) / GPX** (`toCsv`/`sheetRows`/`toKml`/`toGpx`, all pure + tested). `screenOn` while marking; `onLeave` stops the watch + disposes
   the picker; feature-detect + the geolocation error wording. Nothing stored/sent — export a file to keep the points. unit 43, e2e 22; §3 "Waypoint
   Logger", §3a TS-kept note, WASM-AUDIT 249; in **Device**. 248 tabs / 172 PC+mobile / 6 mobile only. Committed + pushed to main.
+- **GROUP 2 — #240 Compass Darts** (18 Dec 2026 — `src/tools/compassdarts.ts` + `.css`, pure helpers `src/lib/compassdarts.ts`; **≈ 0 MB** — geo.wasm is
+  already on the site, lazy; the targets are a curated table in the chunk). **Mobile only** (you aim with the phone's **compass**). A party game in
+  **Everyday**: "Point to Tokyo!" — stand somewhere (Mumbai, any city, or Use my location), aim the accent needle by turning (the compass heading) or by
+  tapping a canvas dial, **Drop the dart** → geo.wasm's `g_inverse` gives the great-circle bearing (the globe surprises) and distance; `angularError` /
+  `turnTo` / `score` (max 0, round(100−|err|·100/90)) / `rating` show how many degrees off, the points, and which way to turn; rounds of 5 cities /
+  countries / wonders (`CITIES`/`COUNTRIES`/`WONDERS`, 24 each), a total out of 500, Play again. `screenOn` while aiming; `onLeave` stops the orientation
+  listener; compass feature-detect + "sorry … doesn't support the compass". No camera. unit 320, e2e 38; §3 "Compass Darts", §3a TS-kept note,
+  WASM-AUDIT 250; in **Everyday**. 249 tabs / 172 PC+mobile / 7 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246 and #242 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
-  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/243–245 · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242 and #240 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
+  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/243–245 · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
   ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
-  Logger #242 — DONE; Compass Darts #240 — geo.wasm + compass + the World Clock's cities, NEXT; Field Area
-  by Walking #160 — needs a geo.wasm **polygon-area export** added (`g_area` via GeographicLib's `geod_polygonarea`, a rebuild with ZIG + the PROJ
+  Logger #242 — DONE; Compass Darts #240 — DONE; Field Area
+  by Walking #160 — **NEXT**; needs a geo.wasm **polygon-area export** added (`g_area` via GeographicLib's `geod_polygonarea`, a rebuild with ZIG + the PROJ
   fetch); True North #244 — a new WMM2025 C module; all Geolocation + Device Orientation, no external host); **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'

@@ -1,6 +1,7 @@
 // The start page tells of the apps the other kind of device has (to-do #36; owner, 27 Nov 2026: "When the app opens in the
 // mobile on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC,
-// notify to the user that there are additional mobile-only apps"). A PC hides the mobile-only apps and names them; a phone
+// notify to the user that there are additional mobile-only apps"). A PC hides the mobile-only apps and names them (or, past six,
+// counts them by category and names every one under "Show the n apps", like the phone side); a phone
 // (an iPhone, an Android phone) hides the PC-only ones, counts them by category and names every one under "Show the n apps"
 // — held to the registry and to the counts docs/TOOLS.md states; the hero's count and the note's add up to every tab; on the
 // start page only; the fold-out takes a finger (44 px), the phone does not scroll sideways with it open; WCAG 2.2 A / AA
@@ -34,10 +35,27 @@ export default async ({ base, page: newPage, ok, devices }) => {
   const site = await pc.evaluate(() => location.host + location.pathname.replace(/\/(index\.html)?$/, ''));
   const note = pc.locator('.home-hero .other-apps');
   const said = norm(await note.locator('p').textContent());
-  const names = and(mobOnly.map((t) => t.title).sort((a, b) => a.localeCompare(b, 'en')));
-  ok(await note.isVisible() && said === `${mobOnly.length} more apps on a phone: ${names} — they need a phone’s sensors or touchscreen and are hidden on computers. Open ${site} on your phone to use them.`,
-    `PC: the start page names the ${mobOnly.length} apps of a phone — "${said}"`);
-  ok(!(await note.locator('details').count()), 'PC: a few apps are named in the sentence, with no list to open');
+  const mGroups = CATEGORIES.map((c) => ({ c, list: mobOnly.filter((t) => t.cat === c.id) })).filter((g) => g.list.length);
+  const mByCount = [...mGroups].sort((a, b) => b.list.length - a.list.length || CATEGORIES.indexOf(a.c) - CATEGORIES.indexOf(b.c));
+  const mFew = mobOnly.length <= 6;
+  const mWhat = mFew ? and(mobOnly.map((t) => t.title).sort((a, b) => a.localeCompare(b, 'en')))
+    : and(mByCount.map((g) => `${g.c.title} (${g.list.length})`));
+  ok(await note.isVisible() && said === `${mobOnly.length} more apps on a phone: ${mWhat} — they need a phone’s sensors or touchscreen and are hidden on computers. Open ${site} on your phone to use them.`,
+    `PC: the start page ${mFew ? 'names' : 'counts'} the ${mobOnly.length} apps of a phone — "${said}"`);
+  if (mFew) {
+    ok(!(await note.locator('details').count()), 'PC: a few apps are named in the sentence, with no list to open');
+  } else {
+    const list = note.locator('details.other-list');
+    const mItems = mGroups.map((g) => `${g.c.title} (${g.list.length}): ${g.list.map((t) => t.title).join(' · ')}`);
+    ok(await list.count() === 1 && !(await list.evaluate((d) => d.open))
+      && norm(await list.locator('summary').textContent()) === `Show the ${mobOnly.length} apps`,
+      `PC: past six, their names fold under "Show the ${mobOnly.length} apps"`);
+    await list.locator('summary').click();
+    const got = (await note.locator('li').allTextContents()).map(norm);
+    ok(JSON.stringify(got) === JSON.stringify(mItems), `PC: the list names every mobile-only app once, by category ${got.filter((x, i) => x !== mItems[i]).slice(0, 2).join(' | ')}`);
+    const shown = got.flatMap((r) => r.replace(/^[^:]+: /, '').split(' · '));
+    ok(shown.length === mobOnly.length && mobOnly.every((t) => shown.includes(t.title)), `PC: ${shown.length} names — each of the ${mobOnly.length} mobile-only apps`);
+  }
   ok(await heroCount(pc) + mobOnly.length === TOOLS.length, `PC: the start page's ${await heroCount(pc)} tools and the ${mobOnly.length} of the note are all ${TOOLS.length} tabs`);
   for (const t of mobOnly) ok(!(await pc.locator('a.tile', { hasText: t.title }).count()), `PC: ${t.title} is a phone's app — no card of it on the start page`);
   for (const r of ['#/c/device', '#/c/fav', '#/stopwatch', `#/${mobOnly[0].id}`]) {

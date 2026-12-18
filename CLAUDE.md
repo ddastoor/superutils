@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **248 tabs in 11 categories — 172 PC + mobile, 70 PC only, 6 Mobile only** (regenerate with
+Current total: **249 tabs in 11 categories — 172 PC + mobile, 70 PC only, 7 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -441,17 +441,20 @@ The per-category notes below record decisions; when they disagree with the regis
 hidden on phones) or **Mobile only** (`'mobile'`, hidden on desktops) — the `platform` field in
 `src/registry.ts`. Mobile only = needs phone hardware: `level` Bubble Level, `compass` Compass, `touch` Touch
 Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move with it — a PC geolocates by Wi-Fi / IP,
-with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
+marked by walking to each with the phone's GPS), `compassdarts` Compass Darts (the phone's compass, turned to aim). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
 the user that there are additional mobile-only apps"): a note under its first lines (`otherDevice()` in `src/main.ts`) —
-on a PC the mobile-only apps by name ("3 more apps on a phone: Bubble Level, Compass and Touch Test — they need a phone's
-sensors or touchscreen …"), on a phone the PC-only ones counted by category, the largest first ("64 more apps on a
-computer: Software (56), Media (4) …"), every name under "Show the 64 apps" (by category, in the order of the tab row);
-up to six apps are named in the sentence, more are counted. The site's address to open on the other device. Counted from
-the registry; on the start page only. e2e `other-device` 36 (a PC, an iPhone and an Android phone; held to the registry
-and to the counts of `docs/TOOLS.md`; axe in both themes).
+on a PC the mobile-only apps — by name when few ("3 more apps on a phone: Bubble Level, Compass and Touch Test — they need
+a phone's sensors or touchscreen …"), past six counted by category, the largest first, like the phone side ("7 more apps on
+a phone: Device (6) and Everyday (1) …", every name under "Show the 7 apps") —, on a phone the PC-only ones counted by
+category, the largest first ("64 more apps on a computer: Software (56), Media (4) …"), every name under "Show the 64 apps"
+(by category, in the order of the tab row); up to six apps are named in the sentence, more are counted. The site's address
+to open on the other device. Counted from the registry; on the start page only. e2e `other-device` 42 (a PC, an iPhone and
+an Android phone; the PC note's few/past-six forms; held to the registry and to the counts of `docs/TOOLS.md`; axe in both
+themes).
 
 **Images**
 | id | Tab | Platform | Engine |
@@ -630,7 +633,7 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 (**PC**, **BUILT** 10 Dec 2026, potentials #102 — §3 "Folder Space Map") · `backup` Backup Checker (**PC**, **BUILT** 10 Dec 2026, potentials #112 — §3
 "Backup Checker") · `zip` Create Zip · `unzip` Extract Archive
 
-**Everyday** (all both): `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
+**Everyday** (all both but `compassdarts`, **Mobile only**): `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
 `worldclock` World Clock (**BUILT** 28 Nov 2026, potentials #73 — §3 "World Clock") · `magnifier` Magnifier (**BUILT** 29 Nov 2026, potentials #100 —
 §3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
 Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `vehicle` Vehicle Number → RTO (**BUILT**
@@ -638,7 +641,8 @@ Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Ch
 §3 "Meter Reading Snap") · `sudoku` Sudoku from a Photo (**BUILT** 18 Dec 2026, potentials #128 — §3 "Sudoku from a Photo") ·
 `objectcount` Object Counter (**BUILT** 18 Dec 2026, potentials #123 — §3 "Object Counter") · `colorpick` Colour Picker &
 Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") · `qrhunt` QR Treasure Hunt (**BUILT** 18 Dec 2026,
-potentials #142 — §3 "QR Treasure Hunt") · `stopwatch` · `countdown` ·
+potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**Mobile only**; **BUILT** 18 Dec 2026, potentials #240 — §3
+"Compass Darts") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4267,6 +4271,36 @@ the next clue". **≈ 0 MB added** (zxing-wasm is already on the site).
   progress, the last card the finish and a cheer; scanning the saved card PNG shows the clue; a photo with no clue is said; the live camera reads a
   card and stops on a clue; leaving stops the camera; WCAG 2.2 A / AA in both themes; the phone.
 
+### Compass Darts — BUILT (potentials #240; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`compassdarts` in `src/tools/compassdarts.ts` + `.css`, the targets, the scoring and the words `src/lib/compassdarts.ts` (no DOM); unit
+`tests/unit/compassdarts.test.mjs` 320, e2e `tests/e2e/compassdarts.e2e.mjs` 38.) The owner's row (potentials #240): "a game — ‘Point to
+Tokyo!’ — turn, aim with the phone's compass and tap; see how many degrees off you were and how far the place is; the globe will surprise
+you (great-circle bearings run where you don't expect)". **≈ 0 MB added** (geo.wasm is already on the site; the targets are a curated table).
+- **Mobile only** (`platform: 'mobile'`): the game is to aim with the phone's **compass** and turn your body — a desktop has no compass (§2's
+  phone-hardware rule; the start page's note and the "made for phones" page stand in on a PC). In **Everyday**, a party game beside the dice and
+  the coin. The compass is feature-detected (the owner's standing rule): no motion reading within a second or two after Start → "Sorry — your
+  phone doesn't support the compass, which this game needs" (an iPhone asks for leave first).
+- **The targets** (`src/lib/compassdarts.ts`, pure): curated tables with GeoNames-derived coordinates — `CITIES` (24 — Tokyo, Paris, New York,
+  Cairo …), `COUNTRIES` (24, each the capital's point), `WONDERS` (24 — the Taj Mahal, the Pyramids, Machu Picchu, the Eiffel Tower …); `pool(kind)`
+  (mixed draws from all three); `pickTargets(src, n, rng, exclude)` picks the round's n without repeats.
+- **The bearing** (geo.wasm's `g_inverse`, already on the site — the Coordinates / Back to My Spot engine): the **great-circle (initial) bearing**
+  from where you stand to the target, and the distance; `angularError(aim, truth)` → 0 – 180°, `turnTo(aim, truth)` → the signed turn (left / right),
+  `score(err) = max(0, round(100 − |err|·100/90))` (dead-on 100, 90° off 0), `rating(err)` (≤ 7° Bullseye!, ≤ 20° Great aim, ≤ 40° Close, ≤ 70° Off,
+  else Way off); `fmtKm`, `fmtBearing`, `turnWords`.
+- **Where you stand:** Mumbai by default, any of the `CITIES`, or **Use my location** (`getCurrentPosition`; the globe's surprise is strongest from
+  your own spot — from India, Tokyo is nearly due east-north-east, not "right a bit").
+- **The round** (5 targets): a **canvas dial** (N / E / S / W ticks; the accent aim needle; in the result a green needle showing the true bearing) —
+  **aim** is the compass heading, or a **tap on the dial** (its bearing from `atan2(x, −y)` of the pointer), whichever you set last; **Drop the
+  dart** → the feedback card: "Off by 51°", the score (+44), the rating, how far the place is, and which way to turn (`turnWords`); the running total;
+  after 5, "You scored 237 of 500" with Play again (a new `from`, kind and 5 targets). The screen is kept on while aiming (`screenOn`,
+  on in 'aim'/'result', off otherwise); `onLeave('compassdarts', …)` stops the orientation listener.
+- **Lazy:** at open the tab's code (its dial and the tables) — nothing else; geo.wasm with the first Drop.
+- **Measured:** unit — `angularError` / `turnTo` wrap-around at the 0 / 360 seam, `score` at the ends and every 10°, `rating` boundaries,
+  `pickTargets` (no repeats, respects `exclude`), the tables well-formed (coordinates in range, kinds right), `fmtKm` / `fmtBearing` / `turnWords`.
+  e2e — tapping the dial at known bearings (the shown error and score cross-checked against the lib, within ±1 for the rounded-vs-unrounded error),
+  a 5-target round whose total is the sum of its points, Play again resetting, the compass path (a dispatched orientation reading turns the hint to
+  "Turn to aim, then Drop the dart."), WCAG 2.2 A / AA in both themes, the phone layout and the "made for phones" note on a PC.
+
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
 `picker` 18, `teams` 18; docs/BUGHUNT.md tabs 157 – 165, docs/WASM-AUDIT.md 154 – 155.)
@@ -7858,6 +7892,10 @@ a handful of fixes — trivial per-fix arithmetic), summing the legs (`legTotal`
 (string builders with XML and CSV escaping): no loop over pixels or data. The one real geodesic computation (the leg distances) is geo.wasm's `g_inverse`
 (already on the site), the Excel bytes are sheet.wasm's; the photo is downscaled on the browser's canvas. No WebAssembly module logs waypoints, and the
 row (`Geolocation, geo.wasm and sheet.wasm · ≈ 0 MB`) asks for no new engine (`docs/WASM-AUDIT.md`, tab 249).
+Dec 2026 (Compass Darts, potentials #240): `src/lib/compassdarts.ts` — the curated target tables (data), `angularError` / `turnTo` (one subtraction,
+normalised to the seam), `score` / `rating` (a formula and a lookup), `pickTargets` (a shuffle of ≤ 24 entries) and the wording: trivial glue, no loop
+over pixels or data. The one real computation — the great-circle bearing to the target — is geo.wasm's `g_inverse` (already on the site); the heading is
+the browser's DeviceOrientation (compiled C++, the Compass tab's `headingOf`). No WebAssembly module and no new engine (`docs/WASM-AUDIT.md`, tab 250).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
