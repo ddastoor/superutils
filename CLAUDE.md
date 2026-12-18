@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **247 tabs in 11 categories — 172 PC + mobile, 70 PC only, 5 Mobile only** (regenerate with
+Current total: **248 tabs in 11 categories — 172 PC + mobile, 70 PC only, 6 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -646,7 +646,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `stopwatch` · `countdown` ·
 `loctest` Location Test (**BUILT** 18 Dec 2026, potentials #246 — §3 "Location Test") · `level` ·
 `compass` · `speedo` GPS Speedometer & Trip Meter (**BUILT** 18 Dec 2026, potentials #162 — §3 "GPS Speedometer & Trip Meter") ·
 `backspot` Back to My Spot (**BUILT** 18 Dec 2026, potentials #163 — §3 "Back to My Spot") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot` are **Mobile only**.
+`waypoints` Waypoint Logger (**BUILT** 18 Dec 2026, potentials #242 — §3 "Waypoint Logger") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4416,6 +4417,39 @@ distance lead you back (while the page is open, or from a link you keep)".
   Copy link gives a `#/backspot?at=…` link (read from the clipboard); Clear; a kept link restores the spot and its name; the no-Geolocation
   note; WCAG 2.2 A / AA in both themes; the phone layout.
 
+### Waypoint Logger — BUILT (potentials #242; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`waypoints` in `src/tools/waypoints.ts` + `.css`, the reckoning and the exports `src/lib/waypoints.ts` (no DOM); unit `tests/unit/waypoints.test.mjs`
+43, e2e `tests/e2e/waypoints.e2e.mjs` 22.) The owner's row (potentials #242): "mark points — a borewell, boundary stones, the trees of a plantation
+drive, electric poles, a field's corners — each averaged over a minute for a better position, with its likely error, a name, a note and a photo → CSV,
+Excel, KML or GPX".
+- **Mobile only** (`platform: 'mobile'`): you mark points by walking to each with the phone's GPS — a desktop cannot. On a PC the start page's note and
+  the "made for phones" page stand in; the tab itself also feature-detects `navigator.geolocation` and says "Sorry — your phone doesn't support location…".
+- **Averaging** (`src/lib/waypoints.ts`, pure): `averagePosition(fixes)` → the weighted mean (1/accuracy², a sharper fix counts more), the altitude as
+  the plain mean of the fixes that report one, and the **likely error** = the larger of the best fix's own accuracy (a systematic floor) and the fixes'
+  RMS scatter from the mean (a scatter floor, via `haversine`). `legTotal(wps, dist)` sums the legs between the points in order (`dist` injected —
+  geo.wasm's `g_inverse` in the tab, haversine in the unit suite).
+- **The exports** (pure, tested): **CSV** (`toCsv` — a BOM for Excel, CRLF, a comma/newline in a name or note quoted; Name, Latitude, Longitude,
+  Error, Altitude, Note, Fixes, Time), **Excel rows** (`sheetRows` — lat/lon/error/fixes as number cells, written by sheet.wasm's `xlsx` with a bold
+  header), **KML** (`toKml` — a Placemark per point, coordinates **lon,lat[,alt]**, the note and the **photo embedded in a CDATA description** so a
+  self-contained .kml opens in Google Earth with the photo; names XML-escaped), **GPX 1.1** (`toGpx` — a `<wpt>` with lat/lon, `<ele>`, `<time>` ISO
+  8601, `<name>`, `<desc>`; photos are not part of GPX). The file is named after the survey name.
+- **The tab:** "Mark points" — "Add a point here" starts `watchPosition` and averages the fixes for up to a minute (a live count, the current error and
+  a countdown; "Save point now" finishes early, "Cancel"); each saved point joins the list with a default name, its coordinates, likely error, altitude
+  and fix count. Each row has an editable **name** and **note**, a **Photo** button and **Delete**; a **survey name** feeds the KML/GPX title and the file
+  name; the summary shows the point count and the total distance between them in order (geo.wasm). The **photo** card (shown only when a point is
+  selected, so the shared `imageInput` camera is never mounted empty) attaches a photo to the selected point — downscaled to a ≤ 640 px JPEG data URL on
+  a canvas (no imgproc), shown as a thumbnail and embedded in the KML. **Save as** CSV / Excel / KML / GPX (`shareOrDownload` — the share sheet on a
+  phone, a download on a PC). The screen is kept on while marking (`screenOn`); `onLeave` stops the watch and disposes the picker. Nothing is stored or
+  sent — the points live in the page, and you export a file to keep them. **≈ 0 MB added** (geo.wasm and sheet.wasm are already on the site; both load
+  lazily — geo with the first point, sheet with the first Excel). No camera on mount (the photo picker is conditional — not in the camera sweep).
+- **Measured:** unit — `averagePosition` (no scatter → the error is the fix accuracy; a ±5 m fix dominates a ±50 m one; scattered fixes raise the error;
+  altitude mean; no altitude → null), `legTotal`, `toCsv` (BOM, header, 7-decimal coords, a quoted comma / newline), `sheetRows` (number vs text cells),
+  `toKml` (lon,lat,alt order, escaping, the photo in the CDATA), `toGpx` (attributes, `<ele>` only with altitude, ISO time), the wording. e2e — the
+  desktop "made for phones" note; on an Android phone mark a point from several fixes (its coords, error and fixes shown), rename and note it, attach a
+  photo (a real fixture → a JPEG thumbnail, the row ticks "Photo ✓"), a second point (the summary shows the total distance via geo.wasm), the survey name,
+  then CSV (header + the named point), GPX (`<wpt>`), KML (lon,lat order + the embedded photo), Excel (a real .xlsx — the PK zip), Delete, the
+  no-Geolocation note, WCAG 2.2 A / AA in both themes, the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -7819,6 +7853,11 @@ run of fixes (centre the mean, best / worst accuracy, the spread — a short loo
 comparisons), the scale-ring step and the formatters: trivial per-fix arithmetic and string glue, no loop over pixels or data. The data is the browser's
 own Geolocation API (compiled C++); there is nothing to compute in bulk and the row asks for no engine — no new engine, no new host
 (`docs/WASM-AUDIT.md`, tab 248).
+Dec 2026 (Waypoint Logger, potentials #242): `src/lib/waypoints.ts` — averaging a run of fixes into one position (a weighted mean and an RMS scatter over
+a handful of fixes — trivial per-fix arithmetic), summing the legs (`legTotal`, the geodesic injected), and building the CSV / Excel-rows / KML / GPX
+(string builders with XML and CSV escaping): no loop over pixels or data. The one real geodesic computation (the leg distances) is geo.wasm's `g_inverse`
+(already on the site), the Excel bytes are sheet.wasm's; the photo is downscaled on the browser's canvas. No WebAssembly module logs waypoints, and the
+row (`Geolocation, geo.wasm and sheet.wasm · ≈ 0 MB`) asks for no new engine (`docs/WASM-AUDIT.md`, tab 249).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

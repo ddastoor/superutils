@@ -3094,3 +3094,21 @@ Looked at first (STANDING RULE #1):
   the owner); #162 and #163 stay 'mobile' (a moving GPS / the compass, which a desktop has not).
 - **A spurious transient error:** as with #163, Playwright's headless geolocation emits a `POSITION_UNAVAILABLE` (code 2) alongside each `setGeolocation`
   fix; the tab ignores a transient unavailable/timeout once a fix has arrived, treating only `PERMISSION_DENIED` as fatal.
+
+### 249. `waypoints` — Waypoint Logger (18 Dec 2026; potentials #242 — group 2 of the suggested order, "build out the rest")
+- **Our module:** none new. The data is the browser's own **Geolocation API**; the **leg distances are geo.wasm's** (`g_inverse`, already on the site —
+  the Coordinates tab's GeographicLib geodesic); the **Excel file is sheet.wasm's** (`xlsx`, already on the site). `src/lib/waypoints.ts` is pure TS:
+  averaging a run of fixes (a weighted mean 1/accuracy² and an RMS scatter over a handful of fixes, the likely error = max(best accuracy, scatter)),
+  summing the legs (`legTotal`, the geodesic injected so the unit suite can use haversine), and building the CSV / Excel-rows / KML / GPX exports (string
+  builders with XML and CSV escaping). The photo is downscaled on the browser's canvas to a JPEG data URL.
+- **WASM-first (§1):** the one real geodesic computation (distance between two points) is already a WebAssembly engine's — geo.wasm, reused as-is — and
+  the spreadsheet is sheet.wasm's. Everything else is per-fix glue arithmetic (the averaging) and string building (the four file formats), which §7 keeps
+  in TS. There is no pixel loop, parser, codec or bulk maths to move into WebAssembly, and the row (`Geolocation, geo.wasm and sheet.wasm · ≈ 0 MB`) asks
+  for none. KML/GPX/CSV are small text formats built once on export; a WebAssembly writer would add weight for no gain.
+- **Decision:** the browser's Geolocation API + geo.wasm (leg distances) + sheet.wasm (Excel) + pure TS (averaging, CSV/KML/GPX, the canvas photo
+  downscale). ≈ 0 MB added (both engines already on the site; geo.wasm — 52 KB — loads with the first point, sheet.wasm with the first Excel export).
+  `src/lib/waypoints.ts` is unit-tested (`tests/unit/waypoints.test.mjs` 43 — the averaging and its floors, the legs, the four exports with their escaping,
+  the wording); the tab is e2e-tested (`tests/e2e/waypoints.e2e.mjs` 22, Playwright's faked geolocation + a real fixture image for the photo).
+- **Platform:** **mobile only** — you mark points by walking to each with the phone's GPS, which a desktop has not (§2's phone-hardware rule; feature-
+  detected with the "sorry … doesn't support location" message). The photo picker is the shared `imageInput` (camera on a phone), mounted only when a
+  point is selected — so it is never mounted empty and the camera sweep does not exercise it.

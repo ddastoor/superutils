@@ -1,0 +1,45 @@
+/* Waypoint Logger (#242) */
+.wp-markrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.wp-markstatus { margin-top: 8px; font-size: 14px; }
+.wp-markstatus:empty { margin-top: 0; }
+.wp-status { margin-top: 8px; }
+.wp-status:empty { margin-top: 0; }
+
+.wp-surveyrow { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.wp-survey { max-width: 320px; }
+
+.wp-list { display: flex; flex-direction: column; gap: 10px; }
+.wp-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--border, #d8dce3);
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+}
+.wp-row.wp-sel { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 1px var(--accent, #2563eb); }
+.wp-num {
+  flex: 0 0 auto;
+  min-width: 24px; height: 24px; line-height: 24px; text-align: center;
+  font-weight: 700; font-variant-numeric: tabular-nums;
+  border-radius: 50%; background: var(--accent, #2563eb); color: #fff; font-size: 13px;
+}
+.wp-fields { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wp-name { font-weight: 600; }
+.wp-meta { font-size: 12px; font-variant-numeric: tabular-nums; }
+.wp-note { resize: vertical; min-height: 36px; width: 100%; }
+.wp-rowbtns { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
+
+.wp-summary { margin-top: 10px; font-size: 14px; }
+.wp-exportwrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.wp-exports { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.wp-photohead { font-weight: 600; margin-bottom: 8px; }
+.wp-photocur { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.wp-photocur:empty { margin-bottom: 0; }
+.wp-thumb { max-width: 160px; max-height: 160px; border-radius: var(--radius, 12px); }
+
+@media (max-width: 760px) {
+  .wp-rowbtns { flex-direction: row; }
+}

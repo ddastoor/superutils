@@ -99,14 +99,22 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   precise-location hint when the fix is only rough/approximate; `screenOn`, `onLeave` stop, feature-detect + the usual geolocation error wording
   (transient POSITION_UNAVAILABLE ignored once a fix exists — Playwright emits one per fix). No camera. unit 52, e2e 24; §3 "Location Test", §3a TS-kept
   note, WASM-AUDIT 248; in **Device**. 247 tabs / 172 PC+mobile / 5 mobile only. Committed + pushed to main.
+- **GROUP 2 — #242 Waypoint Logger** (18 Dec 2026 — `src/tools/waypoints.ts` + `.css`, pure helpers `src/lib/waypoints.ts`; **≈ 0 MB** — geo.wasm and
+  sheet.wasm are already on the site, both lazy). **Mobile only** (you walk to each point). Mark a point → `watchPosition` averages the fixes for up to a
+  minute (`averagePosition`: weighted mean 1/accuracy², the likely error = max(best accuracy, RMS scatter), altitude mean); each point gets a name, note
+  and an optional photo (the shared `imageInput`, mounted only when a point is selected so the camera sweep never sees it empty; downscaled on a canvas to
+  a JPEG data URL). geo.wasm's `g_inverse` gives the total distance between points in order; **exports CSV / Excel (sheet.wasm) / KML (coordinates lon,lat,
+  photos embedded in CDATA) / GPX** (`toCsv`/`sheetRows`/`toKml`/`toGpx`, all pure + tested). `screenOn` while marking; `onLeave` stops the watch + disposes
+  the picker; feature-detect + the geolocation error wording. Nothing stored/sent — export a file to keep the points. unit 43, e2e 22; §3 "Waypoint
+  Logger", §3a TS-kept note, WASM-AUDIT 249; in **Device**. 248 tabs / 172 PC+mobile / 6 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163 and #246 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
-  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/242–245 · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246 and #242 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
+  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/243–245 · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
   ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
-  Logger #242 — Geolocation + geo.wasm + sheet.wasm, all on the site, NEXT; Compass Darts #240 — geo.wasm + compass + the World Clock's cities; Field Area
+  Logger #242 — DONE; Compass Darts #240 — geo.wasm + compass + the World Clock's cities, NEXT; Field Area
   by Walking #160 — needs a geo.wasm **polygon-area export** added (`g_area` via GeographicLib's `geod_polygonarea`, a rebuild with ZIG + the PROJ
   fetch); True North #244 — a new WMM2025 C module; all Geolocation + Device Orientation, no external host); **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is

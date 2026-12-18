@@ -65,7 +65,7 @@ before it is built (CLAUDE.md, top).
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
-   240 Compass Darts · 242 Waypoint Logger · 243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker ·
+   240 Compass Darts · 243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
@@ -75,7 +75,9 @@ before it is built (CLAUDE.md, top).
    (18 Dec 2026 — **PC + mobile**, not mobile-only: Geolocation is not phone-exclusive, so by §2 a desktop Wi-Fi fix is a valid test too — flagged to
    the owner; the accuracy as it settles, each fix a dot round the fixes' centre (a canvas), time to first fix, precise vs approximate with a hint on
    where to switch Precise Location on, and the speed/heading/height as reported — "—" where the device gives none; ≈ 0 MB, no engine; in Device;
-   CLAUDE.md §3 "Location Test").
+   CLAUDE.md §3 "Location Test"). 242 Waypoint Logger (18 Dec 2026 — mobile only; mark points, each averaged from the GPS over up to a minute
+   (weighted mean 1/accuracy² + an RMS-scatter error floor), with a name, note and photo; geo.wasm gives the total distance between them, sheet.wasm the
+   Excel; export CSV / Excel / KML (photos embedded) / GPX; ≈ 0 MB, both engines already on the site; in Device; CLAUDE.md §3 "Waypoint Logger").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -574,7 +576,6 @@ not repeated. As in round 11:
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
 | 241 | **Geotag Photo Camera**: photos with the place, date, time, direction and height stamped on them and written into their EXIF — as India's "GPS map camera" apps do for site inspections, scheme verification, insurance claims and deliveries; a day's photos → one PDF report (each photo with its stamp, a table of the places, the points as KML); the address where Nominatim is approved, else the coordinates, a DIGIPIN and a Plus Code — not an official geotag where a scheme asks for its own app (said) | the live camera, ExifTool (writes the GPS tags) and MuPDF (on the site); OpenStreetMap's Nominatim for the address (data, the host of #170) · ≈ 0 MB | mobile | waiting |
-| 242 | **Waypoint Logger**: mark points — a borewell, boundary stones, the trees of a plantation drive, electric poles, a field's corners — each averaged over a minute for a better position, with its likely error, a name, a note and a photo → CSV, Excel, KML or GPX | Geolocation, geo.wasm and sheet.wasm (on the site) · ≈ 0 MB | mobile | waiting |
 
 **Height, north and the sun**
 | # | New tab | Engine | Platform | Status |
