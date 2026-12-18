@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**251 tabs** in 11 categories — 172 PC + mobile, 70 PC only, 9 mobile only.
+**252 tabs** in 11 categories — 172 PC + mobile, 70 PC only, 10 mobile only.
 
 ## Images (28)
 
@@ -288,7 +288,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `picker` | List Picker | PC + mobile | Pick random items from a list. | random pick, choose, list, raffle, winner, lucky draw, decide |
 | `teams` | Team Splitter | PC + mobile | Split names into random teams. | teams, split, groups, random teams, players |
 
-## Device (17)
+## Device (18)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -307,6 +307,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `waypoints` | Waypoint Logger | **Mobile only** | Mark points in the field — each averaged from the GPS for a steadier position with its likely error, a name, a note and a photo — and save them as CSV, Excel, KML or GPX. | waypoint logger, waypoints, mark points, gps points, log locations, survey, surveying, field survey, … |
 | `fieldarea` | Field Area by Walking | **Mobile only** | Walk round the edge of a field or plot, tapping a corner at each turn; the phone works out the area (acres, hectares, square metres, bigha, guntha …) and the perimeter from your GPS track. | field area by walking, measure land, land area, field area, plot area, farm area, acreage, acres, … |
 | `truenorth` | True North | **Mobile only** | Your phone’s compass points to magnetic north; this finds the declination at your location (the World Magnetic Model) and shows a dial pointing to true north, and converts magnetic bearings to true and back. | true north, magnetic declination, declination, magnetic variation, compass correction, true vs magnetic north, grid north, magnetic deviation, … |
+| `track` | Walk, Run & Ride Tracker | **Mobile only** | Record a walk, run, ride or trek from your phone’s GPS: distance, pace, kilometre splits said aloud, moving time, the climb and the route drawn. Follow it back by an arrow, race a loaded GPX as a ghost runner, and save as GPX, KML, CSV or a day’s trips as Excel. | walk run ride tracker, gps tracker, run tracker, running, jogging, walking, cycling, bike ride, … |
 | `soundmeter` | Sound Meter | PC + mobile | Approximate noise level in dB. | sound meter, decibel, db, noise, loudness, spl |
 | `ruler` | Ruler | PC + mobile | On-screen ruler (calibrate with a card). | ruler, measure, cm, inch, length, scale |
 

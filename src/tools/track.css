@@ -1,0 +1,108 @@
+/* Walk, Run & Ride Tracker (#229) */
+.tk-recrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 12px; }
+.tk-actlabel { display: flex; flex-direction: column; gap: 3px; }
+.tk-bigdist {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: clamp(40px, 15vw, 72px);
+  line-height: 1;
+  color: var(--text, inherit);
+  margin: 6px 0 4px;
+}
+.tk-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 6px 0;
+}
+.tk-metric {
+  padding: 8px 10px;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  text-align: center;
+}
+.tk-mval { font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; color: var(--text, inherit); }
+.tk-mlabel { font-size: 12px; margin-top: 2px; }
+.tk-status { margin-top: 8px; }
+.tk-status:empty { margin: 0; }
+
+.tk-routewrap {
+  position: relative;
+  width: 100%;
+}
+.tk-canvas {
+  width: 100%;
+  aspect-ratio: 600 / 380;
+  height: auto;
+  display: block;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.06));
+}
+.tk-arrow {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms ease-out;
+  pointer-events: none;
+}
+.tk-arrow-head {
+  width: 0;
+  height: 0;
+  border-left: 28px solid transparent;
+  border-right: 28px solid transparent;
+  border-bottom: 64px solid var(--accent, #2563eb);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+}
+.tk-backrow { margin-top: 10px; }
+.btn.tk-arrow, .btn.on { }
+.tk-backrow .btn.on { background: var(--accent, #2563eb); color: #fff; border-color: var(--accent, #2563eb); }
+.tk-backline { margin-top: 6px; font-size: 15px; font-weight: 600; color: var(--text, inherit); }
+.tk-backline:empty { margin: 0; }
+.tk-compassnote { margin-top: 6px; font-size: 13px; }
+.tk-compassnote:empty { margin: 0; }
+
+.tk-saylabel { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-height: 44px; }
+.tk-saytoggle { width: 20px; height: 20px; }
+.tk-splits { display: flex; flex-direction: column; gap: 4px; }
+.tk-split {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.06));
+}
+.tk-splitkm { font-weight: 700; min-width: 48px; }
+.tk-splitpace { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tk-splittime { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.tk-gpxlabel { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.tk-gpxstatus { font-size: 14px; }
+.tk-gpxstatus:empty { margin: 0; }
+.tk-ghost { margin-top: 6px; font-weight: 700; font-size: 18px; color: var(--ok, #16a34a); }
+.tk-ghost.behind { color: var(--err, #dc2626); }
+.tk-ghost:empty { margin: 0; }
+
+.tk-exports { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.tk-trips { display: flex; flex-direction: column; gap: 6px; }
+.tk-trip {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.06));
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) { .tk-arrow { transition: none; } }
+
+@media (max-width: 760px) {
+  .tk-recrow { gap: 6px; }
+  .tk-metrics { grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); }
+}

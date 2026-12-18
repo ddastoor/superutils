@@ -139,18 +139,35 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   **pygeomag** over 832 points to <10⁻³°, via `scripts/make-wmm-reference.py`, `pip install pygeomag`), e2e 17 (faked GPS at Delhi/0,0 + a dispatched compass
   reading — the compass page granted `['accelerometer','gyroscope','magnetometer']` so `motionPermission()` passes, as compassdarts does); §3 "True North",
   §3a TS-kept note + §5.1n WMM + geo engine row + §6, WASM-AUDIT 252. 251 tabs / 172 PC+mobile / 9 mobile only. Committed + pushed to main.
+- **GROUP 2 — #229 Walk, Run & Ride Tracker** (18 Dec 2026 — `src/tools/track.ts` + `.css`, pure helpers `src/lib/track.ts`; **≈ 0 MB** — geo.wasm and
+  sheet.wasm are already on the site, both lazy). **Mobile only** (you record a route by moving with the phone's GPS; a desktop geolocates by Wi-Fi / IP
+  and does not move with you). In **Device**. Record (Start / Pause / Resume / Stop, `watchPosition`, `screenOn`): distance, pace, moving time, elapsed,
+  avg speed, climb; a route canvas; **kilometre splits** said aloud (the browser's `SpeechSynthesis`); **Follow it back** (the compass — the shared
+  `headingOf` pipeline — turns an arrow back along the route, `followBack`); **load a GPX** to follow or **race as a ghost runner** (`ghostDelta`); export
+  **GPX / KML / CSV** and **a day's trips → Excel** (sheet.wasm). **The smoother:** a **constant-velocity Kalman** per axis (`smooth`/`stepAxis` — follows
+  a moving walker without lag) + **significant-displacement distance** (`addTrackFix`: a leg counts only past `max(6 m, 1.5×acc)` at walking pace, so jitter
+  adds nothing and pauses are not moving time; glitch cap). **Kept in TS, deliberately (a §7 call, documented in WASM-AUDIT 253):** it is per-fix arithmetic
+  like the Speedo's haversine/gates and the other GPS apps' fix-averaging — the potentials row sketched "our C (a Kalman filter)", but §7 governs the
+  altitude of per-fix code, and **the one real compute, the geodesic leg distance, IS geo.wasm's** (`g_inverse`). Feature-detect GPS ("sorry … doesn't
+  support location"). No camera. unit 44 (the CV Kalman on a noisy walk → distance within 25 % of true; splits/climb/moving-time; followBack; ghostDelta;
+  GPX round-trip; exports), e2e 25 (a faked drive crossing 1 km with a split; Follow-it-back arrow with the motion perms Playwright gates the compass
+  behind; GPX/KML/CSV + a real .xlsx; a GPX ghost; WCAG; phone — Playwright gives no altitude/doppler, so climb is unit-tested). §3 "Walk, Run & Ride
+  Tracker", §3a TS-kept note, WASM-AUDIT 253. 252 tabs / 172 PC+mobile / 10 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160 and #244 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/243/245 · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242, #240, #160, #244 and #229 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  233 Wikipedia Around Me (host approved) · 238/239/243/245 · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
   ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
   Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
-  True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); all Geolocation + Device Orientation, no external host).
-  **Remaining GPS-only / no-new-host group-2 apps:** 229 Walk/Run/Ride Tracker, 238 Point to Any Place & Find Each Other, 239 GPS Treasure Hunt
-  (all GPS, no host); 164 Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse`), 166 Sun Path AR, 172 Lightning Distance (the mic + the clock), 230 Window
-  Seat (the sun's bearing vs the flight heading). **Then:** **any app needing a NEW data host
+  True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); Walk, Run & Ride Tracker #229 — DONE (CV Kalman in TS,
+  geo.wasm's geodesic leg + sheet.wasm); all Geolocation + Device Orientation, no external host).
+  **Remaining GPS-only / no-new-host group-2 apps:** 238 Point to Any Place & Find Each Other, 239 GPS Treasure Hunt
+  (both GPS + libsodium/zxing already on the site, no host); 164 Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only;
+  prayer times are the removed world-faith scope, flag to the owner), 166 Sun Path AR (the camera + mathcore's sun), 172 Lightning Distance (the clock
+  only — argue PC + mobile, like #141/#122…), 230 Window Seat (NEEDS a data host — OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6 MB: surface to
+  the owner). **Then:** **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'
   `compass`/`level` suites and `_phases`/CDP patterns), off potentials.md, into CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT, docs/TOOLS.md

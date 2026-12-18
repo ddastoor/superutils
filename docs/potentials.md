@@ -63,8 +63,7 @@ before it is built (CLAUDE.md, top).
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
-   Auto & Taxi Fare Meter · 229 Walk, Run & Ride
-   Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
+   Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
    243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
@@ -90,6 +89,11 @@ before it is built (CLAUDE.md, top).
    phone's compass; a live canvas dial (green needle to true north, red marker to magnetic), a magnetic ↔ true bearing converter, and the plain-words
    add/subtract rule; ≈ 0 MB, geo.wasm +7 KB (the coefficients from the pygeomag wheel at build time, NOAA being proxy-blocked); in Device; CLAUDE.md
    §3 "True North").
+   229 Walk, Run & Ride Tracker (18 Dec 2026 — mobile only; record a walk/run/ride/trek from the phone's GPS: distance, pace, kilometre splits said
+   aloud (Web Speech), moving time, climb, the route drawn; Follow it back by a compass arrow; load a GPX to follow or race as a ghost runner; export
+   GPX / KML / CSV and a day's trips as Excel. A constant-velocity GPS Kalman smoother with significant-displacement distance (per-fix arithmetic, TS
+   by §7 — documented; the one real compute, the geodesic leg, is geo.wasm's g_inverse; sheet.wasm writes the Excel); ≈ 0 MB, both engines already on
+   the site; in Device; CLAUDE.md §3 "Walk, Run & Ride Tracker").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -562,7 +566,6 @@ not repeated. As in round 11:
 **On the move**
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 229 | **Walk, Run & Ride Tracker**: a walk, run, ride or trek recorded while the screen is on — distance, pace, each kilometre's split said aloud, time moving, the climb, the route drawn; **Follow it back** (the way you came, by an arrow); a GPX loaded to follow, or to race as a ghost runner; saved as GPX, KML or CSV, and a day's trips as Excel for a travel claim | Geolocation; our C (a Kalman filter that smooths the fixes), geo.wasm and sheet.wasm (on the site) · ≈ 0 MB | mobile | waiting |
 | 230 | **Window Seat**: on a train, a bus or a plane — the towns, rivers, hills and landmarks you pass, by the side they are on ("Nashik, 12 km to your left"), your speed and height, the next big town and the time to it; GPS works by a window in airplane mode on most phones (open the page before boarding) | Geolocation; OpenStreetMap's towns, rivers, peaks and lakes of India and the world's big cities, taken at build time (ODbL), and the World Clock's 2,149 cities (on the site) · ≈ 3 – 6 MB (est.) | mobile | waiting |
 | 231 | **Route Watch** (is the cab going the right way?): the destination chosen → the shortest road route → a warning when the ride leaves it or the distance left stops falling; the ride and the route saved as GPX for a complaint — for night rides and new cities | Geolocation; OSRM's public routing server (data; meant for light use — its policy to check) · ≈ 0 MB | mobile | waiting |
 | 232 | **Dashcam with GPS**: the phone on the dashboard films the road with the time, speed and place stamped on the picture, keeping the last few minutes in memory; Save keeps the clip with its track (GPX, and the speed as SRT subtitles) — for an accident or a dispute | the live camera, MediaRecorder / WebCodecs and mediabunny (on the site) · ≈ 0 MB | mobile (the screen on, the phone plugged in) | waiting |

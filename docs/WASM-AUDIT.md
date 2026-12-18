@@ -3178,3 +3178,33 @@ Looked at first (STANDING RULE #1):
 - **Platform:** **mobile only** — it needs the phone's compass (a PC has none) and GPS (§2's phone-hardware rule; both feature-detected, with the "sorry …
   doesn't support" messages and, on a phone with no magnetometer, "no live dial" while the declination and the converter still work). In Device, beside the
   Compass and the other sensor tools. No picture picker, so not in the camera sweep.
+
+### 253. `track` — Walk, Run & Ride Tracker (18 Dec 2026; potentials #229 — group 2 of the suggested order, "build out the rest")
+- **The engines on the site:** the **geodesic leg distance** is **geo.wasm's** `g_inverse` (GeographicLib on WGS-84 — already on the site), the day's-trips
+  spreadsheet is **sheet.wasm's** `xlsx`, the kilometre announcements are the browser's `SpeechSynthesis`, the route is the browser's canvas, the compass is
+  the browser's DeviceOrientation (the Compass tab's `headingOf`), and the fixes are the browser's Geolocation API. `≈ 0 MB` — no new module or host.
+- **The Kalman smoother — kept in TS (a §7 call), with a note.** `src/lib/track.ts` smooths each raw fix with a **constant-velocity Kalman filter** (per
+  axis, in a local metre frame) so the estimate follows a moving walker without the lag a constant-position filter adds, then accumulates distance by
+  **significant displacement** (a leg counts only past a floor of `max(6 m, 1.5 × accuracy)` from the last anchor, at walking pace or faster — so a standing
+  phone's jitter adds nothing and a pause is not moving time), with a glitch cap. **The potentials row sketched "our C (a Kalman filter that smooths the
+  fixes)".** I kept it in TypeScript instead, deliberately and documented here, because: (a) it is **per-fix arithmetic** — a dozen float operations as each
+  fix arrives (a few times a second), not a loop over pixels or data — exactly the shape §7 (a standing owner rule) keeps in TS, and exactly what the five
+  GPS apps shipped this session already do there (the Speedo's haversine and gates — "a per-fix formula, not a loop — TS by §7"; Back to My Spot's and the
+  Waypoint Logger's `averageFixes`; Location Test's `project`; Field Area's uncertainty); (b) the potentials text named the engine before the tab existed,
+  and §7 governs the altitude of such code; (c) the **one real computation here, the geodesic leg distance, IS in the WebAssembly engine** (geo.wasm). A C
+  port of the filter is cheap and welcome if the owner prefers it — this note records the choice and the reason so it is a conscious one, not drift.
+- **WASM-first (§1):** no pixel loop, parser, codec, search or compression is added — the compute that exists (the geodesic distance, the Excel) is already
+  WebAssembly; the rest (the CV Kalman per fix, pace / climb / splits, Follow-it-back geometry, the ghost delta, the GPX / KML / CSV builders, a light
+  regex GPX parser) is per-fix arithmetic and string glue, TS by §7. The row (`geo.wasm + sheet.wasm (both on the site) · ≈ 0 MB`) asks for no new engine.
+- **Decision:** geo.wasm's `g_inverse` (distance / bearing) + sheet.wasm (`xlsx`) + the browser's Geolocation, DeviceOrientation, canvas and
+  SpeechSynthesis + pure TS (the CV Kalman, the tally, the exports). ≈ 0 MB added (both engines load lazily — geo with Start, sheet with the first Excel).
+  `tests/unit/track.test.mjs` 44: the CV Kalman on a noisy straight walk (tracked distance within 25 % of true, well under the raw noise-inflated length,
+  the smoothed points near the true line); `addTrackFix` (splits at each km, moving time, climb with hysteresis, a standing phone adding little, a glitch and
+  duplicate timestamps left out); `followBack`, `ghostDelta`, the exports (a GPX round-trips through `parseGpxTrack`), the wording. `tests/e2e/track.e2e.mjs`
+  25: an Android phone drive north (real-time-spaced `setGeolocation`; Playwright gives no altitude or doppler speed, so climb is unit-tested) crosses 1 km
+  with a split, pace, moving time and the canvas; Follow it back shows the way back and the compass arrow (the page granted `accelerometer` / `gyroscope` /
+  `magnetometer`, which Playwright gates the compass behind, as compassdarts does); GPX / KML / CSV and a real .xlsx of the day's trips; a loaded GPX
+  followed with the ghost runner; WCAG both themes; the phone.
+- **Platform:** **mobile only** — you record a route by moving with the phone's GPS, which a desktop (Wi-Fi / IP geolocation, not moving with you) cannot
+  (§2's phone-hardware rule; feature-detected with the "sorry … doesn't support location" message). In Device, beside the other GPS tools. No picture
+  picker, so not in the camera sweep.

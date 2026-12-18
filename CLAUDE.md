@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **251 tabs in 11 categories — 172 PC + mobile, 70 PC only, 9 Mobile only** (regenerate with
+Current total: **252 tabs in 11 categories — 172 PC + mobile, 70 PC only, 10 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -444,7 +444,7 @@ Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move wit
 with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
 `compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
-north — a PC has no compass). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+north — a PC has no compass), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while you move with it). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -655,7 +655,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**M
 `waypoints` Waypoint Logger (**BUILT** 18 Dec 2026, potentials #242 — §3 "Waypoint Logger") ·
 `fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
 `truenorth` True North (**BUILT** 18 Dec 2026, potentials #244 — §3 "True North") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth` are **Mobile only**.
+`track` Walk, Run & Ride Tracker (**BUILT** 18 Dec 2026, potentials #229 — §3 "Walk, Run & Ride Tracker") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `track` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4564,6 +4565,48 @@ north, not magnetic — the magnetic declination for where you are (the World Ma
   updates the "facing" line and the dial; a west-declination location (0, 0) says "subtract"; location denied → the error note; no Geolocation →
   the "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
 
+### Walk, Run & Ride Tracker — BUILT (potentials #229; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`track` in `src/tools/track.ts` + `.css`, the smoother, the tally, the exports and the wording `src/lib/track.ts` (no DOM); the distances and
+bearings are geo.wasm's (`g_inverse`), the Excel sheet.wasm's, the kilometre announcements the browser's Web Speech; unit `tests/unit/track.test.mjs`
+44, e2e `tests/e2e/track.e2e.mjs` 25.) The owner's row (potentials #229): "a walk, run, ride or trek recorded while the screen is on — distance,
+pace, each kilometre's split said aloud, time moving, the climb, the route drawn; Follow it back (the way you came, by an arrow); a GPX loaded to
+follow, or to race as a ghost runner; saved as GPX, KML or CSV, and a day's trips as Excel for a travel claim". **≈ 0 MB added** (geo.wasm and
+sheet.wasm are already on the site; both lazy).
+- **Mobile only** (`platform: 'mobile'`, in **Device** beside the other GPS tools): you record a route by moving with the phone's GPS — a desktop
+  geolocates by Wi-Fi / IP and does not move with you (§2's phone-hardware rule; the start page's note and the "made for phones" page stand in on a
+  PC). Geolocation is feature-detected (the owner's standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support location (GPS)…".
+- **The smoother** (`src/lib/track.ts`, pure — the unit suite runs it in Node): the raw GPS fixes wander a few metres, so each is smoothed by a
+  **constant-velocity Kalman filter** run independently on the east and north axes in a local metre frame around the first fix (`smooth` / `stepAxis`;
+  the state carries a velocity, so the estimate follows a moving walker without the lag a constant-position filter would add — process acceleration
+  noise `SIGMA_A` 0.25 m/s², measurement variance the fix's accuracy²). The **distance is accumulated by significant displacement** (`addTrackFix`): a
+  leg counts only once the smoothed point has moved past a floor (`max(MOVE_FLOOR 6 m, 1.5 × the accuracy)`) from the last counted anchor, and only when
+  that move was at walking pace or faster — so a standing phone's jitter (which the filter keeps within a few metres) adds nothing and a pause is not
+  counted as moving time; a wild jump between fixes (over `GLITCH_MPS` 139 m/s) is a GPS glitch, left out. The leg length itself is the **geodesic
+  distance** (geo.wasm's `g_inverse`, injected — the one real computation; haversine in the unit suite). The **climb** is the sum of positive altitude
+  changes past a 3 m hysteresis (GPS altitude is noisy); a **split** is emitted at each kilometre with its pace, so the tab can say it aloud.
+- **The tab:** an **activity** (Walk / Run / Ride / Trek), **Start / Pause / Resume / Stop** (`watchPosition` / `clearWatch`; the screen kept on,
+  `screenOn`); a big **distance** and a metric row — **pace** (min/km), **moving time**, **elapsed**, **average speed**, **climb**; a **route canvas**
+  (a local equirectangular projection, the smoothed line in the accent colour, the start a green dot, the current position a ring; a loaded GPX drawn
+  faint and dashed). **Kilometre splits** list, and **"Say each kilometre aloud"** (on; the browser's `SpeechSynthesis` — "Kilometre 3. 6 minutes 12
+  per kilometre."). **Follow it back** (a toggle): the compass (the shared pipeline — `screenAngle` / `motionPermission` / `headingOf`,
+  `webkitCompassHeading` on iPhones) turns a big arrow over the route toward the way back (`followBack`: the nearest recorded point stepped towards the
+  start), with the distance remaining and the compass point; no compass → the direction in words. **Follow a route · ghost runner:** load a GPX
+  (`parseGpxTrack`, a light regex parser, no DOM) to draw its line to follow, and — if it has times — **race it** (`ghostDelta`: where the ghost is on
+  the route at your elapsed time vs your distance → "ahead of / behind the ghost by … (… s)"). **Save & export:** GPX (`<trk>` / `<trkseg>` / `<trkpt>`
+  with `<ele>` and `<time>`), KML (a `<LineString>`), CSV; **Save this trip** keeps it in memory, and **"Today's trips → Excel"** writes a sheet
+  (sheet.wasm) for a travel claim. Nothing is stored or sent; the trip lives in the page — export a file to keep it. **Lazy:** at open the tab's code
+  (its canvas, controls and the smoother) — nothing else; geo.wasm with Start / the first fix, sheet.wasm with the first Excel. No camera (no picture
+  picker — not in the camera sweep).
+- **Measured:** unit — the CV Kalman on a noisy straight walk (1.4 m/s, ±8 m fixes): the tracked distance lands within 25 % of the true 420 m, well
+  under the noise-inflated raw length, and the smoothed points stay near the true line (no lag); `addTrackFix` on a clean run (splits at each km, pace,
+  climb with hysteresis, every fix a drawn point), a standing phone adding little, a glitch and duplicate timestamps left out; `followBack` (the nearest
+  point, the bearing back, the distance remaining), `ghostDelta` (ahead / behind by metres and seconds), the GPX / KML / CSV / trips-Excel exports (a
+  GPX round-trips through `parseGpxTrack`), `fmtPace` / `fmtClimb` / `splitSpeech`. e2e — the desktop "made for phones" note; on an Android phone a drive
+  north (real-time-spaced `setGeolocation`, so a believable speed; Playwright gives no altitude or doppler speed — climb is unit-tested) crosses 1 km
+  (a split emitted, the pace, moving time and average shown, the canvas drawn); Follow it back shows the way back and the compass arrow (the page
+  granted the motion permissions Playwright gates the compass behind); GPX / KML / CSV downloaded and read back, a trip saved and the day exported as a
+  real .xlsx; a loaded GPX followed with the ghost runner ahead / behind; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -7986,6 +8029,16 @@ Dec 2026 (True North, potentials #244): `src/lib/truenorth.ts` — `trueFromMagn
 computation — the magnetic declination from the World Magnetic Model — is **geo.wasm's** (`g_declination`, `wmm.c`, added to the existing
 engine); the tab draws the dial on the browser's canvas, reads the compass from the browser's DeviceOrientation (the Compass tab's `headingOf`)
 and the GPS from the browser's Geolocation API. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 252).
+Dec 2026 (Walk, Run & Ride Tracker, potentials #229): `src/lib/track.ts` — the **constant-velocity GPS Kalman smoother** (`smooth` /
+`stepAxis`), the track tally (significant-displacement distance, moving time, climb, splits in `addTrackFix`), `summary`, `followBack`,
+`ghostDelta`, the GPX / KML / CSV / trips-Excel builders and the wording: all **per-fix arithmetic and string glue, no loop over pixels or
+data**. The Kalman is a few float operations as each fix arrives — the same per-fix shape §7 keeps in TS beside it (the Speedo's haversine is
+noted "a per-fix formula, not a loop — TS by §7"; Back to My Spot's and the Waypoint Logger's fix averaging likewise). *This deliberately
+differs from the potentials row's sketch of "our C (a Kalman filter)":* when the owner's text named the engine the tab did not yet exist, and
+§7 (a standing owner rule) governs the altitude of per-fix arithmetic — a 10-line per-fix filter is not a pixel loop or a parser; a C port is
+invited in WASM-AUDIT if the owner prefers. The **one real computation, the geodesic leg distance, is geo.wasm's** (`g_inverse`, injected); the
+Excel is sheet.wasm's, the kilometre announcements the browser's `SpeechSynthesis`, the route the browser's canvas, the compass the browser's
+DeviceOrientation (the Compass tab's `headingOf`), the fixes the Geolocation API. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 253).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
