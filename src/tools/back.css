@@ -1,0 +1,48 @@
+/* Back to My Spot (#163) */
+.bk-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 12px;
+  margin-bottom: 14px;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  text-align: center;
+}
+.bk-guide.bk-here { background: color-mix(in srgb, var(--accent, #2563eb) 14%, var(--surface-2, #f0f2f7)); }
+
+.bk-arrow {
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms ease-out;
+}
+.bk-arrow-head {
+  width: 0;
+  height: 0;
+  border-left: 34px solid transparent;
+  border-right: 34px solid transparent;
+  border-bottom: 78px solid var(--accent, #2563eb);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+.bk-dist {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: clamp(38px, 13vw, 64px);
+  line-height: 1;
+  color: var(--text, inherit);
+}
+.bk-dir { font-size: 16px; color: var(--muted, #5d6676); }
+
+.bk-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bk-spotinfo { margin-top: 10px; font-size: 14px; }
+.bk-compassnote { margin-top: 8px; font-size: 13px; }
+.bk-compassnote:empty { margin: 0; }
+.bk-status { margin-top: 10px; }
+.bk-status:empty { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) { .bk-arrow { transition: none; } }

@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **245 tabs in 11 categories — 171 PC + mobile, 70 PC only, 4 Mobile only** (regenerate with
+Current total: **246 tabs in 11 categories — 171 PC + mobile, 70 PC only, 5 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -441,7 +441,7 @@ The per-category notes below record decisions; when they disagree with the regis
 hidden on phones) or **Mobile only** (`'mobile'`, hidden on desktops) — the `platform` field in
 `src/registry.ts`. Mobile only = needs phone hardware: `level` Bubble Level, `compass` Compass, `touch` Touch
 Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move with it — a PC geolocates by Wi-Fi / IP,
-with no speed). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -644,7 +644,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `stopwatch` · `countdown` ·
 
 **Device** (all both): `webcam` · `mic` · `speaker` · `keyboard` · `pixels` · `touch` · `screen` · `level` ·
 `compass` · `speedo` GPS Speedometer & Trip Meter (**BUILT** 18 Dec 2026, potentials #162 — §3 "GPS Speedometer & Trip Meter") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo` are **Mobile only**.
+`backspot` Back to My Spot (**BUILT** 18 Dec 2026, potentials #163 — §3 "Back to My Spot") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4348,6 +4349,37 @@ speed, moving time and average speed; a mirror flip for a windscreen HUD — for
   km/h ↔ mph; standing still adds nothing; Mirror flips the panel; Reset zeroes it; Stop brings Start back; leaving stops the watch;
   permission denied and no-Geolocation messages; WCAG 2.2 A / AA in both themes; the phone layout.
 
+### Back to My Spot — BUILT (potentials #163; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`backspot` in `src/tools/back.ts` + `.css`, the reckoning `src/lib/backspot.ts` (no DOM); unit `tests/unit/backspot.test.mjs` 44, e2e
+`tests/e2e/backspot.e2e.mjs` 26.) The owner's row (potentials #163): "mark where you parked or pitched the tent → an arrow and the
+distance lead you back (while the page is open, or from a link you keep)".
+- **Mobile only** (`platform: 'mobile'`): it needs the phone's GPS and compass, carried to and from the spot (§2's phone-hardware rule;
+  the start page's note and the "made for phones" page stand in on a PC). **≈ 0 MB added** — the browser's Geolocation API, geo.wasm's
+  existing `g_inverse` (already on the site, the Coordinates tab's geodesic) and the compass; no new engine, no new data host.
+- **Mark the spot:** "Mark this spot" starts `watchPosition` (high accuracy) and gathers fixes for ~4 s (or stops early on ≥ 4 good
+  ones), **averaged** by `averageFixes` (each weighted by 1 / accuracy²; the spot is at least as good as the best fix) — steadier than a
+  single reading. The spot keeps its accuracy and the time.
+- **Guide back:** each fix → `geo.inverse(here, spot)` gives the **distance** (`fmtDistance` m / km) and the **bearing**; a **big arrow**
+  turns by `arrowAngle(bearing, heading)` — the phone's heading from the compass (`deviceorientationabsolute` / iPhone
+  `webkitCompassHeading`, the Compass tab's pipeline: `headingOf`, `screenAngle`) — so you **turn until the arrow points up**. Within
+  `HERE_M` (6 m) it says **"You're here!"** and hides the arrow (GPS can seldom do better; the arrow would spin). With no compass (a phone
+  without a magnetometer, or motion access denied) the arrow gives way to the **compass direction in words** ("Head NE (47°)") and a note.
+  The screen is kept on while guiding (the wake lock).
+- **A kept link:** **Copy link to this spot** builds `…/#/backspot?at=LAT,LON[&n=NAME]` (the fragment, never sent to a server; `encodeAt`);
+  opening it on a fresh visit restores the spot (`parseAt`, ranges checked) and offers **Guide me back**. The tab never writes the address
+  bar itself (that would reload it); the link is only the copy. **Clear the spot** stops everything.
+- **Feature detection** (the owner's standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support location (GPS)…";
+  permission denied is said (fatal, stops marking); a transient `POSITION_UNAVAILABLE` / `TIMEOUT` once a fix has arrived is ignored (the OS
+  re-fixing — Playwright emits one per fix), warned only while there is no fix at all. Nothing is stored or sent; the spot lives in the
+  page and in the link you copy. **No camera** (no picture picker — not in the camera sweep).
+- **Lazy:** at open the tab's code (its guide panel and controls) and, for a kept link, `parseAt`; geo.wasm with the first mark or guide.
+- **Measured:** unit — the link round trip and its refusals (out-of-range lat/lon, malformed), `arrowAngle` (bearing − heading, wrapping),
+  the 16-point compass (boundaries), the distance wording, `averageFixes` (1 / accuracy² weighting, the best accuracy kept). e2e — the
+  desktop "made for phones" note; on an Android phone (orientation fires without a prompt) mark a spot from several fixes, walk 111 m north
+  (the spot reads ~111 m due south), the arrow turns with the heading and points up when you face the spot, "You're here!" at the spot;
+  Copy link gives a `#/backspot?at=…` link (read from the clipboard); Clear; a kept link restores the spot and its name; the no-Geolocation
+  note; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -7741,6 +7773,11 @@ data) and the trip tally (`addFix`: a few comparisons and sums a fix — the mov
 plus the formatting (`fmtSpeed` / `fmtDist` / `fmtDur`): trivial glue arithmetic on one reading at a time, which §7 keeps in TS (like the Coordinates tab's
 reading, beside geo.wasm). The data comes from the browser's own Geolocation API (compiled C++); there is nothing for an engine to compute in bulk, and
 the row itself asks for none — no WebAssembly module and no geo.wasm (`docs/WASM-AUDIT.md`, tab 246).
+Dec 2026 (Back to My Spot, potentials #163): `src/lib/backspot.ts` — the kept-link encode / decode (string and regex glue), the arrow angle
+(one subtraction, normalised), the 16-point compass name (a table look-up), the distance wording and the weighted mean of a few fixes (a short loop
+over the marking fixes — trivial per-fix arithmetic, §7): no loop over pixels or data. The distance and the bearing are **geo.wasm's** (`g_inverse`,
+already on the site), the heading the browser's DeviceOrientation (compiled C++, via `headingOf`); there is nothing new to compute in bulk, so no new
+engine (`docs/WASM-AUDIT.md`, tab 247).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

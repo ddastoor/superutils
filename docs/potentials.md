@@ -63,13 +63,15 @@ before it is built (CLAUDE.md, top).
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
-   Field Area by Walking · 161 Auto & Taxi Fare Meter · 163 Back to My Spot · 229 Walk, Run & Ride
+   Field Area by Walking · 161 Auto & Taxi Fare Meter · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
    240 Compass Darts · 242 Waypoint Logger · 243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker · 246
    Location Test · 164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
-   windscreen HUD; ≈ 0 MB, no engine; in Device; CLAUDE.md §3 "GPS Speedometer & Trip Meter").
+   windscreen HUD; ≈ 0 MB, no engine; in Device; CLAUDE.md §3 "GPS Speedometer & Trip Meter"). 163 Back to My Spot (18 Dec 2026 — mobile only; mark
+   the spot (fixes averaged by 1/accuracy²), then geo.wasm's g_inverse gives the distance and bearing and the compass turns a big arrow back to it;
+   a kept link (#/backspot?at=…) restores the spot; ≈ 0 MB, reuses geo.wasm; in Device; CLAUDE.md §3 "Back to My Spot").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -470,7 +472,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | 159 | **Train Stop Alarm**: choose your station (India's railway stations with their places) or any point → the phone rings 2 km before it while the screen stays on — sleep on the overnight train | Geolocation, a station list (open data, bundled) · < 0.5 MB | mobile | waiting |
 | 160 | **Field Area by Walking**: walk round a field or a plot → its area in m², acres, bigha, guntha and cents, its outline drawn | Geolocation, geo.wasm (on the site) · ≈ 0 MB | mobile | waiting |
 | 161 | **Auto & Taxi Fare Meter**: GPS distance and waiting time → the fare by your city's official auto and taxi chart (Bengaluru, Mumbai, Delhi, Chennai, Kolkata, Hyderabad, Pune …) — check the meter | Geolocation, the charts as our data (they change: kept up to date by hand) · < 0.1 MB | mobile | waiting |
-| 163 | **Back to My Spot**: mark where you parked or pitched the tent → an arrow and the distance lead you back (while the page is open, or from a link you keep) | Geolocation, the compass, geo.wasm · ≈ 0 MB | mobile | waiting |
 | 164 | **Qibla & Prayer Times**: the Qibla's direction on the compass and the day's prayer times where you are, by the usual methods | the compass, location, the sun's position as the World Clock works it out (on the site) · ≈ 0 MB | mobile | waiting |
 | 165 | **Solar Panel Helper**: the best tilt and direction for a solar panel where you are; laid on the panel, the phone shows how far off it is; the sun's path over the day and the year | location, DeviceOrientation, mathcore's sun · ≈ 0 MB | mobile | waiting |
 | 166 | **Sun Path AR**: the sun's path across the sky drawn over the camera's view — where it rises and sets today, in June, in December — and today's golden and blue hours; for photographers and for which rooms of a flat get the sun | the camera, orientation, location, mathcore's sun · ≈ 0 MB | mobile | waiting |

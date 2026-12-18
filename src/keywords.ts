@@ -245,6 +245,7 @@ export const KEYWORDS: Record<string, string> = {
   'level': 'level, spirit level, bubble, tilt, angle, inclinometer',
   'compass': 'compass, north, direction, heading, magnetic',
   'speedo': 'speedometer, gps speedometer, speed, how fast, km/h, kmh, kilometers per hour, mph, miles per hour, trip meter, tripmeter, odometer, distance travelled, distance traveled, top speed, max speed, average speed, moving time, gps, speed tracker, hud, heads up display, windscreen, windshield, car, bike, cycling, running, speed check, how fast am i going',
+  'backspot': 'back to my spot, where did i park, find my car, parked car, car finder, where is my car, remember location, mark location, mark spot, save location, pin location, find my way back, lead me back, arrow to, compass to, tent, campsite, pitch, trailhead, waypoint, bearing, direction to, distance to, gps, i forgot where i parked, locate my car',
   'soundmeter': 'sound meter, decibel, db, noise, loudness, spl',
   'ruler': 'ruler, measure, cm, inch, length, scale',
 };

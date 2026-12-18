@@ -3055,3 +3055,23 @@ Looked at first (STANDING RULE #1):
   65) against known distances and the gate/glitch rules; the tab is e2e-tested (`tests/e2e/speedo.e2e.mjs` 24, Playwright's faked geolocation).
 - **Measured:** haversine within 60 m on a 111 km baseline and ~290 km Bengaluru → Chennai; the two jitter gates keep a standing phone's trip at 0; a
   10 km/s jump is dropped as a glitch; the doppler speed wins over the ground-and-time speed when present.
+
+### 247. `backspot` — Back to My Spot (18 Dec 2026; potentials #163 — group 2 of the suggested order, "build out the rest")
+- **Our module:** none new. The **distance and bearing to the spot are geo.wasm's** (`g_inverse`, already on the site — the Coordinates tab's
+  GeographicLib geodesic, exact on the WGS-84 ellipsoid); the **heading is the browser's DeviceOrientation** (compiled C++, via `headingOf` /
+  `screenAngle`, the Compass tab's pipeline); the position is the Geolocation API. `src/lib/backspot.ts` is pure TS: the kept-link encode/decode
+  (string + regex glue), the arrow angle (bearing − heading, normalised — one subtraction), the 16-point compass name (a table look-up), the distance
+  wording, and a weighted mean of the marking fixes (a short loop over a handful of fixes, 1/accuracy²).
+- **WASM-first (§1):** the one real geodesic computation (distance + bearing between two points) is already a WebAssembly engine's — geo.wasm, reused
+  as-is (no new export needed; `g_inverse` returns both). Everything else is per-fix glue arithmetic and string handling that §7 keeps in TS (the arrow
+  turn, the compass label, the averaging of a few fixes). There is no pixel loop, parser, codec or bulk maths to move into WebAssembly, and the row
+  (`Geolocation, the compass, geo.wasm · ≈ 0 MB`) asks for none.
+- **Decision:** reuse geo.wasm + the browser's Geolocation/DeviceOrientation + pure TS. ≈ 0 MB added (no engine at open; geo.wasm — 52 KB — only with the
+  first mark or guide). `src/lib/backspot.ts` is unit-tested (`tests/unit/backspot.test.mjs` 44); the tab is e2e-tested (`tests/e2e/backspot.e2e.mjs` 26,
+  Playwright's faked geolocation + dispatched orientation events).
+- **Measured:** the link round trip and its refusals; `arrowAngle` wraps correctly (B 10 / H 350 → 20); the 16-point compass at its boundaries;
+  `averageFixes` weights a ±5 m fix far above a ±20 m one and keeps the best accuracy; in the browser, marking from several fixes, a 111 m walk reads
+  ~111 m due south, the arrow turns with the heading and points up when facing the spot, "You're here!" within 6 m, the kept link restores the spot.
+- **A spurious transient error:** Playwright's headless geolocation emits a `POSITION_UNAVAILABLE` (code 2) alongside each `setGeolocation` fix; the tab
+  treats `PERMISSION_DENIED` as fatal but ignores a transient unavailable/timeout once any fix has arrived (the OS re-fixing), so marking and guiding are
+  not aborted by it.
