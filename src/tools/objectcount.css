@@ -1,0 +1,22 @@
+/* Object Counter (#123) */
+.oc-count { font-size: 1.7rem; font-weight: 700; color: var(--text); margin-bottom: 8px; }
+.oc-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  cursor: crosshair;
+  touch-action: manipulation; /* a tap counts at once, no pan/zoom hijack or 300 ms delay */
+}
+.oc-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.oc-controls { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.oc-controls > * { flex: 1 1 220px; }
+.oc-sensrow { display: flex; align-items: center; gap: 8px; }
+.oc-sens { flex: 1; min-width: 0; accent-color: var(--accent); }
+.oc-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+@media (max-width: 760px) {
+  .oc-tools > * { flex: 1 1 auto; }
+}

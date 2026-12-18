@@ -41,6 +41,18 @@ export function bindImgproc(e: any) {
         return Array.from({ length: c }, (_, i) => ({ x: r[i * 4], y: r[i * 4 + 1], w: r[i * 4 + 2], h: r[i * 4 + 3] }));
       } finally { e.p_free(s); e.p_free(k); e.p_free(out); }
     },
+    /** Object Counter (#123): count similar objects (pills, coins, seeds, screws, eggs) and return each one's centre
+     *  {x, y} in the image's own pixels. `invert`: −1 auto (the objects are the minority of the picture), 0 objects
+     *  brighter than the ground, 1 darker; `sens` 0..100 nudges the spacing between markers (higher → more). A distance
+     *  transform of the foreground + non-max suppression of its peaks at the objects' own size. wasm/imgproc/count.c. */
+    countObjects(img: Img, o: { invert?: -1 | 0 | 1; sens?: number; max?: number } = {}): Array<{ x: number; y: number }> {
+      const max = o.max ?? 4000, s = put(img.data), out = e.p_malloc(max * 8);
+      try {
+        const k = e.p_count(s, img.width, img.height, o.invert ?? -1, o.sens ?? 50, out, max);
+        const r = new Int32Array(mem(), out, k * 2);
+        return Array.from({ length: k }, (_, i) => ({ x: r[i * 2], y: r[i * 2 + 1] }));
+      } finally { e.p_free(s); e.p_free(out); }
+    },
     /** PDF for Kindle: the rows y0 … y1 − 1 of a drawing of a page, seen between columns x0 … x1 − 1, where a piece may end
      *  — 1: no pixel darker than `thr` there and outside every protected interval ([top, bottom) rows: a line's letters,
      *  a figure, a formula). wasm/imgproc/kindle.c. */

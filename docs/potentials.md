@@ -46,13 +46,15 @@ being built out at the owner's word of 17 Dec 2026, "build out the rest"; only #
 The site: **675.7 MB** of 1 GB (≈ 324 MB of room). Every app still waiting is in one of the lines below, grouped by what it shares
 with the others; the groups in the order suggested — the camera and the phone first, then the PC. Each pick gets its size check
 before it is built (CLAUDE.md, top).
-1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 123 Object
-   Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt. **Built:** 125
+1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 122 Colour
+   Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt. **Built:** 125
    Medicine Expiry Check (17 Dec 2026 — PC + mobile, not mobile-only: a webcam reads a strip too; CLAUDE.md §3 "Medicine Expiry
    Check"); 127 Vehicle Number → RTO (17 Dec 2026 — PC + mobile; the OCR path + the Number Detective's engine; CLAUDE.md §3
    "Vehicle Number → RTO"); 126 Meter Reading Snap (17 Dec 2026 — PC + mobile; sevenseg.wasm, our port of ssocr's method; the
    cost is units × a rate you set, not a baked state tariff; CLAUDE.md §3 "Meter Reading Snap"); 128 Sudoku from a Photo (18 Dec
-   2026 — PC + mobile; crop-first + Tesseract per cell + our own sudoku.wasm solver; an editable grid; CLAUDE.md §3 "Sudoku from a Photo").
+   2026 — PC + mobile; crop-first + Tesseract per cell + our own sudoku.wasm solver; an editable grid; CLAUDE.md §3 "Sudoku from a Photo");
+   123 Object Counter (18 Dec 2026 — PC + mobile; imgproc's new count.c, Otsu + distance transform + NMS, the radius self-calibrated;
+   a tap adds or removes a marker; CLAUDE.md §3 "Object Counter").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter · 163 Back to My Spot · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
@@ -415,7 +417,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | 120 | **Torch, SOS & Morse Light**: the camera's light as a torch, a strobe, SOS, or any text flashed in Morse code; the screen as a white light where the torch cannot be switched | the camera track's `torch` (getUserMedia); the Morse table of the Morse Code tab (on the site) · ≈ 0 MB | mobile — the torch on Android (Chrome); on an iPhone where Safari offers it, else the screen | waiting |
 | 121 | **Morse Reader**: point the camera at a blinking light — a torch, a lamp, another phone running #120 — or let the microphone hear the beeps → the dots and dashes read and written out as text | imgproc's brightness per frame, Web Audio, the Morse tab's table (on the site) · ≈ 0 MB | mobile | waiting |
 | 122 | **Colour Picker & Namer**: the crosshair names the colour under it ("dusty rose · #C8A2A8"), the scene's palette, the nearest of the paint shades you type in; says it aloud — and a view of the scene as colour-blind people see it | imgproc's k-means (on the site), open colour-name lists (CC0) · < 0.1 MB | mobile | waiting |
-| 123 | **Object Counter**: photograph pills, coins, seeds, screws, bricks or eggs → each counted and numbered on the picture; a tap adds or takes one away | imgproc's regions (on the site) · ≈ 0 MB | mobile | waiting |
 | 124 | **Bowling Speed (cricket)**: film a delivery in slow motion from beside the pitch → tap the release and the bounce → the speed in km/h from the pitch's 20.12 m, frame by frame; a throw, a kick or a smash the same way | WebCodecs' frame times (the browser's own), our arithmetic · ≈ 0 MB | mobile (slow motion where the camera offers it) | waiting |
 | 129 | **Light Painting & Long Exposure**: the phone held still stacks the camera's frames → light trails of traffic, a sparkler's writing on Diwali, star trails, silky waterfalls; saved as a photo | imgproc's frame stacking (on the site, a new op) · ≈ 0 MB | mobile | waiting |
 | 130 | **Time-lapse Camera**: a sunset, a flower opening, clouds — a frame every few seconds while the screen stays on → an MP4 | WebCodecs + mediabunny (on the site) · ≈ 0 MB | mobile | waiting |

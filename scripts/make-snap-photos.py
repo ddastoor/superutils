@@ -401,5 +401,24 @@ def sudoku(puzzle, size=720):
 SUDOKU = '53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79'
 sudoku(SUDOKU).save(OUT / 'sudoku-a.jpg', quality=92); truth['sudoku-a'] = {'puzzle': SUDOKU}
 
+# ---- a tray of similar things to count: dark discs well separated on a light ground (for the Object Counter)
+def objects(cols=4, rows=3, step=200, r=40, seed=7):
+    W, H = 60 + cols * step, 60 + rows * step
+    im = Image.new('RGB', (W, H), (236, 234, 228)); d = ImageDraw.Draw(im)
+    rr = random.Random(seed)
+    for yy in range(H):  # a faint paper gradient
+        d.line([(0, yy), (W, yy)], fill=(236 - yy // 40, 234 - yy // 40, 228 - yy // 42))
+    n = 0
+    for j in range(rows):
+        for i in range(cols):
+            cx = 50 + i * step + rr.randint(-14, 14); cy = 50 + j * step + rr.randint(-14, 14); rad = r + rr.randint(-5, 5)
+            col = (rr.randint(40, 80), rr.randint(45, 85), rr.randint(55, 95))
+            d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=col); n += 1
+    im = im.filter(ImageFilter.GaussianBlur(0.7))
+    a = np.asarray(im).astype(float) + np.random.default_rng(seed).normal(0, 2.0, (H, W, 3))
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), n
+_obj_im, _obj_n = objects()
+_obj_im.save(OUT / 'objects-a.jpg', quality=90); truth['objects-a'] = {'count': _obj_n}
+
 (OUT / 'truth.json').write_text(json.dumps(truth, indent=1, ensure_ascii=False) + '\n')
 print('wrote', sorted(p.name for p in OUT.iterdir()))

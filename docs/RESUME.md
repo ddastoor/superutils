@@ -27,7 +27,7 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   the owner's call. The small / no-host groups (1 and 2–9 of the order, ≈90 MB in all) are covered by "build out the rest".
 - **The order being built:** group 1 **The camera reads it** (≈1 MB, reusing the OCR reading path / devcore-ids / zxing / imgproc /
   the voices): 125 Medicine Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object
-  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order.
+  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order (122 next).
 - **Built so far (group 1):** **#125 Medicine Expiry Check** (unit 33, e2e 21), **#127 Vehicle Number → RTO** (unit 30, e2e 18; reuses the OCR
   camera-helper path + devcore-ids `vehicle()`, fed the plate's **alnum** form so "DL …" is not read as the driving-licence label), and **#126 Meter
   Reading Snap** (17 Dec 2026 — `src/tools/meter.ts` + `.css`, engine `wasm/sevenseg/sevenseg.c` → `src/wasm/bin/sevenseg.wasm` (our **port of ssocr's**
@@ -40,11 +40,15 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   `tests/fixtures/snaps/sudoku-a.jpg`; §3 "Sudoku from a Photo", §3a glue + engine row, §5.1z build note, WASM-AUDIT 241; **PC + mobile**). #128's UX is
   **crop-first + an editable 9×9 grid**: frame the grid, Read (Tesseract reads each filled cell, PSM 10, digits only — 28/30 on the fixture), fix any
   misread, Solve (the answer drawn in) or Hint; the solver's uniqueness count turns a misread into "a digit is wrong", never a silent wrong answer. Works
-  typed-only too. All four committed and pushed to main; each confirmed green on a fresh build (lazy/every-tab/shell for #125; camera 62/63, other-device 36;
-  #128 e2e 19/19, unit 27/27). ≈ 0 MB each.
-- **Next steps:** carry on group 1 — next is **#123 Object Counter** (photograph pills/coins/seeds/screws → each counted and numbered on the picture, a tap
-  adds/removes one; imgproc's connected regions — a likely new imgproc op or a small own module), then 122 Colour Picker & Namer (a pixel's colour named —
-  mostly TS + a colour-name table, LOW risk), 141 Stock Counter, 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to
+  typed-only too; and **#123 Object Counter** (18 Dec 2026 — `src/tools/objectcount.ts` + `.css`, engine `wasm/imgproc/count.c` → a new imgproc op
+  `p_count` (Otsu + chamfer 3-4 distance transform + non-max suppression of the peaks, the object radius **self-calibrated from the median peak height** so
+  touching objects split; binding `countObjects` in `src/wasm/imgproc.ts`, run in the imgproc worker); unit 11, e2e 14 + the camera sweep; fixture
+  `tests/fixtures/snaps/objects-a.jpg` = 12 discs; §3 "Object Counter", §3a glue + imgproc engine row + §5.2 op, WASM-AUDIT 242; **PC + mobile**). #123's UX is
+  an automatic count with a **tap on the photo to add or remove a marker** (the count exact by hand whatever the detector does), a polarity switch and a
+  sensitivity slider; the imgproc unit suite stayed 126/126. All five committed and pushed to main; each confirmed green on a fresh build (lazy/every-tab/shell
+  for #125; camera 64/64, other-device 36; #128 e2e 19/19, unit 27/27; #123 e2e 14/14, unit 11/11). ≈ 0 MB each.
+- **Next steps:** carry on group 1 — next is **#122 Colour Picker & Namer** (a pixel's colour from a photo or the camera named — HEX / RGB / HSL and the
+  nearest named colour from a colour-name table; mostly TS + a names table, LOW risk, no new engine), then 141 Stock Counter, 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to
   main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md
   (`npm run docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC +
   mobile** (webcam), not mobile-only (flagged to the owner).

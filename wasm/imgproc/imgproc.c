@@ -2994,3 +2994,4 @@ API void p_look(uint8_t *px, int n, int mode, int contrast_x100) {
 #include "video.c" /* frames of a video: how sharp a frame or a face is (Best Shot from a Video) */
 #include "pdq.c" /* the Duplicate Photo Finder: Meta's PDQ hash of a picture (and its turns), pairs within a distance */
 #include "dup.c" /* the Duplicate Photo Finder: a pair's pixels placed on each other and compared block by block */
+#include "count.c" /* Object Counter: count similar objects by a distance transform + non-max suppression of its peaks */

@@ -2930,3 +2930,30 @@ Looked at first (STANDING RULE #1):
   mobile-only for phone-hardware apps; consistent with #125/#126/#127, flagged to the owner).
 - **Theming:** `sudoku.css` shows the solution/hint digits in `--accent` on `--surface` (≈ 6.1 : 1 light, ≈ 6.0 : 1 dark — both pass), clashes in
   `--err` on `--err-soft`; the axe sweep is clean in both themes.
+
+### 242. `objectcount` — Object Counter (18 Dec 2026; potentials #123 — group 1 of the suggested order, "build out the rest")
+- **What it computes:** a photo of pills, coins, seeds, screws, bricks or eggs → each counted, with a numbered marker on every one; a tap adds or
+  removes a marker, so the count is exact whatever the detector does.
+- **The decision — imgproc (rule 2), no new module:** counting similar objects is a pixel algorithm, so by STANDING RULE #1 and the §7 compute rule it
+  belongs in WebAssembly. No tried-and-tested WebAssembly object-counting module is published to reuse, and the method is the standard one, so it is a
+  new op in the module already on the site — `wasm/imgproc/count.c` (`p_count`), **≈ 0 MB added**: Otsu-threshold the luminance (the foreground is the
+  minority side — most count photos are a few things on a plain ground; a switch forces dark-on-light or light-on-dark), a **chamfer 3-4 distance
+  transform** of the foreground, then **non-maximum suppression** of its peaks at a spacing set by the objects' own size. **The object radius
+  self-calibrates from the median of the peak heights** (each distance-transform peak ≈ one object's inradius), so it is right even when objects
+  **touch** and form one blob — where a connected-component area would lump several together (the first version did; the median-peak estimate fixed it).
+- **Why not a neural detector:** a model (YOLO, a point-counting net) would be tens of MB, need a class per kind of object, and still miss the long tail
+  of "screws, bricks, eggs"; the owner's row asks for "imgproc's regions (on the site)". The classical detector is a starting point and the **tap
+  add/remove** is the reliable core — the count is exact by hand whatever the photo.
+- **What is left for us (TypeScript glue):** `src/tools/objectcount.ts` — scaling the photo to the working size with the browser's canvas, drawing the
+  numbered markers, and the tap hit-test (add at the tap, else remove the nearest within a small radius — a few comparisons). The counting itself is the
+  worker op. No new JS/TS algorithm.
+- **Measured:** `tests/unit/objectcount.test.mjs` 11 (synthetic scenes of filled circles: 12 and 20 well-separated circles counted exactly, one circle,
+  an empty scene → 0, markers within 6 px of the centres, light-on-dark auto polarity, two and three **touching** circles split correctly, sensitivity
+  monotone) and `tests/e2e/objectcount.e2e.mjs` 14 (the 12-disc fixture counted automatically = 12; tapping an empty spot adds a marker and tapping it
+  again removes it; Clear → 0 and Count again → 12; the dark-on-light setting; the sensitivity slider; leaving mid-count; WCAG 2.2 A / AA both themes;
+  the phone) + the camera sweep's entry; the imgproc unit suite stays 126/126 (no regression from the new op).
+- **Platform:** PC + mobile (`'both'`) — a webcam counts a trayful too (§2 reserves mobile-only for phone-hardware apps).
+- **Known limit (documented in §3):** objects that touch or overlap heavily, and long thin objects (screws, bricks) whose distance-transform ridge can
+  hold more than one peak, are harder — the tab says to spread them out, and the tap add/remove fixes any miscount.
+- **Theming:** the markers are `--accent` discs with white numbers and a dark outline (legible over any photo); the count is a `role="status"`
+  aria-live line in text; the axe sweep is clean in both themes.
