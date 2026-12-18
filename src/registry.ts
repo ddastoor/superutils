@@ -305,6 +305,7 @@ export const TOOLS: Tool[] = [
   t('sudoku', 'Sudoku from a Photo', 'Photograph a newspaper or book Sudoku: the grid read on the device and solved, with the answer drawn in or one hint at a time — or just type the puzzle into the grid.', 'everyday', 'Grid3x3', () => import('./tools/sudoku').then((m) => m.mount)),
   t('objectcount', 'Object Counter', 'Photograph a tray of similar things — pills, coins, seeds, screws, eggs: each counted and numbered on the picture, even where they touch; tap to add or remove one.', 'everyday', 'Tally5', () => import('./tools/objectcount').then((m) => m.mount)),
   t('colorpick', 'Colour Picker & Namer', 'Point the crosshair at a photo (or the webcam): the colour under it named ("dusty rose · #c8a2a8"), the scene’s palette, the nearest of the paint shades you type in, said aloud — and a colour-blind view.', 'everyday', 'Pipette', () => import('./tools/colorpicker').then((m) => m.mount)),
+  t('qrhunt', 'QR Treasure Hunt', 'Make clue cards as QR codes to hide round the house or school; players scan them in order and each card opens the next clue.', 'everyday', 'MapPinned', () => import('./tools/qrhunt').then((m) => m.mount)),
   t('stopwatch', 'Stopwatch', 'Stopwatch with laps.', 'everyday', 'Timer', () => every().then((m) => m.stopwatch)),
   t('countdown', 'Countdown Timer', 'Countdown with alarm.', 'everyday', 'Hourglass', () => every().then((m) => m.countdown)),
   t('pomodoro', 'Pomodoro', 'Focus / break cycles.', 'everyday', 'AlarmClock', () => every().then((m) => m.pomodoro)),

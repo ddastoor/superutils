@@ -202,6 +202,7 @@ export default [
   ['unzip', 'unzip'], ['extract rar', 'unzip'], ['open 7z', 'unzip'], ['extract zip', 'unzip'],
 
   // Everyday
+  ['qr treasure hunt', 'qrhunt'], ['treasure hunt', 'qrhunt'], ['scavenger hunt', 'qrhunt'], ['clue cards', 'qrhunt'], ['qr game', 'qrhunt'],
   ['stopwatch', 'stopwatch'], ['lap timer', 'stopwatch'],
   ['countdown', 'countdown'], ['timer', 'countdown'], ['kitchen timer', 'countdown'],
   ['pomodoro', 'pomodoro'], ['focus timer', 'pomodoro'],

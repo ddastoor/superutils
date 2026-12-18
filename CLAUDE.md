@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **243 tabs in 11 categories — 170 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **244 tabs in 11 categories — 171 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -636,7 +636,8 @@ Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Ch
 17 Dec 2026, potentials #127 — §3 "Vehicle Number → RTO") · `meter` Meter Reading Snap (**BUILT** 17 Dec 2026, potentials #126 —
 §3 "Meter Reading Snap") · `sudoku` Sudoku from a Photo (**BUILT** 18 Dec 2026, potentials #128 — §3 "Sudoku from a Photo") ·
 `objectcount` Object Counter (**BUILT** 18 Dec 2026, potentials #123 — §3 "Object Counter") · `colorpick` Colour Picker &
-Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") · `stopwatch` · `countdown` ·
+Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") · `qrhunt` QR Treasure Hunt (**BUILT** 18 Dec 2026,
+potentials #142 — §3 "QR Treasure Hunt") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4226,6 +4227,41 @@ scene's palette, the nearest of the paint shades you type in; says it aloud — 
   shade matched, the colour-blind view keeping the true colour in the readout, the Say-aloud button, leaving mid-use, WCAG 2.2 A / AA both themes, the
   phone.
 
+### QR Treasure Hunt — BUILT (potentials #142; group 1 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`qrhunt` in `src/tools/qrhunt.ts` + `.css`, the hunt model and the card payloads `src/lib/qrhunt.ts` (no DOM); the QR drawing and reading are
+zxing-wasm's (the card PNG uses the shared `qrCard` of `src/lib/qrdraw.ts`); unit `tests/unit/qrhunt.test.mjs` 42, e2e `tests/e2e/qrhunt.e2e.mjs` 26.)
+The owner's row (potentials #142): "make clue cards as QR codes to hide round the house or the school; the players scan them in order and each opens
+the next clue". **≈ 0 MB added** (zxing-wasm is already on the site).
+- **PC + mobile, not mobile-only** (the row said mobile; §2 reserves mobile-only for phone-hardware apps, and a webcam reads a QR too): `platform:
+  'both'`, in **Everyday** (a party game, beside the dice and the coin). Consistent with #122, #123, #125 – #128 and #141 (flagged to the owner).
+- **Each clue card is a link to this app with the clue inside it.** The QR encodes `…/#/qrhunt?p=<payload>` where the payload (base64url of a small
+  JSON: title, hunt id, card number k of n, the text to show, and whether it is the last) rides in the **#fragment** — so a player's own phone camera
+  opens the app straight on the clue (the fragment never reaches a server), or they scan here. Not a secret code (base64 is easily read) — it is a
+  party game; the point is the camera shows the clue nicely and players follow them in order.
+- **The model** (`src/lib/qrhunt.ts`): a hunt is a title, an id, a finish message and ordered **stops**, each with a `clue` (the riddle that leads
+  players to it) and a `place` (the organiser's note on where to hide that card). The **start clue** (handed to players) is stop 1's clue; it leads
+  to card 1. **Card k, when scanned, reveals the clue to card k+1 — or the finish message on the last card** (`revealOf`). So players: read the start
+  clue → find card 1 → scan it → read the clue to card 2 → … → scan the last card → the finish. `payloadOf` / `encodePayload` / `decodePayload`
+  (validated: k and n are ints, 1 ≤ k ≤ n, the text present), `cardUrl`, `paramOf` (pulls `p=` out of any URL or hash), `readScanned` (a whole card
+  URL or a bare payload), and the Save / Load hunt file (`huntFile` / `readHuntFile`, the GST-invoice pattern: a JSON file of one's own, refusing
+  anything that is not a SuperUtils hunt or a newer format; a hunt with no id gets a fresh one; fields trimmed).
+- **Make a hunt:** a name; a list of cards, each with its clue and its hiding-spot note (add, remove, move up / down); a finish message. **The cards**
+  — a live preview: the start clue to hand out (copyable, not a QR), then a card per stop with its QR (drawn from `cardUrl`, inline SVG), "Clue k of n"
+  and, as the organiser's notes beside it (not on the printed card), where to hide it and what it reveals. **Print the cards** (`window.print()` with a
+  print stylesheet that shows only the QR cards — the hiding notes and the start clue are not printed), **Save this card (PNG)** (the shared `qrCard`,
+  a titled card with the QR), **Save hunt / Load hunt (.json)**, **New hunt**.
+- **Play (scan clues):** the live camera (the back camera on phones, a webcam on PCs; its own getUserMedia loop reading QR every ~220 ms — a bespoke
+  scan loop like the QR & Barcode Scanner, so EXEMPT in the camera sweep), or **scan a photo of a card**, or simply opening a card's URL with the
+  phone's own camera (the tab reads `?p=` on open, and a `hashchange` updates the clue when another card's URL is opened while on the tab). A scanned
+  clue shows big ("Clue k of n", the text), with **progress** ("You've found k of n clues!") kept per hunt id while the page is open; the last card
+  cheers ("🎉 You found the treasure!"). A QR that is not a hunt clue is said. Nothing is stored or sent.
+- **Lazy:** at open the tab's code (its Make form; nothing heavy); zxing-wasm with the first QR drawn (Make) or the first scan (Play).
+- **Measured:** unit — the reveal/place model, the payload round trip (unicode + emoji), decode refusals (k > n, bad JSON), the card URL, `readScanned`
+  (URL, bare payload, random text → null), the Save / Load file and its refusals. e2e — Make opens by default; loading a fixed-id hunt shows the start
+  clue, two QR cards and the reveal notes; add / remove a card; Save hunt round trip; Save a card PNG; Play — opening a card by URL shows the clue and
+  progress, the last card the finish and a cheer; scanning the saved card PNG shows the clue; a photo with no clue is said; the live camera reads a
+  card and stops on a clue; leaving stops the camera; WCAG 2.2 A / AA in both themes; the phone.
+
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
 `picker` 18, `teams` 18; docs/BUGHUNT.md tabs 157 – 165, docs/WASM-AUDIT.md 154 – 155.)
@@ -7499,7 +7535,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | libheif + libde265 | C++ | libheif-js | heic |
 | Little CMS 2.16 | C | lcms-wasm (Matt DesLauriers; npm 1.0.5) — in the codec worker, fetched for a HEIC with a non-sRGB ICC profile | heic and every tab that opens HEIC: Display P3 → sRGB (`docs/WASM-AUDIT.md`, tab 111) |
 | Tesseract 5 | C++ | tesseract.js-core | ocr, photodict, clipper (laid out as a page: its blocks), pdf-redact (a scanned page's numbers), idcopy (a card's numbers, through the reading path), pdf-ocr (each scanned page, through the reading path — never straightened), pdf-compare (a scanned page's words, the same way), pdf-tables (a scanned page's words, the same way), wifiqr (a router's label, through the reading path with the camera helpers' options — `SNAP_READ`), visitcard (a business card, the same way), deadlines (a paper's dates, the same way), billsplit (a restaurant bill, the same way), camreader (a page to read aloud, through the reading path with the OCR tab's options), finder (every picture in the sparse-text mode — `sparseReader`, a pool of up to three workers; screenshots with Sauvola's thresholds), realcheck (a picture's text, read as the Finder reads it), lecture (each slide's text, through the reading path as one block and as a page — the better kept) |
-| zxing-cpp | C++ | zxing-wasm | qr, barcode, scan, pdf-redact (QR codes and barcodes on the pages), idcopy (a QR that holds the number) — `src/lib/codesread.ts`; wifiqr (a QR code on a router's label read; the Wi-Fi code drawn — `src/lib/qrdraw.ts`); visitcard (a vCard or MECARD on a card read; the contact's code drawn); billsplit (each share's UPI code drawn); scamcheck (the codes in a picture, the camera's or a pasted one); labels (every label's QR code or barcode — zint's SVG read back as its rectangles, `codeFromSvg`, and written into the PDF as vectors); emergency (each person's QR code of their details, in UTF-8 — ECI 26); idqr (an Aadhaar card's or a GST e-invoice's QR — from a picture, the camera or a PDF's page); stockcount (the goods' barcodes read — the live camera every ~220 ms, or a photo of a shelf) |
+| zxing-cpp | C++ | zxing-wasm | qr, barcode, scan, pdf-redact (QR codes and barcodes on the pages), idcopy (a QR that holds the number) — `src/lib/codesread.ts`; wifiqr (a QR code on a router's label read; the Wi-Fi code drawn — `src/lib/qrdraw.ts`); visitcard (a vCard or MECARD on a card read; the contact's code drawn); billsplit (each share's UPI code drawn); scamcheck (the codes in a picture, the camera's or a pasted one); labels (every label's QR code or barcode — zint's SVG read back as its rectangles, `codeFromSvg`, and written into the PDF as vectors); emergency (each person's QR code of their details, in UTF-8 — ECI 26); idqr (an Aadhaar card's or a GST e-invoice's QR — from a picture, the camera or a PDF's page); stockcount (the goods' barcodes read — the live camera every ~220 ms, or a photo of a shelf); qrhunt (the clue cards drawn — each a QR of an app URL — and read back, the live camera or a photo) |
 | 7-Zip 24.09 (`7zz`, the command line, Emscripten build with WORKERFS) | C++ | use-strict (`7z-wasm` npm 1.2.0) — run in `src/workers/sevenzip.worker.ts`, a fresh instance per archive | zip (zip and 7z with AES-256; `docs/WASM-AUDIT.md`, tab 107), unzip (reads every archive; tab 108), watermark (a Word document taken apart and zipped again: to-do #17), ebook (a CBR or CB7 comic unpacked into a zip for MuPDF) |
 | MediaPipe Tasks (TFLite) | C++ | Google (official) | passport, bgremove, redact; formphoto, wallpapers, nasa and socialsizer (BlazeFace, through the Blur & Redact tab's `detectFaces`); bestshot (the Face Landmarker's blendshapes: eyes shut, smiles); faceblur (BlazeFace on every frame looked at, its tiles and windows) |
 | RNNoise 0.2 (Xiph, BSD-3; the 0.2 model, 8-bit weights — the release as its configure builds it) | C | Jitsi (`@jitsi/rnnoise-wasm` 0.2.1, Emscripten; the "sync" file) — frames, lag and voice probability in `src/wasm/rnnoise.ts`, resampling / scaling / mixing in audio.wasm (`src/workers/noise.worker.ts`) | noise (replaced our own build in Nov 2026: `docs/WASM-AUDIT.md`, tab 144) |
@@ -7658,6 +7694,11 @@ Map of when each code was last seen, a subtraction a code), reading a catalogue 
 the export rows (string and `{num}` cells) — bookkeeping and formatting, no loop over pixels or data. The scanning is **zxing-wasm**'s (the live camera
 every ~220 ms, or a photo), the Excel / CSV **sheet.wasm**'s; the tab (`src/tools/stockcount.ts`) is the camera loop, the editable rows and WebAudio for
 the beep. No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 244).
+Dec 2026 (QR Treasure Hunt, potentials #142): `src/lib/qrhunt.ts` — the hunt model (`revealOf` / `placeOf`: index arithmetic) and the card payloads
+(base64url of a small JSON — `btoa`/`atob` over a UTF-8 `TextEncoder`, a few regular expressions to pull `p=` out of a URL and to validate a decoded
+payload), and the Save / Load file: string glue, no loop over pixels or data. The QR **drawing and reading are zxing-wasm**'s (the card is a QR of an
+app URL; the live camera / a photo reads it), the card PNG the shared `qrCard`; the tab (`src/tools/qrhunt.ts`) is the Make form, the preview and the
+scan loop. No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 245).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

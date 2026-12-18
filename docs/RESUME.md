@@ -65,11 +65,25 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   §3 "Stock Counter", §3a sheet + zxing engine rows + TS-kept note, WASM-AUDIT 244; in **Codes & Files**, **PC + mobile**). Found & fixed a latent bug:
   `toCount` used `?? 0` for a never-seen code, which collided with `now === 0` (a code first seen at time 0 wouldn't count) → `has()`-guard with
   `-Infinity`. TOOLS.md 243 (170 PC+mobile). Committed and pushed to main.
-- **Next steps:** carry on group 1 — next is **#142 QR Treasure Hunt** (make clue cards as QR codes to hide round the house / school; players scan them
-  in order and each opens the next clue; zxing-wasm only, ≈ 0 MB — a maker + a player; likely mostly TS, low risk), then groups 2–9 of the 10-Dec order. Each its own commit + push to
-  main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md
-  (`npm run docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC +
-  mobile** (webcam), not mobile-only (flagged to the owner).
+  And **#142 QR Treasure Hunt** (18 Dec 2026 — `src/tools/qrhunt.ts` + `.css`, pure helpers `src/lib/qrhunt.ts`; **≈ 0 MB** — zxing-wasm only, already
+  on the site). Two sides: **Make** (type a name, clues and hiding-spot notes → a QR card per stop, each a link to the app with the clue in its
+  #fragment — `…/#/qrhunt?p=<base64url JSON>` — so a phone's own camera opens the app on the clue; print the cards (print stylesheet shows only the QR
+  cards, not the organiser notes), Save a card PNG via the shared `qrCard`, Save/Load the hunt as JSON) and **Play** (a bespoke QR-scan camera loop like
+  `scan` — EXEMPT in the camera sweep —, scan a photo, or open a card's URL; shows the clue + progress per hunt id, cheers on the last). Card k reveals
+  the clue to card k+1, the last reveals the finish. A `hashchange` handler updates the clue when another card's URL opens while on the tab. unit 42,
+  e2e 26; §3 "QR Treasure Hunt", §3a zxing row + TS-kept note, WASM-AUDIT 245; in **Everyday**, **PC + mobile**. Committed and pushed to main.
+- **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142 all built). Next is the 10-Dec order's
+  **group 2 "Location on the phone"** (159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter ·
+  163 Back to My Spot · 229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/242–246 · 164 Qibla · 165 Solar Panel Helper ·
+  166 Sun Path AR · 172 Lightning Distance · 230 Window Seat). **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
+  `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
+  doesn't support …"). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
+  ≈324 MB of room). **Build the GPS-only / no-new-host apps first** (GPS Speedometer & Trip Meter, Field Area by Walking, Back to My Spot, Waypoint
+  Logger, True North, Compass Darts, Location Test, Altitude — Geolocation + Device Orientation, no external host); **any app needing a NEW data host
+  (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
+  already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'
+  `compass`/`level` suites and `_phases`/CDP patterns), off potentials.md, into CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT, docs/TOOLS.md
+  (`npm run docs`); keep this file current; #74 stays on hold. All group-1 apps are **PC + mobile** (webcam), not mobile-only (flagged to the owner).
   **Pattern for a camera-OCR + solver app (as #128):** reuse the OCR worker (`ocrWorker('eng')` + per-item `recognize(blob, { tessedit_pageseg_mode, tessedit_char_whitelist }, { text:true })`), the shared `cropBox` (crop-first, editable fallback), `cellInk`-style pure geometry in a lib; put any real
   algorithm (solving, counting) in a tiny own wasm module (Zig build.sh, binding, add to `wasm/build-all.sh`), unit-test it on known inputs.
   **Pattern for a new-engine camera app (as #126):** port the open-source method into a tiny `wasm/<name>` module (Zig build.sh, `src/wasm/bin/<name>.wasm`

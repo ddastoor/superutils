@@ -3014,3 +3014,28 @@ Looked at first (STANDING RULE #1):
   codes (zxing reads QR as it reads a shop's barcode) by `scripts/make-stock-fixtures.py` (segno + Pillow).
 - **Theming:** the camera frame and feedback use `--text` / `--accent`; the table uses the shared `.tbl`; the count inputs are tabular-nums; the axe
   sweep is clean in both themes.
+
+### 245. `qrhunt` — QR Treasure Hunt (18 Dec 2026; potentials #142 — group 1 of the suggested order, "build out the rest")
+- **What it does:** make clue cards as QR codes to hide round the house or school; players scan them in order and each card opens the next clue, the
+  last one the finish. A Make side (type clues → printable QR cards + Save/Load the hunt) and a Play side (scan cards → the clue + progress).
+- **The decision — existing module (rule 1), ≈ 0 MB added:** the owner's row names zxing-wasm, already on the site. It both **writes** the cards (the
+  QR Generator's path: `writeBarcode` → SVG, and the shared `qrCard` for a PNG) and **reads** them (the QR & Barcode Scanner's `readBarcodes`). Nothing
+  new is compiled; the tab adds only its own code and `src/lib/qrhunt.ts`, which is pure string glue (the payload is base64url of a small JSON — see
+  §3a's TS-kept note), so no new module or port is warranted.
+- **Each card is a link to the app, the clue in the #fragment** (the Encrypted Share Link pattern): `…/#/qrhunt?p=<base64url(JSON)>`. A player's own
+  phone camera opens the app straight on the clue (the fragment never reaches a server, §1 rule 3), or they scan in Play mode. Not cryptographic — it
+  is a party game; base64 only discourages reading the raw QR text. No server, no storage (progress is in-memory per hunt id while the page is open).
+- **The Play camera is a bespoke getUserMedia loop, not the shared `imageInput` camera** (like the QR & Barcode Scanner and the Stock Counter): a hunt
+  is a continuous scan of one card at a time. EXEMPT in the camera sweep; its "scan a photo of a card" picker is for a photo already taken, and at open
+  the tab shows Make mode (no image picker). A `hashchange` handler updates the clue when another card's URL is opened while on the tab.
+- **Why not a server/round or stored progress:** the row asks only for QR clue cards scanned in order; order is enforced physically (you cannot find
+  card k+1 until clue k leads you there), and progress is a nicety kept in memory. No model, no network, no new storage key (§1).
+- **Platform:** PC + mobile (`'both'`), not mobile-only (the row said mobile) — a webcam reads a QR too, and §2 reserves mobile-only for phone-hardware
+  apps; in Everyday (a party game). Flagged to the owner.
+- **Measured:** `tests/unit/qrhunt.test.mjs` 42 (the reveal/place model, the payload round trip incl. unicode + emoji, decode refusals, the card URL,
+  `readScanned`, the Save/Load file and its refusals) and `tests/e2e/qrhunt.e2e.mjs` 26 (Make opens by default; a fixed-id hunt loaded shows the start
+  clue, two QR cards and the reveal notes; add/remove a card; Save hunt round trip; Save a card PNG; Play — a card opened by URL shows the clue and
+  progress, the last the finish and a cheer; scanning the saved card PNG shows the clue; a photo with no clue is said; the live camera reads a card and
+  stops on a clue; leaving stops the camera; WCAG 2.2 A / AA both themes; the phone) + the camera sweep's EXEMPT entry.
+- **Theming:** the preview cards are dashed-bordered on `--surface`; the play clue card uses the `--accent` border and `--text`; the print stylesheet
+  forces black-on-white and prints only the QR cards (not the organiser's hiding notes or the start clue); the axe sweep is clean in both themes.
