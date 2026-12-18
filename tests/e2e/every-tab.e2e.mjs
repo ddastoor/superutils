@@ -23,7 +23,10 @@ export default async ({ base, page: newPage, ok, info, devices }) => {
     for (const el of root.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=radio], [role=tab], [contenteditable=true]')) {
       if (!vis(el) || el.disabled || el.closest('.md-view')) continue;          // .md-view = rendered user Markdown
       const b = el.getBoundingClientRect();
-      if (phone && !(el.tagName === 'A' && el.closest('.note, p, .muted, li'))) {   // links inside a sentence are exempt (WCAG 2.5.8)
+      // exempt from the 44 px rule (not from the name/overflow checks): links inside a sentence, and the Sudoku
+      // grid's 9×9 cells — nine cells cannot each be ≥ 44 px wide on a phone (9 × 44 > 390), and at 37 × 44 they are
+      // still well above WCAG 2.5.8's 24 px minimum (the "essential presentation" case). §3 "Sudoku from a Photo".
+      if (phone && !(el.tagName === 'A' && el.closest('.note, p, .muted, li')) && !el.closest('.sv-grid')) {
         const box = (el.matches('input[type=checkbox], input[type=radio]') && el.closest('label')) ? el.closest('label').getBoundingClientRect() : b;
         if (box.height < 43.5 || box.width < 43.5) out.small.push(`${el.tagName.toLowerCase()} "${name(el).slice(0, 20)}" ${Math.round(box.width)}×${Math.round(box.height)}`);
       }

@@ -9,9 +9,7 @@ import { h, card, stack, button, filePicker, note, actions, toast, copy, clear, 
 import * as I from '../lib/itforms';
 import { openWithPassword, passwordAsker } from '../lib/pdfui';
 import { mupdf } from '../lib/pdf';
-import { pageKind } from '../lib/redact';
-import { readRules } from '../lib/pdf2epub';
-import { pageWords, rulesOf, pageTables, joinPages } from '../lib/pdftables';
+import type * as PT from '../lib/pdftables'; // the PDF-reading engine is dynamically imported on first PDF load (§4 lazy)
 import { textcore } from '../wasm/textcore';
 
 const KIND_LABEL: Record<I.DocKind, string> = { form16: 'Form 16', form26as: 'Form 26AS', ais: 'AIS', unknown: 'document' };
@@ -70,11 +68,14 @@ export const mount: Mount = (root) => {
     prog.textContent = `Reading ${fname}…`;
     const m: any = await mupdf();
     if (gone || my !== seq) return;
+    const [{ pageKind }, { readRules }, { pageWords, rulesOf, pageTables, joinPages }] =
+      await Promise.all([import('../lib/redact'), import('../lib/pdf2epub'), import('../lib/pdftables')]);
+    if (gone || my !== seq) return;
     const tc = await textcore();
     if (gone || my !== seq) return;
     const doc = x.doc, n = x.pages, pdf = doc.asPDF?.() ?? doc;
     const lines: string[] = [];
-    const pages: Array<{ words: ReturnType<typeof pageWords>; rules: number[][] }> = [];
+    const pages: Array<{ words: ReturnType<typeof PT.pageWords>; rules: number[][] }> = [];
     let scanned = 0;
     for (let i = 0; i < n; i++) {
       if (gone || my !== seq) return;

@@ -27,7 +27,7 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   the owner's call. The small / no-host groups (1 and 2–9 of the order, ≈90 MB in all) are covered by "build out the rest".
 - **The order being built:** group 1 **The camera reads it** (≈1 MB, reusing the OCR reading path / devcore-ids / zxing / imgproc /
   the voices): 125 Medicine Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object
-  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order (122 next).
+  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order (141 next).
 - **Built so far (group 1):** **#125 Medicine Expiry Check** (unit 33, e2e 21), **#127 Vehicle Number → RTO** (unit 30, e2e 18; reuses the OCR
   camera-helper path + devcore-ids `vehicle()`, fed the plate's **alnum** form so "DL …" is not read as the driving-licence label), and **#126 Meter
   Reading Snap** (17 Dec 2026 — `src/tools/meter.ts` + `.css`, engine `wasm/sevenseg/sevenseg.c` → `src/wasm/bin/sevenseg.wasm` (our **port of ssocr's**
@@ -47,8 +47,18 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   an automatic count with a **tap on the photo to add or remove a marker** (the count exact by hand whatever the detector does), a polarity switch and a
   sensitivity slider; the imgproc unit suite stayed 126/126. All five committed and pushed to main; each confirmed green on a fresh build (lazy/every-tab/shell
   for #125; camera 64/64, other-device 36; #128 e2e 19/19, unit 27/27; #123 e2e 14/14, unit 11/11). ≈ 0 MB each.
-- **Next steps:** carry on group 1 — next is **#122 Colour Picker & Namer** (a pixel's colour from a photo or the camera named — HEX / RGB / HSL and the
-  nearest named colour from a colour-name table; mostly TS + a names table, LOW risk, no new engine), then 141 Stock Counter, 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to
+  And **#122 Colour Picker & Namer** (18 Dec 2026 — `src/tools/colorpicker.ts` + `.css`, pure helpers `src/lib/colornamer.ts`, the name table
+  `src/lib/colornames.json` (1,048 — the **xkcd colour survey (public domain) + CSS keywords**, OKLab precomputed by `scripts/make-colornames.py`), two
+  new imgproc ops `wasm/imgproc/color.c` (`p_palette` k-means colours + shares; `p_cvd` Machado-2009 colour-blind view); the pick's colour maths is
+  mathcore's `m_color`, the nearest-name scan is a ≤4k argmin in TS (§3a); unit 44, e2e 21 + the camera sweep; fixture `tests/fixtures/snaps/colors-a.png`
+  (four known hexes, truth has each block's name); §3 "Colour Picker & Namer", §3a imgproc row + §5.2 ops + TS-kept note, §6 name-list note, WASM-AUDIT 243;
+  **PC + mobile**). #122's crosshair names the colour under it, shows the scene's palette, matches pasted paint shades, says it aloud, and shows a
+  colour-blind view (the readout always the true colour). **Lazy side-fix (correct per §4):** the imgproc binding grew ~1 KB and tipped the two financial
+  PDF tabs `statement` / `creditreport` over the 400 KB at-open budget — they (and `epf`, `itforms`) statically pulled the whole PDF-reading engine
+  (`pdftables` / `pdf2epub` / `redact`, incl. a 143 KB chunk + imgproc) at open; now all four dynamically import it on first PDF load (type-only
+  `import type * as PT` kept for the `ReturnType` annotations). lazy 1200, the four tabs' e2e all green. All six committed and pushed to main.
+- **Next steps:** carry on group 1 — next is **#141 Stock Counter** (a simple count-stock / inventory tally — potentials row to be read; likely mostly TS,
+  low risk), then 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to
   main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md
   (`npm run docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC +
   mobile** (webcam), not mobile-only (flagged to the owner).

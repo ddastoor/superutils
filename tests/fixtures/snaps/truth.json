@@ -407,5 +407,33 @@
  },
  "objects-a": {
   "count": 12
+ },
+ "colors-a": {
+  "blocks": [
+   {
+    "x": 160,
+    "y": 120,
+    "hex": "4682b4",
+    "name": "steelblue"
+   },
+   {
+    "x": 480,
+    "y": 120,
+    "hex": "dc143c",
+    "name": "crimson"
+   },
+   {
+    "x": 160,
+    "y": 360,
+    "hex": "daa520",
+    "name": "goldenrod"
+   },
+   {
+    "x": 480,
+    "y": 360,
+    "hex": "008080",
+    "name": "teal"
+   }
+  ]
  }
 }

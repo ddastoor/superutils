@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**241 tabs** in 11 categories — 168 PC + mobile, 70 PC only, 3 mobile only.
+**242 tabs** in 11 categories — 169 PC + mobile, 70 PC only, 3 mobile only.
 
 ## Images (28)
 
@@ -261,7 +261,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `zip` | Create Zip | PC + mobile | Zip files, optionally with a password. | zip, compress, archive, password zip, aes |
 | `unzip` | Extract Archive | PC + mobile | Open zip, 7z, rar, tar, gz files. | unzip, extract, open, zip, 7z, rar, tar, gz, … |
 
-## Everyday (18)
+## Everyday (19)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -274,6 +274,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `meter` | Meter Reading Snap | PC + mobile | Photograph an electricity, water or gas meter: the seven-segment reading read on the device, the units used since last time, and the cost at a rate you set. | meter reading, meter reading snap, electricity meter, electric meter, power meter, energy meter, kwh meter, units consumed, … |
 | `sudoku` | Sudoku from a Photo | PC + mobile | Photograph a newspaper or book Sudoku: the grid read on the device and solved, with the answer drawn in or one hint at a time — or just type the puzzle into the grid. | sudoku, sudoku solver, solve sudoku, sudoku from photo, sudoku from a photo, scan sudoku, read sudoku, photograph sudoku, … |
 | `objectcount` | Object Counter | PC + mobile | Photograph a tray of similar things — pills, coins, seeds, screws, eggs: each counted and numbered on the picture, even where they touch; tap to add or remove one. | object counter, count objects, counter, counting, count things, count items, count from photo, count in photo, … |
+| `colorpick` | Colour Picker & Namer | PC + mobile | Point the crosshair at a photo (or the webcam): the colour under it named ("dusty rose · #c8a2a8"), the scene’s palette, the nearest of the paint shades you type in, said aloud — and a colour-blind view. | colour picker, color picker, colour namer, color namer, name a colour, name a color, what colour is this, what color is this, … |
 | `stopwatch` | Stopwatch | PC + mobile | Stopwatch with laps. | stopwatch, timer, lap, time, chronometer |
 | `countdown` | Countdown Timer | PC + mobile | Countdown with alarm. | timer, minute timer, egg timer, countdown, timer, alarm, kitchen timer, minutes |
 | `pomodoro` | Pomodoro | PC + mobile | Focus / break cycles. | focus timer, study timer, pomodoro, focus, study, work, break, productivity |

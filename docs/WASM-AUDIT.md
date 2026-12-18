@@ -2957,3 +2957,35 @@ Looked at first (STANDING RULE #1):
   hold more than one peak, are harder — the tab says to spread them out, and the tap add/remove fixes any miscount.
 - **Theming:** the markers are `--accent` discs with white numbers and a dark outline (legible over any photo); the count is a `role="status"`
   aria-live line in text; the axe sweep is clean in both themes.
+
+### 243. `colorpick` — Colour Picker & Namer (18 Dec 2026; potentials #122 — group 1 of the suggested order, "build out the rest")
+- **What it computes:** the colour under a crosshair on a photo, named ("dusty rose · #c8a2a8"); the scene's palette; the nearest of the paint shades
+  the user types; a colour-blind view of the scene.
+- **Three jobs, three homes by the rule.** (1) **The scene's palette** and (2) **the colour-blind view** are whole-image loops, so by STANDING RULE #1
+  and the §7 compute rule they are WebAssembly. No tried-and-tested WebAssembly module does either job for the browser, and both are standard methods,
+  so they are new ops in the module already on the site — `wasm/imgproc/color.c`: `p_palette` (k-means over the pixels, the Cartoonizer's deterministic
+  luminance-quantile seeding, returning the cluster colours and their pixel shares instead of recolouring) and `p_cvd` (the dichromacy simulation of
+  **Machado, Oliveira & Fernandes (2009)** at full severity, their precomputed matrices applied in linear sRGB as **libDaltonLens** does — the rows sum
+  to 1, so a grey stays grey). **≈ 0 MB** added (the ops live in imgproc.wasm). (3) **The pick's colour maths** (sRGB → OKLab, and sRGB → HSL) is
+  **mathcore**'s `m_color`, the app's colour engine (one colour per pick).
+- **The naming is a table + an argmin, kept in TS by the §3a precedent.** The colour-name table (`src/lib/colornames.json`) ships with each entry's
+  OKLab **precomputed at build time** (`scripts/make-colornames.py`), so the tab does no colour-conversion loop at load. The nearest name is then a
+  plain argmin over ~1,048 entries in OKLab (ΔEOK) for one picked colour — exactly the "≤ 4k loop where copying into wasm costs more than the loop" and
+  "find the closest preset" case that §3a's "Deliberately left in TypeScript" keeps in TS; the pick's own OKLab comes from mathcore. So no new wasm
+  module for the search, and no JS colour-conversion loop (the only conversion is mathcore's, one colour).
+- **The name list — open and build-time, not a runtime dependency:** the **xkcd colour survey** (949 names — Randall Munroe placed the survey results
+  in the public domain) and the **CSS Color keywords** (148 — the W3C standard), merged and de-duplicated, read once from matplotlib's bundled tables
+  (a one-off generator, not a project or test dependency). ~1,048 names, 42 KB inlined into the tab chunk (not a separate fetch). Everyday names
+  ("dusty rose", "dusty blue") come from the survey; canonical single words ("steelblue", "teal") from the keywords. The name is the closest common
+  name by perceptual distance, not an exact one (said in the tab).
+- **Why not a bigger name list (meodai/color-names ~30,000):** more names mean more argmin work per pointer-move and a bigger chunk for little gain in
+  a namer whose point is a recognisable everyday word; ~1,000 public-domain / standard names cover the space well and keep the pick instant.
+- **Measured:** `tests/unit/colornamer.test.mjs` 44 (the table and formatting; each fixture block named to its own exact entry — steelblue, crimson,
+  goldenrod, teal, ΔE ≈ 0 — and a near-steelblue still close; `parseShades`; the palette on a two-colour image → two clusters with 60/40 shares; the
+  colour-blind view keeps a grey grey for all three kinds and changes a red under protanopia; the imgproc unit suite stays 126/126) and
+  `tests/e2e/colorpick.e2e.mjs` 21 (each block named and its hex read on the fixture, the palette's four swatches and a click setting the readout, a
+  paint shade matched, the colour-blind view keeping the true colour in the readout, the Say-aloud button, leaving mid-use, WCAG 2.2 A / AA both themes,
+  the phone) + the camera sweep's entry.
+- **Platform:** PC + mobile (`'both'`) — a webcam serves a colour picker (§2 reserves mobile-only for phone-hardware apps).
+- **Theming:** the swatches and palette buttons are bordered on `--surface-2`; the picked colour's name and values use `--text`, the hints `--muted`;
+  the axe sweep is clean in both themes. "Say it aloud" uses the browser's own Web Speech (no model fetched).

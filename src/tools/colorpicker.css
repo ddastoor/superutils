@@ -1,0 +1,56 @@
+/* Colour Picker & Namer (#122) */
+.cp-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  cursor: crosshair;
+  touch-action: none; /* drag the crosshair, not the page */
+}
+.cp-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.cp-read { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.cp-swatch {
+  width: 88px; height: 88px; flex: 0 0 auto;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2);
+}
+.cp-readtext { flex: 1 1 260px; min-width: 0; }
+.cp-name { font-size: 1.45rem; font-weight: 700; color: var(--text); line-height: 1.2; }
+.cp-namehex { margin-bottom: 8px; }
+.cp-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.cp-rlab { flex: 0 0 34px; }
+.cp-val { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+.cp-de { margin-top: 4px; }
+.cp-shade { margin-top: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text); }
+.cp-dot, .cp-palsw { display: inline-block; border: 1px solid var(--border); border-radius: 4px; }
+.cp-dot { width: 16px; height: 16px; flex: 0 0 auto; }
+.cp-say { margin-top: 10px; }
+
+.cp-palette { display: flex; flex-wrap: wrap; gap: 10px; }
+.cp-pal {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  cursor: pointer; text-align: left;
+}
+.cp-pal:hover { border-color: var(--accent); }
+.cp-pal:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cp-palsw { width: 34px; height: 34px; flex: 0 0 auto; }
+.cp-pallab { display: flex; flex-direction: column; line-height: 1.25; }
+
+.cp-shades {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 92px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95rem;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+}
+.cp-shades:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (max-width: 760px) {
+  .cp-swatch { width: 64px; height: 64px; }
+}

@@ -9,9 +9,7 @@ import { onLeave } from '../lifecycle';
 import * as E from '../lib/epf';
 import { openWithPassword, passwordAsker, stem, type LoadedPdf } from '../lib/pdfui';
 import { mupdf } from '../lib/pdf';
-import { pageKind } from '../lib/redact';
-import { readRules } from '../lib/pdf2epub';
-import { pageWords, rulesOf, pageTables, joinPages } from '../lib/pdftables';
+import type * as PT from '../lib/pdftables'; // the PDF-reading engine is dynamically imported on first PDF load (§4 lazy)
 import { textcore } from '../wasm/textcore';
 import { sheetEngine } from '../wasm/sheet';
 import { readSpreadsheet, rowsAsText } from '../lib/sheetdata';
@@ -86,12 +84,15 @@ export const mount: Mount = (root) => {
     try {
       const m: any = await mupdf();
       if (gone || my !== seq) return;
+      const [{ pageKind }, { readRules }, { pageWords, rulesOf, pageTables, joinPages }] =
+        await Promise.all([import('../lib/redact'), import('../lib/pdf2epub'), import('../lib/pdftables')]);
+      if (gone || my !== seq) return;
       const doc: any = x.doc;
       const n = x.pages;
       const tc = await textcore();
       if (gone || my !== seq) return;
       const pdf = doc.asPDF?.() ?? doc;
-      const pages: Array<{ words: ReturnType<typeof pageWords>; rules: number[][] }> = [];
+      const pages: Array<{ words: ReturnType<typeof PT.pageWords>; rules: number[][] }> = [];
       let scanned = 0;
       for (let i = 0; i < n; i++) {
         if (gone || my !== seq) return;

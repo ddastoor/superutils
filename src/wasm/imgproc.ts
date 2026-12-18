@@ -53,6 +53,20 @@ export function bindImgproc(e: any) {
         return Array.from({ length: k }, (_, i) => ({ x: r[i * 2], y: r[i * 2 + 1] }));
       } finally { e.p_free(s); e.p_free(out); }
     },
+    /** Colour Picker & Namer (#122): the scene's palette by k-means (k ≤ 16), each cluster colour with its share of the
+     *  picture, the largest share first. wasm/imgproc/color.c. */
+    palette(img: Img, k = 6): Array<{ r: number; g: number; b: number; count: number }> {
+      const s = put(img.data), out = e.p_malloc(16 * 16);
+      try {
+        const m = e.p_palette(s, n(img), Math.max(1, Math.min(16, k | 0)), out);
+        const r = new Int32Array(mem(), out, m * 4);
+        return Array.from({ length: m }, (_, i) => ({ r: r[i * 4], g: r[i * 4 + 1], b: r[i * 4 + 2], count: r[i * 4 + 3] }));
+      } finally { e.p_free(s); e.p_free(out); }
+    },
+    /** Colour Picker & Namer (#122): a colour-blind view of the scene — the dichromacy simulation of Machado, Oliveira &
+     *  Fernandes (2009) at full severity, applied in linear sRGB (as libDaltonLens). kind 0 protanopia, 1 deuteranopia,
+     *  2 tritanopia. A grey stays grey. wasm/imgproc/color.c. */
+    cvd: (img: Img, kind: 0 | 1 | 2) => inplace(img, (p) => e.p_cvd(p, n(img), kind)),
     /** PDF for Kindle: the rows y0 … y1 − 1 of a drawing of a page, seen between columns x0 … x1 − 1, where a piece may end
      *  — 1: no pixel darker than `thr` there and outside every protected interval ([top, bottom) rows: a line's letters,
      *  a figure, a formula). wasm/imgproc/kindle.c. */

@@ -420,5 +420,39 @@ def objects(cols=4, rows=3, step=200, r=40, seed=7):
 _obj_im, _obj_n = objects()
 _obj_im.save(OUT / 'objects-a.jpg', quality=90); truth['objects-a'] = {'count': _obj_n}
 
+# Colour Picker & Namer (#122): flat blocks of known hexes (PNG — exact colours). The expected nearest name
+# is computed here with the same table + OKLab + argmin the tab uses, so the e2e holds the tab to it.
+def _srgb_lin(c):
+    c /= 255.0
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+def _oklab(r, g, b):
+    R, G, B = _srgb_lin(r), _srgb_lin(g), _srgb_lin(b)
+    l = (0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B) ** (1 / 3)
+    m = (0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B) ** (1 / 3)
+    s = (0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B) ** (1 / 3)
+    return (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s)
+_ct = json.loads((ROOT / 'src/lib/colornames.json').read_text())
+def _name_of(hx):
+    r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+    L, A, B = _oklab(r, g, b); best, bd = 0, 1e18
+    for i in range(len(_ct['names'])):
+        dL, da, db = L - _ct['lab'][i * 3], A - _ct['lab'][i * 3 + 1], B - _ct['lab'][i * 3 + 2]
+        d = dL * dL + da * da + db * db
+        if d < bd: bd, best = d, i
+    return _ct['names'][best]
+def colors():
+    cells = ['4682b4', 'dc143c', 'daa520', '008080']  # steelblue, crimson, goldenrod, teal (all exact table hexes)
+    W, H, cw, chh = 640, 480, 320, 240
+    im = Image.new('RGB', (W, H)); d = ImageDraw.Draw(im); blocks = []
+    for k, hx in enumerate(cells):
+        gx, gy = (k % 2) * cw, (k // 2) * chh
+        d.rectangle([gx, gy, gx + cw - 1, gy + chh - 1], fill=tuple(int(hx[i:i + 2], 16) for i in (0, 2, 4)))
+        blocks.append({'x': gx + cw // 2, 'y': gy + chh // 2, 'hex': hx, 'name': _name_of(hx)})
+    return im, blocks
+_col_im, _col_blocks = colors()
+_col_im.save(OUT / 'colors-a.png'); truth['colors-a'] = {'blocks': _col_blocks}
+
 (OUT / 'truth.json').write_text(json.dumps(truth, indent=1, ensure_ascii=False) + '\n')
 print('wrote', sorted(p.name for p in OUT.iterdir()))
