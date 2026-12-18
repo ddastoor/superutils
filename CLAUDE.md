@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **253 tabs in 11 categories — 172 PC + mobile, 70 PC only, 11 Mobile only** (regenerate with
+Current total: **254 tabs in 11 categories — 173 PC + mobile, 70 PC only, 11 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -645,7 +645,7 @@ Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Ch
 `objectcount` Object Counter (**BUILT** 18 Dec 2026, potentials #123 — §3 "Object Counter") · `colorpick` Colour Picker &
 Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") · `qrhunt` QR Treasure Hunt (**BUILT** 18 Dec 2026,
 potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**Mobile only**; **BUILT** 18 Dec 2026, potentials #240 — §3
-"Compass Darts") · `stopwatch` · `countdown` ·
+"Compass Darts") · `lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4307,6 +4307,33 @@ you (great-circle bearings run where you don't expect)". **≈ 0 MB added** (geo
   e2e — tapping the dial at known bearings (the shown error and score cross-checked against the lib, within ±1 for the rounded-vs-unrounded error),
   a 5-target round whose total is the sum of its points, Play again resetting, the compass path (a dispatched orientation reading turns the hint to
   "Turn to aim, then Drop the dart."), WCAG 2.2 A / AA in both themes, the phone layout and the "made for phones" note on a PC.
+
+### Lightning Distance — BUILT (potentials #172; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`lightning` in `src/tools/lightning.ts` + `.css`, the reckoning `src/lib/lightning.ts` (no DOM, the unit suite runs it in Node); unit
+`tests/unit/lightning.test.mjs` 25, e2e `tests/e2e/lightning.e2e.mjs` 18.) The owner's row (potentials #172): "tap at the flash, tap at the
+thunder → how far the storm is, and whether it is coming closer".
+- **PC + mobile, not mobile-only** (the row and its group said mobile; §2 reserves mobile-only for apps that need a part of the phone, and timing
+  the flash-to-thunder gap with a tap needs none — a mouse click on a PC does it as well as a finger): `platform: 'both'`, in **Everyday** beside
+  the stopwatch and the dice. Flagged to the owner (18 Dec 2026), consistent with #122, #123, #141, #142 and #246; one word flips it to phone-only.
+- **The reckoning** (`src/lib/lightning.ts`, pure): light reaches you at once, the thunder at the **speed of sound** — `speedOfSound(tempC) =
+  331.3 + 0.606·T` m/s (the usual linear approximation; ≈ 343 m/s at 20 °C) —, so `distanceM(gapSec, tempC = 20) = gap · speed` (0 for a gap ≤ 0);
+  `fmtDist` ("340 m" below a kilometre to the nearest 10 m, "1.2 km" under 10 km, whole beyond), `fmtMiles`, `fmtGap` ("4.2 s"). A `Strike` keeps
+  its gap, distance and the wall-clock time it was tapped. `trend(strikes)` compares the latest distance with the one before (a change of more than
+  10 % is **approaching** / **receding**, else **steady**; "—" with fewer than two), `TREND_WORD` the plain-words line. The **30-30 rule**:
+  `danger(gapSec)` is true when the thunder comes within `DANGER_SEC` = 30 s of the flash (about 10 km) — go indoors, and wait 30 minutes after the
+  last thunder.
+- **The tab:** a big tap button ("I see the flash" → "I hear the thunder") times the gap with `performance.now()` and shows it ticking live
+  (requestAnimationFrame); the second tap gives the distance (big, with miles under it), the gap in words, and — within 30 s — the 30-30 warning
+  (`note(…, 'warn')`); Space / Enter on the button tap too. **The strikes** list (distance, miles, gap, the time) keeps the last 50, newest first,
+  with the trend line above ("The storm is coming closer." in `--err`, "… moving away." in `--ok`), **Start over** and **Copy the strikes**. **Air
+  temperature** (optional slider, −20 … 45 °C; the distance uses 20 °C unless changed) with the speed of sound shown. The count ("about 3 seconds
+  to the kilometre, 5 to the mile") and the safety note are always shown. Nothing is kept between visits, nothing is stored or sent. **No camera**
+  (no picture picker — not in the camera sweep). **≈ 0 MB added** (no engine, no host — just the clock).
+- **Measured:** unit — `speedOfSound` (331.3 at 0 °C, ≈ 343 at 20, ≈ 349 at 30), `distanceM` (≈ 343 m at 1 s / 20 °C, warmer air a little further, a
+  gap ≤ 0 → 0), `fmtDist` / `fmtMiles` / `fmtGap` boundaries, `trend` (approaching / receding / steady at the ±10 % edges, "none" with one strike or
+  a zero first), `danger` / `DANGER_SEC`. e2e — the sample timed with a fake clock (the live gap ticking, the distance and miles shown, the gap line,
+  the 30-30 warning inside 30 s and none beyond), two strikes giving the trend (closer / away), Start over clearing the list, Copy the strikes to the
+  clipboard, the temperature slider changing the speed and the distance, WCAG 2.2 A / AA in both themes, the phone layout.
 
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
@@ -8083,6 +8110,10 @@ reader tried first, a city search `findPlace` as the fallback, a label chosen), 
 computation — the great-circle distance, bearing and midpoint — is geo.wasm's `g_inverse` (already on the site); a typed place is parsed by
 the DIGIPIN tab's `readInput` / `resolveInput` / `findPlace` (geo.wasm + the GeoNames towns), a photo's location by ExifTool, the heading by
 the browser's DeviceOrientation (the Compass tab's `headingOf`). No new engine, no new host (`docs/WASM-AUDIT.md`, tab 254).
+Dec 2026 (Lightning Distance, potentials #172): `src/lib/lightning.ts` — `speedOfSound` (one linear formula), `distanceM` (one multiply),
+`trend` (two comparisons of the last two distances), `danger`, and the `fmtDist` / `fmtMiles` / `fmtGap` formatters: trivial arithmetic and
+wording on one or two numbers, no loop over pixels or data. The timing is the browser's own clock (`performance.now()`); there is nothing to
+compute in bulk and the row asks for no engine — no WebAssembly module and no host (`docs/WASM-AUDIT.md`, tab 255).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

@@ -65,7 +65,7 @@ before it is built (CLAUDE.md, top).
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
    Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) · 239 GPS Treasure Hunt ·
    243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker ·
-   164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
+   164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
    windscreen HUD; ≈ 0 MB, no engine; in Device; CLAUDE.md §3 "GPS Speedometer & Trip Meter"). 163 Back to My Spot (18 Dec 2026 — mobile only; mark
@@ -99,6 +99,11 @@ before it is built (CLAUDE.md, top).
    distance, bearing and midpoint are geo.wasm's g_inverse, the arrow turns with the phone's compass. Share an "I am here" link (the fragment no
    server sees) so a friend points at you; Meet halfway shows the midpoint. Built as the universal tool its mechanism is — the row's pilgrimage
    examples (removed world-faith scope) left out; ≈ 0 MB, every engine already on the site; in Device; CLAUDE.md §3 "Point to Any Place").
+   172 Lightning Distance (18 Dec 2026 — **PC + mobile**, not mobile-only: it times the gap between a lightning flash and its thunder with a tap, which a
+   mouse click does as well as a finger — no phone hardware, so by §2 it is PC + mobile, flagged to the owner (like #246, #122, #123, #141, #142); tap at
+   the flash, tap at the thunder → the distance from the speed of sound (a temperature slider refines it), miles too, whether the storm is coming closer or
+   moving away (the trend of the last two strikes), a strike log and the 30-30 safety rule; ≈ 0 MB, no engine, no host; in Everyday; CLAUDE.md §3 "Lightning
+   Distance").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -506,7 +511,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | 169 | **Air Quality Here**: the AQI where you are, hour by hour, PM2.5 and PM10, and what it means for masks, children and a morning walk (offered on its own; the weather was left out in Nov 2026) | Open-Meteo's air-quality API (data, no key) · ≈ 0 MB | mobile | waiting |
 | 170 | **Where Am I?**: your place in every form, the address and PIN code, the nearest police station and hospital, 112 to call, and one message with all of it to send | Geolocation, OpenStreetMap's Nominatim and Overpass (data, no key) · ≈ 0 MB | mobile | waiting |
 | 171 | **Nearby by Compass**: ATMs, pharmacies, petrol pumps, toilets and hospitals round you as a list with the distance and an arrow to each — no map (maps were left out) | Geolocation, OpenStreetMap's Overpass (data, no key) · ≈ 0 MB | mobile | waiting |
-| 172 | **Lightning Distance**: tap at the flash, tap at the thunder → how far the storm is, and whether it is coming closer | the clock · ≈ 0 MB | mobile | waiting |
 
 **Bluetooth, NFC, the battery, the network, contacts**
 | # | New tab | Engine | Platform | Status |
@@ -587,7 +591,6 @@ not repeated. As in round 11:
 **Pointing the way**
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 238 | **Point to Any Place & Find Each Other**: an arrow along the great circle to any city, coordinates, a DIGIPIN or Plus Code (#31), the place a photo was taken (its EXIF), or a friend's "I am here" link — which way is home, Kashi, Amritsar or Bodh Gaya; at the Kumbh, a stadium or a beach, each phone sends the other its link and follows it (the place in the link's # part, which no server sees; sent again as you move — a page cannot share live without a server, and there is none); the halfway point of two links | geo.wasm, the compass, ExifTool (on the site) · ≈ 0 MB | mobile | waiting |
 | 239 | **GPS Treasure Hunt**: walk round marking spots, each with a clue → one link or QR code holds the hunt, encrypted so the players cannot peek; their phones say warmer or colder, show an arrow near the end, and open each clue only within 10 m of its spot — no server, no account, nothing hidden in the garden (#142 hides QR cards) | geo.wasm, libsodium.js and zxing-wasm (on the site; the Encrypted Share Link's way) · ≈ 0 MB | mobile | waiting |
 
 **Records with the place**

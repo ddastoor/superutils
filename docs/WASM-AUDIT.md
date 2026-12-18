@@ -3234,3 +3234,21 @@ Looked at first (STANDING RULE #1):
 - **Scope note:** the potentials row framed it with pilgrimage examples (Kashi, Amritsar, the Kumbh). The world-faith groups were removed on 17 Dec 2026, so
   the app is built as the **universal** "point to any place" tool its mechanism is (a great-circle pointer + location sharing); the faith-flavoured examples
   and keywords are left out.
+
+### 255. `lightning` — Lightning Distance (18 Dec 2026; potentials #172 — group 2 of the suggested order, "build out the rest")
+- **The engine:** none. It times the gap between a lightning flash and its thunder with the browser's own clock (`performance.now()`) and turns it into a
+  distance by the speed of sound. `≈ 0 MB` — no WebAssembly module, no model, no data file, no network host.
+- **WASM-first (§1):** nothing to compute in bulk. `src/lib/lightning.ts` is trivial per-call arithmetic and wording: `speedOfSound(tempC) = 331.3 + 0.606·T`
+  (one linear formula), `distanceM = gap · speed` (one multiply), `trend` (two comparisons of the last two strikes' distances), `danger` (one comparison), and
+  the `fmtDist` / `fmtMiles` / `fmtGap` formatters. No pixel loop, parser, codec, search, maths kernel or compression — there is no algorithm or loop here, so
+  by the §7 compute rule it stays TypeScript. (Had the distance needed, say, an atmospheric ray-tracing model it would be C; a flash-to-thunder stopwatch does
+  not.)
+- **Decision:** the browser's clock + pure TS. ≈ 0 MB added, no lazy engine to load. `tests/unit/lightning.test.mjs` 25: `speedOfSound` (331.3 at 0 °C, ≈ 343
+  at 20, ≈ 349 at 30), `distanceM` (≈ 343 m at 1 s / 20 °C, warmer air a little further, a gap ≤ 0 → 0), `fmtDist` / `fmtMiles` / `fmtGap` boundaries, `trend`
+  (approaching / receding / steady at the ±10 % edges; "none" with one strike or a zero first), `danger` / `DANGER_SEC` (the 30-30 rule). `tests/e2e/lightning.e2e.mjs`
+  18: the sample timed with a fake clock (the live gap ticking, the distance and miles, the gap line, the 30-30 warning inside 30 s and none beyond), two strikes
+  giving the trend (closer / away), Start over, Copy the strikes to the clipboard, the temperature slider changing the speed and distance, WCAG 2.2 A / AA in both
+  themes, the phone layout.
+- **Platform:** **PC + mobile** (`'both'`), not mobile-only — timing the flash-to-thunder gap needs no part of the phone, so by §2 a PC with a mouse is a valid
+  user; flagged to the owner (18 Dec 2026), consistent with #122, #123, #141, #142 and #246. In Everyday, beside the stopwatch and the dice. No picture picker —
+  not in the camera sweep.

@@ -164,10 +164,19 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   nonsense; `fmtRange`/`pointLine`; reused helpers), e2e 21 (point at London/Paris/a Plus Code; a dispatched compass turns the arrow; Share → clipboard;
   Meet halfway; a friend's link pasted & opened directly; WCAG both themes; phone). §3 "Point to Any Place", §3a glue note, WASM-AUDIT 254.
   253 tabs / 172 PC+mobile / 11 mobile only. Committed + pushed to main.
+- **GROUP 2 — #172 Lightning Distance** (18 Dec 2026 — `src/tools/lightning.ts` + `.css`, pure helpers `src/lib/lightning.ts`; **≈ 0 MB** — no engine,
+  no host, just the browser's clock). **PC + mobile** (`'both'`, not mobile-only: timing the flash-to-thunder gap with a tap needs no phone hardware —
+  a mouse click does it; flagged to the owner, like #122/#123/#141/#142/#246). In **Everyday**, beside the stopwatch and the dice. A big tap button
+  ("I see the flash" → "I hear the thunder") times the gap with `performance.now()` (the live gap ticks via rAF); the distance from the speed of sound
+  (`331.3 + 0.606·T` m/s; a temperature slider refines it), miles too, the 30-30 safety warning within 30 s; a strike log (last 50, newest first) with
+  a trend line ("coming closer" in `--err` / "moving away" in `--ok`), Start over and Copy the strikes. unit 25 (`speedOfSound`, `distanceM`,
+  `fmtDist`/`fmtMiles`/`fmtGap`, `trend` at the ±10 % edges, `danger`/the 30-30 rule), e2e 18 (a fake-clock timing → the distance, miles, gap line and
+  warning; two strikes → the trend; Start over; Copy; the temperature slider changes the speed and distance; WCAG both themes; phone). §3 "Lightning
+  Distance", §3a glue note, WASM-AUDIT 255. **254 tabs / 173 PC+mobile / 70 PC only / 11 mobile only.** Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160, #244, #229 and #238 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  #162, #163, #246, #242, #240, #160, #244, #229, #238 and #172 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
   233 Wikipedia Around Me (host approved) · 239 GPS Treasure Hunt · 243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker · 164 Qibla · 165 Solar Panel Helper ·
-  166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
+  166 Sun Path AR · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
   ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
@@ -176,10 +185,9 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   geo.wasm's geodesic leg + sheet.wasm); all Geolocation + Device Orientation, no external host).
   **Remaining GPS-only / no-new-host group-2 apps (next up):** **239 GPS Treasure Hunt** (GPS + libsodium.js + zxing, all on the site, no host — the
   Encrypted Share Link's way; walk marking spots with clues, one encrypted link/QR holds the hunt, warmer/colder + an arrow, each clue opens within 10 m);
-  245 Solar Time & Sundial Maker (mathcore's sun + #244's declination, MuPDF — no host); 166 Sun Path AR (the camera + mathcore's sun); 172 Lightning
-  Distance (the clock only — argue PC + mobile, like #141/#122…); 164 Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only;
-  prayer times are the removed world-faith scope, flag to the owner — or skip as world-faith); 165 Solar Panel Helper (location + orientation +
-  mathcore's sun). **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
+  245 Solar Time & Sundial Maker (mathcore's sun + #244's declination, MuPDF — no host); 166 Sun Path AR (the camera + mathcore's sun); 164 Qibla (GPS +
+  the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only; prayer times are the removed world-faith scope, flag to the owner — or skip as
+  world-faith); 165 Solar Panel Helper (location + orientation + mathcore's sun). (#172 Lightning Distance — DONE, PC + mobile, the clock only.) **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
   GeoSearch), 159 Train Stop Alarm (a bundled station list, no host — buildable), 161 Auto & Taxi Fare Meter (bundled city charts, no host — volatile,
   flag), 243 Altitude & Trek Helper (EGM96 geoid ≈ 2 MB, no host — size-check), 230 Window Seat (OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6
   MB — surface). **Then:** **any app needing a NEW data host

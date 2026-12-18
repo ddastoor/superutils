@@ -307,6 +307,7 @@ export const TOOLS: Tool[] = [
   t('colorpick', 'Colour Picker & Namer', 'Point the crosshair at a photo (or the webcam): the colour under it named ("dusty rose · #c8a2a8"), the scene’s palette, the nearest of the paint shades you type in, said aloud — and a colour-blind view.', 'everyday', 'Pipette', () => import('./tools/colorpicker').then((m) => m.mount)),
   t('qrhunt', 'QR Treasure Hunt', 'Make clue cards as QR codes to hide round the house or school; players scan them in order and each card opens the next clue.', 'everyday', 'MapPinned', () => import('./tools/qrhunt').then((m) => m.mount)),
   t('compassdarts', 'Compass Darts', 'A game: “Point to Tokyo!” — turn, aim with the phone’s compass and tap; see how many degrees off you were and how far the place is. The globe will surprise you.', 'everyday', 'Target', () => import('./tools/compassdarts').then((m) => m.mount), 'mobile'),
+  t('lightning', 'Lightning Distance', 'How far is the storm? Tap when you see the lightning and again when you hear the thunder — the gap gives the distance, and a list shows whether the storm is coming closer.', 'everyday', 'Zap', () => import('./tools/lightning').then((m) => m.mount)),
   t('stopwatch', 'Stopwatch', 'Stopwatch with laps.', 'everyday', 'Timer', () => every().then((m) => m.stopwatch)),
   t('countdown', 'Countdown Timer', 'Countdown with alarm.', 'everyday', 'Hourglass', () => every().then((m) => m.countdown)),
   t('pomodoro', 'Pomodoro', 'Focus / break cycles.', 'everyday', 'AlarmClock', () => every().then((m) => m.pomodoro)),
