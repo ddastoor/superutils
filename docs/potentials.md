@@ -46,8 +46,8 @@ being built out at the owner's word of 17 Dec 2026, "build out the rest"; only #
 The site: **675.7 MB** of 1 GB (≈ 324 MB of room). Every app still waiting is in one of the lines below, grouped by what it shares
 with the others; the groups in the order suggested — the camera and the phone first, then the PC. Each pick gets its size check
 before it is built (CLAUDE.md, top).
-1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 141 Stock
-   Counter · 142 QR Treasure Hunt. **Built:** 125
+1. **The camera reads it** (phones first; ≈ 1 MB — the OCR's reading path, devcore-ids, zxing, imgproc, the voices): 142 QR
+   Treasure Hunt. **Built:** 125
    Medicine Expiry Check (17 Dec 2026 — PC + mobile, not mobile-only: a webcam reads a strip too; CLAUDE.md §3 "Medicine Expiry
    Check"); 127 Vehicle Number → RTO (17 Dec 2026 — PC + mobile; the OCR path + the Number Detective's engine; CLAUDE.md §3
    "Vehicle Number → RTO"); 126 Meter Reading Snap (17 Dec 2026 — PC + mobile; sevenseg.wasm, our port of ssocr's method; the
@@ -56,7 +56,10 @@ before it is built (CLAUDE.md, top).
    123 Object Counter (18 Dec 2026 — PC + mobile; imgproc's new count.c, Otsu + distance transform + NMS, the radius self-calibrated;
    a tap adds or removes a marker; CLAUDE.md §3 "Object Counter"); 122 Colour Picker & Namer (18 Dec 2026 — PC + mobile; the crosshair
    names the colour (xkcd survey + CSS keywords, nearest in OKLab), the scene's palette and a colour-blind view — imgproc's new color.c
-   p_palette / p_cvd —, matches your paint shades, says it aloud; CLAUDE.md §3 "Colour Picker & Namer").
+   p_palette / p_cvd —, matches your paint shades, says it aloud; CLAUDE.md §3 "Colour Picker & Namer"); 141 Stock Counter
+   (18 Dec 2026 — PC + mobile, not mobile-only: a webcam scans a barcode too; zxing-wasm reads the goods' barcodes (a live
+   camera loop, like the QR & Barcode Scanner) and sheet.wasm writes the Excel / CSV — ≈ 0 MB added; a catalogue gives names;
+   in Codes & Files; CLAUDE.md §3 "Stock Counter").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
    Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter · 163 Back to My Spot · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
@@ -431,7 +434,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | 138 | **AR Tape Measure**: tap points in the camera's view of the room → the lengths between them, drawn where they are; a door, a wall, a table (#80 measures from a photo with a card or a sheet in it; this needs nothing in the picture) | WebXR hit testing (the browser's ARCore) · ≈ 0 MB | mobile — Android ARCore phones (Chrome); iPhone: the sorry message | waiting |
 | 139 | **Will It Fit? (AR)**: a box the size of a 55-inch TV, a fridge, a sofa, a cupboard (or any size typed in) placed in your room to walk round before you buy | WebXR · ≈ 0 MB | mobile — Android ARCore phones | waiting |
 | 140 | **Level Line**: a level or plumb line drawn over the camera's view — hang pictures, shelves and tiles straight; marks where to drill | the camera + the tilt (DeviceOrientation) · ≈ 0 MB | mobile | waiting |
-| 141 | **Stock Counter**: scan the barcodes of a shop's or a godown's goods → a count for each item, edits by tap → Excel / CSV for the stock-taking | zxing-wasm and sheet.wasm (on the site) · ≈ 0 MB | mobile | waiting |
 | 142 | **QR Treasure Hunt**: make clue cards as QR codes to hide round the house or the school; the players scan them in order and each opens the next clue | zxing-wasm (on the site) · ≈ 0 MB | mobile | waiting |
 
 **The microphone**

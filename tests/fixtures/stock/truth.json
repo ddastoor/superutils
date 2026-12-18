@@ -1,0 +1,14 @@
+{
+ "made_by": "scripts/make-stock-fixtures.py (segno QR + Pillow)",
+ "products": {
+  "8901030865278": "Parle-G Biscuits 70g",
+  "8904004400142": "Tata Salt 1kg",
+  "8901058000177": "Maggi Noodles 70g"
+ },
+ "one": "8901030865278",
+ "shelf": [
+  "8901030865278",
+  "8904004400142",
+  "8901058000177"
+ ]
+}

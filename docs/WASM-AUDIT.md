@@ -2989,3 +2989,28 @@ Looked at first (STANDING RULE #1):
 - **Platform:** PC + mobile (`'both'`) — a webcam serves a colour picker (§2 reserves mobile-only for phone-hardware apps).
 - **Theming:** the swatches and palette buttons are bordered on `--surface-2`; the picked colour's name and values use `--text`, the hints `--muted`;
   the axe sweep is clean in both themes. "Say it aloud" uses the browser's own Web Speech (no model fetched).
+
+### 244. `stockcount` — Stock Counter (18 Dec 2026; potentials #141 — group 1 of the suggested order, "build out the rest")
+- **What it does:** point the camera (the phone's back camera, or a PC's webcam) at a shop's or a godown's goods → each barcode counted, edits by
+  tap, a name from a catalogue → the count saved as Excel or CSV for the stock-taking.
+- **The decision — existing modules (rule 1), ≈ 0 MB added:** the owner's row names the engines, and both are tried-and-tested WebAssembly builds
+  already on the site: **zxing-wasm** (zxing-cpp — the QR & Barcode Scanner's) reads the barcodes, **sheet.wasm** (calamine + rust_xlsxwriter — the
+  CSV / Excel tab's) reads a catalogue and writes the Excel / CSV. Nothing new is compiled; the tab adds only its own code (its camera loop, editable
+  rows and WebAudio beep) and `src/lib/stockcount.ts`, which is pure bookkeeping (see §3a's TS-kept note) — no pixel or data loop, so no new module or
+  port is warranted.
+- **The live camera is a bespoke getUserMedia loop, not the shared `imageInput` camera:** a stock count is a continuous scan — hold each item up, it
+  beeps and counts, lift it away and bring the next — exactly like the QR & Barcode Scanner, whose own loop this mirrors (`readBarcodes` on a frame
+  every ~220 ms, up to 6 codes a frame). The shared `liveCamera` takes a single snapshot, which does not fit; so, like `scan`, the tab is EXEMPT in the
+  camera sweep (its "scan a photo of a shelf" picker is for a photo already taken). The **scan debounce** (`toCount`) counts a code once then not again
+  until it has been absent > 0.8 s, so one item held steady counts once and a fresh identical item recounts.
+- **Why not a neural product detector or an online barcode database:** the row asks only to read the printed barcode and count it; mapping a barcode
+  to a product name is a user-supplied catalogue (a spreadsheet), never an online lookup (user data stays on the device, §1). No model, no network.
+- **Platform:** PC + mobile (`'both'`), not mobile-only (the row said mobile) — a webcam scans a barcode too, and §2 reserves mobile-only for
+  phone-hardware apps (only the Bubble Level, Compass and Touch Test); consistent with #122, #123 and #125 – #128. Flagged to the owner.
+- **Measured:** `tests/unit/stockcount.test.mjs` 44 (`bump`, `toCount`, `parseCatalogue`, `formatName`, `sheetWhen`, the export rows and totals) and
+  `tests/e2e/stockcount.e2e.mjs` 33 (add by hand with ± / name / remove / totals, a shelf photo of three QR codes counted once each, a catalogue naming
+  them and listing every item at 0, sort, the CSV read back and the Excel download, Clear all, the live camera counting a scanned code once without
+  double-counting and Stop, leaving stops the camera, WCAG 2.2 A / AA both themes, the phone) + the camera sweep's EXEMPT entry. Fixtures are real QR
+  codes (zxing reads QR as it reads a shop's barcode) by `scripts/make-stock-fixtures.py` (segno + Pillow).
+- **Theming:** the camera frame and feedback use `--text` / `--accent`; the table uses the shared `.tbl`; the count inputs are tabular-nums; the axe
+  sweep is clean in both themes.

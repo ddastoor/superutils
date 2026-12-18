@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **242 tabs in 11 categories — 169 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **243 tabs in 11 categories — 170 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -621,6 +621,7 @@ Explainer · `escape` String Escape · `unicode` Unicode Inspector · `hexview` 
 Glob Tester. Left out: API client (CORS/CSP), DNS/WHOIS/ping/port scan (need network), cloud cost calculators.
 
 **Codes & Files** (all both but the Folder Space Map and the Backup Checker, **PC**): `qr` QR Generator · `barcode` Barcode Generator · `scan` QR & Barcode Scanner ·
+`stockcount` Stock Counter (**BUILT** 18 Dec 2026, potentials #141 — §3 "Stock Counter") ·
 `numcheck` Number Detective (**BUILT** 27 Nov 2026, potentials #84 — §3 "Number Detective") · `wifiqr` Router Sticker → Wi-Fi QR (**BUILT**
 27 Nov 2026, potentials #88 — §3 "Router Sticker → Wi-Fi QR") · `visitcard` Visiting Card → Contact (**BUILT** 28 Nov 2026, potentials #89 — §3
 "Visiting Card → Contact") · `idqr` Aadhaar & e-Invoice QR Verifier (**BUILT** 5 Dec 2026, potentials #30 — §3 "Aadhaar & e-Invoice QR
@@ -2132,6 +2133,37 @@ number".
   a card a line with "Most likely" / "Could also be", the value with Copy (as the network or registry prints it), the sources at
   the foot; the engine (1.1 MB) fetched with the first number; the text kept while the page is open. Nothing typed leaves the
   device; a valid check digit is said to prove a number was not mistyped — not that it was issued or whose it is.
+
+### Stock Counter — BUILT (potentials #141; group 1 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`stockcount` in `src/tools/stockcount.ts` + `.css`, the item list, the scan debounce, the catalogue and the export rows `src/lib/stockcount.ts`
+(no DOM); the scanning is zxing-wasm's, the Excel / CSV is sheet.wasm's; unit `tests/unit/stockcount.test.mjs` 44, e2e `tests/e2e/stockcount.e2e.mjs`
+33; fixtures `tests/fixtures/stock/` — one QR, three QR codes on a "shelf", a catalogue CSV and `truth.json`, by `python3 scripts/make-stock-fixtures.py`
+(segno QR + Pillow).) The owner's row (potentials #141): "scan the barcodes of a shop's or a godown's goods → a count for each item, edits by tap → Excel /
+CSV for the stock-taking".
+- **PC + mobile, not mobile-only** (the row said mobile; §2 reserves mobile-only for phone-hardware apps, and a PC webcam scans a barcode too — the
+  standing camera rule): `platform: 'both'`, as #125 – #128, #123 and #122 (flagged to the owner). In Codes & Files, beside the QR & Barcode Scanner.
+- **The live camera** (the back camera on phones, a webcam on PCs; its own getUserMedia loop — a continuous scan, not a snapshot, like the QR & Barcode
+  Scanner, so the shared `imageInput` camera is not used and the camera sweep EXEMPTs it): Start → zxing-wasm reads the frames every ~220 ms (up to 6
+  codes a frame), each **counted once by the scan debounce** (`toCount`: a code counts, then not again until it has been absent for 0.8 s — so one item
+  held steady counts once; lift it away and bring the next, or the same one back, and it recounts); a count beeps (WebAudio) and vibrates, the feedback
+  line flashes the item and its count. Stop; a beep toggle. Camera errors in words; the camera is let go on leave (`onLeave`).
+- **The count** (`bump`): a row an item — its barcode and format, an editable name, **− / count / +** by tap, Remove; the total ("3 items · 12 scanned in
+  all"); sorted by Last scanned (the default), Count, Name or Barcode (kept while the page is open, as the beep toggle). **Add a code by hand** (a torn
+  barcode): type the number and a name, Enter. **Scan a photo of a shelf**: a picture (chosen or dropped) → every barcode in it counted once (good for a
+  shelf at a glance). Reads EAN / UPC, Code 128 / 39 / 93, ITF, Codabar, Data Matrix, QR and more (`FORMAT_NAME` pretties zxing's names).
+- **A catalogue (optional)** (`parseCatalogue`): a spreadsheet with a barcode column and a name column (read by the CSV / Excel tab's `readSpreadsheet`
+  — .csv .tsv .xlsx .xls .ods; the columns found by their headers, else the first column the code and the next the name): known codes then show their
+  name as they are scanned; **"list every item at 0"** lists the whole catalogue at count 0 for a full stock-take.
+- **Save** (`exportRows` / `exportText`, sheet.wasm): **Excel** (a Stock sheet — Barcode, Name, Count as a real number, Format, Last scanned as
+  `YYYY-MM-DD HH:MM:SS`) or **CSV** (UTF-8 with a BOM); `stock-YYYY-MM-DD.(xlsx|csv)`, shared on phones. **Clear all** empties the count. The count is
+  kept only while the page is open; nothing is stored or sent. **≈ 0 MB added** (zxing-wasm and sheet.wasm are already on the site).
+- **Lazy:** at open the tab's code (its camera, controls and the format map) — nothing else; zxing-wasm with Start / the first photo, sheet.wasm with a
+  catalogue or the first export.
+- **Measured:** unit — `bump` (count up, create, catalogue names, a format filled in later, never below 0), `toCount` (one code once, recounts after the
+  gap), `parseCatalogue` (header-aware, no-header, blanks and duplicates), `formatName`, `sheetWhen`, `exportRows` / `exportText` / `totalCount`. e2e —
+  add by hand (±, name, remove, totals), a shelf photo of three QR codes counted once each, a catalogue naming them (and listing every item at 0), sort,
+  the CSV read back (header + three decoded rows) and the Excel download, Clear all, the live camera counting a scanned code once (held steady, no
+  double-count) and Stop, leaving stops the camera, WCAG 2.2 A / AA in both themes, the phone.
 
 ### Aadhaar & e-Invoice QR Verifier — BUILT (potentials #30, round 3's India-first list; built 5 Dec 2026 — the second of group 6 of the suggested order)
 (`idqr` in `src/tools/idqr.ts` + `.css`, the readers and checks `src/lib/idqr.ts` (no DOM), UIDAI's keys `src/lib/idqr-keys.json` (`node
@@ -7439,7 +7471,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | Hunspell 1.7.6 (the spell checker of LibreOffice, Firefox and Chrome) **+ ours**: its time limits ten times as long (a WebAssembly build — and a phone — is slower than the desktop), its file streams read through C's stdio from memory (`stdio_stream.hxx`), and our order of the suggestions (`rank.hxx`: wordfreq's frequencies, a weighted edit distance, the dictionary's table of misspellings) | C++ | **us** (`wasm/hunspell`, 0.66 MB; the existing builds — hunspell-asm 4.0.2, hunspell-wasm 0.3.0 — give other suggestions than Hunspell 1.7.6 or cut them short: `docs/WASM-AUDIT.md`, tab 198) | spell |
 | VTracer 0.6.5 (visioncortex's colour tracer; visioncortex 0.8.10) | Rust | **us** (`wasm/vtracer`, plain exports on wasm32-wasip1, 0.17 MB; the existing npm build, `vectortracer`, is its demo's glue tied to a canvas and a DOM — `docs/WASM-AUDIT.md`, tab 199) — the same SVG as the native tool, byte for byte (built on musl's maths library, as wasi-libc's) | tosvg (colour), clipart (every shape, the outline, the ink lines) |
 | Potrace 1.16 (Peter Selinger's black-and-white tracer) | C | esm-potrace-wasm 0.5.1 (Emscripten, the engine of SVGcode; GPL-2.0) — in `src/workers/vector.worker.ts`, fetched with the first black-and-white tracing | tosvg (black and white) |
-| sheet: calamine 0.38 (read .xlsx .xlsm .xlsb .xls .ods) + rust_xlsxwriter 0.102 (write .xlsx; `dates`: ISO dates as dates, and a date in the form it was printed in — `{ date, format, shown }`) + csv 1 + serde_json | Rust | **us** (`wasm/sheet`, crates.io sources verified by `Cargo.lock`, target wasm32-wasip1) | sheet, pdf-tables, labels (a spreadsheet's rows, through `readSpreadsheet`) |
+| sheet: calamine 0.38 (read .xlsx .xlsm .xlsb .xls .ods) + rust_xlsxwriter 0.102 (write .xlsx; `dates`: ISO dates as dates, and a date in the form it was printed in — `{ date, format, shown }`) + csv 1 + serde_json | Rust | **us** (`wasm/sheet`, crates.io sources verified by `Cargo.lock`, target wasm32-wasip1) | sheet, pdf-tables, labels (a spreadsheet's rows, through `readSpreadsheet`), stockcount (a catalogue read, the count written as Excel / CSV) |
 | article: **dom_smoothie 0.20.0** (Mozilla Readability's algorithm in Rust, MIT; on dom_query 0.30 / html5ever) + ours: the article written as XHTML for an EPUB (`xhtml.rs`), Chrome's MHTML read (`mhtml.rs`: MIME headers, multiparts, base64, quoted-printable, encoded words) and Safari's web archive (`webarchive.rs`: Apple's binary property list) | Rust | **us** (`wasm/article`, crates.io via `Cargo.lock`, opt-level s, 1.1 MB; the author's npm build — dom-smoothie-js 0.16.0 — is a Node.js build four releases behind, with faults later releases fixed: `docs/WASM-AUDIT.md`, tab 183) | articles |
 | svgo: **OXVG 0.0.9** (Rust port of SVGO's plugins; lightningcss for `<style>`) + our glue: DOCTYPE / entities allowed, nesting limit 256, **our own safe preset** (OXVG's `Jobs::safe()` is not safe), `sv_diff` (do two rasters look alike? — the tab renders every result next to its original and falls back to the safe result when the full optimisation changed the picture) | Rust | **us** (`wasm/svgo`, crates.io via `Cargo.lock`, opt-level z, 4.9 MB / 1.3 MB gz, loaded with the first SVG; unit `tests/unit/svgo.test.mjs`, hazard drawings `tests/fixtures/svg/hazards.json`) | svgo |
 | keys — the **supplement** to hash-wasm for the key tabs (owner's tweak of 18 Nov 2026: what the existing module does not cover): lenient Base32 secrets, HOTP counters and truncation; checked parameters, random salts, PHC strings for scrypt / PBKDF2 and the reader of pasted hashes; RustCrypto **argon2** for Argon2 version 1.0 hashes (v=16 or no version, keyid / data), which hash-wasm does not read; RustCrypto **ssh-key** (OpenSSH Ed25519 generation), **aes + ctr + bcrypt-pbkdf** and our own OpenSSH wire reader (inspect Ed25519 / RSA / ECDSA / DSA keys, encrypted private keys, authorized_keys / known_hosts lines); API keys | Rust | **us** (`wasm/keys`, 0.31 MB; no existing WebAssembly module makes or reads OpenSSH key files) | totp, pwhash (with hash-wasm); sshkey, apikey |
@@ -7467,7 +7499,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | libheif + libde265 | C++ | libheif-js | heic |
 | Little CMS 2.16 | C | lcms-wasm (Matt DesLauriers; npm 1.0.5) — in the codec worker, fetched for a HEIC with a non-sRGB ICC profile | heic and every tab that opens HEIC: Display P3 → sRGB (`docs/WASM-AUDIT.md`, tab 111) |
 | Tesseract 5 | C++ | tesseract.js-core | ocr, photodict, clipper (laid out as a page: its blocks), pdf-redact (a scanned page's numbers), idcopy (a card's numbers, through the reading path), pdf-ocr (each scanned page, through the reading path — never straightened), pdf-compare (a scanned page's words, the same way), pdf-tables (a scanned page's words, the same way), wifiqr (a router's label, through the reading path with the camera helpers' options — `SNAP_READ`), visitcard (a business card, the same way), deadlines (a paper's dates, the same way), billsplit (a restaurant bill, the same way), camreader (a page to read aloud, through the reading path with the OCR tab's options), finder (every picture in the sparse-text mode — `sparseReader`, a pool of up to three workers; screenshots with Sauvola's thresholds), realcheck (a picture's text, read as the Finder reads it), lecture (each slide's text, through the reading path as one block and as a page — the better kept) |
-| zxing-cpp | C++ | zxing-wasm | qr, barcode, scan, pdf-redact (QR codes and barcodes on the pages), idcopy (a QR that holds the number) — `src/lib/codesread.ts`; wifiqr (a QR code on a router's label read; the Wi-Fi code drawn — `src/lib/qrdraw.ts`); visitcard (a vCard or MECARD on a card read; the contact's code drawn); billsplit (each share's UPI code drawn); scamcheck (the codes in a picture, the camera's or a pasted one); labels (every label's QR code or barcode — zint's SVG read back as its rectangles, `codeFromSvg`, and written into the PDF as vectors); emergency (each person's QR code of their details, in UTF-8 — ECI 26); idqr (an Aadhaar card's or a GST e-invoice's QR — from a picture, the camera or a PDF's page) |
+| zxing-cpp | C++ | zxing-wasm | qr, barcode, scan, pdf-redact (QR codes and barcodes on the pages), idcopy (a QR that holds the number) — `src/lib/codesread.ts`; wifiqr (a QR code on a router's label read; the Wi-Fi code drawn — `src/lib/qrdraw.ts`); visitcard (a vCard or MECARD on a card read; the contact's code drawn); billsplit (each share's UPI code drawn); scamcheck (the codes in a picture, the camera's or a pasted one); labels (every label's QR code or barcode — zint's SVG read back as its rectangles, `codeFromSvg`, and written into the PDF as vectors); emergency (each person's QR code of their details, in UTF-8 — ECI 26); idqr (an Aadhaar card's or a GST e-invoice's QR — from a picture, the camera or a PDF's page); stockcount (the goods' barcodes read — the live camera every ~220 ms, or a photo of a shelf) |
 | 7-Zip 24.09 (`7zz`, the command line, Emscripten build with WORKERFS) | C++ | use-strict (`7z-wasm` npm 1.2.0) — run in `src/workers/sevenzip.worker.ts`, a fresh instance per archive | zip (zip and 7z with AES-256; `docs/WASM-AUDIT.md`, tab 107), unzip (reads every archive; tab 108), watermark (a Word document taken apart and zipped again: to-do #17), ebook (a CBR or CB7 comic unpacked into a zip for MuPDF) |
 | MediaPipe Tasks (TFLite) | C++ | Google (official) | passport, bgremove, redact; formphoto, wallpapers, nasa and socialsizer (BlazeFace, through the Blur & Redact tab's `detectFaces`); bestshot (the Face Landmarker's blendshapes: eyes shut, smiles); faceblur (BlazeFace on every frame looked at, its tiles and windows) |
 | RNNoise 0.2 (Xiph, BSD-3; the 0.2 model, 8-bit weights — the release as its configure builds it) | C | Jitsi (`@jitsi/rnnoise-wasm` 0.2.1, Emscripten; the "sync" file) — frames, lag and voice probability in `src/wasm/rnnoise.ts`, resampling / scaling / mixing in audio.wasm (`src/workers/noise.worker.ts`) | noise (replaced our own build in Nov 2026: `docs/WASM-AUDIT.md`, tab 144) |
@@ -7621,6 +7653,11 @@ keeps in TS). The pick's colour maths (sRGB → OKLab) is **mathcore**'s `m_colo
 2009) are **imgproc.wasm** (`color.c`, `p_palette` / `p_cvd`); the name table's OKLab is precomputed at build time (`scripts/make-colornames.py`), so
 there is no colour-conversion loop at load. The tab (`src/tools/colorpicker.ts`) is the crosshair, the canvas and Web Speech for "say it aloud". No new
 JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 243).
+Dec 2026 (Stock Counter, potentials #141): `src/lib/stockcount.ts` — the item list (`bump`: a find and an add a scan), the scan debounce (`toCount`: a
+Map of when each code was last seen, a subtraction a code), reading a catalogue (`parseCatalogue`: the header matched by a regular expression, a Map), and
+the export rows (string and `{num}` cells) — bookkeeping and formatting, no loop over pixels or data. The scanning is **zxing-wasm**'s (the live camera
+every ~220 ms, or a photo), the Excel / CSV **sheet.wasm**'s; the tab (`src/tools/stockcount.ts`) is the camera loop, the editable rows and WebAudio for
+the beep. No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 244).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

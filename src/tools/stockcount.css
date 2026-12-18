@@ -1,0 +1,36 @@
+/* Stock Counter (#141) */
+.sc-camwrap { position: relative; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; margin-bottom: 10px; }
+.sc-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sc-frame { position: absolute; inset: 22% 14%; border: 3px solid rgb(255 255 255 / 85%); border-radius: 14px; box-shadow: 0 0 0 999px rgb(0 0 0 / 28%); pointer-events: none; }
+
+.sc-feedback { min-height: 24px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.sc-feedback.sc-flash { animation: sc-flash 0.5s ease-out; }
+@keyframes sc-flash { from { color: var(--accent); } to { color: var(--text); } }
+@media (prefers-reduced-motion: reduce) { .sc-feedback.sc-flash { animation: none; } }
+
+.sc-totals { font-weight: 600; color: var(--text); margin-bottom: 8px; font-variant-numeric: tabular-nums; min-height: 20px; }
+
+.sc-table-wrap { overflow-x: auto; }
+.sc-table { width: 100%; }
+.sc-table th, .sc-table td { vertical-align: middle; }
+.sc-codecell { display: flex; flex-direction: column; gap: 1px; }
+.sc-code { font-family: var(--mono); word-break: break-all; }
+.sc-name { width: 100%; min-width: 120px; }
+.sc-countcell { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sc-count { width: 60px; text-align: center; font-variant-numeric: tabular-nums; }
+.sc-when { white-space: nowrap; }
+
+.sc-typerow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sc-typebox { flex: 1 1 140px; min-width: 0; }
+.sc-toolbar { margin-bottom: 10px; }
+.sc-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sc-check input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+@media (max-width: 760px) {
+  .sc-typerow > * { flex: 1 1 auto; }
+  .sc-count { width: 52px; }
+  /* a counting app is used on the phone: the row's controls stay comfortably tappable (the row scrolls in .sc-table-wrap, not the page) */
+  .sc-countcell button, .sc-table td button { min-width: 44px; min-height: 44px; }
+  .sc-count, .sc-name { min-height: 44px; }
+  .sc-check { min-height: 44px; }   /* the whole checkbox label is the touch target (≥ 44 px) */
+}

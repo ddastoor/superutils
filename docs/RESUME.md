@@ -27,7 +27,7 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   the owner's call. The small / no-host groups (1 and 2–9 of the order, ≈90 MB in all) are covered by "build out the rest".
 - **The order being built:** group 1 **The camera reads it** (≈1 MB, reusing the OCR reading path / devcore-ids / zxing / imgproc /
   the voices): 125 Medicine Expiry Check · 127 Vehicle Number → RTO · 126 Meter Reading Snap · 128 Sudoku from a Photo · 123 Object
-  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order (141 next).
+  Counter · 122 Colour Picker & Namer · 141 Stock Counter · 142 QR Treasure Hunt — then groups 2–9 in order (142 next).
 - **Built so far (group 1):** **#125 Medicine Expiry Check** (unit 33, e2e 21), **#127 Vehicle Number → RTO** (unit 30, e2e 18; reuses the OCR
   camera-helper path + devcore-ids `vehicle()`, fed the plate's **alnum** form so "DL …" is not read as the driving-licence label), and **#126 Meter
   Reading Snap** (17 Dec 2026 — `src/tools/meter.ts` + `.css`, engine `wasm/sevenseg/sevenseg.c` → `src/wasm/bin/sevenseg.wasm` (our **port of ssocr's**
@@ -57,8 +57,16 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   PDF tabs `statement` / `creditreport` over the 400 KB at-open budget — they (and `epf`, `itforms`) statically pulled the whole PDF-reading engine
   (`pdftables` / `pdf2epub` / `redact`, incl. a 143 KB chunk + imgproc) at open; now all four dynamically import it on first PDF load (type-only
   `import type * as PT` kept for the `ReturnType` annotations). lazy 1200, the four tabs' e2e all green. All six committed and pushed to main.
-- **Next steps:** carry on group 1 — next is **#141 Stock Counter** (a simple count-stock / inventory tally — potentials row to be read; likely mostly TS,
-  low risk), then 142 QR Treasure Hunt — then groups 2–9 of the 10-Dec order. Each its own commit + push to
+  And **#141 Stock Counter** (18 Dec 2026 — `src/tools/stockcount.ts` + `.css`, pure helpers `src/lib/stockcount.ts`; **≈ 0 MB** — the engines are
+  already on the site: **zxing-wasm** reads the goods' barcodes in a **live camera loop** (its own getUserMedia loop, every ~220 ms, like the QR &
+  Barcode Scanner — EXEMPT in the camera sweep, as `scan`), **sheet.wasm** reads an optional catalogue and writes the Excel / CSV. A **scan debounce**
+  (`toCount`: a code counts once, recounts only after it has been absent > 0.8 s), rows with ± / name / remove, add-by-hand, scan-a-photo of a shelf,
+  sort, Clear all; fixtures `tests/fixtures/stock/` (real QR codes via segno, a catalogue CSV, truth.json); unit 44, e2e 33 + the camera sweep's EXEMPT;
+  §3 "Stock Counter", §3a sheet + zxing engine rows + TS-kept note, WASM-AUDIT 244; in **Codes & Files**, **PC + mobile**). Found & fixed a latent bug:
+  `toCount` used `?? 0` for a never-seen code, which collided with `now === 0` (a code first seen at time 0 wouldn't count) → `has()`-guard with
+  `-Infinity`. TOOLS.md 243 (170 PC+mobile). Committed and pushed to main.
+- **Next steps:** carry on group 1 — next is **#142 QR Treasure Hunt** (make clue cards as QR codes to hide round the house / school; players scan them
+  in order and each opens the next clue; zxing-wasm only, ≈ 0 MB — a maker + a player; likely mostly TS, low risk), then groups 2–9 of the 10-Dec order. Each its own commit + push to
   main, with unit + e2e suites; take each off potentials.md, add it to CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT and docs/TOOLS.md
   (`npm run docs`); keep this file current; surface the bigger / data-host items one by one; #74 stays on hold. The camera-OCR group-1 apps are **PC +
   mobile** (webcam), not mobile-only (flagged to the owner).

@@ -197,6 +197,7 @@ export default [
   ['qr code', 'qr'], ['qr generator', 'qr'], ['wifi qr', 'qr'], ['upi qr', 'qr'],
   ['barcode', 'barcode'], ['ean13', 'barcode'], ['code128', 'barcode'],
   ['scan qr', 'scan'], ['barcode scanner', 'scan'], ['qr reader', 'scan'],
+  ['stock counter', 'stockcount'], ['stock count', 'stockcount'], ['stocktake', 'stockcount'], ['inventory count', 'stockcount'], ['count inventory', 'stockcount'], ['scan barcodes to count', 'stockcount'], ['godown stock', 'stockcount'], ['warehouse inventory', 'stockcount'],
   ['zip', 'zip'], ['create zip', 'zip'], ['password zip', 'zip'],
   ['unzip', 'unzip'], ['extract rar', 'unzip'], ['open 7z', 'unzip'], ['extract zip', 'unzip'],
 
