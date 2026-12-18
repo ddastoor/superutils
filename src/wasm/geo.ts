@@ -24,6 +24,16 @@ export function bindGeo(e: any) {
       const o = new Float64Array(e.memory.buffer, e.g_out(), 7);
       return { metres: o[0], bearing: turn(o[1]), finalBearing: turn(o[2]), sphereMetres: o[3], sphereBearing: turn(o[4]), mid: [o[5], o[6]] };
     },
+    /** The field walked round: the area it encloses (square metres, always positive — GeographicLib's geodesic polygon
+     *  area on WGS-84, exact to the sub-millimetre) and its perimeter (metres). The ring is closed from the last point
+     *  back to the first; the order (clockwise or anticlockwise) does not matter. Fewer than three points enclose no area. */
+    area(points: [number, number][]): { area: number; perimeter: number } {
+      e.g_poly_init();
+      for (const [lat, lon] of points) e.g_poly_add(lat, lon);
+      e.g_poly_area();
+      const o = new Float64Array(e.memory.buffer, e.g_out(), 2);
+      return { area: o[0], perimeter: o[1] };
+    },
     /** the version of geodesic.c, e.g. 20200 */
     version: () => e.g_version() as number,
     /** India Post's DIGIPIN: the code of a point (null outside its box, 2.5°–38.5° N, 63.5°–99.5° E) */

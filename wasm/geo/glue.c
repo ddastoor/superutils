@@ -14,10 +14,11 @@
 #define MEAN_R 6371008.8             /* mean radius (IUGG), metres */
 
 static struct geod_geodesic G;
+static struct geod_polygon P;
 static int ready;
 static double out[8];
 
-/* where g_inverse leaves its answer */
+/* where g_inverse and g_poly_area leave their answer */
 API double *g_out(void) { return out; }
 API int g_version(void) { return GEODESIC_VERSION_MAJOR * 10000 + GEODESIC_VERSION_MINOR * 100 + GEODESIC_VERSION_PATCH; }
 
@@ -35,4 +36,21 @@ API void g_inverse(double lat1, double lon1, double lat2, double lon2) {
     double y = sin(dLon) * cos(lat2 * d), x = cos(lat1 * d) * sin(lat2 * d) - sin(lat1 * d) * cos(lat2 * d) * cos(dLon);
     out[4] = fmod(atan2(y, x) / d + 360, 360);
     geod_direct(&G, lat1, lon1, azi1, s12 / 2, &out[5], &out[6], 0);
+}
+
+/* The area of a field walked round. Call g_poly_init once, g_poly_add for each corner in order (either way round),
+ * then g_poly_area to close the ring: out[0] = the area in square metres (always positive — on the WGS-84
+ * ellipsoid, to the sub-millimetre: this is GeographicLib's geodesic polygon area, the right method for land),
+ * out[1] = the perimeter in metres. g_poly_area returns the number of corners given. The ring is closed from the
+ * last corner back to the first; two or fewer corners enclose no area (out[0] = 0). */
+API void g_poly_init(void) {
+    if (!ready) { geod_init(&G, WGS84_A, WGS84_F); ready = 1; }
+    geod_polygon_init(&P, 0);
+}
+API void g_poly_add(double lat, double lon) { geod_polygon_addpoint(&G, &P, lat, lon); }
+API int g_poly_area(void) {
+    double A = 0, perim = 0;
+    unsigned n = geod_polygon_compute(&G, &P, 0, 1, &A, &perim);
+    out[0] = A < 0 ? -A : A; out[1] = perim;
+    return (int) n;
 }

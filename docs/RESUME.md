@@ -115,16 +115,26 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   countries / wonders (`CITIES`/`COUNTRIES`/`WONDERS`, 24 each), a total out of 500, Play again. `screenOn` while aiming; `onLeave` stops the orientation
   listener; compass feature-detect + "sorry … doesn't support the compass". No camera. unit 320, e2e 38; §3 "Compass Darts", §3a TS-kept note,
   WASM-AUDIT 250; in **Everyday**. 249 tabs / 172 PC+mobile / 7 mobile only. Committed + pushed to main.
+- **GROUP 2 — #160 Field Area by Walking** (18 Dec 2026 — `src/tools/fieldarea.ts` + `.css`, pure helpers `src/lib/fieldarea.ts`; **≈ 0 MB** — the area
+  is geo.wasm's, which gained a geodesic-polygon API, +2 KB). **Mobile only** (you walk the boundary with the phone's GPS). In **Device**. Start walking →
+  continuous `watchPosition` shows the live accuracy; **Mark this corner** captures the current fix (`Corner`); a canvas draws the polygon (local
+  equirectangular round the centroid, corners numbered, current position a green dot). Once ≥3 corners, `fieldResult` → the area (big, in a chosen unit —
+  the Unit Converter's acre/hectare/m²/ft²/guntha/cent/ground/bigha/gaj factors), the other common units, the perimeter, and a rough give-or-take
+  (`areaUncertainty` = perimeter × mean accuracy ÷ 2). Copy the result (text, every corner's coords). **The engine:** added `g_poly_init` /
+  `g_poly_add` / `g_poly_area` to `wasm/geo/glue.c` (GeographicLib's `geod_polygon_*`), rebuilt geo.wasm (ZIG=/tmp/zig/x/ziglang/zig; 53→55 KB); binding
+  `area(points)` in `src/wasm/geo.ts`. Feature-detect + "sorry … doesn't support location". No camera. unit 55 (geo.wasm held to GeographicLib's
+  PolygonArea via `scripts/make-fieldarea-reference.py`, `pip install geographiclib`), e2e 23; §3 "Field Area by Walking", §3a TS-kept note + §5.1n +
+  §6, WASM-AUDIT 251. 250 tabs / 172 PC+mobile / 8 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242 and #240 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter ·
+  #162, #163, #246, #242, #240 and #160 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
   229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/243–245 · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
   ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
-  Logger #242 — DONE; Compass Darts #240 — DONE; Field Area
-  by Walking #160 — **NEXT**; needs a geo.wasm **polygon-area export** added (`g_area` via GeographicLib's `geod_polygonarea`, a rebuild with ZIG + the PROJ
-  fetch); True North #244 — a new WMM2025 C module; all Geolocation + Device Orientation, no external host); **any app needing a NEW data host
+  Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
+  True North #244 — **NEXT**; a new WMM2025 C module (the World Magnetic Model — magnetic declination at a place, to turn a magnetic compass bearing
+  into true north); all Geolocation + Device Orientation, no external host); **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'
   `compass`/`level` suites and `_phases`/CDP patterns), off potentials.md, into CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT, docs/TOOLS.md

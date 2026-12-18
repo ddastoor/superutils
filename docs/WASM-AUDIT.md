@@ -3129,3 +3129,27 @@ Looked at first (STANDING RULE #1):
   lib, a round whose total is the sum of its points, the compass path via a dispatched orientation reading, WCAG both themes, the phone).
 - **Platform:** **mobile only** — the game is to turn your body and aim with the phone's **compass**, which a desktop has not (§2's phone-hardware rule;
   feature-detected with the "sorry … doesn't support the compass" message). In Everyday, a party game. No picture picker, so not in the camera sweep.
+
+### 251. `fieldarea` — Field Area by Walking (18 Dec 2026; potentials #160 — group 2 of the suggested order, "build out the rest")
+- **Our module:** no new file — the area is **geo.wasm's**, which gained a geodesic-polygon API (`g_poly_init` / `g_poly_add` / `g_poly_area` in
+  `wasm/geo/glue.c`, calling GeographicLib's `geod_polygon_init` / `geod_polygon_addpoint` / `geod_polygon_compute`). geo.wasm is already on the site
+  (the Coordinates tab's engine, Charles Karney's geodesic.c from the PROJ release); it grows ~2 KB (53 → 55 KB). The area of a field is a genuine
+  compute job — the geodesic polygon area on the WGS-84 ellipsoid, which a flat (shoelace) approximation gets wrong by a few tenths of a percent at
+  mid-latitudes and more near the poles — so by §1 it belongs in the WebAssembly engine, not in TS; and GeographicLib's C is the tried-and-tested
+  implementation, already compiled here. `src/lib/fieldarea.ts` is pure TS glue: `fieldResult` (calls the injected area, a length check), the rough GPS
+  uncertainty (perimeter × mean accuracy ÷ 2 — one multiply), the unit table (the Unit Converter's own square-metres-per-unit factors) and the
+  formatters (significant-figure rounding, `toLocaleString`).
+- **WASM-first (§1):** the one real computation — the geodesic area and perimeter — is the WebAssembly engine's (GeographicLib, reused and extended, not
+  reimplemented in JS). The GPS fixes come from the browser's Geolocation API (compiled C++); the boundary is drawn on the browser's canvas. There is no
+  pixel loop, parser or codec to add, and the row (`geo.wasm (extended) · ≈ 0 MB`) asks for no new module or host. Looked at and rejected: computing the
+  area in TS with a local-projection shoelace — it is not exact for land (the very error GeographicLib's method removes), and it would duplicate maths the
+  engine already does correctly.
+- **Decision:** geo.wasm's `g_poly_*` (the geodesic area and perimeter) + the browser's Geolocation API (the track) + pure TS (the units, the rough
+  uncertainty, the canvas). ≈ 0 MB added (geo.wasm +2 KB; it loads with Start). `tests/unit/fieldarea.test.mjs` 55 holds geo.wasm's area to
+  **GeographicLib's PolygonArea** — the Python original of the C — to the sub-millimetre over nine fields (squares at the equator / Delhi / 60° N, an acre
+  plot, a 400 × 300 m farm, a triangle, an L-shape, a 1 km estate, a thin strip; `scripts/make-fieldarea-reference.py`, `pip install geographiclib`),
+  start-corner- and direction-independent, plus the lib's result, the uncertainty, the units and the wording; `tests/e2e/fieldarea.e2e.mjs` 23 walks the
+  farm on an Android phone (Playwright's `setGeolocation`) and reads ~29.56 acres (GeographicLib's value), the other units, the perimeter, the canvas,
+  the unit switch, Copy the result, Undo, Clear, the no-Geolocation note, WCAG both themes, the phone.
+- **Platform:** **mobile only** — you walk the boundary with the phone's GPS, which a desktop cannot (§2's phone-hardware rule; feature-detected with the
+  "sorry … doesn't support location" message). In Device, beside the other GPS tools. No picture picker, so not in the camera sweep.

@@ -1,0 +1,23 @@
+.fa-btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.fa-live { margin-top: 8px; color: var(--muted); font-size: 0.9rem; }
+.fa-status:not(:empty) { margin-top: 8px; }
+
+.fa-canvas { width: 100%; height: auto; aspect-ratio: 600 / 380; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); display: block; }
+
+.fa-resultwrap { margin-top: 12px; }
+.fa-bigarea { font-size: 1.8rem; font-weight: 700; line-height: 1.2; }
+.fa-unitrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.fa-also { font-size: 1rem; }
+.fa-perim { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 0.9rem; }
+.fa-unc { color: var(--muted); }
+
+.fa-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.fa-row { display: flex; align-items: center; gap: 10px; }
+.fa-num { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--surface-2); font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; }
+.fa-coord { flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+.fa-copyrow { margin-top: 10px; }
+
+@media (max-width: 760px) {
+  .fa-btnrow { position: sticky; bottom: 0; background: var(--surface-2); padding: 8px 0; margin: 0 -2px; z-index: 2; }
+  .fa-bigarea { font-size: 1.5rem; }
+}

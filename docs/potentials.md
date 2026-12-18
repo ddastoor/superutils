@@ -62,8 +62,8 @@ before it is built (CLAUDE.md, top).
    in Codes & Files; CLAUDE.md §3 "Stock Counter"); 142 QR Treasure Hunt (18 Dec 2026 — PC + mobile; make clue cards as QR
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
-2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 160
-   Field Area by Walking · 161 Auto & Taxi Fare Meter · 229 Walk, Run & Ride
+2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
+   Auto & Taxi Fare Meter · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
    243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
@@ -81,7 +81,10 @@ before it is built (CLAUDE.md, top).
    240 Compass Darts (18 Dec 2026 — mobile only; a game: "Point to Tokyo!" — aim with the phone's compass or by tapping a canvas dial, Drop the dart,
    and see how many degrees off you were and how far the place is; geo.wasm's g_inverse gives the great-circle bearing (the globe surprises — from India
    Tokyo is east-north-east, not "right a bit"), rounds of 5 cities / countries / wonders scored out of 100 each; ≈ 0 MB, reuses geo.wasm; in Everyday;
-   CLAUDE.md §3 "Compass Darts").
+   CLAUDE.md §3 "Compass Darts"). 160 Field Area by Walking (18 Dec 2026 — mobile only; walk the boundary of a field or plot, tapping a corner at
+   each turn, and the enclosed area (acres, hectares, square metres, bigha, guntha …) and perimeter are the geodesic polygon's — geo.wasm gained a
+   g_poly_* API (GeographicLib's geod_polygon_*, the right method for land, held to GeographicLib's Python to the sub-millimetre); a canvas draws the
+   boundary, a rough GPS give-or-take is shown; ≈ 0 MB, geo.wasm +2 KB; in Device; CLAUDE.md §3 "Field Area by Walking").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -480,7 +483,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
 | 159 | **Train Stop Alarm**: choose your station (India's railway stations with their places) or any point → the phone rings 2 km before it while the screen stays on — sleep on the overnight train | Geolocation, a station list (open data, bundled) · < 0.5 MB | mobile | waiting |
-| 160 | **Field Area by Walking**: walk round a field or a plot → its area in m², acres, bigha, guntha and cents, its outline drawn | Geolocation, geo.wasm (on the site) · ≈ 0 MB | mobile | waiting |
 | 161 | **Auto & Taxi Fare Meter**: GPS distance and waiting time → the fare by your city's official auto and taxi chart (Bengaluru, Mumbai, Delhi, Chennai, Kolkata, Hyderabad, Pune …) — check the meter | Geolocation, the charts as our data (they change: kept up to date by hand) · < 0.1 MB | mobile | waiting |
 | 164 | **Qibla & Prayer Times**: the Qibla's direction on the compass and the day's prayer times where you are, by the usual methods | the compass, location, the sun's position as the World Clock works it out (on the site) · ≈ 0 MB | mobile | waiting |
 | 165 | **Solar Panel Helper**: the best tilt and direction for a solar panel where you are; laid on the panel, the phone shows how far off it is; the sun's path over the day and the year | location, DeviceOrientation, mathcore's sun · ≈ 0 MB | mobile | waiting |

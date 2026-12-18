@@ -331,6 +331,7 @@ export const TOOLS: Tool[] = [
   t('speedo', 'GPS Speedometer & Trip Meter', 'Your phone’s GPS as a speedometer: live speed (km/h or mph), the trip’s distance, top speed and moving time — a windscreen HUD with a mirror flip.', 'device', 'Gauge', () => import('./tools/speedo').then((m) => m.mount), 'mobile'),
   t('backspot', 'Back to My Spot', 'Mark where you parked or pitched the tent — an arrow and the distance lead you back. Keep a link to find the same place again later.', 'device', 'MapPin', () => import('./tools/back').then((m) => m.mount), 'mobile'),
   t('waypoints', 'Waypoint Logger', 'Mark points in the field — each averaged from the GPS for a steadier position with its likely error, a name, a note and a photo — and save them as CSV, Excel, KML or GPX.', 'device', 'MapPinPlus', () => import('./tools/waypoints').then((m) => m.mount), 'mobile'),
+  t('fieldarea', 'Field Area by Walking', 'Walk round the edge of a field or plot, tapping a corner at each turn; the phone works out the area (acres, hectares, square metres, bigha, guntha …) and the perimeter from your GPS track.', 'device', 'LandPlot', () => import('./tools/fieldarea').then((m) => m.mount), 'mobile'),
   t('soundmeter', 'Sound Meter', 'Approximate noise level in dB.', 'device', 'Gauge', () => dev().then((m) => m.soundmeter)),
   t('ruler', 'Ruler', 'On-screen ruler (calibrate with a card).', 'device', 'Ruler', () => dev().then((m) => m.ruler)),
 ];

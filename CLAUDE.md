@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **249 tabs in 11 categories — 172 PC + mobile, 70 PC only, 7 Mobile only** (regenerate with
+Current total: **250 tabs in 11 categories — 172 PC + mobile, 70 PC only, 8 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -442,7 +442,8 @@ hidden on phones) or **Mobile only** (`'mobile'`, hidden on desktops) — the `p
 `src/registry.ts`. Mobile only = needs phone hardware: `level` Bubble Level, `compass` Compass, `touch` Touch
 Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move with it — a PC geolocates by Wi-Fi / IP,
 with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
-marked by walking to each with the phone's GPS), `compassdarts` Compass Darts (the phone's compass, turned to aim). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
+`compassdarts` Compass Darts (the phone's compass, turned to aim). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -651,7 +652,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**M
 `compass` · `speedo` GPS Speedometer & Trip Meter (**BUILT** 18 Dec 2026, potentials #162 — §3 "GPS Speedometer & Trip Meter") ·
 `backspot` Back to My Spot (**BUILT** 18 Dec 2026, potentials #163 — §3 "Back to My Spot") ·
 `waypoints` Waypoint Logger (**BUILT** 18 Dec 2026, potentials #242 — §3 "Waypoint Logger") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints` are **Mobile only**.
+`fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4484,6 +4486,42 @@ Excel, KML or GPX".
   then CSV (header + the named point), GPX (`<wpt>`), KML (lon,lat order + the embedded photo), Excel (a real .xlsx — the PK zip), Delete, the
   no-Geolocation note, WCAG 2.2 A / AA in both themes, the phone layout.
 
+### Field Area by Walking — BUILT (potentials #160; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`fieldarea` in `src/tools/fieldarea.ts` + `.css`, the result, units, rough uncertainty and wording `src/lib/fieldarea.ts` (no DOM); the area is
+**geo.wasm's geodesic polygon area** — a new `g_poly_init` / `g_poly_add` / `g_poly_area` in `wasm/geo/glue.c` calling GeographicLib's
+`geod_polygon_*`; unit `tests/unit/fieldarea.test.mjs` 55, e2e `tests/e2e/fieldarea.e2e.mjs` 23.) The owner's row (potentials #160): "walk the
+boundary of a field / plot / piece of land → its area (acres, hectares, square metres and Indian units) and perimeter, from the GPS track".
+**≈ 0 MB added** (geo.wasm grows ~2 KB with the polygon API; no new file, no new host).
+- **Mobile only** (`platform: 'mobile'`, in **Device** beside the other GPS tools): you walk the boundary with the phone's GPS — a desktop
+  cannot (§2's phone-hardware rule; the start page's note and the "made for phones" page stand in on a PC). Geolocation is feature-detected
+  (the owner's standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support location (GPS)…".
+- **The area is the geodesic polygon's, not a flat approximation** (`g_poly_*` → `geod_polygonarea` on the WGS-84 ellipsoid, exact to the
+  sub-millimetre — the right method for land; GeographicLib's own C, the library already on the site for the Coordinates tab). The binding
+  `src/wasm/geo.ts` gains `area(points) → { area (m²), perimeter (m) }`: `g_poly_init`, a `g_poly_add` per corner, `g_poly_area`. The order round
+  (clockwise or anticlockwise) and the starting corner do not matter; fewer than three corners enclose no area.
+- **Walking** (`src/lib/fieldarea.ts`, pure — the area injected so the unit suite runs geo.wasm directly): Start walking → a continuous
+  `watchPosition` (high accuracy) shows the live GPS accuracy; **Mark this corner** captures the current fix as a corner (`Corner { id, lat, lon,
+  acc, t }`); the corners are drawn on a canvas (a local equirectangular projection round their centroid, the polygon filled, the corners
+  numbered, the current position a green dot; theme colours read each draw). Undo last corner, per-corner Delete, Finish (stop the watch, keep the
+  result), Clear. The screen is kept on while walking (`screenOn`); `onLeave('fieldarea-watch', …)` clears the watch.
+- **The result** (`fieldResult`): once three corners are marked, the area shown big in the chosen unit (a `select` of Acres, Hectares, Square
+  metres, Square feet, Guntha, Cent, Ground, Bigha (UP), Gaj — the same square-metres-per-unit factors as the Unit Converter, so the two agree),
+  a line with the other common units (acres · hectares · m²), the perimeter (`fmtPerimeter`: m or km) and the corner count, and **a rough
+  give-or-take from the GPS wobble** (`areaUncertainty` = perimeter × the mean corner accuracy ÷ 2 — said to be a guide, not a measurement).
+  Areas are rounded to four significant figures (`sig`) so a GPS measurement never reads more precise than the fix. **Copy the result** writes a
+  text summary (the area in every unit, the perimeter, every corner's latitude / longitude / ± accuracy). Nothing is stored or sent; the corners
+  live in the page.
+- **Lazy:** at open the tab's code (its canvas and controls) — nothing else; geo.wasm with Start (`loadGeo`).
+- **Measured:** unit — geo.wasm's `g_poly_area` against **GeographicLib's PolygonArea** (`scripts/make-fieldarea-reference.py`, `pip install
+  geographiclib`; `tests/fixtures/fieldarea/reference.json` — squares at the equator, Delhi and 60° N, an acre plot, a 400 × 300 m farm, a triangle,
+  an L-shape, a 1 km estate, a thin strip): the area matches to under a milli-m² and the perimeter to a micrometre, start-corner- and
+  direction-independent; the lib's result, the < 3-corner cases, `areaUncertainty`, the unit factors (acre 4046.8564224 m², hectare, guntha,
+  bigha …), `fmtArea` (one acre reads "1 acre", a big area rounded to 4 sig figs with thousands separators), `fmtPerimeter`, `fmtAcc`. e2e —
+  the desktop "made for phones" note; on an Android phone walk the 400 × 300 m farm's four corners (Playwright's `setGeolocation`), the area reads
+  ~29.56 acres (GeographicLib's value), the other-units line shows ~11.96 hectares and ~119,600 m², the perimeter ~1.4 km over 4 corners, the
+  give-or-take, the canvas drawn; switching the unit to hectares and bigha re-reads the big number; Copy the result (clipboard) holds the summary
+  and every corner's coordinates; Undo and Clear; the no-Geolocation note; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -7670,7 +7708,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | audio: **LAME 4.0** libmp3lame (MP3 encoder) + own C (WAV writer — 16-bit by the browser's own rule, waveform peaks, levels, gain/fades, scale, mix, Kaiser windowed-sinc resampler) + `studio.c`: **DeepFilterNet 3's signal processing** (a C port of libDF's STFT, ERB features, norms, mask and deep filter — held to libDF) and **the studio finish** (rumble filter, expander, EQ, compressor, de-esser, BS.1770-4 loudness, 4× oversampled true-peak limiter — held to FFmpeg's ebur128); **MP3 as a stream** (`a_mp3s_*`: fed a piece at a time, ID3v2.3 tags and a cover through LAME's own id3tag code, the LAME / Xing frame written after the tag — the Audiobook) | C | **us** (`wasm/audio`) | audio (and tts, noise — Studio voice —, pitch, slideshow, audiobook) |
 | Signalsmith Stretch 1.3.2 (tempo and pitch, polyphonic) | C++ | Signalsmith Audio (official `signalsmith-stretch`, WebAssembly in an AudioWorklet) — rendered offline by `src/lib/stretch.ts` | pitch (replaced our WSOLA in Nov 2026: `docs/WASM-AUDIT.md`, tab 145) |
 | espeak: **eSpeak NG 1.52.0** (+ English phoneme tables and dictionary compiled from the same release, linked in, served to its fopen/stat from memory) + glue (IPA for Kokoro, piper-phonemize-style sentences) | C | **us** (`wasm/espeak`) | tts, audiobook, camreader |
-| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`) and **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) | C | **us** (`wasm/geo`, 53 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231) | coords, digipin |
+| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`) and **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) | C | **us** (`wasm/geo`, 55 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251) | coords, digipin, fieldarea |
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |
@@ -7896,6 +7934,11 @@ Dec 2026 (Compass Darts, potentials #240): `src/lib/compassdarts.ts` — the cur
 normalised to the seam), `score` / `rating` (a formula and a lookup), `pickTargets` (a shuffle of ≤ 24 entries) and the wording: trivial glue, no loop
 over pixels or data. The one real computation — the great-circle bearing to the target — is geo.wasm's `g_inverse` (already on the site); the heading is
 the browser's DeviceOrientation (compiled C++, the Compass tab's `headingOf`). No WebAssembly module and no new engine (`docs/WASM-AUDIT.md`, tab 250).
+Dec 2026 (Field Area by Walking, potentials #160): `src/lib/fieldarea.ts` — `fieldResult` (the area injected, a length check), `areaUncertainty` (one
+multiply), the unit table and `fmtArea` / `fmtPerimeter` / `fmtAcc` / `sig` (significant-figure rounding and `toLocaleString`): trivial glue, no loop
+over pixels or data. The one real computation — the geodesic polygon area and perimeter on WGS-84 — is **geo.wasm's** (`g_poly_*`, GeographicLib's
+`geod_polygon_*`, added to the existing engine); the tab draws the boundary on the browser's canvas and reads the GPS from the browser's Geolocation
+API. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 251).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
@@ -8505,7 +8548,7 @@ build for 51 zones × 575 moments; nested-call table; RFC 6070; host options; hi
 `ZIG=… wasm/geo/build.sh`: downloads `proj_9.9.0.orig.tar.gz` from the Ubuntu archive (SHA-256 `791a0610…` from the
 signed `proj_9.9.0-1.dsc`), takes **only** `src/geodesic.c` and `src/geodesic.h` — Charles Karney's C implementation
 of GeographicLib's geodesic routines, version 2.2.0, MIT, which PROJ ships unmodified — and compiles them with
-`glue.c` as a reactor (53 KB with the codes below; 36 KB without). **Since 10 Dec 2026 also the DIGIPIN & Plus Codes tab's codes:** Google's
+`glue.c` as a reactor (55 KB with the codes below; 36 KB without). **Since 10 Dec 2026 also the DIGIPIN & Plus Codes tab's codes:** Google's
 Open Location Code in C (`wasm/geo/olc/`: olc.c, olc.h, olc_private.h of github.com/google/open-location-code, Apache-2.0, kept exactly as fetched —
 their SHA-256 checked by the build, `olc/README.md`), compiled from a copy whose two `floorl(degrees × precision)` are made `olc_exact_floor(…)`
 (`olc_exact.h`: the product worked out exactly — the double's 53-bit significand times the precision in 128-bit integers — and floored, unless the
@@ -8519,7 +8562,12 @@ and India Post's own `digipin.js`). **To update the Plus Codes:** the three file
 `build.sh`, check the two `floorl` lines are still there, build, the reference script, both suites. Exports: `g_inverse(lat1, lon1, lat2, lon2)` fills a static buffer (`g_out()`): metres
 along the geodesic on WGS-84 (a = 6,378,137 m, 1/f = 298.257223563), the azimuths at both ends (−180 … 180), metres
 and bearing on a sphere of the mean radius 6,371,008.8 m (haversine), latitude and longitude half-way
-(`geod_direct` at half the distance); `g_version()`. No allocation, no imports beyond the WASI start-up. Wrapper
+(`geod_direct` at half the distance); `g_version()`. **Since 18 Dec 2026 also the Field Area by Walking tab's geodesic polygon area**
+(potentials #160): `g_poly_init()`, `g_poly_add(lat, lon)` for each corner in order, `g_poly_area()` — GeographicLib's `geod_polygon_init` /
+`geod_polygon_addpoint` / `geod_polygon_compute` on WGS-84 — leaving out[0] = the area in square metres (always positive) and out[1] = the
+perimeter in metres, the ring closed from the last corner back to the first (fewer than three corners enclose no area). Binding `area(points)`
+in `src/wasm/geo.ts`; tested in `tests/unit/fieldarea.test.mjs` against GeographicLib's PolygonArea (`scripts/make-fieldarea-reference.py`, `pip
+install geographiclib`). No allocation, no imports beyond the WASI start-up. Wrapper
 `src/wasm/geo.ts` (`bindGeo`, bearings turned to 0 … 360). Tests `tests/unit/geo.test.mjs` (69): 437 pairs within
 20 nm of Karney's Python implementation (`tests/fixtures/geo/reference.json`; 352 of them confirmed there with
 Vincenty's formula in mpmath), the example of geodesic.h (JFK → Changi 15,347,512.94 m), a quarter of the equator,
@@ -8832,6 +8880,10 @@ bundled tables; each entry's hex and OKLab are precomputed and committed. Attrib
 attribution shown in the tab** — as geonamescache 3.0.2 (MIT) carries it. Built in (geo.wasm): Google's Open Location Code in C 1.0.0 (`wasm/geo/olc/`,
 Apache-2.0) and India Post's DIGIPIN, ported to C (Apache-2.0). Test only: India Post's `digipin.js` and Google's test data (`tests/fixtures/digipin/`,
 `tests/fixtures/plus/`, Apache-2.0); (pip) openlocationcode 1.0.1 (Google's Python, Apache-2.0) — the reference answers.
+
+**The Field Area by Walking tab's area** is geo.wasm's geodesic polygon area (`g_poly_*`, built in; see above). Test only: **geographiclib 2.1**
+(Charles Karney, MIT — `pip install geographiclib`), the Python original of the C, which `scripts/make-fieldarea-reference.py` uses to make
+`tests/fixtures/fieldarea/reference.json` (the fields' exact areas and perimeters) — geo.wasm is held to it to the sub-millimetre.
 
 **The Number Detective's tables** (inside devcore-ids.wasm; `scripts/make-ids-data.py`): India Post's All India Pincode
 Directory (Department of Posts, data.gov.in — **Government Open Data License – India: attribution**, shown in the tab) as cleaned

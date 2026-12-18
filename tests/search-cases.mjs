@@ -228,6 +228,7 @@ export default [
   ['gps accuracy', 'loctest'], ['location test', 'loctest'], ['time to first fix', 'loctest'],
   ['waypoint logger', 'waypoints'], ['field survey', 'waypoints'], ['export gpx', 'waypoints'],
   ['compass darts', 'compassdarts'], ['geography game', 'compassdarts'], ['point to tokyo', 'compassdarts'],
+  ['field area by walking', 'fieldarea'], ['measure my land', 'fieldarea'], ['how many acres', 'fieldarea'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],
   ['ruler', 'ruler'], ['measure cm', 'ruler'],
 
