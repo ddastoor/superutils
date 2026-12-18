@@ -229,6 +229,7 @@ export default [
   ['waypoint logger', 'waypoints'], ['field survey', 'waypoints'], ['export gpx', 'waypoints'],
   ['compass darts', 'compassdarts'], ['geography game', 'compassdarts'], ['point to tokyo', 'compassdarts'],
   ['lightning distance', 'lightning'], ['how far is the storm', 'lightning'], ['thunder distance', 'lightning'], ['flash to bang', 'lightning'],
+  ['gps treasure hunt', 'gpshunt'], ['geocaching', 'gpshunt'], ['warmer colder', 'gpshunt'], ['outdoor treasure hunt', 'gpshunt'],
   ['field area by walking', 'fieldarea'], ['measure my land', 'fieldarea'], ['how many acres', 'fieldarea'],
   ['true north', 'truenorth'], ['magnetic declination', 'truenorth'], ['compass correction', 'truenorth'],
   ['run tracker', 'track'], ['track my run', 'track'], ['ghost runner', 'track'], ['map my ride', 'track'],

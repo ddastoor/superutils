@@ -3252,3 +3252,28 @@ Looked at first (STANDING RULE #1):
 - **Platform:** **PC + mobile** (`'both'`), not mobile-only — timing the flash-to-thunder gap needs no part of the phone, so by §2 a PC with a mouse is a valid
   user; flagged to the owner (18 Dec 2026), consistent with #122, #123, #141, #142 and #246. In Everyday, beside the stopwatch and the dice. No picture picker —
   not in the camera sweep.
+
+### 256. `gpshunt` — GPS Treasure Hunt (18 Dec 2026; potentials #239 — group 2 of the suggested order, "build out the rest")
+- **The engines on the site:** the **great-circle distance and bearing** to each spot are **geo.wasm's** `g_inverse` (GeographicLib on WGS-84 — already on the
+  site); the hunt is **encrypted / decrypted** by **libsodium.js** (Argon2id + XChaCha20-Poly1305, the USODIUM1 container — the crypto worker, the Encrypted Share
+  Link's and Sodium Encrypt's engine, already on the site); the **QR** is drawn and read by **zxing-wasm** (the QR Generator / Scanner's engine, already on the
+  site); the GPS-averaging, arrow and compass helpers are **Back to My Spot's** (`averageFixes`, `arrowAngle`, `compassPoint`, re-exported). `≈ 0 MB` — no new
+  module, no new host. This is the row's own recipe ("GPS + libsodium.js + zxing").
+- **WASM-first (§1):** nothing new to compute in bulk. `src/lib/gpshunt.ts` is the hunt ⇄ a compact JSON (with validation), the base64url link payload, the `h=`
+  reader, the closeness and warmer/colder bands and words, and the Save / Load working file — string glue and tiny per-call arithmetic. The three real computations
+  are each already WebAssembly: the geodesy (geo.wasm), the password-based encryption (libsodium.js), and the QR drawing / reading (zxing). No pixel loop, parser,
+  codec, search or compression of our own. §7 keeps the glue in TS, as the sibling GPS apps are.
+- **Decision:** geo.wasm's `g_inverse` + libsodium.js (USODIUM1, the crypto worker) + zxing-wasm + the browser's Geolocation, DeviceOrientation and getUserMedia +
+  pure TS (the hunt model, the link, the bands, the file). ≈ 0 MB added, all lazy (geo with the first mark / guide, libsodium with Make / Open, zxing with the first
+  QR drawn or scanned, the crypto worker only then). `tests/unit/gpshunt.test.mjs` 49: the closeness bands at their edges, warmer / colder at the ±2 m threshold, the
+  hunt JSON round trip and validation (out-of-range spots dropped, no-spots refused), the base64url round trip, `paramOf`, the Save / Load file and its refusals, the
+  re-exported geo helpers. `tests/e2e/gpshunt.e2e.mjs` 26: the whole round trip in the browser — real encrypt, real decrypt (Argon2id in the crypto worker), real QR
+  decode, Playwright driving the GPS and the compass — Make two GPS-averaged spots with clues and a password → a sealed `#/gpshunt?h=…` link and a drawn QR; the link
+  opens on the password step; a wrong password stays; the right password opens the guide; far away → a cold band and the arrow turns with a dispatched compass reading;
+  walking onto spot 1 opens its clue; Next spot → spot 2 → the hunt completes; scanning the saved QR photo loads it; pasting the link loads it; no Geolocation → the
+  "sorry" note; WCAG both themes (Make and the Play guide); the phone.
+- **Platform:** **mobile only** — the organiser walks the ground to mark the spots and the player walks to find them (the phone's GPS carried spot to spot, the compass
+  for the arrow); a desktop geolocates by Wi-Fi / IP and cannot walk a hunt (§2's phone-hardware rule; feature-detected with the "sorry … support location" message).
+  In Everyday, beside the QR Treasure Hunt and Compass Darts. The Play mode has its own live QR-scanning camera (a getUserMedia loop, like the QR Treasure Hunt) and a
+  "scan a photo" picker, both shown only after switching to Play; the tab's **default (Make) view has only a `.json` Save/Load picker**, so the camera sweep — which
+  reads only image pickers in a tab's default view — does not flag it (no EXEMPT entry needed).

@@ -173,9 +173,22 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   `fmtDist`/`fmtMiles`/`fmtGap`, `trend` at the ±10 % edges, `danger`/the 30-30 rule), e2e 18 (a fake-clock timing → the distance, miles, gap line and
   warning; two strikes → the trend; Start over; Copy; the temperature slider changes the speed and distance; WCAG both themes; phone). §3 "Lightning
   Distance", §3a glue note, WASM-AUDIT 255. **254 tabs / 173 PC+mobile / 70 PC only / 11 mobile only.** Committed + pushed to main.
+- **GROUP 2 — #239 GPS Treasure Hunt** (18 Dec 2026 — `src/tools/gpshunt.ts` + `.css`, pure helpers `src/lib/gpshunt.ts`; **≈ 0 MB** — GPS + libsodium.js
+  (USODIUM1, the crypto worker) + zxing + geo.wasm, all already on the site). **Mobile only** (walk the ground to mark spots, walk to find them — the GPS
+  carried spot to spot, the compass for the arrow). In **Everyday**. **Make:** mark each spot (GPS-averaged, `averageFixes`) with a clue + optional name;
+  a password typed twice; "Make the hunt" seals it (`huntToJson` → `encryptBlob` Argon2id+XChaCha20 → base64url) into one `#/gpshunt?h=…` link + a QR
+  (zxing; Save QR / printable card with the password); the password is NOT in the link (shared separately, so players can't read the coordinates). Save /
+  Load a plain working file. **Play:** the link opens on the password step (phone's own camera on the QR, or paste, or an in-app live QR-scan camera / photo
+  picker); `decryptBlob` → `huntFromJson` → led spot to spot by a closeness band + "warmer/colder" (`closeness`/`warmth`) and an arrow (geo.wasm `g_inverse`
+  + compass `arrowAngle`), each clue opening within 12 m (`FOUND_M`); last spot → "Hunt complete". unit 49 (bands, warmth, hunt JSON round trip +
+  validation, base64url, `paramOf`, Save/Load file, re-exported geo helpers), e2e 26 (the whole round trip in-browser — real encrypt/decrypt, real QR
+  decode, Playwright GPS + compass: Make 2 spots → sealed link + QR; open → wrong password stays, right opens the guide; far → cold band + arrow turns;
+  onto spot 1 → clue; Next → spot 2 → complete; scan the saved QR photo; paste the link; no-GPS note; WCAG both themes; phone). §3 "GPS Treasure Hunt",
+  §3a glue note, WASM-AUDIT 256. The camera sweep doesn't flag it (Make's default view has only a `.json` picker). **255 tabs / 173 PC+mobile / 70 PC only /
+  12 mobile only.** Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160, #244, #229, #238 and #172 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  233 Wikipedia Around Me (host approved) · 239 GPS Treasure Hunt · 243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242, #240, #160, #244, #229, #238, #172 and #239 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  233 Wikipedia Around Me (host approved) · 243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
@@ -183,11 +196,11 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
   True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); Walk, Run & Ride Tracker #229 — DONE (CV Kalman in TS,
   geo.wasm's geodesic leg + sheet.wasm); all Geolocation + Device Orientation, no external host).
-  **Remaining GPS-only / no-new-host group-2 apps (next up):** **239 GPS Treasure Hunt** (GPS + libsodium.js + zxing, all on the site, no host — the
-  Encrypted Share Link's way; walk marking spots with clues, one encrypted link/QR holds the hunt, warmer/colder + an arrow, each clue opens within 10 m);
-  245 Solar Time & Sundial Maker (mathcore's sun + #244's declination, MuPDF — no host); 166 Sun Path AR (the camera + mathcore's sun); 164 Qibla (GPS +
-  the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only; prayer times are the removed world-faith scope, flag to the owner — or skip as
-  world-faith); 165 Solar Panel Helper (location + orientation + mathcore's sun). (#172 Lightning Distance — DONE, PC + mobile, the clock only.) **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
+  **Remaining GPS-only / no-new-host group-2 apps (next up):** **245 Solar Time & Sundial Maker** (mathcore's sun + #244's declination, MuPDF — no host;
+  the sun's own time where you stand, the equation of time, and a printable sundial for your latitude); 166 Sun Path AR (the camera + mathcore's sun); 164
+  Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only; prayer times are the removed world-faith scope, flag to the owner — or
+  skip as world-faith); 165 Solar Panel Helper (location + orientation + mathcore's sun). (#239 GPS Treasure Hunt — DONE, mobile only, the Encrypted Share
+  Link's USODIUM1 + geo.wasm + zxing; #172 Lightning Distance — DONE, PC + mobile, the clock only.) **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
   GeoSearch), 159 Train Stop Alarm (a bundled station list, no host — buildable), 161 Auto & Taxi Fare Meter (bundled city charts, no host — volatile,
   flag), 243 Altitude & Trek Helper (EGM96 geoid ≈ 2 MB, no host — size-check), 230 Window Seat (OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6
   MB — surface). **Then:** **any app needing a NEW data host

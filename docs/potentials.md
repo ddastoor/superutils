@@ -63,7 +63,7 @@ before it is built (CLAUDE.md, top).
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
-   Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) · 239 GPS Treasure Hunt ·
+   Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) ·
    243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
@@ -104,6 +104,11 @@ before it is built (CLAUDE.md, top).
    the flash, tap at the thunder → the distance from the speed of sound (a temperature slider refines it), miles too, whether the storm is coming closer or
    moving away (the trend of the last two strikes), a strike log and the 30-30 safety rule; ≈ 0 MB, no engine, no host; in Everyday; CLAUDE.md §3 "Lightning
    Distance").
+   239 GPS Treasure Hunt (18 Dec 2026 — mobile only; the organiser walks the ground marking spots (GPS-averaged) each with a clue, and seals the whole hunt
+   into one encrypted link / QR (libsodium.js's USODIUM1, the Encrypted Share Link's way — the password shared separately, so players cannot read the
+   coordinates and skip the walking); players open it and are led spot to spot by a closeness band, "warmer / colder" and an arrow (geo.wasm's g_inverse +
+   the compass), each clue opening within 12 m; GPS + libsodium.js + zxing + geo.wasm all already on the site, ≈ 0 MB; in Everyday; CLAUDE.md §3 "GPS
+   Treasure Hunt").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -591,7 +596,6 @@ not repeated. As in round 11:
 **Pointing the way**
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 239 | **GPS Treasure Hunt**: walk round marking spots, each with a clue → one link or QR code holds the hunt, encrypted so the players cannot peek; their phones say warmer or colder, show an arrow near the end, and open each clue only within 10 m of its spot — no server, no account, nothing hidden in the garden (#142 hides QR cards) | geo.wasm, libsodium.js and zxing-wasm (on the site; the Encrypted Share Link's way) · ≈ 0 MB | mobile | waiting |
 
 **Records with the place**
 | # | New tab | Engine | Platform | Status |

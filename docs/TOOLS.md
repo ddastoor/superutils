@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**254 tabs** in 11 categories — 173 PC + mobile, 70 PC only, 11 mobile only.
+**255 tabs** in 11 categories — 173 PC + mobile, 70 PC only, 12 mobile only.
 
 ## Images (28)
 
@@ -262,7 +262,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `zip` | Create Zip | PC + mobile | Zip files, optionally with a password. | zip, compress, archive, password zip, aes |
 | `unzip` | Extract Archive | PC + mobile | Open zip, 7z, rar, tar, gz files. | unzip, extract, open, zip, 7z, rar, tar, gz, … |
 
-## Everyday (22)
+## Everyday (23)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -278,6 +278,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `colorpick` | Colour Picker & Namer | PC + mobile | Point the crosshair at a photo (or the webcam): the colour under it named ("dusty rose · #c8a2a8"), the scene’s palette, the nearest of the paint shades you type in, said aloud — and a colour-blind view. | colour picker, color picker, colour namer, color namer, name a colour, name a color, what colour is this, what color is this, … |
 | `qrhunt` | QR Treasure Hunt | PC + mobile | Make clue cards as QR codes to hide round the house or school; players scan them in order and each card opens the next clue. | qr treasure hunt, treasure hunt, scavenger hunt, clue hunt, qr hunt, qr code hunt, qr game, clue cards, … |
 | `compassdarts` | Compass Darts | **Mobile only** | A game: “Point to Tokyo!” — turn, aim with the phone’s compass and tap; see how many degrees off you were and how far the place is. The globe will surprise you. | compass darts, compass game, direction game, pointing game, point to, geography game, geography quiz, which way is, … |
+| `gpshunt` | GPS Treasure Hunt | **Mobile only** | Hide a treasure hunt in the real world: walk marking spots with clues, seal them into one encrypted link or QR, and players are led spot to spot by “warmer / colder” and an arrow. | gps treasure hunt, gps scavenger hunt, outdoor treasure hunt, geocaching, geocache, location hunt, walking hunt, waypoint hunt, … |
 | `lightning` | Lightning Distance | PC + mobile | How far is the storm? Tap when you see the lightning and again when you hear the thunder — the gap gives the distance, and a list shows whether the storm is coming closer. | lightning distance, how far is the lightning, how far is the storm, thunder distance, lightning to thunder, flash to bang, flash bang, count the seconds, … |
 | `stopwatch` | Stopwatch | PC + mobile | Stopwatch with laps. | stopwatch, timer, lap, time, chronometer |
 | `countdown` | Countdown Timer | PC + mobile | Countdown with alarm. | timer, minute timer, egg timer, countdown, timer, alarm, kitchen timer, minutes |

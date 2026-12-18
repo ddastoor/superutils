@@ -1,0 +1,74 @@
+/* GPS Treasure Hunt (#239) */
+.gh-mode { margin-bottom: 12px; }
+.gh-body { display: block; }
+
+/* ---- Make side ---- */
+.gh-spots { display: flex; flex-direction: column; gap: 12px; margin: 10px 0; }
+.gh-spot {
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.22));
+  border-radius: var(--radius, 12px);
+  padding: 10px 12px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.05));
+}
+.gh-spot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.gh-spot-status { font-size: 13px; }
+.gh-spot-status.ok { color: var(--ok, #15803d); }
+.gh-spot-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.gh-pwnote { min-height: 1.2em; color: var(--err, #c81e1e); }
+.gh-pwnote:empty { min-height: 0; }
+.gh-makeout { margin-top: 10px; }
+.gh-makeout:empty { margin: 0; }
+.gh-qr { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 12px; }
+.gh-qr-img { width: min(100%, 300px); height: auto; image-rendering: pixelated; background: #fff; padding: 10px; border-radius: 8px; }
+
+/* ---- Play: the camera to scan the hunt QR ---- */
+.gh-camwrap { position: relative; width: min(100%, 360px); margin: 8px auto; aspect-ratio: 4 / 3; background: #000; border-radius: var(--radius, 12px); overflow: hidden; }
+.gh-camwrap.gh-camoff { display: none; }
+.gh-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gh-camframe { position: absolute; inset: 16%; border: 3px solid rgba(255, 255, 255, 0.85); border-radius: 10px; pointer-events: none; }
+.gh-feedback { text-align: center; min-height: 1.2em; }
+.gh-feedback:empty { min-height: 0; }
+
+/* ---- Play: the guide ---- */
+.gh-guide {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px 12px; margin-bottom: 14px;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  text-align: center;
+  transition: background 300ms;
+}
+/* warmer → a stronger accent tint as the player gets closer (colour never the only cue — the band word says it) */
+.gh-guide.gh-cold { background: var(--surface-2, rgba(127, 127, 127, 0.08)); }
+.gh-guide.gh-cool { background: color-mix(in srgb, var(--accent, #2563eb) 8%, var(--surface-2, #f0f2f7)); }
+.gh-guide.gh-warm { background: color-mix(in srgb, var(--accent, #2563eb) 16%, var(--surface-2, #f0f2f7)); }
+.gh-guide.gh-hot { background: color-mix(in srgb, var(--accent, #2563eb) 26%, var(--surface-2, #f0f2f7)); }
+.gh-guide.gh-burning { background: color-mix(in srgb, var(--accent, #2563eb) 38%, var(--surface-2, #f0f2f7)); }
+.gh-find { font-size: 15px; font-weight: 600; color: var(--muted, #5d6676); }
+.gh-arrow { width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; transition: transform 180ms ease-out; }
+.gh-arrow-head {
+  width: 0; height: 0;
+  border-left: 34px solid transparent; border-right: 34px solid transparent;
+  border-bottom: 78px solid var(--accent, #2563eb);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+.gh-band { font-weight: 700; font-size: clamp(30px, 10vw, 52px); line-height: 1.05; color: var(--text, inherit); }
+.gh-warm { font-size: 16px; min-height: 1.2em; }
+.gh-warm:empty { min-height: 0; }
+
+/* ---- Play: the clue when found ---- */
+.gh-clue {
+  text-align: center; padding: 20px 14px; margin-bottom: 12px;
+  border-radius: var(--radius, 12px);
+  background: color-mix(in srgb, var(--accent, #2563eb) 12%, var(--surface-2, #f0f2f7));
+}
+.gh-found { font-size: clamp(26px, 8vw, 40px); font-weight: 800; margin-bottom: 8px; }
+.gh-cluetext { font-size: 18px; line-height: 1.4; margin: 0 0 12px; white-space: pre-wrap; }
+.gh-cheer { font-size: 20px; font-weight: 700; color: var(--accent, #2563eb); }
+.gh-compassnote { margin-top: 8px; font-size: 13px; color: var(--muted, #5d6676); }
+.gh-compassnote:empty { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gh-arrow { transition: none; }
+  .gh-guide { transition: none; }
+}

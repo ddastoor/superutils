@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **254 tabs in 11 categories — 173 PC + mobile, 70 PC only, 11 Mobile only** (regenerate with
+Current total: **255 tabs in 11 categories — 173 PC + mobile, 70 PC only, 12 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -445,7 +445,8 @@ with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
 `compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
 north — a PC has no compass), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while you move with it), `pointto`
-Point to Any Place & Find Each Other (the phone's compass, to turn the arrow — a PC has none). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+Point to Any Place & Find Each Other (the phone's compass, to turn the arrow — a PC has none), `gpshunt` GPS Treasure Hunt
+(the phone's GPS carried spot to spot, and the compass for the arrow — a PC cannot walk the ground). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -645,7 +646,8 @@ Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Ch
 `objectcount` Object Counter (**BUILT** 18 Dec 2026, potentials #123 — §3 "Object Counter") · `colorpick` Colour Picker &
 Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") · `qrhunt` QR Treasure Hunt (**BUILT** 18 Dec 2026,
 potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**Mobile only**; **BUILT** 18 Dec 2026, potentials #240 — §3
-"Compass Darts") · `lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `stopwatch` · `countdown` ·
+"Compass Darts") · `gpshunt` GPS Treasure Hunt (**Mobile only**; **BUILT** 18 Dec 2026, potentials #239 — §3 "GPS Treasure Hunt") ·
+`lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4307,6 +4309,42 @@ you (great-circle bearings run where you don't expect)". **≈ 0 MB added** (geo
   e2e — tapping the dial at known bearings (the shown error and score cross-checked against the lib, within ±1 for the rounded-vs-unrounded error),
   a 5-target round whose total is the sum of its points, Play again resetting, the compass path (a dispatched orientation reading turns the hint to
   "Turn to aim, then Drop the dart."), WCAG 2.2 A / AA in both themes, the phone layout and the "made for phones" note on a PC.
+
+### GPS Treasure Hunt — BUILT (potentials #239; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`gpshunt` in `src/tools/gpshunt.ts` + `.css`, the hunt model and the link payload `src/lib/gpshunt.ts` (no DOM); the distance / bearing / arrow are
+geo.wasm's `g_inverse` + Back to My Spot's helpers, the encryption the crypto worker's (libsodium.js, USODIUM1 — the Encrypted Share Link's way), the
+QR drawing and reading zxing-wasm's; unit `tests/unit/gpshunt.test.mjs` 49, e2e `tests/e2e/gpshunt.e2e.mjs` 26.) The owner's row (potentials #239):
+"walk marking spots with clues, one encrypted link / QR holds the hunt, warmer / colder + an arrow, each clue opens within 10 m".
+- **Mobile only** (`platform: 'mobile'`): the organiser walks the ground to mark the spots and the player walks to find them — the phone's GPS carried
+  spot to spot, and the compass for the arrow; a PC geolocates by Wi-Fi / IP and cannot walk a hunt (§2's phone-hardware rule; the start page's note and
+  the "made for phones" page stand in on a PC). In **Everyday**, beside the QR Treasure Hunt and Compass Darts. Geolocation is feature-detected: no
+  `navigator.geolocation` → "Sorry — your phone doesn't support location (GPS)…". **≈ 0 MB added** — GPS + libsodium.js + zxing + geo.wasm are all
+  already on the site.
+- **Make a hunt:** a title, and a list of spots — for each, **Mark here** (the GPS averaged over a few seconds, `averageFixes` weighting each fix by
+  1/accuracy², the same as Back to My Spot), a clue (the text that opens when players reach the spot) and an optional name; Add a spot, move up / down,
+  remove. A **password** (typed twice, at least 4 characters). **Make the hunt** seals the whole hunt — `huntToJson` (a compact JSON of the spots and
+  clues) → `encryptBlob` (Argon2id + XChaCha20, the crypto worker) → base64url — into one link `#/gpshunt?h=…` and a **QR code** (zxing; Save QR PNG, or
+  a printable card with the password on it — the QR tab's `qrCard`); Copy / Share the link. The password is **not** in the link (it is shared
+  separately), so a player cannot read the coordinates out of the link and skip the walking. **Save hunt / Load hunt** keep a plain working copy
+  (`huntFile` / `readHuntFile`, JSON of our own) to edit later. A hunt too large for a scannable QR is said (share the link).
+- **Play:** the organiser's link opens straight on the password step (the phone's own camera on the QR, or the link); in the tab, **Scan the QR** (a live
+  back-camera loop reading zxing every ~220 ms, like the QR Treasure Hunt), **Scan a photo of the QR**, or **paste the link**. The password → `decryptBlob`
+  → `huntFromJson` → the hunt. Then the player is led to each spot in turn: a **closeness band** (Cold / Cool / Warm / Very hot / 🔥 Burning hot — not exact
+  metres, for the hunt feel; `closeness`), **"warmer / colder"** (the trend of the last two distances; `warmth`), and a big **arrow** (geo.wasm's bearing +
+  the phone's compass heading, `arrowAngle` — the guide panel's accent tint deepens as you close in, the band word always naming it so colour is never the
+  only cue). Within **12 m** (`FOUND_M`) the spot is found: "🎉 Found it!" opens its clue and a **Next spot** button (the last shows "🏆 Hunt complete!").
+  The screen is kept on while playing; `onLeave` stops the camera, the GPS watch and the compass.
+- **The reckoning is thin glue over geo.wasm, the crypto worker and zxing** (`docs/WASM-AUDIT.md`, tab 256): `src/lib/gpshunt.ts` is the hunt ⇄ compact
+  JSON with validation, the base64url link payload, the `h=` reader, the closeness / warmth bands and words, and the Save / Load file — no loop over pixels
+  or data. The GPS distance, bearing and midpoint are geo.wasm's `g_inverse`; the encrypt / decrypt is libsodium's Argon2id + XChaCha20 in the crypto
+  worker; the QR is zxing's. §7 keeps the glue in TS, as the sibling GPS apps are.
+- **Measured:** unit — the closeness bands at their edges, warmer / colder at the ±2 m threshold, the hunt JSON round trip and its validation (bad
+  latitudes dropped, no-spots refused), the base64url round trip, `paramOf`, the Save / Load file and its refusals, the re-exported geo helpers. e2e (the
+  whole round trip in the browser — real encrypt, real decrypt, real QR decode, Playwright driving the GPS and compass): Make two spots (each GPS-averaged)
+  with clues and a password → a sealed `#/gpshunt?h=…` link and a drawn QR; opening the link reaches the password step; a wrong password stays there; the
+  right password opens the guide (Spot 1 of 2); far away → a cold band and the arrow turns with a dispatched compass reading; walking onto spot 1 opens its
+  clue; Next spot → spot 2 → the hunt completes; scanning the saved QR photo loads the hunt; pasting the link loads it; no Geolocation → the "sorry" note;
+  WCAG 2.2 A / AA in both themes (the Make view and the Play guide); the phone layout.
 
 ### Lightning Distance — BUILT (potentials #172; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
 (`lightning` in `src/tools/lightning.ts` + `.css`, the reckoning `src/lib/lightning.ts` (no DOM, the unit suite runs it in Node); unit
@@ -8114,6 +8152,11 @@ Dec 2026 (Lightning Distance, potentials #172): `src/lib/lightning.ts` — `spee
 `trend` (two comparisons of the last two distances), `danger`, and the `fmtDist` / `fmtMiles` / `fmtGap` formatters: trivial arithmetic and
 wording on one or two numbers, no loop over pixels or data. The timing is the browser's own clock (`performance.now()`); there is nothing to
 compute in bulk and the row asks for no engine — no WebAssembly module and no host (`docs/WASM-AUDIT.md`, tab 255).
+Dec 2026 (GPS Treasure Hunt, potentials #239): `src/lib/gpshunt.ts` — the hunt ⇄ a compact JSON with validation, the base64url link payload
+(`btoa`/`atob` over the bytes), the `h=` reader (a regular expression), the closeness and warmer/colder bands (a few comparisons), and the Save /
+Load working file: string glue and tiny arithmetic, no loop over pixels or data. The three real computations are already WebAssembly — the GPS
+distance / bearing are geo.wasm's `g_inverse` (already on the site), the encrypt / decrypt is libsodium's Argon2id + XChaCha20 in the crypto worker,
+the QR drawing / reading is zxing's — so §7 keeps the glue in TS, like the sibling GPS apps. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 256).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
