@@ -125,16 +125,32 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   `area(points)` in `src/wasm/geo.ts`. Feature-detect + "sorry … doesn't support location". No camera. unit 55 (geo.wasm held to GeographicLib's
   PolygonArea via `scripts/make-fieldarea-reference.py`, `pip install geographiclib`), e2e 23; §3 "Field Area by Walking", §3a TS-kept note + §5.1n +
   §6, WASM-AUDIT 251. 250 tabs / 172 PC+mobile / 8 mobile only. Committed + pushed to main.
+- **GROUP 2 — #244 True North** (18 Dec 2026 — `src/tools/truenorth.ts` + `.css`, pure helpers `src/lib/truenorth.ts`; **≈ 0 MB** — the declination is
+  geo.wasm's, which gained the **World Magnetic Model WMM-2025**, +7 KB). **Mobile only** (it needs the phone's **compass** — a PC has none — and its GPS).
+  In **Device**, beside the Compass. A compass that points to TRUE north: on open it finds your location and computes the **magnetic declination** from the
+  WMM (`g_declination(lat, lon, decimalYear)` → declination / inclination / field / in-span); a big readout + the plain-words add/subtract rule + the
+  location · model line; a **live canvas dial** (the rose shows true directions and turns with the heading, a green needle to true north, a red "MN" marker
+  to magnetic, a fixed index at the top, "Facing N° true · N° magnetic"); a **magnetic ↔ true bearing converter** (two boxes, each recomputes the other).
+  The compass is the shared pipeline (`screenAngle` / `motionPermission` / `headingOf` — the Compass tab's; `webkitCompassHeading`+screen angle on iPhones);
+  `screenOn`, `onLeave`. **The engine:** `wasm/geo/wmm.c` + `wasm/geo/wmm_coeffs.h` — NOAA's geomag70 / pygeomag algorithm ported to C (degree-12 spherical
+  harmonics, secular variation to the decimal year), the official WMM-2025 coefficients from `scripts/make-wmm-data.py` (the **pygeomag 1.1.0 wheel on
+  PyPI** — ncei.noaa.gov is proxy-blocked —, SHA-256 pinned); rebuilt geo.wasm (ZIG=/tmp/zig/x/ziglang/zig; 55→62 KB); binding `declination(lat, lon, year)`
+  in `src/wasm/geo.ts`. Feature-detect GPS + compass, both with "sorry … doesn't support" messages. No camera. unit 25 (geo.wasm's `g_declination` held to
+  **pygeomag** over 832 points to <10⁻³°, via `scripts/make-wmm-reference.py`, `pip install pygeomag`), e2e 17 (faked GPS at Delhi/0,0 + a dispatched compass
+  reading — the compass page granted `['accelerometer','gyroscope','magnetometer']` so `motionPermission()` passes, as compassdarts does); §3 "True North",
+  §3a TS-kept note + §5.1n WMM + geo engine row + §6, WASM-AUDIT 252. 251 tabs / 172 PC+mobile / 9 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240 and #160 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/243–245 · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242, #240, #160 and #244 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/243/245 · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
   ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
   Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
-  True North #244 — **NEXT**; a new WMM2025 C module (the World Magnetic Model — magnetic declination at a place, to turn a magnetic compass bearing
-  into true north); all Geolocation + Device Orientation, no external host); **any app needing a NEW data host
+  True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); all Geolocation + Device Orientation, no external host).
+  **Remaining GPS-only / no-new-host group-2 apps:** 229 Walk/Run/Ride Tracker, 238 Point to Any Place & Find Each Other, 239 GPS Treasure Hunt
+  (all GPS, no host); 164 Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse`), 166 Sun Path AR, 172 Lightning Distance (the mic + the clock), 230 Window
+  Seat (the sun's bearing vs the flight heading). **Then:** **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'
   `compass`/`level` suites and `_phases`/CDP patterns), off potentials.md, into CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT, docs/TOOLS.md

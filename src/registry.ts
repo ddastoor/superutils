@@ -332,6 +332,7 @@ export const TOOLS: Tool[] = [
   t('backspot', 'Back to My Spot', 'Mark where you parked or pitched the tent — an arrow and the distance lead you back. Keep a link to find the same place again later.', 'device', 'MapPin', () => import('./tools/back').then((m) => m.mount), 'mobile'),
   t('waypoints', 'Waypoint Logger', 'Mark points in the field — each averaged from the GPS for a steadier position with its likely error, a name, a note and a photo — and save them as CSV, Excel, KML or GPX.', 'device', 'MapPinPlus', () => import('./tools/waypoints').then((m) => m.mount), 'mobile'),
   t('fieldarea', 'Field Area by Walking', 'Walk round the edge of a field or plot, tapping a corner at each turn; the phone works out the area (acres, hectares, square metres, bigha, guntha …) and the perimeter from your GPS track.', 'device', 'LandPlot', () => import('./tools/fieldarea').then((m) => m.mount), 'mobile'),
+  t('truenorth', 'True North', 'Your phone’s compass points to magnetic north; this finds the declination at your location (the World Magnetic Model) and shows a dial pointing to true north, and converts magnetic bearings to true and back.', 'device', 'Navigation', () => import('./tools/truenorth').then((m) => m.mount), 'mobile'),
   t('soundmeter', 'Sound Meter', 'Approximate noise level in dB.', 'device', 'Gauge', () => dev().then((m) => m.soundmeter)),
   t('ruler', 'Ruler', 'On-screen ruler (calibrate with a card).', 'device', 'Ruler', () => dev().then((m) => m.ruler)),
 ];

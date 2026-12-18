@@ -34,6 +34,15 @@ export function bindGeo(e: any) {
       const o = new Float64Array(e.memory.buffer, e.g_out(), 2);
       return { area: o[0], perimeter: o[1] };
     },
+    /** The magnetic declination at (lat, lon) in the decimal `year` — the angle (degrees, east positive) a compass
+     *  needle sits off true north — from the World Magnetic Model (WMM-2025). Also the inclination (dip), the total
+     *  field and the horizontal field in nanotesla. `inLifespan` is false when the year is outside 2025–2030 (the
+     *  value is still an extrapolation). Altitude is sea level (immaterial for a compass). */
+    declination(lat: number, lon: number, year: number): { declination: number; inclination: number; field: number; horizontal: number; inLifespan: boolean } {
+      const ok = e.g_declination(lat, lon, year) as number;
+      const o = new Float64Array(e.memory.buffer, e.g_out(), 4);
+      return { declination: o[0], inclination: o[1], field: o[2], horizontal: o[3], inLifespan: ok === 1 };
+    },
     /** the version of geodesic.c, e.g. 20200 */
     version: () => e.g_version() as number,
     /** India Post's DIGIPIN: the code of a point (null outside its box, 2.5°–38.5° N, 63.5°–99.5° E) */

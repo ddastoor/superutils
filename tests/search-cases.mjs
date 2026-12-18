@@ -229,6 +229,7 @@ export default [
   ['waypoint logger', 'waypoints'], ['field survey', 'waypoints'], ['export gpx', 'waypoints'],
   ['compass darts', 'compassdarts'], ['geography game', 'compassdarts'], ['point to tokyo', 'compassdarts'],
   ['field area by walking', 'fieldarea'], ['measure my land', 'fieldarea'], ['how many acres', 'fieldarea'],
+  ['true north', 'truenorth'], ['magnetic declination', 'truenorth'], ['compass correction', 'truenorth'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],
   ['ruler', 'ruler'], ['measure cm', 'ruler'],
 

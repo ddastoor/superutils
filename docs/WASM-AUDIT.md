@@ -3153,3 +3153,28 @@ Looked at first (STANDING RULE #1):
   the unit switch, Copy the result, Undo, Clear, the no-Geolocation note, WCAG both themes, the phone.
 - **Platform:** **mobile only** — you walk the boundary with the phone's GPS, which a desktop cannot (§2's phone-hardware rule; feature-detected with the
   "sorry … doesn't support location" message). In Device, beside the other GPS tools. No picture picker, so not in the camera sweep.
+
+### 252. `truenorth` — True North (18 Dec 2026; potentials #244 — group 2 of the suggested order, "build out the rest")
+- **Our module:** no new file — the magnetic declination is **geo.wasm's**, which gained the **World Magnetic Model WMM-2025** (`wasm/geo/wmm.c` +
+  `wasm/geo/wmm_coeffs.h`, exporting `g_declination(glat, glon, decYear)`). geo.wasm is already on the site (the Coordinates / Field Area engine); it
+  grows ~7 KB (55 → 62 KB). The declination is a real compute job — the WMM is a degree-12 spherical-harmonic field model (Schmidt-normalised Gauss
+  coefficients, folded with their secular variation to the reader's decimal year, evaluated through a Legendre recursion) — so by §1 and the §7 compute
+  rule it belongs in the WebAssembly engine, not in TS. There is **no tried-and-tested WebAssembly WMM module** published to reuse (the reference
+  implementations are NOAA's C geomag70 and the Python pygeomag), so by §1 rung 2 it is our own C build from the open-source algorithm, with the official
+  WMM-2025 coefficients. `src/lib/truenorth.ts` is pure TS glue: `trueFromMagnetic` / `magneticFromTrue` (one add / subtract, normalised), the formatters
+  and the plain-words lines, re-using `compassPoint` from `src/lib/backspot.ts`.
+- **WASM-first (§1):** the field model is the WebAssembly engine's; the compass heading comes from the browser's DeviceOrientation (compiled C++, via the
+  Compass tab's `headingOf`), the GPS from the browser's Geolocation API, the dial from the browser's canvas. The row (`geo.wasm (extended) · ≈ 0 MB`) adds
+  no new module or host. **The coefficients:** NOAA's WMM_2025.COF is public, but ncei.noaa.gov is proxy-blocked here, so `scripts/make-wmm-data.py` takes
+  the official .COF from the **pygeomag 1.1.0 wheel on PyPI** (reachable), SHA-256 pinning both the wheel and the .COF — a build-time fetch, nothing of it
+  on the site.
+- **Decision:** geo.wasm's `g_declination` (the WMM) + the browser's DeviceOrientation (the compass) + the browser's Geolocation API (the location) + pure
+  TS (the bearing conversions, the dial, the wording). ≈ 0 MB added (geo.wasm +7 KB; it loads with the first location fix). `tests/unit/truenorth.test.mjs`
+  25 holds geo.wasm's `g_declination` to **pygeomag** — NOAA's reference Python port with the official WMM-2025 coefficients — over 832 points across the
+  globe and 2025 – 2030: the declination to under 10⁻³° (where the horizontal field exceeds 1,000 nT; declination is ill-defined near the poles), the
+  inclination to 10⁻³°, the total field to 10⁻² nT (`scripts/make-wmm-reference.py`, `pip install pygeomag`), plus the lib's conversions and wording;
+  `tests/e2e/truenorth.e2e.mjs` 17 drives the GPS (Delhi ≈ +1.3° E "add", 0,0 "subtract") and a dispatched compass reading (the facing line and the dial),
+  the converter, the denied-location and no-Geolocation notes, WCAG both themes, the phone.
+- **Platform:** **mobile only** — it needs the phone's compass (a PC has none) and GPS (§2's phone-hardware rule; both feature-detected, with the "sorry …
+  doesn't support" messages and, on a phone with no magnetometer, "no live dial" while the declination and the converter still work). In Device, beside the
+  Compass and the other sensor tools. No picture picker, so not in the camera sweep.

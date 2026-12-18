@@ -65,7 +65,7 @@ before it is built (CLAUDE.md, top).
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
    Auto & Taxi Fare Meter · 229 Walk, Run & Ride
    Tracker · 233 Wikipedia Around Me (its host approved already) · 238 Point to Any Place & Find Each Other · 239 GPS Treasure Hunt ·
-   243 Altitude & Trek Helper · 244 True North · 245 Solar Time & Sundial Maker ·
+   243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 172 Lightning Distance · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
@@ -85,6 +85,11 @@ before it is built (CLAUDE.md, top).
    each turn, and the enclosed area (acres, hectares, square metres, bigha, guntha …) and perimeter are the geodesic polygon's — geo.wasm gained a
    g_poly_* API (GeographicLib's geod_polygon_*, the right method for land, held to GeographicLib's Python to the sub-millimetre); a canvas draws the
    boundary, a rough GPS give-or-take is shown; ≈ 0 MB, geo.wasm +2 KB; in Device; CLAUDE.md §3 "Field Area by Walking").
+   244 True North (18 Dec 2026 — mobile only; a compass that points to TRUE north: the magnetic declination for your GPS location (geo.wasm gained
+   the World Magnetic Model WMM-2025, NOAA / BGS, ported to C — g_declination, held to pygeomag over 832 points to under 10⁻³°) corrects the
+   phone's compass; a live canvas dial (green needle to true north, red marker to magnetic), a magnetic ↔ true bearing converter, and the plain-words
+   add/subtract rule; ≈ 0 MB, geo.wasm +7 KB (the coefficients from the pygeomag wheel at build time, NOAA being proxy-blocked); in Device; CLAUDE.md
+   §3 "True North").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -586,7 +591,6 @@ not repeated. As in round 11:
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
 | 243 | **Altitude & Trek Helper**: your height above sea level (a phone that gives the height above the WGS-84 ellipsoid is corrected by the geoid — in India the two differ by up to about 100 m), the day's climb, water's boiling point there (why dal and rice take longer), the air's oxygen as a share of sea level's, and the Wilderness Medical Society's rule above 3,000 m (sleep no more than 500 m higher a night, a rest day every 3 – 4 days) with the signs of altitude sickness — for Ladakh, Spiti, Kedarnath, Everest Base Camp; an aid, not medical advice | Geolocation; the EGM96 geoid grid (15′, 2.1 MB, public domain, as GeographicLib ships it) read by our C · ≈ 2 MB | mobile | waiting |
-| 244 | **True North** (an upgrade of the Compass, and of every app here that points): the magnetic declination where you are, so the needle shows true north — a degree or two across India, about 13° west in New York, 15° east in Seattle; a phone case's magnet or a car's steel turns it more (said, with how to calibrate) | the World Magnetic Model 2025 (NOAA and the British Geological Survey, public domain), its spherical harmonics in our C · ≈ 0 MB | mobile | waiting |
 | 245 | **Solar Time & Sundial Maker**: the sun's own time where you stand — India's clocks keep the time of 82.5° E, so the sun is highest at about 12:40 in Mumbai and 11:25 in Guwahati (on average over the year) — the equation of time through the year, and a sundial for your latitude to print and set up (its gnomon at your latitude, pointed at true north): a school project | mathcore's sun, #244's declination, MuPDF (on the site) · ≈ 0 MB | mobile | waiting |
 
 **Upgrades to ideas already here:** #159 Train Stop Alarm could take the metro and bus stops of OpenStreetMap too; the GPS Speedometer (#162, built)

@@ -29,7 +29,7 @@ sed -i -e 's/floorl(degrees->lat \* kGridLatPrecisionInverse)/olc_exact_floor(de
        -e 's/floorl(degrees->lon \* kGridLonPrecisionInverse)/olc_exact_floor(degrees->lon, kGridLonPrecisionInverse)/' "$WORK/olc.c"
 [ "$(grep -c 'olc_exact_floor(degrees->' "$WORK/olc.c")" = 2 ] && ! grep -q 'floorl' "$WORK/olc.c" || { echo "olc.c changed: the two floorl() calls were not found" >&2; exit 1; }
 $ZIG cc --target=wasm32-wasi -O2 -ffp-contract=off -I"$HERE/olc" -include "$HERE/olc_exact.h" -c "$WORK/olc.c" -o "$WORK/olc.o"
-OURS=("$HERE/glue.c" "$HERE/codes.c")
+OURS=("$HERE/glue.c" "$HERE/codes.c" "$HERE/wmm.c")
 $ZIG cc --target=wasm32-wasi -mexec-model=reactor -O2 -ffp-contract=off -I"$S" -I"$HERE/olc" \
   "$S/geodesic.c" "${OURS[@]}" "$WORK/olc.o" \
   $(cat "${OURS[@]}" | grep -oE '^API [^(]*\b(g_[a-z0-9_]+)\(' | grep -oE 'g_[a-z0-9_]+' | sed 's/^/-Wl,--export=/' | tr '\n' ' ') \

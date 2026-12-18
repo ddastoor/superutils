@@ -1,0 +1,24 @@
+.tn-findrow { display: flex; gap: 8px; }
+.tn-locstatus:not(:empty) { margin-top: 8px; }
+.tn-big { font-size: 2.4rem; font-weight: 700; line-height: 1.1; margin-top: 10px; }
+.tn-words { margin: 4px 0 2px; }
+.tn-where { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+
+.tn-canvas { width: 100%; max-width: 360px; height: auto; aspect-ratio: 1; display: block; margin: 4px auto; }
+.tn-facing { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tn-compassnote:not(:empty) { margin-top: 6px; }
+
+.tn-conv { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.tn-conv label { display: flex; flex-direction: column; gap: 4px; }
+.tn-inwrap { display: flex; align-items: baseline; gap: 4px; }
+.tn-in { width: 90px; font-size: 1.3rem; font-variant-numeric: tabular-nums; padding: 6px 8px; }
+.tn-deg { font-size: 1.1rem; color: var(--muted); }
+.tn-pt { min-width: 2.5em; }
+.tn-eq { font-size: 1.4rem; color: var(--muted); padding-bottom: 8px; }
+.tn-convnote { margin-top: 10px; }
+
+@media (max-width: 760px) {
+  .tn-big { font-size: 2rem; }
+  .tn-eq { display: none; }
+  .tn-conv label { flex: 1 1 40%; }
+}

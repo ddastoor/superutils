@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **250 tabs in 11 categories — 172 PC + mobile, 70 PC only, 8 Mobile only** (regenerate with
+Current total: **251 tabs in 11 categories — 172 PC + mobile, 70 PC only, 9 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -443,7 +443,8 @@ hidden on phones) or **Mobile only** (`'mobile'`, hidden on desktops) — the `p
 Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move with it — a PC geolocates by Wi-Fi / IP,
 with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
-`compassdarts` Compass Darts (the phone's compass, turned to aim). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+`compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
+north — a PC has no compass). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -653,7 +654,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**M
 `backspot` Back to My Spot (**BUILT** 18 Dec 2026, potentials #163 — §3 "Back to My Spot") ·
 `waypoints` Waypoint Logger (**BUILT** 18 Dec 2026, potentials #242 — §3 "Waypoint Logger") ·
 `fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea` are **Mobile only**.
+`truenorth` True North (**BUILT** 18 Dec 2026, potentials #244 — §3 "True North") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4522,6 +4524,46 @@ boundary of a field / plot / piece of land → its area (acres, hectares, square
   give-or-take, the canvas drawn; switching the unit to hectares and bigha re-reads the big number; Copy the result (clipboard) holds the summary
   and every corner's coordinates; Undo and Clear; the no-Geolocation note; WCAG 2.2 A / AA in both themes; the phone layout.
 
+### True North — BUILT (potentials #244; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`truenorth` in `src/tools/truenorth.ts` + `.css`, the conversions and wording `src/lib/truenorth.ts` (no DOM); the declination is **geo.wasm's
+World Magnetic Model** — a new `g_declination` in `wasm/geo/wmm.c` with the official WMM-2025 coefficients (`wasm/geo/wmm_coeffs.h`); unit
+`tests/unit/truenorth.test.mjs` 25, e2e `tests/e2e/truenorth.e2e.mjs` 17.) The owner's row (potentials #244): "a compass that points to TRUE
+north, not magnetic — the magnetic declination for where you are (the World Magnetic Model) corrects it; a live dial and a bearing converter".
+**≈ 0 MB added** (geo.wasm grows ~7 KB with the WMM; no new file, no new host — the coefficients are built in).
+- **Mobile only** (`platform: 'mobile'`, in **Device** beside the other sensor tools): it needs the phone's **compass** — a PC has none (§2's
+  phone-hardware rule; the start page's note and the "made for phones" page stand in on a PC). It also needs the phone's **GPS** (the declination
+  depends on where you are): both are feature-detected (the owner's standing rule) — no `navigator.geolocation` → "Sorry — your phone doesn't
+  support location (GPS)…"; no compass (no motion reading within ~1.8 s, or iOS motion access denied) → the dial says so, and the declination and
+  the converter still work.
+- **The declination is the World Magnetic Model's** (`g_declination(lat, lon, decimalYear)` → declination, inclination, total field, horizontal
+  field; the NOAA / BGS WMM-2025, valid 2025 – 2030 — a year outside it is said and the value is an estimate). `wasm/geo/wmm.c` is NOAA's geomag70
+  / pygeomag algorithm ported to C (Schmidt-normalised Gauss coefficients to degree 12, folded with their secular variation to the reader's
+  decimal year; altitude 0); the 90 WMM-2025 coefficients are `wasm/geo/wmm_coeffs.h` (`scripts/make-wmm-data.py`: the WMM_2025.COF inside the
+  **pygeomag 1.1.0 wheel on PyPI** — NOAA's own ncei.noaa.gov is proxy-blocked, so the coefficients are taken from the wheel, SHA-256 pinned; a
+  build-time fetch, nothing new on the site). The binding `src/wasm/geo.ts` gains `declination(lat, lon, year) → { declination, inclination, field,
+  horizontal, inLifespan }`.
+- **The conversions** (`src/lib/truenorth.ts`, pure): `trueFromMagnetic(mag, decl) = norm360(mag + decl)` and `magneticFromTrue(true, decl) =
+  norm360(true − decl)` (east declination is positive, so you add it to a compass bearing to get the true one); `fmtDeclination` ("1.3° E" /
+  "3.9° W" / "0.0°"), `declinationWords` (east → "… east of true north; add it to a compass bearing", west → "… subtract it"), `fmtBearing` (with
+  the 16-point compass name, re-using `compassPoint` from `src/lib/backspot.ts`), `decimalYear(now)`.
+- **The tab:** on open it finds your location (`getCurrentPosition`, high accuracy) and computes the declination → a big readout
+  ("Magnetic declination: 1.3° E"), the plain-words line, and the location · ± accuracy · "World Magnetic Model WMM-2025, 2026.9"; **Update my
+  location** re-reads it. A **live dial** (a canvas, shown once the declination is known; theme colours read each draw): the rose shows TRUE
+  directions and turns with the phone's heading, a green needle to true north, a red "MN" marker to magnetic north, a fixed accent index at the
+  top (the way you face); under it "Facing 47° NE true · 45° magnetic". A **converter** — two number boxes, Magnetic (compass) ⇄ True (map) — each
+  recomputes the other from the declination and shows its compass point. The compass uses the shared pipeline (`screenAngle`, `motionPermission`
+  — iOS asks first —, `headingOf` from `src/lib/sensors.ts`, `webkitCompassHeading` + the screen angle on iPhones); the screen is kept on
+  (`screenOn`); `onLeave('truenorth', …)` removes the listener. Nothing is stored or sent.
+- **Lazy:** at open the tab's code (its canvas, readout and converter) — nothing else; geo.wasm with the first location fix.
+- **Measured:** unit — geo.wasm's `g_declination` against **pygeomag** (NOAA's faithful Python port with the official WMM-2025 coefficients;
+  `scripts/make-wmm-reference.py`, `pip install pygeomag`; `tests/fixtures/wmm/reference.json` — 832 points over the globe and across 2025 – 2030):
+  the declination matches to under 10⁻³° (where the horizontal field is over 1,000 nT — near the poles declination is ill-defined), the
+  inclination to 10⁻³°, the total field to 10⁻² nT; Delhi ≈ +1.3° E, Sydney ≈ +12.8° E; a 2031 date flagged beyond the model's span; the lib's
+  conversions, wording and `decimalYear`. e2e — the desktop "made for phones" note; on an Android phone at Delhi the readout shows a small east
+  declination and "add", the model and location line, the dial; the converter (magnetic 90° → true ≈ 91°, and back); a dispatched compass reading
+  updates the "facing" line and the dial; a west-declination location (0, 0) says "subtract"; location denied → the error note; no Geolocation →
+  the "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -7708,7 +7750,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | audio: **LAME 4.0** libmp3lame (MP3 encoder) + own C (WAV writer — 16-bit by the browser's own rule, waveform peaks, levels, gain/fades, scale, mix, Kaiser windowed-sinc resampler) + `studio.c`: **DeepFilterNet 3's signal processing** (a C port of libDF's STFT, ERB features, norms, mask and deep filter — held to libDF) and **the studio finish** (rumble filter, expander, EQ, compressor, de-esser, BS.1770-4 loudness, 4× oversampled true-peak limiter — held to FFmpeg's ebur128); **MP3 as a stream** (`a_mp3s_*`: fed a piece at a time, ID3v2.3 tags and a cover through LAME's own id3tag code, the LAME / Xing frame written after the tag — the Audiobook) | C | **us** (`wasm/audio`) | audio (and tts, noise — Studio voice —, pitch, slideshow, audiobook) |
 | Signalsmith Stretch 1.3.2 (tempo and pitch, polyphonic) | C++ | Signalsmith Audio (official `signalsmith-stretch`, WebAssembly in an AudioWorklet) — rendered offline by `src/lib/stretch.ts` | pitch (replaced our WSOLA in Nov 2026: `docs/WASM-AUDIT.md`, tab 145) |
 | espeak: **eSpeak NG 1.52.0** (+ English phoneme tables and dictionary compiled from the same release, linked in, served to its fopen/stat from memory) + glue (IPA for Kokoro, piper-phonemize-style sentences) | C | **us** (`wasm/espeak`) | tts, audiobook, camreader |
-| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`) and **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) | C | **us** (`wasm/geo`, 55 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251) | coords, digipin, fieldarea |
+| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`), **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) and the **World Magnetic Model WMM-2025** ported to C (`wmm.c`, NOAA / BGS; `g_declination` — the magnetic declination for True North) | C | **us** (`wasm/geo`, 62 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251, nor the WMM — tab 252) | coords, digipin, fieldarea, truenorth |
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |
@@ -7939,6 +7981,11 @@ multiply), the unit table and `fmtArea` / `fmtPerimeter` / `fmtAcc` / `sig` (sig
 over pixels or data. The one real computation — the geodesic polygon area and perimeter on WGS-84 — is **geo.wasm's** (`g_poly_*`, GeographicLib's
 `geod_polygon_*`, added to the existing engine); the tab draws the boundary on the browser's canvas and reads the GPS from the browser's Geolocation
 API. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 251).
+Dec 2026 (True North, potentials #244): `src/lib/truenorth.ts` — `trueFromMagnetic` / `magneticFromTrue` (one add or subtract, normalised),
+`fmtDeclination` / `declinationWords` / `fmtBearing` / `decimalYear`: trivial glue and wording, no loop over pixels or data. The one real
+computation — the magnetic declination from the World Magnetic Model — is **geo.wasm's** (`g_declination`, `wmm.c`, added to the existing
+engine); the tab draws the dial on the browser's canvas, reads the compass from the browser's DeviceOrientation (the Compass tab's `headingOf`)
+and the GPS from the browser's Geolocation API. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 252).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
@@ -8548,7 +8595,7 @@ build for 51 zones × 575 moments; nested-call table; RFC 6070; host options; hi
 `ZIG=… wasm/geo/build.sh`: downloads `proj_9.9.0.orig.tar.gz` from the Ubuntu archive (SHA-256 `791a0610…` from the
 signed `proj_9.9.0-1.dsc`), takes **only** `src/geodesic.c` and `src/geodesic.h` — Charles Karney's C implementation
 of GeographicLib's geodesic routines, version 2.2.0, MIT, which PROJ ships unmodified — and compiles them with
-`glue.c` as a reactor (55 KB with the codes below; 36 KB without). **Since 10 Dec 2026 also the DIGIPIN & Plus Codes tab's codes:** Google's
+`glue.c` as a reactor (62 KB with the codes and the WMM below; 36 KB without). **Since 10 Dec 2026 also the DIGIPIN & Plus Codes tab's codes:** Google's
 Open Location Code in C (`wasm/geo/olc/`: olc.c, olc.h, olc_private.h of github.com/google/open-location-code, Apache-2.0, kept exactly as fetched —
 their SHA-256 checked by the build, `olc/README.md`), compiled from a copy whose two `floorl(degrees × precision)` are made `olc_exact_floor(…)`
 (`olc_exact.h`: the product worked out exactly — the double's 53-bit significand times the precision in 128-bit integers — and floored, unless the
@@ -8567,7 +8614,16 @@ and bearing on a sphere of the mean radius 6,371,008.8 m (haversine), latitude a
 `geod_polygon_addpoint` / `geod_polygon_compute` on WGS-84 — leaving out[0] = the area in square metres (always positive) and out[1] = the
 perimeter in metres, the ring closed from the last corner back to the first (fewer than three corners enclose no area). Binding `area(points)`
 in `src/wasm/geo.ts`; tested in `tests/unit/fieldarea.test.mjs` against GeographicLib's PolygonArea (`scripts/make-fieldarea-reference.py`, `pip
-install geographiclib`). No allocation, no imports beyond the WASI start-up. Wrapper
+install geographiclib`). **Since 18 Dec 2026 also the True North tab's magnetic declination** (potentials #244): `wmm.c` + `wmm_coeffs.h` — the
+**World Magnetic Model WMM-2025** (NOAA / BGS, public), its geomag70 / pygeomag algorithm ported to C (Schmidt-normalised Gauss coefficients to
+degree 12 folded with their secular variation; the Legendre recursion; altitude 0), exports `g_declination(glat, glon, decYear)` → out[0] =
+declination (° east positive), [1] = inclination, [2] = total field nT, [3] = horizontal field nT, returns 1 when the year is within 2025 – 2030.
+The 90 coefficients are generated by `scripts/make-wmm-data.py` from the **WMM_2025.COF inside the pygeomag 1.1.0 wheel on PyPI** (NOAA's own
+ncei.noaa.gov is proxy-blocked; the wheel and the .COF are SHA-256 pinned in the script) → `wasm/geo/wmm_coeffs.h` (`WMM_EPOCH 2025.0`,
+`WMM_MAXORD 12`, `WMM_NCOEF 90`). Binding `declination(lat, lon, year)` in `src/wasm/geo.ts`; tested in `tests/unit/truenorth.test.mjs` against
+pygeomag (`scripts/make-wmm-reference.py`, `pip install pygeomag`, 832 points). **To update the WMM** (NOAA issues a new model about every five
+years): a newer pygeomag wheel in `make-wmm-data.py` (URL + SHA-256), run it, bump `WMM_EPOCH`, build, the reference script, `node tests/unit.mjs
+truenorth`. No allocation, no imports beyond the WASI start-up. Wrapper
 `src/wasm/geo.ts` (`bindGeo`, bearings turned to 0 … 360). Tests `tests/unit/geo.test.mjs` (69): 437 pairs within
 20 nm of Karney's Python implementation (`tests/fixtures/geo/reference.json`; 352 of them confirmed there with
 Vincenty's formula in mpmath), the example of geodesic.h (JFK → Changi 15,347,512.94 m), a quarter of the equator,
@@ -8884,6 +8940,12 @@ Apache-2.0) and India Post's DIGIPIN, ported to C (Apache-2.0). Test only: India
 **The Field Area by Walking tab's area** is geo.wasm's geodesic polygon area (`g_poly_*`, built in; see above). Test only: **geographiclib 2.1**
 (Charles Karney, MIT — `pip install geographiclib`), the Python original of the C, which `scripts/make-fieldarea-reference.py` uses to make
 `tests/fixtures/fieldarea/reference.json` (the fields' exact areas and perimeters) — geo.wasm is held to it to the sub-millimetre.
+
+**The True North tab's declination** is geo.wasm's World Magnetic Model (`wmm.c` + `wmm_coeffs.h`, built in; see §5.1n). The WMM-2025
+coefficients are public (NOAA / BGS); because ncei.noaa.gov is proxy-blocked, `scripts/make-wmm-data.py` takes the official WMM_2025.COF from
+the **pygeomag 1.1.0 wheel on PyPI** (NOAA's reference Python port; the wheel and the .COF both SHA-256 pinned) — a build-time fetch, nothing of
+it on the site. Test only: **pygeomag 1.1.0** (`pip install pygeomag`), which `scripts/make-wmm-reference.py` uses to make
+`tests/fixtures/wmm/reference.json` (832 points' declination, inclination and field) — geo.wasm is held to it to under 10⁻³°.
 
 **The Number Detective's tables** (inside devcore-ids.wasm; `scripts/make-ids-data.py`): India Post's All India Pincode
 Directory (Department of Posts, data.gov.in — **Government Open Data License – India: attribution**, shown in the tab) as cleaned
