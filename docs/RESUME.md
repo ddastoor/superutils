@@ -153,9 +153,20 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   GPX round-trip; exports), e2e 25 (a faked drive crossing 1 km with a split; Follow-it-back arrow with the motion perms Playwright gates the compass
   behind; GPX/KML/CSV + a real .xlsx; a GPX ghost; WCAG; phone — Playwright gives no altitude/doppler, so climb is unit-tested). §3 "Walk, Run & Ride
   Tracker", §3a TS-kept note, WASM-AUDIT 253. 252 tabs / 172 PC+mobile / 10 mobile only. Committed + pushed to main.
+- **GROUP 2 — #238 Point to Any Place & Find Each Other** (18 Dec 2026 — `src/tools/pointto.ts` + `.css`, pure helpers `src/lib/pointto.ts`; **≈ 0 MB** —
+  geo.wasm, the DIGIPIN reader, ExifTool and Back to My Spot's helpers are all already on the site). **Mobile only** (needs the phone's compass to turn
+  the arrow). In **Device**. An arrow along the great circle to any place: **A place** (one box → a city by name via the DIGIPIN tab's `findPlace`,
+  coordinates / DIGIPIN / Plus Code / map link via `readInput`/`resolveInput`), **A photo** (its EXIF GPS via `readPhotoTags`+`gpsOf`), or **A friend's
+  link** (`#/pointto?at=…`, the Back to My Spot scheme). `aim` = geo.wasm's `g_inverse` (distance, bearing, midpoint); the arrow turns with the compass
+  (`arrowAngle`/`headingOf`); within 25 m "You're here/together". **Find each other:** Share where I am → a `#/pointto?at=…&n=Me` link (copied within the
+  tap — the clipboard needs the gesture — else from a one-shot fix); Meet halfway → the midpoint + a map link. Feature-detect GPS. **Built universal** (the
+  row's pilgrimage examples are removed world-faith scope — left out). unit 36 (`aim` London→Paris; `resolvePlace` for coords/DIGIPIN/Plus/city/map-link/
+  nonsense; `fmtRange`/`pointLine`; reused helpers), e2e 21 (point at London/Paris/a Plus Code; a dispatched compass turns the arrow; Share → clipboard;
+  Meet halfway; a friend's link pasted & opened directly; WCAG both themes; phone). §3 "Point to Any Place", §3a glue note, WASM-AUDIT 254.
+  253 tabs / 172 PC+mobile / 11 mobile only. Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160, #244 and #229 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  233 Wikipedia Around Me (host approved) · 238/239/243/245 · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242, #240, #160, #244, #229 and #238 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  233 Wikipedia Around Me (host approved) · 239 GPS Treasure Hunt · 243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
@@ -163,11 +174,15 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
   True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); Walk, Run & Ride Tracker #229 — DONE (CV Kalman in TS,
   geo.wasm's geodesic leg + sheet.wasm); all Geolocation + Device Orientation, no external host).
-  **Remaining GPS-only / no-new-host group-2 apps:** 238 Point to Any Place & Find Each Other, 239 GPS Treasure Hunt
-  (both GPS + libsodium/zxing already on the site, no host); 164 Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only;
-  prayer times are the removed world-faith scope, flag to the owner), 166 Sun Path AR (the camera + mathcore's sun), 172 Lightning Distance (the clock
-  only — argue PC + mobile, like #141/#122…), 230 Window Seat (NEEDS a data host — OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6 MB: surface to
-  the owner). **Then:** **any app needing a NEW data host
+  **Remaining GPS-only / no-new-host group-2 apps (next up):** **239 GPS Treasure Hunt** (GPS + libsodium.js + zxing, all on the site, no host — the
+  Encrypted Share Link's way; walk marking spots with clues, one encrypted link/QR holds the hunt, warmer/colder + an arrow, each clue opens within 10 m);
+  245 Solar Time & Sundial Maker (mathcore's sun + #244's declination, MuPDF — no host); 166 Sun Path AR (the camera + mathcore's sun); 172 Lightning
+  Distance (the clock only — argue PC + mobile, like #141/#122…); 164 Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only;
+  prayer times are the removed world-faith scope, flag to the owner — or skip as world-faith); 165 Solar Panel Helper (location + orientation +
+  mathcore's sun). **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
+  GeoSearch), 159 Train Stop Alarm (a bundled station list, no host — buildable), 161 Auto & Taxi Fare Meter (bundled city charts, no host — volatile,
+  flag), 243 Altitude & Trek Helper (EGM96 geoid ≈ 2 MB, no host — size-check), 230 Window Seat (OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6
+  MB — surface). **Then:** **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'
   `compass`/`level` suites and `_phases`/CDP patterns), off potentials.md, into CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT, docs/TOOLS.md

@@ -3208,3 +3208,29 @@ Looked at first (STANDING RULE #1):
 - **Platform:** **mobile only** — you record a route by moving with the phone's GPS, which a desktop (Wi-Fi / IP geolocation, not moving with you) cannot
   (§2's phone-hardware rule; feature-detected with the "sorry … doesn't support location" message). In Device, beside the other GPS tools. No picture
   picker, so not in the camera sweep.
+
+### 254. `pointto` — Point to Any Place & Find Each Other (18 Dec 2026; potentials #238 — group 2 of the suggested order, "build out the rest")
+- **The engines on the site:** the **great-circle distance, bearing and midpoint** are **geo.wasm's** `g_inverse` (GeographicLib on WGS-84 — already on the
+  site); a typed place is parsed by the **DIGIPIN tab's reader** (`readInput` / `resolveInput` / `findPlace` + the GeoNames towns — geo.wasm's codes, already
+  on the site); a photo's location by **ExifTool** (`readPhotoTags` + `gpsOf`, the EXIF tab's zeroperl, already on the site); the compass by the browser's
+  DeviceOrientation (the Compass tab's `headingOf`); the readers of QR-less links and the arrow geometry by **Back to My Spot** (`encodeAt` / `parseAt` /
+  `arrowAngle` / `compassPoint`, re-exported). `≈ 0 MB` — no new module or host.
+- **WASM-first (§1):** nothing new to compute in bulk. `src/lib/pointto.ts` is string glue and per-call arithmetic: `resolvePlace` (try the code/coordinate/
+  map-link reader, else a city search — a label and the "read as" sentence), `aim` (one `g_inverse` call), `fmtRange` / `pointLine` (wording). No pixel loop,
+  parser, codec, search or compression — the compute that exists (the geodesy, the place parsing) is already WebAssembly (geo.wasm). The reused link / arrow
+  / compass helpers are tested in `backspot.test`. §7 keeps this per-call glue in TS, as the five sibling GPS apps are.
+- **Decision:** geo.wasm's `g_inverse` + the DIGIPIN reader (geo.wasm + the towns JSON) + ExifTool + the browser's Geolocation, DeviceOrientation and
+  clipboard + pure TS (the resolver, the wording, the reused helpers). ≈ 0 MB added, all lazy (geo with the first Point / Share, the DIGIPIN towns only for a
+  city name or a short Plus Code, ExifTool only for a photo). `tests/unit/pointto.test.mjs` 36: `aim` (London → Paris ≈ 343 km, the SE bearing, the midpoint
+  between them, 0 to the same point); `resolvePlace` on coordinates, a DIGIPIN (its centre re-encodes to the same code), whole and short Plus Codes (a short
+  one with no town → a worded problem, not a guess), cities, a Google Maps link, nonsense / empty → problems; `fmtRange`, `pointLine`; the re-exported
+  link / arrow / compass helpers. `tests/e2e/pointto.e2e.mjs` 21: on an Android phone at Delhi, point at London (a km distance, the line names it), a
+  dispatched compass reading shows and turns the arrow, point at Paris coordinates and a Plus Code; Share where I am → a `#/pointto?at=…&n=Me` link on the
+  clipboard (copied within the tap, the watch already knowing the location); Meet halfway → the midpoint; a friend's link pasted and opened directly →
+  points at Asha; nonsense said; no Geolocation → the "sorry…" note; WCAG both themes; the phone.
+- **Platform:** **mobile only** — it needs the phone's **compass** to turn the arrow, which a desktop has none of (§2's phone-hardware rule; feature-detected
+  with the "sorry … doesn't support location" message). In Device, beside the other GPS / compass tools. The photo picker is behind the "A photo" mode and
+  carries the shared live camera (the standing camera rule); the camera sweep covers it.
+- **Scope note:** the potentials row framed it with pilgrimage examples (Kashi, Amritsar, the Kumbh). The world-faith groups were removed on 17 Dec 2026, so
+  the app is built as the **universal** "point to any place" tool its mechanism is (a great-circle pointer + location sharing); the faith-flavoured examples
+  and keywords are left out.

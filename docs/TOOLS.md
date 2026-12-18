@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**252 tabs** in 11 categories — 172 PC + mobile, 70 PC only, 10 mobile only.
+**253 tabs** in 11 categories — 172 PC + mobile, 70 PC only, 11 mobile only.
 
 ## Images (28)
 
@@ -288,7 +288,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `picker` | List Picker | PC + mobile | Pick random items from a list. | random pick, choose, list, raffle, winner, lucky draw, decide |
 | `teams` | Team Splitter | PC + mobile | Split names into random teams. | teams, split, groups, random teams, players |
 
-## Device (18)
+## Device (19)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -308,6 +308,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `fieldarea` | Field Area by Walking | **Mobile only** | Walk round the edge of a field or plot, tapping a corner at each turn; the phone works out the area (acres, hectares, square metres, bigha, guntha …) and the perimeter from your GPS track. | field area by walking, measure land, land area, field area, plot area, farm area, acreage, acres, … |
 | `truenorth` | True North | **Mobile only** | Your phone’s compass points to magnetic north; this finds the declination at your location (the World Magnetic Model) and shows a dial pointing to true north, and converts magnetic bearings to true and back. | true north, magnetic declination, declination, magnetic variation, compass correction, true vs magnetic north, grid north, magnetic deviation, … |
 | `track` | Walk, Run & Ride Tracker | **Mobile only** | Record a walk, run, ride or trek from your phone’s GPS: distance, pace, kilometre splits said aloud, moving time, the climb and the route drawn. Follow it back by an arrow, race a loaded GPX as a ghost runner, and save as GPX, KML, CSV or a day’s trips as Excel. | walk run ride tracker, gps tracker, run tracker, running, jogging, walking, cycling, bike ride, … |
+| `pointto` | Point to Any Place | **Mobile only** | An arrow along the great circle to any place — a city, coordinates, a DIGIPIN or Plus Code, a map link, or where a photo was taken. Share an “I am here” link so a friend can point at you and meet halfway. | point to any place, point to a place, which way is, which direction is, direction to, point the way, compass to a city, arrow to, … |
 | `soundmeter` | Sound Meter | PC + mobile | Approximate noise level in dB. | sound meter, decibel, db, noise, loudness, spl |
 | `ruler` | Ruler | PC + mobile | On-screen ruler (calibrate with a card). | ruler, measure, cm, inch, length, scale |
 

@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **252 tabs in 11 categories — 172 PC + mobile, 70 PC only, 10 Mobile only** (regenerate with
+Current total: **253 tabs in 11 categories — 172 PC + mobile, 70 PC only, 11 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -444,7 +444,8 @@ Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move wit
 with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
 `compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
-north — a PC has no compass), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while you move with it). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+north — a PC has no compass), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while you move with it), `pointto`
+Point to Any Place & Find Each Other (the phone's compass, to turn the arrow — a PC has none). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -656,7 +657,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**M
 `fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
 `truenorth` True North (**BUILT** 18 Dec 2026, potentials #244 — §3 "True North") ·
 `track` Walk, Run & Ride Tracker (**BUILT** 18 Dec 2026, potentials #229 — §3 "Walk, Run & Ride Tracker") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `track` are **Mobile only**.
+`pointto` Point to Any Place & Find Each Other (**BUILT** 18 Dec 2026, potentials #238 — §3 "Point to Any Place") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `track`, `pointto` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4607,6 +4609,42 @@ sheet.wasm are already on the site; both lazy).
   granted the motion permissions Playwright gates the compass behind); GPX / KML / CSV downloaded and read back, a trip saved and the day exported as a
   real .xlsx; a loaded GPX followed with the ghost runner ahead / behind; WCAG 2.2 A / AA in both themes; the phone layout.
 
+### Point to Any Place & Find Each Other — BUILT (potentials #238; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`pointto` in `src/tools/pointto.ts` + `.css`, the reckoning `src/lib/pointto.ts` (no DOM); the distance, bearing and midpoint are geo.wasm's
+(`g_inverse`), a typed place is read by the DIGIPIN tab's reader (`readInput` / `resolveInput` / `findPlace` / `loadPlaces`), a photo's location by
+ExifTool (`readPhotoTags` + `gpsOf`), the link and the compass helpers by Back to My Spot (`encodeAt` / `parseAt` / `arrowAngle` / `compassPoint`); unit
+`tests/unit/pointto.test.mjs` 36, e2e `tests/e2e/pointto.e2e.mjs` 21.) The owner's row (potentials #238): "an arrow along the great circle to any city,
+coordinates, a DIGIPIN or Plus Code, the place a photo was taken (its EXIF), or a friend's 'I am here' link … each phone sends the other its link and
+follows it; the halfway point of two links". **Universal, not faith-flavoured** (the row's pilgrimage examples are kept out; it points at any place).
+- **Mobile only** (`platform: 'mobile'`, in Device beside the other GPS / compass tools): it needs the phone's **compass** to turn the arrow — a PC has
+  none (§2's phone-hardware rule; the start page's note and the "made for phones" page stand in on a PC). Geolocation is feature-detected (the owner's
+  standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support location (GPS)…". **≈ 0 MB added** — geo.wasm, the DIGIPIN reader,
+  ExifTool and BlazeFace-free; every engine is already on the site.
+- **What to point at** (a segmented chooser): **A place** — one box reads a **city by name** (the DIGIPIN tab's `findPlace` over GeoNames' 18,244
+  towns), **coordinates**, a **DIGIPIN**, a **Plus Code** (whole, or short beside a town) or a **map link** (`readInput` / `resolveInput`; `resolvePlace`
+  in `src/lib/pointto.ts` tries the code/coordinate/link reader first, then a city search — a short Plus Code with no town is a worded problem, not a
+  guess); **A photo** — its EXIF GPS (`gpsOf(await readPhotoTags(file))`; a photo with no location is said); **A friend's link** — a pasted
+  `#/pointto?at=LAT,LON&n=NAME` (the fragment no server sees, the Back to My Spot scheme). Opening such a link directly points at the friend at once.
+- **Pointing** (`aim`): geo.wasm's great-circle **distance, bearing and midpoint**; a big arrow turns to the place given the phone's heading
+  (`arrowAngle(bearing, heading)`, the Compass tab's `headingOf` / `webkitCompassHeading` + screen angle), the line reads "London · NW (317°) · 6,710 km
+  · turn until the arrow points up" (`pointLine`, `fmtRange`); within 25 m it says "You're here!" / "You're together!". With no compass the bearing in
+  words still guides.
+- **Find each other:** **Share where I am** → a `#/pointto?at=…&n=Me` link (copied within the tap when the watch already knows where you are — the
+  clipboard needs the gesture — else from a one-shot fix); **Meet halfway** → the midpoint of you and the target (geo.wasm's `mid`), its coordinates and
+  a map link (the DIGIPIN tab's `mapLinks`). "Sent again as you move" is a static re-share (a web page cannot share a live location without a server,
+  and there is none — said).
+- **The reckoning is thin glue over geo.wasm and the reused readers** (`docs/WASM-AUDIT.md`, tab 254): `resolvePlace` (string parsing + the DIGIPIN
+  reader's result), `aim` (one `g_inverse`), `fmtRange` / `pointLine` (wording), and the re-exported link + compass helpers (tested in backspot). No new
+  engine, no new host. Kept while the page is open; nothing is stored or sent. **Lazy:** at open the tab's code (its chooser and panel) — nothing else;
+  geo.wasm with the first Point / Share, the DIGIPIN towns only for a city name or a short Plus Code, ExifTool only for a photo.
+- **Measured:** unit — `aim` (London → Paris ≈ 343 km, the bearing SE-ish, the midpoint between them, 0 to the same point); `resolvePlace` on
+  coordinates, a DIGIPIN (its cell centre re-encodes to the same code), a whole and a short Plus Code (and a short one with no town → a problem), a city
+  (London, Mumbai), a Google Maps link, nonsense and empty → worded problems; `fmtRange`, `pointLine`; the reused link / arrow / compass helpers. e2e —
+  the desktop "made for phones" note; on an Android phone at Delhi point at London (a km distance, the line names it), a dispatched compass reading shows
+  and turns the arrow, point at Paris coordinates and a Plus Code; **Share where I am** puts a `#/pointto?at=28.6139…,77.209…&n=Me` link on the
+  clipboard; **Meet halfway** shows the midpoint; a friend's link pasted and opened directly points at Asha; nonsense is said; no Geolocation → the
+  "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -8039,6 +8077,12 @@ differs from the potentials row's sketch of "our C (a Kalman filter)":* when the
 invited in WASM-AUDIT if the owner prefers. The **one real computation, the geodesic leg distance, is geo.wasm's** (`g_inverse`, injected); the
 Excel is sheet.wasm's, the kilometre announcements the browser's `SpeechSynthesis`, the route the browser's canvas, the compass the browser's
 DeviceOrientation (the Compass tab's `headingOf`), the fixes the Geolocation API. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 253).
+Dec 2026 (Point to Any Place & Find Each Other, potentials #238): `src/lib/pointto.ts` — `resolvePlace` (string glue: the DIGIPIN tab's
+reader tried first, a city search `findPlace` as the fallback, a label chosen), `aim` (one `g_inverse`, no loop), `fmtRange` / `pointLine`
+(wording), and the link / arrow / compass helpers re-exported from `src/lib/backspot.ts`: no loop over pixels or data. The one real
+computation — the great-circle distance, bearing and midpoint — is geo.wasm's `g_inverse` (already on the site); a typed place is parsed by
+the DIGIPIN tab's `readInput` / `resolveInput` / `findPlace` (geo.wasm + the GeoNames towns), a photo's location by ExifTool, the heading by
+the browser's DeviceOrientation (the Compass tab's `headingOf`). No new engine, no new host (`docs/WASM-AUDIT.md`, tab 254).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
