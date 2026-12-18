@@ -433,14 +433,15 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **244 tabs in 11 categories — 171 PC + mobile, 70 PC only, 3 Mobile only** (regenerate with
+Current total: **245 tabs in 11 categories — 171 PC + mobile, 70 PC only, 4 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
 **Platform model (owner rule):** every tool is exactly one of **PC + mobile** (`'both'`), **PC only** (`'pc'`,
 hidden on phones) or **Mobile only** (`'mobile'`, hidden on desktops) — the `platform` field in
 `src/registry.ts`. Mobile only = needs phone hardware: `level` Bubble Level, `compass` Compass, `touch` Touch
-Test. (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move with it — a PC geolocates by Wi-Fi / IP,
+with no speed). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -642,7 +643,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `stopwatch` · `countdown` ·
 `picker` · `teams`
 
 **Device** (all both): `webcam` · `mic` · `speaker` · `keyboard` · `pixels` · `touch` · `screen` · `level` ·
-`compass` · `soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch` are **Mobile only**.
+`compass` · `speedo` GPS Speedometer & Trip Meter (**BUILT** 18 Dec 2026, potentials #162 — §3 "GPS Speedometer & Trip Meter") ·
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4311,6 +4313,41 @@ docs/BUGHUNT.md tabs 166 – 176, docs/WASM-AUDIT.md 156.)
   "left–right · front–back". **Sound Meter:** levels kept in dB of full scale, the offset added when shown (min / avg /
   max move with it); avg = the energy average (Leq); unweighted, said.
 
+### GPS Speedometer & Trip Meter — BUILT (potentials #162; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`speedo` in `src/tools/speedo.ts` + `.css`, the reckoning `src/lib/speedo.ts` (no DOM); unit `tests/unit/speedo.test.mjs` 65, e2e
+`tests/e2e/speedo.e2e.mjs` 24.) The owner's row (potentials #162): "a big live speed from the phone's GPS, a trip's distance, top
+speed, moving time and average speed; a mirror flip for a windscreen HUD — for driving, cycling and running".
+- **Mobile only** (`platform: 'mobile'`): it needs the phone's GPS **while you move with it** — a PC geolocates by Wi-Fi / IP, with
+  no speed and no real track (§2 reserves mobile-only for phone-hardware apps; GPS is one). On a PC the start page's note and the
+  "made for phones" page stand in for it.
+- **The speed** (`src/lib/speedo.ts`, pure — the unit suite runs it in Node): a **fix** is one reading of the Geolocation API
+  (`watchPosition`, high accuracy). The speed shown is the GPS's **own doppler** where it gives one (`coords.speed` ≥ 0), else worked
+  out from the **ground covered between two fixes** (haversine — the Coordinates tab's mean-radius sphere) over the time between them.
+- **The trip meter** (`addFix`): adds up the ground covered **while moving**, the top speed and the moving time — a new state each
+  fix (the old one left as it was). **Two gates keep jitter out** (a phone standing still has its position wander a few metres): a
+  segment counts only when the phone was clearly moving (**faster than a slow walk**, `MOVING_MPS` 0.5 m/s) **and** it covered more
+  ground than the fix's own uncertainty (its accuracy radius) — a wander smaller than the GPS could even measure is not movement.
+  **A wild jump** (`GLITCH_MPS` 139 m/s ≈ 500 km/h) is a GPS glitch, left out of the distance and the top speed (the next fix measures
+  from there). A duplicate or backwards timestamp gives no segment. (The cost: a slow walk with a weak fix may be under-counted — a
+  vehicle speedometer, and the tab says so.)
+- **The tab:** a big readout (the speed, the unit, the other unit small), **km/h ↔ mph** (`segmented`), **Start / Stop** (watch /
+  clearWatch), **Reset trip**; the trip's **Distance, Top speed, Moving time, Avg moving** (`fmtSpeed` — under 10 keeps a decimal, 10
+  and over is whole —, `fmtDist` m / km, `fmtDur` h / min / s); **Mirror (for a windscreen HUD)** flips the readout panel (CSS
+  `scaleX(-1)`); the **screen is kept on** while it runs (the wake lock). The GPS accuracy is shown ("± 8 m", "move into the open" over
+  30 m). **Feature detection** (the owner's standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support location
+  (GPS)…"; permission denied, no fix yet and a slow GPS are each said in words (`GeolocationPositionError`). Nothing is stored or sent;
+  nothing leaves the device. **No camera** (no picture picker — not in the camera sweep). **≈ 0 MB added** (the Geolocation API and a
+  per-fix haversine, §7-allowed TS; no engine).
+- **Lazy:** at open the tab's code (its readout and controls) — nothing else; no engine at all.
+- **Measured:** unit — haversine against known distances (a degree of latitude ≈ 111.2 km, a degree of longitude shrinking with the
+  cosine, Bengaluru → Chennai ≈ 290 km), the conversions, the first fix (no segment), a steady run (distance, top, moving time, average),
+  the doppler speed preferred over the ground-and-time one, the two gates (standing-still jitter under the accuracy adds nothing; the
+  accuracy and slow-walk gates), a glitch left out and the next fix measuring from it, duplicate / backwards timestamps, the formatting.
+  e2e — the desktop "made for phones" note; on a phone (Playwright's `setGeolocation` sets lat/lon/accuracy but not the doppler speed, so
+  the ground path is exercised) a drive north reads a believable km/h, grows the distance (≈ 66 m), records the top speed and moving time;
+  km/h ↔ mph; standing still adds nothing; Mirror flips the panel; Reset zeroes it; Stop brings Start back; leaving stops the watch;
+  permission denied and no-Geolocation messages; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Audio Recorder — BUILT (`src/tools/audio.ts`, shared UI `src/lib/audioui.ts`; e2e `tests/e2e/audio.e2e.mjs` 21)
 Record the mic (MediaRecorder: Opus/WebM, AAC/M4A on Safari; 128 kbps) with pause/resume, big timer, live level meter
 with clip mark and a scrolling waveform; microphone picker; "voice clean-up" (browser echo/noise/AGC) on by default,
@@ -7699,6 +7736,11 @@ Dec 2026 (QR Treasure Hunt, potentials #142): `src/lib/qrhunt.ts` — the hunt m
 payload), and the Save / Load file: string glue, no loop over pixels or data. The QR **drawing and reading are zxing-wasm**'s (the card is a QR of an
 app URL; the live camera / a photo reads it), the card PNG the shared `qrCard`; the tab (`src/tools/qrhunt.ts`) is the Make form, the preview and the
 scan loop. No new JS/TS algorithm (`docs/WASM-AUDIT.md`, tab 245).
+Dec 2026 (GPS Speedometer & Trip Meter, potentials #162): `src/lib/speedo.ts` — a per-fix haversine (one great-circle formula a reading, no loop and no
+data) and the trip tally (`addFix`: a few comparisons and sums a fix — the moving and accuracy gates, the glitch cap, the running distance / top / time),
+plus the formatting (`fmtSpeed` / `fmtDist` / `fmtDur`): trivial glue arithmetic on one reading at a time, which §7 keeps in TS (like the Coordinates tab's
+reading, beside geo.wasm). The data comes from the browser's own Geolocation API (compiled C++); there is nothing for an engine to compute in bulk, and
+the row itself asks for none — no WebAssembly module and no geo.wasm (`docs/WASM-AUDIT.md`, tab 246).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**244 tabs** in 11 categories — 171 PC + mobile, 70 PC only, 3 mobile only.
+**245 tabs** in 11 categories — 171 PC + mobile, 70 PC only, 4 mobile only.
 
 ## Images (28)
 
@@ -287,7 +287,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `picker` | List Picker | PC + mobile | Pick random items from a list. | random pick, choose, list, raffle, winner, lucky draw, decide |
 | `teams` | Team Splitter | PC + mobile | Split names into random teams. | teams, split, groups, random teams, players |
 
-## Device (11)
+## Device (12)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -300,6 +300,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `screen` | Screen Info | PC + mobile | Resolution, pixel ratio, browser and device details. | screen, resolution, dpi, pixel ratio, viewport, browser, user agent, device info |
 | `level` | Bubble Level | **Mobile only** | Spirit level using motion sensors. | level, spirit level, bubble, tilt, angle, inclinometer |
 | `compass` | Compass | **Mobile only** | Compass heading. | compass, north, direction, heading, magnetic |
+| `speedo` | GPS Speedometer & Trip Meter | **Mobile only** | Your phone’s GPS as a speedometer: live speed (km/h or mph), the trip’s distance, top speed and moving time — a windscreen HUD with a mirror flip. | speedometer, gps speedometer, speed, how fast, km/h, kmh, kilometers per hour, mph, … |
 | `soundmeter` | Sound Meter | PC + mobile | Approximate noise level in dB. | sound meter, decibel, db, noise, loudness, spl |
 | `ruler` | Ruler | PC + mobile | On-screen ruler (calibrate with a card). | ruler, measure, cm, inch, length, scale |
 

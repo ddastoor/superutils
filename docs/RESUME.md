@@ -72,13 +72,22 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   `scan` — EXEMPT in the camera sweep —, scan a photo, or open a card's URL; shows the clue + progress per hunt id, cheers on the last). Card k reveals
   the clue to card k+1, the last reveals the finish. A `hashchange` handler updates the clue when another card's URL opens while on the tab. unit 42,
   e2e 26; §3 "QR Treasure Hunt", §3a zxing row + TS-kept note, WASM-AUDIT 245; in **Everyday**, **PC + mobile**. Committed and pushed to main.
-- **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142 all built). Next is the 10-Dec order's
-  **group 2 "Location on the phone"** (159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter · 162 GPS Speedometer & Trip Meter ·
-  163 Back to My Spot · 229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/242–246 · 164 Qibla · 165 Solar Panel Helper ·
-  166 Sun Path AR · 172 Lightning Distance · 230 Window Seat). **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
+- **GROUP 2 STARTED — #162 GPS Speedometer & Trip Meter** (18 Dec 2026 — `src/tools/speedo.ts` + `.css`, pure helpers `src/lib/speedo.ts`; **≈ 0 MB** —
+  no engine, the browser's Geolocation API + a per-fix haversine). **Mobile only** (the phone's GPS while you move with it; a PC has no speed). The speed
+  is the GPS's own doppler (`coords.speed`) where it gives one, else the ground covered over the time (haversine, the Coordinates tab's mean-radius
+  sphere). `addFix` tallies distance/top/moving-time with **two jitter gates** (a slow-walk floor `MOVING_MPS` 0.5 m/s AND the move must exceed the fix's
+  accuracy radius) and a **glitch cap** (`GLITCH_MPS` 139 m/s). The tab: big readout, km/h ↔ mph (`segmented`), Start/Stop (`watchPosition`/`clearWatch`),
+  Reset, Distance/Top/Moving/Avg, **Mirror** (CSS `scaleX(-1)` for a windscreen HUD), screen kept on (`screenOn`); feature-detects `navigator.geolocation`
+  ("sorry … doesn't support location"), says permission-denied / no-fix / slow-GPS in words. unit 65, e2e 24 (Playwright faked geolocation — `setGeolocation`
+  gives no doppler speed, so the ground path is exercised); §3 "GPS Speedometer & Trip Meter", §3a TS-kept note, WASM-AUDIT 246; in **Device**, **mobile only**.
+  No camera (not in the camera sweep). Sweeps green (lazy/shell/every-tab/no-external/other-device 1376/1376; 245 tabs — 4 mobile only). Committed + pushed to main.
+- **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
+  #162 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 160 Field Area by Walking · 161 Auto & Taxi Fare Meter · 163 Back to My Spot ·
+  229 Walk/Run/Ride Tracker · 233 Wikipedia Around Me (host approved) · 238/239/240/242–246 · 164 Qibla · 165 Solar Panel Helper ·
+  166 Sun Path AR · 172 Lightning Distance · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
-  doesn't support …"). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
-  ≈324 MB of room). **Build the GPS-only / no-new-host apps first** (GPS Speedometer & Trip Meter, Field Area by Walking, Back to My Spot, Waypoint
+  doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
+  ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Field Area by Walking, Back to My Spot, Waypoint
   Logger, True North, Compass Darts, Location Test, Altitude — Geolocation + Device Orientation, no external host); **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'

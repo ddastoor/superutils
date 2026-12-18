@@ -244,6 +244,7 @@ export const KEYWORDS: Record<string, string> = {
   'screen': 'screen, resolution, dpi, pixel ratio, viewport, browser, user agent, device info',
   'level': 'level, spirit level, bubble, tilt, angle, inclinometer',
   'compass': 'compass, north, direction, heading, magnetic',
+  'speedo': 'speedometer, gps speedometer, speed, how fast, km/h, kmh, kilometers per hour, mph, miles per hour, trip meter, tripmeter, odometer, distance travelled, distance traveled, top speed, max speed, average speed, moving time, gps, speed tracker, hud, heads up display, windscreen, windshield, car, bike, cycling, running, speed check, how fast am i going',
   'soundmeter': 'sound meter, decibel, db, noise, loudness, spl',
   'ruler': 'ruler, measure, cm, inch, length, scale',
 };

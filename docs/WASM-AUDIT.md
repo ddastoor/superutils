@@ -3039,3 +3039,19 @@ Looked at first (STANDING RULE #1):
   stops on a clue; leaving stops the camera; WCAG 2.2 A / AA both themes; the phone) + the camera sweep's EXEMPT entry.
 - **Theming:** the preview cards are dashed-bordered on `--surface`; the play clue card uses the `--accent` border and `--text`; the print stylesheet
   forces black-on-white and prints only the QR cards (not the organiser's hiding notes or the start clue); the axe sweep is clean in both themes.
+
+### 246. `speedo` — GPS Speedometer & Trip Meter (18 Dec 2026; potentials #162 — group 2 of the suggested order, "build out the rest")
+- **Our module:** none. The data is the browser's own **Geolocation API** (`watchPosition`; `coords.speed` where the GPS gives a doppler reading,
+  else `coords.latitude/longitude/accuracy/timestamp`) — compiled C++ in every browser. `src/lib/speedo.ts` is pure TS: a per-fix **haversine** (one
+  great-circle formula a reading) and the trip tally (`addFix`: a handful of comparisons and sums a fix — the slow-walk and accuracy gates, the
+  glitch cap, the running distance / top speed / moving time), plus the formatting.
+- **WASM-first (§1):** nothing to compute in bulk. There is no pixel loop, parser, codec, search or heavy maths; each fix is one reading, handled with a
+  single formula and a few comparisons — §7 keeps exactly this in TS (the compute rule: "trivial glue arithmetic", like the Coordinates tab's input
+  reading beside geo.wasm). A WebAssembly module would copy a struct across the boundary to do one `asin`, costing more than the formula. The row itself
+  (`own TS? — no wasm; the Geolocation API + a per-fix haversine`) asks for none, and no geo.wasm (the geodesic is overkill for consecutive GPS fixes
+  metres apart — the mean-radius great circle is well within the GPS's own accuracy). So: **existing browser engine for the data, trivial TS for the
+  tally** — no module of our own, no JS/TS library.
+- **Decision:** keep the Geolocation API + pure TS. ≈ 0 MB added (no engine at open). `src/lib/speedo.ts` is unit-tested (`tests/unit/speedo.test.mjs`
+  65) against known distances and the gate/glitch rules; the tab is e2e-tested (`tests/e2e/speedo.e2e.mjs` 24, Playwright's faked geolocation).
+- **Measured:** haversine within 60 m on a 111 km baseline and ~290 km Bengaluru → Chennai; the two jitter gates keep a standing phone's trip at 0; a
+  10 km/s jump is dropped as a glitch; the doppler speed wins over the ground-and-time speed when present.

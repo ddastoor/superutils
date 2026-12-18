@@ -1,0 +1,47 @@
+/* GPS Speedometer & Trip Meter (#162) */
+.sp-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 24px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  text-align: center;
+}
+.sp-panel.sp-mirror { transform: scaleX(-1); }
+.sp-big {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: clamp(64px, 26vw, 140px);
+  line-height: 1;
+  color: var(--accent, #2563eb);
+}
+.sp-unit { font-size: 20px; font-weight: 600; color: var(--text, inherit); }
+.sp-other { font-size: 15px; margin-top: 4px; }
+
+.sp-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sp-opts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+.sp-opts .switch { min-height: 44px; }
+
+.sp-acc { font-size: 13px; margin-top: 8px; }
+.sp-status { margin-top: 8px; }
+.sp-status:empty { margin-top: 0; }
+
+.sp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sp-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+}
+.sp-stat > span:not(.sp-k) { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sp-k { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #5d6676); }
+
+@media (max-width: 760px) {
+  .sp-stats { grid-template-columns: 1fr 1fr; }
+}

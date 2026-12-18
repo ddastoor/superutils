@@ -326,6 +326,7 @@ export const TOOLS: Tool[] = [
   t('screen', 'Screen Info', 'Resolution, pixel ratio, browser and device details.', 'device', 'MonitorSmartphone', () => dev().then((m) => m.screen)),
   t('level', 'Bubble Level', 'Spirit level using motion sensors.', 'device', 'Crosshair', () => dev().then((m) => m.level), 'mobile'),
   t('compass', 'Compass', 'Compass heading.', 'device', 'Compass', () => dev().then((m) => m.compass), 'mobile'),
+  t('speedo', 'GPS Speedometer & Trip Meter', 'Your phone’s GPS as a speedometer: live speed (km/h or mph), the trip’s distance, top speed and moving time — a windscreen HUD with a mirror flip.', 'device', 'Gauge', () => import('./tools/speedo').then((m) => m.mount), 'mobile'),
   t('soundmeter', 'Sound Meter', 'Approximate noise level in dB.', 'device', 'Gauge', () => dev().then((m) => m.soundmeter)),
   t('ruler', 'Ruler', 'On-screen ruler (calibrate with a card).', 'device', 'Ruler', () => dev().then((m) => m.ruler)),
 ];

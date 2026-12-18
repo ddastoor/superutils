@@ -223,6 +223,7 @@ export default [
   ['screen resolution', 'screen'], ['device info', 'screen'], ['user agent', 'screen'],
   ['spirit level', 'level'], ['bubble level', 'level'],
   ['compass', 'compass'], ['north', 'compass'],
+  ['speedometer', 'speedo'], ['trip meter', 'speedo'], ['how fast am i going', 'speedo'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],
   ['ruler', 'ruler'], ['measure cm', 'ruler'],
 
