@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **255 tabs in 11 categories — 173 PC + mobile, 70 PC only, 12 Mobile only** (regenerate with
+Current total: **256 tabs in 11 categories — 174 PC + mobile, 70 PC only, 12 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -647,7 +647,8 @@ Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Ch
 Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") · `qrhunt` QR Treasure Hunt (**BUILT** 18 Dec 2026,
 potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**Mobile only**; **BUILT** 18 Dec 2026, potentials #240 — §3
 "Compass Darts") · `gpshunt` GPS Treasure Hunt (**Mobile only**; **BUILT** 18 Dec 2026, potentials #239 — §3 "GPS Treasure Hunt") ·
-`lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `stopwatch` · `countdown` ·
+`lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `sundial` Solar Time &
+Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sundial Maker") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4372,6 +4373,46 @@ thunder → how far the storm is, and whether it is coming closer".
   a zero first), `danger` / `DANGER_SEC`. e2e — the sample timed with a fake clock (the live gap ticking, the distance and miles shown, the gap line,
   the 30-30 warning inside 30 s and none beyond), two strikes giving the trend (closer / away), Start over clearing the list, Copy the strikes to the
   clipboard, the temperature slider changing the speed and the distance, WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Solar Time & Sundial Maker — BUILT (potentials #245; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`sundial` in `src/tools/sundial.ts` + `.css`, the reckoning `src/lib/solar.ts` (no DOM, the unit suite runs it over the real mathcore); unit
+`tests/unit/solar.test.mjs` 89, e2e `tests/e2e/sundial.e2e.mjs` 30; the reference `scripts/make-solar-reference.py` → `tests/fixtures/solar/reference.json`
+— NOAA's closed-form equation of time, implemented independently of m_sun's astral algorithm, so the two agreeing to under a minute validates both.)
+The owner's row (potentials #245): "the sun's own time where you stand, the equation of time, and a printable sundial for your latitude".
+- **PC + mobile, not mobile-only** (the row and its group said mobile; §2 reserves mobile-only for apps that need the phone's own hardware, and this
+  works from a typed latitude / longitude — a PC prints the sundial): `platform: 'both'`, in **Everyday** beside the World Clock and Lightning Distance.
+  Flagged to the owner (19 Dec 2026), consistent with #122, #123, #141, #142, #172 and #246; one word flips it to phone-only.
+- **The astronomy is the wasm engines'** (`docs/WASM-AUDIT.md`, tab 257): mathcore's **m_sun** (NOAA, already on the site — the World Clock's) gives
+  solar noon in UTC minutes; geo.wasm's **World Magnetic Model** (True North's) gives the declination for the true-north note. `src/lib/solar.ts` is the
+  glue around them (§7: trivial per-call arithmetic and the sundial's trig), the year chart and the sundial layout. **≈ 0 MB added** (no new engine, no host).
+- **The reckoning** (`src/lib/solar.ts`, pure): `solarDay(m, y, mo, d, lat, lon, zoneOffsetMin)` → the day's figures — **the equation of time**
+  `eotMin = 720 − (noonUtc + lon·4)` (apparent − mean; positive = the sun runs ahead of the clock; longitude-independent), **solar noon in civil time**
+  (`noonUtc + zoneOffset`), sunrise / sunset in civil time, the polar flag; `solarTimeMin(civilMin, solarNoonCivilMin) = civilMin − (solarNoonCivilMin −
+  720)` (the sun's own time for a clock time); `eotYear(m, year)` (one point a day — EoT is the same everywhere, so only the year is needed); and the
+  **horizontal-sundial geometry** — `hourLineAngle(lat, Hdeg) = atan(sin|φ|·tan H)` (the hour-line angle from the noon line; finite at H = ±90° via
+  atan2), `sundialHours` (6…18 o'clock, mirrored in the southern hemisphere), `gnomonAngle = |lat|` (the style's tilt), `dialNorth` (the noon line
+  points at true north in the N hemisphere, true south in the S), `dialPoor` (a flat dial reads poorly below ~15°); `fmtClock` / `eotWords` / `fmtSigned`.
+- **The tab:** a location — typed latitude / longitude (the Delhi example until changed) or **Use my location** (`getCurrentPosition`; a device with no GPS
+  or a denial is told to type the coordinates); solar times use the **device's own clock and time zone** (handling that date's daylight saving), noted.
+  **The sun's time now** — a big ticking solar clock (updated each second), the clock time beside it, the equation of time in words, and the day's rows
+  (sun highest, sunrise and sunset in both civil and solar time; the polar day / night said). **The equation of time** — a one-series line chart of the
+  whole year on a canvas (the zero line emphasised, recessive month ticks and grid, one accent curve, theme colours read each draw, a descriptive
+  aria-label; the dataviz rules), redrawn on resize and on a theme change. **Make a sundial for your latitude** — the latitude, gnomon angle and which
+  true direction to aim the noon line at; a canvas preview of the printable page; the true-north note from the WMM declination ("turn N° west / east
+  from the compass"); the near-equator warning; **Save the sundial (PDF)** (A4 portrait, 100 %: the hour-line fan from the foot with whole-hour labels
+  and half-hour marks, the accent noon line, a cut-out gnomon template at the style angle, and a 100 mm print-scale check line — `src/lib/vecpage.ts`'s
+  `Page` + `pagesPdf` on MuPDF, Noto Sans). A 12 / 24-hour toggle. Kept while the page is open; nothing stored or sent; **no camera** (no picture picker).
+- **Lazy:** at open the tab's code (its cards and canvases) and mathcore (the small engine — the live readout and chart); nothing else at open — the
+  dial preview is drawn with a system font, geo.wasm (the declination note) loads only once a real location is set (an edit or Use my location), and the
+  Noto font and MuPDF load only on Save (the PDF).
+- **Measured:** unit — the equation of time from m_sun's solar noon against NOAA's independent closed form (±0.8 min over 32 dates across 2026), its
+  turning points and signs (sun ~16.5 min ahead on 3 Nov, ~14 min behind on 11 Feb, ~0 on 15 Apr), solar noon in civil time against the NOAA-derived
+  reference for five cities (Mumbai ~12:53 IST — west of the IST meridian —, Guwahati ~11:07 — east), EoT longitude-independent, `solarTimeMin`,
+  `eotYear` (365 / 366 days, four zero crossings, the two humps), the hour-line angles (noon 0°, 6 pm 90°, at the pole θ = H, at the equator collapses
+  to 0°, φ=45°/3 pm = 35.26°, odd in H, uses |φ|), `sundialHours` (mirrored in the south), gnomon / north / poor, the clock and word formatting. e2e —
+  the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
+  Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
+  noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
 
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
@@ -8157,6 +8198,13 @@ Dec 2026 (GPS Treasure Hunt, potentials #239): `src/lib/gpshunt.ts` — the hunt
 Load working file: string glue and tiny arithmetic, no loop over pixels or data. The three real computations are already WebAssembly — the GPS
 distance / bearing are geo.wasm's `g_inverse` (already on the site), the encrypt / decrypt is libsodium's Argon2id + XChaCha20 in the crypto worker,
 the QR drawing / reading is zxing's — so §7 keeps the glue in TS, like the sibling GPS apps. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 256).
+Dec 2026 (Solar Time & Sundial Maker, potentials #245): `src/lib/solar.ts` — `solarDay` (the equation of time and solar noon from m_sun's solar noon:
+a subtraction and an addition a day), `solarTimeMin` (one subtraction), `eotYear` (one m_sun call a day, no loop over data), the horizontal-sundial
+geometry (`hourLineAngle` one atan2, `sundialHours`, `gnomonAngle`, `dialNorth`, `dialPoor`), and the clock / EoT / signed-minute wording: trivial
+per-call arithmetic and a trig formula per hour line, which §7 keeps in TS (like the Coordinates tab's reading beside geo.wasm). The two real
+computations are already WebAssembly — solar noon / sunrise / sunset is mathcore's **m_sun** (NOAA; already on the site) and the true-north declination
+is geo.wasm's **WMM** (already on the site); the year chart is drawn on the browser's canvas, the sundial PDF by MuPDF (`src/lib/vecpage.ts`). No new
+engine, no new host (`docs/WASM-AUDIT.md`, tab 257).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

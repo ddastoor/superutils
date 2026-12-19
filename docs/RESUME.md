@@ -184,11 +184,22 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   validation, base64url, `paramOf`, Save/Load file, re-exported geo helpers), e2e 26 (the whole round trip in-browser — real encrypt/decrypt, real QR
   decode, Playwright GPS + compass: Make 2 spots → sealed link + QR; open → wrong password stays, right opens the guide; far → cold band + arrow turns;
   onto spot 1 → clue; Next → spot 2 → complete; scan the saved QR photo; paste the link; no-GPS note; WCAG both themes; phone). §3 "GPS Treasure Hunt",
-  §3a glue note, WASM-AUDIT 256. The camera sweep doesn't flag it (Make's default view has only a `.json` picker). **255 tabs / 173 PC+mobile / 70 PC only /
-  12 mobile only.** Committed + pushed to main.
+  §3a glue note, WASM-AUDIT 256. The camera sweep doesn't flag it (Make's default view has only a `.json` picker). Committed + pushed to main.
+- **GROUP 2 — #245 Solar Time & Sundial Maker** (19 Dec 2026 — `src/tools/sundial.ts` + `.css`, pure helpers `src/lib/solar.ts`; **≈ 0 MB** — mathcore's
+  `m_sun` (NOAA, already on the site) + geo.wasm's WMM + MuPDF + Noto, all already on the site). **PC + mobile** (`'both'`, flagged — it works from a typed
+  latitude / longitude and a PC prints the sundial; §2's mobile-only rule is for phone-hardware apps). In **Everyday**, beside World Clock and Lightning.
+  The sun's own time where you stand — the equation of time `720 − (noonUtc + lon·4)` from m_sun's solar noon, solar time `civil − (solarNoon − 720)` —
+  today and across the year (a one-series canvas line chart, dataviz), and a printable **horizontal sundial** for the latitude (hour-line angles
+  `atan(sin|φ|·tan H)`, gnomon = |lat|, true-north via geo.wasm's declination; A4 PDF via `src/lib/vecpage.ts`'s `pagesPdf` + MuPDF + Noto). "Use my
+  location" optional; 12/24-hour toggle. unit `solar.test.mjs` 89 (EoT vs an **independent NOAA closed form** `scripts/make-solar-reference.py` ±0.8 min,
+  solar noon vs the NOAA-derived reference for 5 cities, hour-line angles, `sundialHours`, gnomon/north/poor, formatting), e2e `sundial.e2e.mjs` 30 (the
+  live readout + chart, the dial following the latitude, the southern dial + near-equator warning, Use-my-location, the 12/24 toggle, the PDF read back by
+  MuPDF — 1 A4 page, "Horizontal sundial", the latitude, the hour labels, the noon line, the gnomon, the true-north note —, WCAG both themes, phone). §3
+  "Solar Time & Sundial Maker", §3a glue note, WASM-AUDIT 257. No camera (no picture picker). **256 tabs / 174 PC+mobile / 70 PC only / 12 mobile only.**
+  Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160, #244, #229, #238, #172 and #239 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  233 Wikipedia Around Me (host approved) · 243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239 and #245 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  233 Wikipedia Around Me (host approved) · 243 Altitude & Trek Helper · 164 Qibla · 165 Solar Panel Helper ·
   166 Sun Path AR · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
@@ -196,11 +207,11 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
   True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); Walk, Run & Ride Tracker #229 — DONE (CV Kalman in TS,
   geo.wasm's geodesic leg + sheet.wasm); all Geolocation + Device Orientation, no external host).
-  **Remaining GPS-only / no-new-host group-2 apps (next up):** **245 Solar Time & Sundial Maker** (mathcore's sun + #244's declination, MuPDF — no host;
-  the sun's own time where you stand, the equation of time, and a printable sundial for your latitude); 166 Sun Path AR (the camera + mathcore's sun); 164
-  Qibla (GPS + the Kaaba bearing, geo.wasm's `g_inverse` — build the direction only; prayer times are the removed world-faith scope, flag to the owner — or
-  skip as world-faith); 165 Solar Panel Helper (location + orientation + mathcore's sun). (#239 GPS Treasure Hunt — DONE, mobile only, the Encrypted Share
-  Link's USODIUM1 + geo.wasm + zxing; #172 Lightning Distance — DONE, PC + mobile, the clock only.) **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
+  **Remaining GPS-only / no-new-host group-2 apps (next up):** **166 Sun Path AR** (the phone's camera + mathcore's sun — an AR overlay of the sun's path
+  across the live view; mobile only, needs the camera + orientation); then **165 Solar Panel Helper** (location + the phone's orientation + mathcore's sun
+  — the best tilt / azimuth and today's sun hours; mobile only). **SKIP 164 Qibla** — it is world-faith scope, removed on 17 Dec (do NOT build it). (#245
+  Solar Time & Sundial Maker — DONE, PC + mobile; #239 GPS Treasure Hunt — DONE, mobile only; #172 Lightning Distance — DONE, PC + mobile.)
+  **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
   GeoSearch), 159 Train Stop Alarm (a bundled station list, no host — buildable), 161 Auto & Taxi Fare Meter (bundled city charts, no host — volatile,
   flag), 243 Altitude & Trek Helper (EGM96 geoid ≈ 2 MB, no host — size-check), 230 Window Seat (OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6
   MB — surface). **Then:** **any app needing a NEW data host

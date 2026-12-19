@@ -3277,3 +3277,25 @@ Looked at first (STANDING RULE #1):
   In Everyday, beside the QR Treasure Hunt and Compass Darts. The Play mode has its own live QR-scanning camera (a getUserMedia loop, like the QR Treasure Hunt) and a
   "scan a photo" picker, both shown only after switching to Play; the tab's **default (Make) view has only a `.json` Save/Load picker**, so the camera sweep — which
   reads only image pickers in a tab's default view — does not flag it (no EXEMPT entry needed).
+
+### 257. `sundial` — Solar Time & Sundial Maker (19 Dec 2026; potentials #245 — group 2 of the suggested order, "build out the rest")
+- **The engines on the site:** solar noon, sunrise and sunset are **mathcore's `m_sun`** (NOAA's formulas as astral computes them — already on the site, the World
+  Clock's), from which `src/lib/solar.ts` derives apparent solar time and the equation of time; the true-north declination note is **geo.wasm's `g_declination`**
+  (the World Magnetic Model WMM-2025 — already on the site, True North's); the printable sundial is laid out by **`src/lib/vecpage.ts`** (`pagesPdf`) on **MuPDF**
+  with **Noto Sans** (already on the site, the Printable Paper / Label tabs'); the year-chart is drawn on the browser's own canvas. `≈ 0 MB` — no new module, no new host.
+- **WASM-first (§1):** the two real computations — the sun's position (NOAA) and the geomagnetic declination (WMM) — are each already a WebAssembly engine. What is
+  left is glue (§7): the equation of time is `720 − (noonUtc + lon·4)` and solar time is `civil − (solarNoon − 720)` (a subtraction or two a day), and the sundial's
+  hour-line angles are a single trig formula, `atan(sin|φ|·tan H)`, per line — the same altitude as the Coordinates tab's reading beside geo.wasm. No pixel loop,
+  parser, codec, search or compression of our own; the chart is `<canvas>` drawing and the PDF is MuPDF's. So `src/lib/solar.ts` stays TS, with the math unit-tested
+  over the real mathcore.
+- **Decision:** mathcore's `m_sun` + geo.wasm's `g_declination` + MuPDF (`pagesPdf`) + Noto Sans + the browser's canvas and Geolocation + pure TS (the EoT / solar-time
+  derivation, the year curve, the sundial geometry and layout, the wording). ≈ 0 MB added, all lazy (mathcore at open for the live readout and chart; the Noto font
+  with the first dial preview; geo.wasm for the declination note; MuPDF only on Save). The equation of time is validated against an **independent NOAA closed form**
+  (`scripts/make-solar-reference.py`, a different code path from m_sun's astral algorithm) to under a minute, so the derivation and both engines agree.
+  `tests/unit/solar.test.mjs` 89 (the EoT and solar noon against the reference; the hour-line angles, `sundialHours`, gnomon / north / poor; `solarTimeMin`,
+  `eotYear`, the formatting). `tests/e2e/sundial.e2e.mjs` 30 (the live readout and chart, the dial following the latitude, the southern dial and the near-equator
+  warning, Use-my-location, the 12/24-hour toggle, the PDF read back by MuPDF, WCAG both themes, the phone).
+- **Platform:** **PC + mobile** (`'both'`) — it works from a typed latitude / longitude, and a PC prints the sundial; §2 reserves mobile-only for apps that need the
+  phone's own hardware (a GPS carried as you move, the compass, a motion sensor), which this does not. "Use my location" is an optional convenience, feature-detected
+  (a device without it is told to type the coordinates). Consistent with #122, #123, #141, #142, #172 and #246; flagged to the owner (19 Dec 2026), one word flips it.
+  No camera (no picture picker — not in the camera sweep).

@@ -64,7 +64,7 @@ before it is built (CLAUDE.md, top).
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
    Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) ·
-   243 Altitude & Trek Helper · 245 Solar Time & Sundial Maker ·
+   243 Altitude & Trek Helper ·
    164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
@@ -108,7 +108,12 @@ before it is built (CLAUDE.md, top).
    into one encrypted link / QR (libsodium.js's USODIUM1, the Encrypted Share Link's way — the password shared separately, so players cannot read the
    coordinates and skip the walking); players open it and are led spot to spot by a closeness band, "warmer / colder" and an arrow (geo.wasm's g_inverse +
    the compass), each clue opening within 12 m; GPS + libsodium.js + zxing + geo.wasm all already on the site, ≈ 0 MB; in Everyday; CLAUDE.md §3 "GPS
-   Treasure Hunt").
+   Treasure Hunt"). 245 Solar Time & Sundial Maker (19 Dec 2026 — **PC + mobile**, not mobile-only: it works from a typed latitude / longitude and a PC
+   prints the sundial, so §2's mobile-only rule (the phone's own hardware) does not apply; "Use my location" is an optional convenience. The sun's own time
+   where you stand — how far it runs ahead of or behind the clock (the equation of time) today and across the year — and a printable horizontal sundial for
+   your latitude, aligned to true north: solar noon from mathcore's m_sun (NOAA, already on the site), the declination from geo.wasm's WMM, the dial laid out
+   by MuPDF with Noto Sans; the equation of time validated against an independent NOAA closed form; ≈ 0 MB, no new engine or host; in Everyday; CLAUDE.md §3
+   "Solar Time & Sundial Maker").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -606,7 +611,6 @@ not repeated. As in round 11:
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
 | 243 | **Altitude & Trek Helper**: your height above sea level (a phone that gives the height above the WGS-84 ellipsoid is corrected by the geoid — in India the two differ by up to about 100 m), the day's climb, water's boiling point there (why dal and rice take longer), the air's oxygen as a share of sea level's, and the Wilderness Medical Society's rule above 3,000 m (sleep no more than 500 m higher a night, a rest day every 3 – 4 days) with the signs of altitude sickness — for Ladakh, Spiti, Kedarnath, Everest Base Camp; an aid, not medical advice | Geolocation; the EGM96 geoid grid (15′, 2.1 MB, public domain, as GeographicLib ships it) read by our C · ≈ 2 MB | mobile | waiting |
-| 245 | **Solar Time & Sundial Maker**: the sun's own time where you stand — India's clocks keep the time of 82.5° E, so the sun is highest at about 12:40 in Mumbai and 11:25 in Guwahati (on average over the year) — the equation of time through the year, and a sundial for your latitude to print and set up (its gnomon at your latitude, pointed at true north): a school project | mathcore's sun, #244's declination, MuPDF (on the site) · ≈ 0 MB | mobile | waiting |
 
 **Upgrades to ideas already here:** #159 Train Stop Alarm could take the metro and bus stops of OpenStreetMap too; the GPS Speedometer (#162, built)
 could show the road's speed limit where OpenStreetMap has it; #152 Height Meter a height by its shadow (the sun's height where you are).

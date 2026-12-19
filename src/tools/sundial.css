@@ -1,0 +1,37 @@
+/* Solar Time & Sundial Maker (#245) */
+.sd-loc { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; }
+.sd-locstatus { margin-top: 8px; }
+
+.sd-big {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: clamp(40px, 14vw, 72px);
+  line-height: 1.05;
+  color: var(--text, inherit);
+}
+.sd-nowcivil { font-size: 15px; margin-top: 2px; }
+.sd-eot { margin-top: 10px; font-size: 15px; }
+
+.sd-rows { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.sd-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.sd-rl { min-width: 11rem; }
+.sd-rv { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.sd-charttitle { font-weight: 600; font-size: 15px; }
+.sd-chartcap { margin: 2px 0 8px; }
+.sd-chartwrap, .sd-dialwrap { display: flex; justify-content: center; }
+.sd-chart { max-width: 100%; }
+
+.sd-dialinfo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.sd-dial {
+  max-width: 100%;
+  border: 1px solid var(--border, #ddd);
+  border-radius: var(--radius, 10px);
+  background: #fff;
+}
+.sd-dialnote { margin-top: 8px; }
+.sd-saved { margin-top: 8px; }
+
+@media (max-width: 760px) {
+  .sd-rl { min-width: 9rem; }
+}
