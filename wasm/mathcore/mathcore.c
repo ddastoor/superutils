@@ -1721,3 +1721,31 @@ API int m_sun(int y, int mo, int d, double lat, double lon, double *out) {
     /* no rise or no set: up all day when the sun at noon stands above the horizon */
     return 90.0 - fabs(lat - decl) > -(32.0 / 120.0 + sun_refraction(90.0 + 32.0 / 120.0)) ? 1 : -1;
 }
+/* The sun's position at an instant, as astral 3.2 computes it. For the UTC date y-m-d at `minute` minutes after 0:00 UTC,
+   at latitude lat, longitude lon (east positive): out[0] = azimuth in degrees clockwise from true north (0 = N, 90 = E,
+   180 = S, 270 = W), out[1] = apparent elevation above the horizon in degrees (with astral's atmospheric refraction; may
+   be negative at night). The NOAA azimuth / zenith (Meeus) on the declination and equation of time of sun_terms. */
+API void m_sun_pos(int y, int mo, int d, double minute, double lat, double lon, double *out) {
+    if (lat > 89.9) lat = 89.9;
+    if (lat < -89.9) lat = -89.9;
+    double jc = (sun_jday(y, mo, d) + minute / 1440.0 - 2451545.0) / 36525.0, decl, eqt;
+    sun_terms(jc, &decl, &eqt);
+    double tst = minute + eqt + 4.0 * lon;                 /* true solar time, minutes */
+    double ha = fmod(tst / 4.0 - 180.0, 360.0);            /* hour angle, degrees: 0 at solar noon, + in the afternoon */
+    if (ha < -180.0) ha += 360.0; else if (ha >= 180.0) ha -= 360.0;
+    double latr = lat * SUN_D2R, declr = decl * SUN_D2R, har = ha * SUN_D2R;
+    double cz = sin(latr) * sin(declr) + cos(latr) * cos(declr) * cos(har);
+    if (cz > 1.0) cz = 1.0; else if (cz < -1.0) cz = -1.0;
+    double zen = acos(cz) / SUN_D2R;                       /* zenith angle, degrees */
+    out[1] = 90.0 - zen + sun_refraction(zen);             /* apparent elevation */
+    double denom = cos(latr) * sin(zen * SUN_D2R);
+    if (fabs(denom) > 1e-9) {
+        double ca = (sin(latr) * cz - sin(declr)) / denom;
+        if (ca > 1.0) ca = 1.0; else if (ca < -1.0) ca = -1.0;
+        double a = acos(ca) / SUN_D2R;                     /* 0..180 */
+        out[0] = ha > 0.0 ? fmod(a + 180.0, 360.0) : fmod(540.0 - a, 360.0);
+    } else {
+        out[0] = lat >= 0.0 ? 180.0 : 0.0;                 /* sun overhead / at a pole */
+    }
+    if (out[0] < 0.0) out[0] += 360.0;
+}

@@ -25,6 +25,20 @@ export function screenTilt(beta: number, gamma: number, angle = 0): { right: num
   return { right: r(gamma * c + beta * s), top: r(beta * c - gamma * s) };
 }
 
+/** A phone laid flat on a tilted surface (screen up): the surface's tilt from horizontal (0 = flat, 90 = vertical) and
+ *  the compass direction the surface faces (0 – 360° clockwise from north, or null when it is nearly flat — the facing is
+ *  then undefined). From the phone's absolute orientation, the screen's outward normal in east-north-up is
+ *  (cZ sY + sZ sX cY, sZ sY − cZ sX cY, cX cY) — the same convention as headingOf; the tilt is its angle from straight up,
+ *  the facing the compass direction of its horizontal part. (A solar panel faces where its front normal looks.) */
+export function panelFromDevice(alpha: number, beta: number, gamma: number): { tilt: number; facing: number | null } {
+  const r = Math.PI / 180, cZ = Math.cos(alpha * r), sZ = Math.sin(alpha * r), cX = Math.cos(beta * r), sX = Math.sin(beta * r), cY = Math.cos(gamma * r), sY = Math.sin(gamma * r);
+  const ze = cZ * sY + sZ * sX * cY, zn = sZ * sY - cZ * sX * cY, zu = Math.max(-1, Math.min(1, cX * cY));
+  const tilt = Math.acos(zu) / r;
+  const h = Math.hypot(ze, zn);
+  const facing = h < 1e-3 ? null : (((Math.atan2(ze, zn) / r) % 360) + 360) % 360;
+  return { tilt, facing };
+}
+
 /** The system a browser's client hints name, in the words people use. Windows reports its own version numbers: 13 and
  *  above is Windows 11, 1 – 10 Windows 10, 0 Windows 7, 8 or 8.1 (Microsoft's guidance for client hints) — "Windows 15.0.0"
  *  was shown on Windows 11. */

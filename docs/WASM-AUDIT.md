@@ -3292,10 +3292,32 @@ Looked at first (STANDING RULE #1):
   derivation, the year curve, the sundial geometry and layout, the wording). ≈ 0 MB added, all lazy (mathcore at open for the live readout and chart; the Noto font
   with the first dial preview; geo.wasm for the declination note; MuPDF only on Save). The equation of time is validated against an **independent NOAA closed form**
   (`scripts/make-solar-reference.py`, a different code path from m_sun's astral algorithm) to under a minute, so the derivation and both engines agree.
-  `tests/unit/solar.test.mjs` 89 (the EoT and solar noon against the reference; the hour-line angles, `sundialHours`, gnomon / north / poor; `solarTimeMin`,
+  `tests/unit/solar.test.mjs` 670 (the EoT and solar noon against the reference; the hour-line angles, `sundialHours`, gnomon / north / poor; `solarTimeMin`,
   `eotYear`, the formatting). `tests/e2e/sundial.e2e.mjs` 30 (the live readout and chart, the dial following the latitude, the southern dial and the near-equator
   warning, Use-my-location, the 12/24-hour toggle, the PDF read back by MuPDF, WCAG both themes, the phone).
 - **Platform:** **PC + mobile** (`'both'`) — it works from a typed latitude / longitude, and a PC prints the sundial; §2 reserves mobile-only for apps that need the
   phone's own hardware (a GPS carried as you move, the compass, a motion sensor), which this does not. "Use my location" is an optional convenience, feature-detected
   (a device without it is told to type the coordinates). Consistent with #122, #123, #141, #142, #172 and #246; flagged to the owner (19 Dec 2026), one word flips it.
   No camera (no picture picker — not in the camera sweep).
+
+### 258. `solarpanel` — Solar Panel Helper (19 Dec 2026; potentials #165 — group 2 of the suggested order, "build out the rest")
+- **The engine on the site:** the sun's azimuth and apparent elevation are **mathcore's new `m_sun_pos`** (NOAA's solar-position formulas, in the engine already on
+  the site beside `m_sun` — a new export, not a new module; §5.1b). The panel's own slope and the compass heading when you lay the phone on a panel come from the
+  browser's **DeviceOrientation** (`src/lib/sensors.ts`'s `panelFromDevice` and `headingOf` — the True North / Compass pipeline); the latitude from the browser's
+  **Geolocation API**; the sun-today chart is drawn on the browser's own canvas. `≈ 0 MB` — no new module, no new host.
+- **WASM-first (§1):** the one real computation — where the sun is in the sky — is a WebAssembly engine (`m_sun_pos`). What is left is glue (§7): the standard tilt
+  rules are a comparison and a clamp (`ruleTilt = |lat|`, `seasonalTilts = |lat| ± 15`, face the equator), and the clear-sky optimum is a loop that, for each whole-degree
+  tilt, sums a dot product (sun vector · panel normal, weighted by Kasten–Young DNI) over the year's sun samples that `m_sun_pos` returned — a per-sample dot product, the
+  same altitude as the Coordinates / Speedo per-fix math beside geo.wasm, not a pixel loop or a parser. So `src/lib/solarpanel.ts` stays TS, with the geometry unit-tested
+  over the real mathcore.
+- **`m_sun_pos` validated:** against **astral 3.2** (`scripts/make-sunpos-reference.py`, run in a venv with astral → `tests/fixtures/solar/sunpos.json`, 288 points: 6
+  locations × 4 solstice/equinox dates × 12 UTC times) — elevation within 0.1°, azimuth within 0.2° (points above 86° skipped, where the azimuth is ill-defined
+  overhead). No regression in the engine (`m_sun` and the rest unchanged; mathcore 187, worldclock 39 still pass).
+- **Decision:** mathcore's `m_sun_pos` + the browser's DeviceOrientation / Geolocation / canvas + pure TS (the tilt rules, the clear-sky optimum, the panel check, the
+  day path, the wording). ≈ 0 MB added, all lazy (mathcore at open for the live best angle and chart; nothing else). `tests/unit/solarpanel.test.mjs` 63 (`optimalTilt`
+  — facing the equator, tilt within [|lat| − 22, |lat| + 5], gain over flat > 1.02; `ruleTilt` / `seasonalTilts`; `sunVector` / `panelNormal` / `clearSkyDni`;
+  `panelCheck`; `dayPath` vs `m_sun`, Tromsø polar; `panelFromDevice`) + `m_sun_pos` in `solar.test.mjs`. `tests/e2e/solarpanel.e2e.mjs` 26 (the best angle at Delhi,
+  a dispatched orientation reading driving the live tilt and advice, the sun-today chart and rows, the southern-hemisphere facing, no-Geolocation note, WCAG both
+  themes, the phone).
+- **Platform:** **Mobile only** (`'mobile'`) — it needs the phone's GPS (the angles depend on your latitude) and, to check a panel, its motion sensors; a PC has
+  neither (§2's phone-hardware rule). The start page's note and the "made for phones" page stand in on a PC. No camera (no picture picker — not in the camera sweep).

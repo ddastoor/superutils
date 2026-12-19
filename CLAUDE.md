@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **256 tabs in 11 categories — 174 PC + mobile, 70 PC only, 12 Mobile only** (regenerate with
+Current total: **257 tabs in 11 categories — 174 PC + mobile, 70 PC only, 13 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -444,7 +444,9 @@ Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move wit
 with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
 `compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
-north — a PC has no compass), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while you move with it), `pointto`
+north — a PC has no compass), `solarpanel` Solar Panel Helper (the phone's GPS for your latitude, and its motion sensors
+to check a panel the phone is laid on — a PC has neither), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while
+you move with it), `pointto`
 Point to Any Place & Find Each Other (the phone's compass, to turn the arrow — a PC has none), `gpshunt` GPS Treasure Hunt
 (the phone's GPS carried spot to spot, and the compass for the arrow — a PC cannot walk the ground). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
@@ -659,9 +661,10 @@ Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sund
 `waypoints` Waypoint Logger (**BUILT** 18 Dec 2026, potentials #242 — §3 "Waypoint Logger") ·
 `fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
 `truenorth` True North (**BUILT** 18 Dec 2026, potentials #244 — §3 "True North") ·
+`solarpanel` Solar Panel Helper (**BUILT** 19 Dec 2026, potentials #165 — §3 "Solar Panel Helper") ·
 `track` Walk, Run & Ride Tracker (**BUILT** 18 Dec 2026, potentials #229 — §3 "Walk, Run & Ride Tracker") ·
 `pointto` Point to Any Place & Find Each Other (**BUILT** 18 Dec 2026, potentials #238 — §3 "Point to Any Place") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `track`, `pointto` are **Mobile only**.
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `solarpanel`, `track`, `pointto` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4376,7 +4379,7 @@ thunder → how far the storm is, and whether it is coming closer".
 
 ### Solar Time & Sundial Maker — BUILT (potentials #245; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
 (`sundial` in `src/tools/sundial.ts` + `.css`, the reckoning `src/lib/solar.ts` (no DOM, the unit suite runs it over the real mathcore); unit
-`tests/unit/solar.test.mjs` 89, e2e `tests/e2e/sundial.e2e.mjs` 30; the reference `scripts/make-solar-reference.py` → `tests/fixtures/solar/reference.json`
+`tests/unit/solar.test.mjs` 670 (the sundial's 89 checks plus the Solar Panel Helper's `m_sun_pos` validation against astral — §3 "Solar Panel Helper"), e2e `tests/e2e/sundial.e2e.mjs` 30; the reference `scripts/make-solar-reference.py` → `tests/fixtures/solar/reference.json`
 — NOAA's closed-form equation of time, implemented independently of m_sun's astral algorithm, so the two agreeing to under a minute validates both.)
 The owner's row (potentials #245): "the sun's own time where you stand, the equation of time, and a printable sundial for your latitude".
 - **PC + mobile, not mobile-only** (the row and its group said mobile; §2 reserves mobile-only for apps that need the phone's own hardware, and this
@@ -4672,6 +4675,49 @@ north, not magnetic — the magnetic declination for where you are (the World Ma
   declination and "add", the model and location line, the dial; the converter (magnetic 90° → true ≈ 91°, and back); a dispatched compass reading
   updates the "facing" line and the dial; a west-declination location (0, 0) says "subtract"; location denied → the error note; no Geolocation →
   the "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
+
+### Solar Panel Helper — BUILT (potentials #165; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`solarpanel` in `src/tools/solarpanel.ts` + `.css`, the reckoning `src/lib/solarpanel.ts` (no DOM, the unit suite runs it over the real
+mathcore); the sun's position is mathcore's new **`m_sun_pos`** (NOAA azimuth + apparent elevation, in the wasm engine — §5.1b), the panel
+geometry a dot product per sample (§7); the phone's orientation via `panelFromDevice` (`src/lib/sensors.ts`); unit `tests/unit/solarpanel.test.mjs`
+63 (+ the sun position in `solar.test.mjs`, held to astral), e2e `tests/e2e/solarpanel.e2e.mjs` 26.) The owner's row (potentials #165): "the best
+tilt and direction for a solar panel where you are; laid on the panel, the phone shows how far off it is; the sun's path over the day and the year".
+- **Mobile only** (`platform: 'mobile'`, in **Device** beside True North): it needs the phone's **GPS** (the angles depend on your latitude) and,
+  to check a panel, the phone's **motion sensors** — a PC has neither (§2's phone-hardware rule; the start page's note and the "made for phones" page
+  stand in on a PC). Geolocation is feature-detected (the owner's standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support
+  location (GPS)…"; location denied or no fix is said in words; no motion reading within ~1.8 s of "Check a panel" → "This phone has no motion
+  sensors…" (the best angle still works). **≈ 0 MB added** — mathcore (already on the site; `m_sun_pos` is a new export, not a new module) and the
+  browser's Geolocation / DeviceOrientation APIs; no new host.
+- **The sun's position** (`m_sun_pos(y, mo, d, minute, lat, lon)` → `{ azimuth (0 – 360 clockwise from true north), elevation (apparent, refracted) }`):
+  NOAA's solar-position equations in mathcore's C (the azimuth by the hour-angle branch, the elevation refraction-corrected), the companion of the
+  World Clock / Sundial's `m_sun`. Validated against **astral 3.2** (`scripts/make-sunpos-reference.py`, run in a venv with astral; `tests/fixtures/solar/sunpos.json`
+  — 288 points, 6 locations × 4 solstice/equinox dates × 12 UTC times): elevation within 0.1°, azimuth within 0.2° (skipping the few points above 86°,
+  where the azimuth is ill-defined overhead).
+- **The reckoning** (`src/lib/solarpanel.ts`, pure): `equatorAzimuth(lat)` (face the equator — 180° N, 0° S), `ruleTilt(lat) = |lat|` (the rule of
+  thumb), `seasonalTilts` (summer |lat| − 15, equinox |lat|, winter |lat| + 15, clamped); `sunVector` / `panelNormal` (east-north-up unit vectors),
+  `clearSkyDni(el)` (Kasten–Young direct-beam, ≈ 0.70 overhead); **`optimalTilt(sun, lat, lon)`** — samples the sun every 20 min on the 15th of each
+  month, maximises the direct beam caught (DNI × max(0, cos incidence)) over tilts 0 – 90°, returns the best whole-degree tilt, its facing and how much
+  more it catches than a flat panel; `panelCheck(tilt, facing, targetTilt, targetAz)` — the differences and plain advice (within 5° = good; "raise it
+  N° steeper" / "lay it N° flatter"; "turn it N° to the left (anticlockwise)" / "right (clockwise)"; a nearly-flat panel told to pick a side); `dayPath`
+  — the sun's azimuth and elevation every 10 min of the day (civil minutes, device zone applied), sunrise / solar noon / sunset, peak elevation,
+  daylight length, polar day / night; `compass16`, `fmtDeg`, `fmtHM`.
+- **The tab:** finds your location on open (and "Use my location" to update). **The best angle** — big: "Tilt N°, facing south/north"; rows: the computed
+  best tilt with its gain over flat, the rule of thumb (≈ your latitude), the summer/equinox/winter tilts, and the direction (due south/north, the compass
+  point and degrees). **Check a panel** — "Check a panel (use the motion sensors)" starts DeviceOrientation (the True North / Compass pipeline:
+  `screenAngle`, `motionPermission` for iOS, `headingOf` / `webkitCompassHeading`); lay the phone flat on the panel with its top edge up the slope, and it
+  reads the panel's tilt (`panelFromDevice(0, beta, gamma).tilt`, compass-independent) and the direction it faces ((heading + 180) % 360 — the top points
+  up-slope, so the panel faces down-slope) and shows the advice live (a "✓ Spot on" note when both are within 5°; the tilt alone when there is no compass).
+  **The sun today** — a canvas chart of the sun's elevation over the day (theme colours read each draw, a descriptive aria-label) and rows: sunrise (and
+  its compass direction), highest (solar noon, the peak elevation), sunset, daylight; polar day / night said. The screen is kept on while it runs
+  (`screenOn`); `onLeave('solarpanel', …)` stops the orientation listener. Nothing is stored or sent.
+- **Lazy:** at open the tab's code (its cards and canvases) and mathcore (the small engine — the live best angle and chart); nothing else.
+- **Measured:** unit — `optimalTilt` (the facing is the equator; the tilt within [|lat| − 22, |lat| + 5]; the gain over flat > 1.02), `ruleTilt` /
+  `seasonalTilts`, `sunVector` / `panelNormal` / `clearSkyDni`, `panelCheck` (good / steeper / flatter / turn left-right), `dayPath` (rise < noon < set,
+  peak ≈ 90 − |lat| at the equinox, vs `m_sun` within 10 min, Tromsø polar), `panelFromDevice`, the words; `m_sun_pos` against astral (288 points, above).
+  e2e — the desktop "made for phones" note; on an Android phone at Delhi the best tilt near the latitude facing south, its gain, the rule and seasonal
+  tilts; a dispatched orientation reading drives the live tilt and the advice (at the target "well aligned", 20° flatter "steeper", 25° steeper "flatter",
+  the direction advice well-formed); the sun-today chart and its rise/noon/set rows; a southern-hemisphere location faces north; no Geolocation → the
+  "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
 
 ### Walk, Run & Ride Tracker — BUILT (potentials #229; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
 (`track` in `src/tools/track.ts` + `.css`, the smoother, the tally, the exports and the wording `src/lib/track.ts` (no DOM); the distances and
@@ -8205,6 +8251,14 @@ per-call arithmetic and a trig formula per hour line, which §7 keeps in TS (lik
 computations are already WebAssembly — solar noon / sunrise / sunset is mathcore's **m_sun** (NOAA; already on the site) and the true-north declination
 is geo.wasm's **WMM** (already on the site); the year chart is drawn on the browser's canvas, the sundial PDF by MuPDF (`src/lib/vecpage.ts`). No new
 engine, no new host (`docs/WASM-AUDIT.md`, tab 257).
+Dec 2026 (Solar Panel Helper, potentials #165): `src/lib/solarpanel.ts` — `equatorAzimuth` / `ruleTilt` / `seasonalTilts` (a comparison and a clamp),
+`sunVector` / `panelNormal` (a unit vector from two angles), `clearSkyDni` (Kasten–Young, one formula), `optimalTilt` (a loop over the year's sun samples
+maximising a dot product per tilt — the sun positions themselves are `m_sun_pos`'s), `panelCheck` (a couple of subtractions and the advice), `dayPath`
+(one `m_sun_pos` call per 10-min step, no loop over data), and `compass16` / `fmtDeg` / `fmtHM`: trivial per-sample arithmetic and a dot product, which §7
+keeps in TS (like the Coordinates / Speedo per-fix math beside geo.wasm). The one real computation — the sun's azimuth and apparent elevation — is
+mathcore's **m_sun_pos** (NOAA; a new export of the engine already on the site, §5.1b), validated against astral; the panel's own slope and the heading
+come from the browser's DeviceOrientation (`src/lib/sensors.ts`'s `panelFromDevice` and `headingOf`), the latitude from the Geolocation API, the sun-today
+chart from the browser's canvas. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 258).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
@@ -8597,6 +8651,11 @@ Photo"); beyond __int128 the same in double precision (returns 1). The module is
 `m_sun(y, mo, d, lat, lon, out[3])` (the World Clock, 28 Nov 2026): sunrise, sunset and solar noon in minutes after 0 h UTC of that UTC date —
 NOAA's equations exactly as astral 3.2 has them (two passes of the hour angle, zenith 90° + 32′ + the refraction at it, latitude held within
 ±89.8°); NaN for an event that does not happen, and the return value says whether the sun stays up (1) or down (−1). 159.5 KB with it.
+`m_sun_pos(y, mo, d, minute, lat, lon, out[2])` (the Solar Panel Helper, 19 Dec 2026): the sun's position at a UTC instant (the minute within that UTC
+date) — `out[0]` = azimuth 0 – 360° clockwise from true north (NOAA's hour-angle method: `az = ha > 0 ? (a + 180) mod 360 : (540 − a) mod 360`), `out[1]`
+= apparent elevation in degrees (geometric 90 − zenith plus `sun_refraction(zenith)`); shares `sun_terms` / `sun_jday` with `m_sun`. Validated against
+**astral 3.2** (`scripts/make-sunpos-reference.py`, run in a venv with astral → `tests/fixtures/solar/sunpos.json`, 288 points): elevation within 0.1°,
+azimuth within 0.2° (points above 86° skipped — overhead the azimuth is ill-defined). 166.7 KB with it.
 `m_trip_split(ne, np, amount, w, exact, out)` and `m_settle(n, bal, out, info)` (Trip Settle-Up, 5 Dec 2026): each one's share of a trip's expenses in
 whole paise — the exact shares over one denominator in __int128, the columns rounded cumulatively by the largest remainder (each total within a paisa
 of the exact share, each cell within two, exact amounts kept), double precision beyond __int128 (returns 1) —; and the fewest payments that settle the

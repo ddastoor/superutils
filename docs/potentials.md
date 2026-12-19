@@ -65,7 +65,7 @@ before it is built (CLAUDE.md, top).
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
    Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) ·
    243 Altitude & Trek Helper ·
-   164 Qibla · 165 Solar Panel Helper · 166 Sun Path AR · 230 Window Seat.
+   164 Qibla · 166 Sun Path AR · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
    windscreen HUD; ≈ 0 MB, no engine; in Device; CLAUDE.md §3 "GPS Speedometer & Trip Meter"). 163 Back to My Spot (18 Dec 2026 — mobile only; mark
@@ -113,7 +113,11 @@ before it is built (CLAUDE.md, top).
    where you stand — how far it runs ahead of or behind the clock (the equation of time) today and across the year — and a printable horizontal sundial for
    your latitude, aligned to true north: solar noon from mathcore's m_sun (NOAA, already on the site), the declination from geo.wasm's WMM, the dial laid out
    by MuPDF with Noto Sans; the equation of time validated against an independent NOAA closed form; ≈ 0 MB, no new engine or host; in Everyday; CLAUDE.md §3
-   "Solar Time & Sundial Maker").
+   "Solar Time & Sundial Maker"). 165 Solar Panel Helper (19 Dec 2026 — mobile only; the best tilt and direction to fix a solar panel where you are, worked
+   out by sampling the sun over the year (mathcore gained m_sun_pos — NOAA azimuth + elevation, validated against astral to 0.1° / 0.2°) and maximising the
+   clear-sky beam caught (a dot product per sample, §7); lay the phone flat on a panel and it reads the panel's tilt (DeviceOrientation) and facing and says how
+   to turn it; plus the rule of thumb (≈ latitude), the seasonal tilts, and the sun's path today; ≈ 0 MB, no new module — m_sun_pos is a new export of mathcore;
+   in Device; CLAUDE.md §3 "Solar Panel Helper").
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -514,7 +518,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 | 159 | **Train Stop Alarm**: choose your station (India's railway stations with their places) or any point → the phone rings 2 km before it while the screen stays on — sleep on the overnight train | Geolocation, a station list (open data, bundled) · < 0.5 MB | mobile | waiting |
 | 161 | **Auto & Taxi Fare Meter**: GPS distance and waiting time → the fare by your city's official auto and taxi chart (Bengaluru, Mumbai, Delhi, Chennai, Kolkata, Hyderabad, Pune …) — check the meter | Geolocation, the charts as our data (they change: kept up to date by hand) · < 0.1 MB | mobile | waiting |
 | 164 | **Qibla & Prayer Times**: the Qibla's direction on the compass and the day's prayer times where you are, by the usual methods | the compass, location, the sun's position as the World Clock works it out (on the site) · ≈ 0 MB | mobile | waiting |
-| 165 | **Solar Panel Helper**: the best tilt and direction for a solar panel where you are; laid on the panel, the phone shows how far off it is; the sun's path over the day and the year | location, DeviceOrientation, mathcore's sun · ≈ 0 MB | mobile | waiting |
 | 166 | **Sun Path AR**: the sun's path across the sky drawn over the camera's view — where it rises and sets today, in June, in December — and today's golden and blue hours; for photographers and for which rooms of a flat get the sun | the camera, orientation, location, mathcore's sun · ≈ 0 MB | mobile | waiting |
 | 167 | **ISS & Satellites Overhead**: when the space station and bright satellites pass over you tonight, and an arrow to find them (#24's Sky Map names the stars) | CelesTrak's orbits (data, no key), SGP4 in our C · < 0.1 MB | mobile | waiting |
 | 168 | **Earthquakes Near You**: the latest earthquakes within 1,000 km — how far, how strong, how long ago | the USGS's GeoJSON feeds (data, no key) · ≈ 0 MB | mobile | waiting |

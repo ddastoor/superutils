@@ -1,0 +1,28 @@
+.sp-findrow { display: flex; gap: 8px; flex-wrap: wrap; }
+.sp-locstatus:not(:empty) { margin-top: 8px; }
+
+.sp-best { margin: 12px 0; }
+.sp-h3 { margin: 0 0 6px; font-size: 1rem; }
+.sp-bigangle { margin: 6px 0 10px; }
+.sp-ba-num { font-size: 1.8rem; font-weight: 700; line-height: 1.15; }
+.sp-ba-sub { font-size: 0.9rem; margin-top: 2px; }
+
+.sp-rows { display: flex; flex-direction: column; gap: 6px; }
+.sp-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sp-rl { flex: 0 0 auto; min-width: 11em; }
+.sp-rv { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sp-rs { flex: 1 1 auto; }
+
+.sp-checknote:not(:empty) { margin-top: 8px; }
+.sp-live { margin-top: 10px; }
+.sp-liveread { font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sp-advice { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.sp-adv-row { font-size: 0.95rem; }
+
+.sp-sunwrap { margin: 4px 0 8px; }
+.sp-sun { display: block; margin: 0 auto; }
+
+@media (max-width: 760px) {
+  .sp-ba-num { font-size: 1.5rem; }
+  .sp-rl { min-width: 0; flex: 1 1 100%; }
+}

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ref = JSON.parse(readFileSync(join(here, '..', 'fixtures', 'solar', 'reference.json'), 'utf8'));
+const sunpos = JSON.parse(readFileSync(join(here, '..', 'fixtures', 'solar', 'sunpos.json'), 'utf8'));
 
 export default async (t, { load, wasm }) => {
   const S = await load('/src/lib/solar.ts');
@@ -41,6 +42,30 @@ export default async (t, { load, wasm }) => {
 
   // EoT is longitude-independent (same value computed at two far longitudes)
   t.near(S.solarDay(m, 2026, 7, 26, 0, 0, 0).eotMin, S.solarDay(m, 2026, 7, 26, 0, 150, 600).eotMin, 0.05, 'EoT lon-independent');
+
+  // --- the sun's position (azimuth / elevation) from m_sun_pos, against astral (NOAA), 288 points ---
+  let maxEl = 0, maxAz = 0, nAz = 0;
+  for (const p of sunpos.points) {
+    const [y, mo, d] = p.date;
+    const g = m.sunPos(y, mo, d, p.minute, p.lat, p.lon);
+    t.near(g.elevation, p.elevation, 0.1, `elevation ${p.name} ${y}-${mo}-${d} ${p.minute}m`);
+    maxEl = Math.max(maxEl, Math.abs(g.elevation - p.elevation));
+    // azimuth is ill-defined near the zenith (it swings fast); astral and NOAA agree to ~0.1° elsewhere
+    if (p.elevation < 86) {
+      let da = Math.abs(g.azimuth - p.azimuth); if (da > 180) da = 360 - da;
+      maxAz = Math.max(maxAz, da); nAz++;
+      t.ok(da < 0.2, `azimuth ${p.name} ${y}-${mo}-${d} ${p.minute}m (off ${da.toFixed(3)}°, got ${g.azimuth.toFixed(2)} vs ${p.azimuth})`);
+    }
+  }
+  t.ok(maxEl < 0.1, `elevation within ${maxEl.toFixed(3)}° of astral (288 points)`);
+  t.ok(maxAz < 0.2, `azimuth within ${maxAz.toFixed(3)}° of astral (${nAz} points away from the zenith)`);
+  // the azimuth is clockwise from true north: due south at solar noon in the northern hemisphere
+  const noonAz = m.sunPos(2026, 3, 20, 720 - 77.209 * 4 - S.solarDay(m, 2026, 3, 20, 28.6139, 77.209, 0).eotMin, 28.6139, 77.209).azimuth;
+  t.near(noonAz, 180, 0.5, 'northern-hemisphere solar noon → due south (≈180°)');
+  // the midnight sun: at Tromsø on the June solstice the sun never sets, so the elevation is > 0 even near local midnight (≈ 22:00 UTC)
+  t.ok(m.sunPos(2026, 6, 21, 1320, 69.6496, 18.956).elevation > 0, 'Tromsø midnight sun (elevation > 0 near local midnight on the June solstice)');
+  // the polar night: at Tromsø on the December solstice the sun never rises, so the elevation is < 0 even at local noon (≈ 11:00 UTC)
+  t.ok(m.sunPos(2026, 12, 21, 660, 69.6496, 18.956).elevation < 0, 'Tromsø polar night (elevation < 0 at local noon on the December solstice)');
 
   // --- solarTimeMin ---
   t.eq(S.solarTimeMin(720, 720), 720, 'noon civil = noon solar when solar noon is 12:00');

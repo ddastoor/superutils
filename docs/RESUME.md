@@ -191,26 +191,40 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   The sun's own time where you stand — the equation of time `720 − (noonUtc + lon·4)` from m_sun's solar noon, solar time `civil − (solarNoon − 720)` —
   today and across the year (a one-series canvas line chart, dataviz), and a printable **horizontal sundial** for the latitude (hour-line angles
   `atan(sin|φ|·tan H)`, gnomon = |lat|, true-north via geo.wasm's declination; A4 PDF via `src/lib/vecpage.ts`'s `pagesPdf` + MuPDF + Noto). "Use my
-  location" optional; 12/24-hour toggle. unit `solar.test.mjs` 89 (EoT vs an **independent NOAA closed form** `scripts/make-solar-reference.py` ±0.8 min,
+  location" optional; 12/24-hour toggle. unit `solar.test.mjs` 670 (the sundial's 89 — EoT vs an **independent NOAA closed form** `scripts/make-solar-reference.py` ±0.8 min,
   solar noon vs the NOAA-derived reference for 5 cities, hour-line angles, `sundialHours`, gnomon/north/poor, formatting), e2e `sundial.e2e.mjs` 30 (the
   live readout + chart, the dial following the latitude, the southern dial + near-equator warning, Use-my-location, the 12/24 toggle, the PDF read back by
   MuPDF — 1 A4 page, "Horizontal sundial", the latitude, the hour labels, the noon line, the gnomon, the true-north note —, WCAG both themes, phone). §3
   "Solar Time & Sundial Maker", §3a glue note, WASM-AUDIT 257. No camera (no picture picker). **256 tabs / 174 PC+mobile / 70 PC only / 12 mobile only.**
   Committed + pushed to main.
+- **GROUP 2 — #165 Solar Panel Helper** (19 Dec 2026 — `src/tools/solarpanel.ts` + `.css`, pure helpers `src/lib/solarpanel.ts`; **≈ 0 MB** — mathcore gained
+  a new export **`m_sun_pos`** (NOAA azimuth + apparent elevation), no new module; the panel's slope/heading from the browser's DeviceOrientation
+  (`sensors.ts`'s new `panelFromDevice` + `headingOf`), the latitude from Geolocation). **Mobile only** (`'mobile'`) — it needs the phone's GPS (for the
+  latitude) and motion sensors (to check a panel); a PC has neither. In **Device**, beside True North. Best fixed tilt + direction: `optimalTilt` samples the
+  sun every 20 min across the year (m_sun_pos) and maximises the clear-sky beam caught (DNI × cos incidence — a dot product per sample, §7); plus the rule of
+  thumb (≈ latitude), the seasonal tilts, the equator direction. Lay the phone flat on the panel → live tilt + facing → `panelCheck` advice ("raise it N°
+  steeper" / "lay it N° flatter" / "turn it N° left/right" / "✓ Spot on"). A sun-today elevation chart (canvas, dataviz) + sunrise/noon/sunset rows.
+  **`m_sun_pos` validated against astral 3.2** (`scripts/make-sunpos-reference.py` in a venv → `tests/fixtures/solar/sunpos.json`, 288 points: elevation ±0.1°,
+  azimuth ±0.2°; no engine regression — mathcore 187, worldclock 39 still green). unit `solarpanel.test.mjs` 63 + `m_sun_pos` in `solar.test.mjs` (670),
+  e2e `solarpanel.e2e.mjs` 26 (best angle at Delhi, a dispatched orientation reading driving the live tilt + advice, the sun chart + rows, southern-hemisphere
+  facing north, no-Geolocation note, WCAG both themes, phone). §3 "Solar Panel Helper", §3a glue note, §5.1b `m_sun_pos`, WASM-AUDIT 258. No camera (no picture
+  picker). **257 tabs / 174 PC+mobile / 70 PC only / 13 mobile only.** Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239 and #245 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  233 Wikipedia Around Me (host approved) · 243 Altitude & Trek Helper · 164 Qibla · 165 Solar Panel Helper ·
+  #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239, #245 and #165 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
+  233 Wikipedia Around Me (host approved) · 243 Altitude & Trek Helper · 164 Qibla (**SKIP** — world-faith scope, removed 17 Dec) ·
   166 Sun Path AR · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
   `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
   doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
-  ≈324 MB of room). **Build the remaining GPS-only / no-new-host apps first** (Location Test #246 — DONE; Waypoint
-  Logger #242 — DONE; Compass Darts #240 — DONE; Field Area by Walking #160 — DONE (geo.wasm now has the polygon area);
-  True North #244 — DONE (geo.wasm now has the World Magnetic Model WMM-2025 — `g_declination`); Walk, Run & Ride Tracker #229 — DONE (CV Kalman in TS,
-  geo.wasm's geodesic leg + sheet.wasm); all Geolocation + Device Orientation, no external host).
-  **Remaining GPS-only / no-new-host group-2 apps (next up):** **166 Sun Path AR** (the phone's camera + mathcore's sun — an AR overlay of the sun's path
-  across the live view; mobile only, needs the camera + orientation); then **165 Solar Panel Helper** (location + the phone's orientation + mathcore's sun
-  — the best tilt / azimuth and today's sun hours; mobile only). **SKIP 164 Qibla** — it is world-faith scope, removed on 17 Dec (do NOT build it). (#245
-  Solar Time & Sundial Maker — DONE, PC + mobile; #239 GPS Treasure Hunt — DONE, mobile only; #172 Lightning Distance — DONE, PC + mobile.)
+  ≈324 MB of room). The remaining GPS-only / no-new-host apps are done (Location Test #246, Waypoint Logger #242, Compass Darts #240, Field Area #160,
+  True North #244, Walk/Run/Ride #229, Point to Any Place #238, GPS Treasure Hunt #239, Lightning #172, Sundial #245, Solar Panel #165 — all Geolocation /
+  DeviceOrientation / mathcore's sun, no external host).
+  **Next up: 166 Sun Path AR** (the phone's **camera** + orientation + location + mathcore's `m_sun_pos` — an AR overlay of the sun's path across the live
+  camera view: where it rises/sets today, in June, in December; today's golden and blue hours; mobile only, ≈ 0 MB, reuses m_sun_pos). It is the first group-2
+  app that needs the **camera** overlaid with orientation — the harder one, so build it carefully (a bespoke getUserMedia loop like the QR scanner, EXEMPT in
+  the camera sweep; the sun's screen position from its azimuth/elevation vs the phone's heading/pitch). **SKIP 164 Qibla** — world-faith scope, removed on
+  17 Dec (do NOT build it). After #166, the host-/data-needing group-2 apps (surface to the owner one at a time before building): 233 Wikipedia Around Me
+  (host already approved), 159 Train Stop Alarm (bundled, no host), 161 Auto & Taxi Fare Meter (bundled fare charts, volatile — flag), 243 Altitude & Trek
+  Helper (EGM96 geoid ≈ 2 MB — size-check), 230 Window Seat (OSM data ≈ 3–6 MB — size-check + host).
   **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
   GeoSearch), 159 Train Stop Alarm (a bundled station list, no host — buildable), 161 Auto & Taxi Fare Meter (bundled city charts, no host — volatile,
   flag), 243 Altitude & Trek Helper (EGM96 geoid ≈ 2 MB, no host — size-check), 230 Window Seat (OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6

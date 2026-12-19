@@ -1,0 +1,3748 @@
+{
+"points": [
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 0,
+"azimuth": 83.0613,
+"elevation": -12.9527
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 150,
+"azimuth": 101.5766,
+"elevation": 19.8493
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 300,
+"azimuth": 130.215,
+"elevation": 49.6047
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 420,
+"azimuth": 180.6974,
+"elevation": 61.2675
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 540,
+"azimuth": 230.6141,
+"elevation": 49.2012
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 660,
+"azimuth": 254.6936,
+"elevation": 25.7431
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 720,
+"azimuth": 262.8259,
+"elevation": 12.8754
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 840,
+"azimuth": 277.4836,
+"elevation": -13.4245
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 960,
+"azimuth": 295.8968,
+"elevation": -38.6367
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1080,
+"azimuth": 331.4491,
+"elevation": -58.0926
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1200,
+"azimuth": 29.7918,
+"elevation": -57.7441
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1320,
+"azimuth": 64.5839,
+"elevation": -37.9868
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 0,
+"azimuth": 63.2777,
+"elevation": 0.7941
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 150,
+"azimuth": 78.6068,
+"elevation": 31.4665
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 300,
+"azimuth": 94.9967,
+"elevation": 64.1807
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 420,
+"azimuth": 197.4242,
+"elevation": 84.5887
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 540,
+"azimuth": 267.1054,
+"elevation": 61.0917
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 660,
+"azimuth": 279.9123,
+"elevation": 34.8886
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 720,
+"azimuth": 285.5488,
+"elevation": 22.0672
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 840,
+"azimuth": 298.438,
+"elevation": -2.2465
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 960,
+"azimuth": 316.7855,
+"elevation": -23.3219
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1080,
+"azimuth": 344.8418,
+"elevation": -36.3964
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1200,
+"azimuth": 18.9381,
+"elevation": -35.5019
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1320,
+"azimuth": 45.7702,
+"elevation": -21.1834
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 0,
+"azimuth": 84.3247,
+"elevation": -9.4352
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 150,
+"azimuth": 103.0968,
+"elevation": 23.2711
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 300,
+"azimuth": 134.1563,
+"elevation": 52.3474
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 420,
+"azimuth": 188.393,
+"elevation": 61.4153
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 540,
+"azimuth": 234.8958,
+"elevation": 46.878
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 660,
+"azimuth": 257.062,
+"elevation": 22.7646
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 720,
+"azimuth": 264.8685,
+"elevation": 9.8079
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 840,
+"azimuth": 279.5291,
+"elevation": -16.5325
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 960,
+"azimuth": 299.02,
+"elevation": -41.4321
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1080,
+"azimuth": 338.0592,
+"elevation": -59.4297
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1200,
+"azimuth": 35.7362,
+"elevation": -56.0135
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1320,
+"azimuth": 67.4067,
+"elevation": -35.0868
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 0,
+"azimuth": 105.9298,
+"elevation": -21.1676
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 150,
+"azimuth": 122.8804,
+"elevation": 8.8983
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 300,
+"azimuth": 150.3861,
+"elevation": 31.723
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 420,
+"azimuth": 183.1572,
+"elevation": 37.9046
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 540,
+"azimuth": 214.5896,
+"elevation": 29.1901
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 660,
+"azimuth": 235.9602,
+"elevation": 10.3969
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 720,
+"azimuth": 243.7093,
+"elevation": -0.7673
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 840,
+"azimuth": 256.1372,
+"elevation": -25.7789
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 960,
+"azimuth": 267.7436,
+"elevation": -51.8012
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1080,
+"azimuth": 292.2094,
+"elevation": -77.7701
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1200,
+"azimuth": 75.9645,
+"elevation": -73.3365
+},
+{
+"name": "Delhi",
+"lat": 28.6139,
+"lon": 77.209,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1320,
+"azimuth": 94.4793,
+"elevation": -47.1498
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 0,
+"azimuth": 357.4073,
+"elevation": -38.6979
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 150,
+"azimuth": 42.4253,
+"elevation": -30.6234
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 300,
+"azimuth": 76.6341,
+"elevation": -10.5849
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 420,
+"azimuth": 100.3192,
+"elevation": 8.0572
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 540,
+"azimuth": 126.1805,
+"elevation": 25.0746
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 660,
+"azimuth": 158.6936,
+"elevation": 36.4941
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 720,
+"azimuth": 177.4647,
+"elevation": 38.4423
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 840,
+"azimuth": 214.2079,
+"elevation": 33.3445
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 960,
+"azimuth": 243.9742,
+"elevation": 19.3081
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1080,
+"azimuth": 268.4944,
+"elevation": 1.6068
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1200,
+"azimuth": 292.6815,
+"elevation": -16.9209
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1320,
+"azimuth": 321.5015,
+"elevation": -31.7556
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 0,
+"azimuth": 359.4711,
+"elevation": -15.0318
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 150,
+"azimuth": 33.8667,
+"elevation": -8.3051
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 300,
+"azimuth": 63.5189,
+"elevation": 9.1905
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 420,
+"azimuth": 85.5821,
+"elevation": 27.0066
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 540,
+"azimuth": 111.2691,
+"elevation": 45.335
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 660,
+"azimuth": 150.9751,
+"elevation": 59.4827
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 720,
+"azimuth": 178.8616,
+"elevation": 61.9356
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 840,
+"azimuth": 230.0059,
+"elevation": 53.9883
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 960,
+"azimuth": 261.5091,
+"elevation": 37.031
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1080,
+"azimuth": 284.6643,
+"elevation": 18.5456
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1200,
+"azimuth": 306.8952,
+"elevation": 2.0749
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1320,
+"azimuth": 331.6466,
+"elevation": -10.3498
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 0,
+"azimuth": 2.0878,
+"elevation": -38.0749
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 150,
+"azimuth": 45.951,
+"elevation": -28.5349
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 300,
+"azimuth": 79.2951,
+"elevation": -7.969
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 420,
+"azimuth": 103.0181,
+"elevation": 10.5898
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 540,
+"azimuth": 129.5564,
+"elevation": 27.1705
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 660,
+"azimuth": 163.1259,
+"elevation": 37.5086
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 720,
+"azimuth": 182.1614,
+"elevation": 38.6901
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 840,
+"azimuth": 218.346,
+"elevation": 32.1551
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 960,
+"azimuth": 247.2291,
+"elevation": 17.3207
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1080,
+"azimuth": 271.4003,
+"elevation": -0.6503
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1200,
+"azimuth": 295.8538,
+"elevation": -19.0273
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1320,
+"azimuth": 325.516,
+"elevation": -33.1982
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 0,
+"azimuth": 0.8088,
+"elevation": -61.9226
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 150,
+"azimuth": 60.4839,
+"elevation": -49.627
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 300,
+"azimuth": 94.2772,
+"elevation": -27.0762
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 420,
+"azimuth": 116.3405,
+"elevation": -9.1629
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 540,
+"azimuth": 139.6452,
+"elevation": 5.6059
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 660,
+"azimuth": 166.1738,
+"elevation": 14.0215
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 720,
+"azimuth": 180.3353,
+"elevation": 15.1137
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 840,
+"azimuth": 208.1201,
+"elevation": 10.543
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 960,
+"azimuth": 232.8965,
+"elevation": -1.441
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1080,
+"azimuth": 255.1344,
+"elevation": -18.3148
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1200,
+"azimuth": 278.2515,
+"elevation": -36.8287
+},
+{
+"name": "London",
+"lat": 51.5074,
+"lon": -0.1278,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1320,
+"azimuth": 309.6126,
+"elevation": -53.835
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 0,
+"azimuth": 47.0074,
+"elevation": 45.773
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 150,
+"azimuth": 347.8229,
+"elevation": 55.7392
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 300,
+"azimuth": 299.562,
+"elevation": 36.5695
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 420,
+"azimuth": 278.7762,
+"elevation": 13.0951
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 540,
+"azimuth": 261.8129,
+"elevation": -11.7886
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 660,
+"azimuth": 241.3671,
+"elevation": -35.4298
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 720,
+"azimuth": 226.719,
+"elevation": -45.5479
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 840,
+"azimuth": 181.153,
+"elevation": -56.1116
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 960,
+"azimuth": 134.7077,
+"elevation": -46.3688
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1080,
+"azimuth": 108.2136,
+"elevation": -25.0488
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1200,
+"azimuth": 90.2745,
+"elevation": 0.006
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1320,
+"azimuth": 72.4736,
+"elevation": 24.0022
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 0,
+"azimuth": 29.9758,
+"elevation": 26.3413
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 150,
+"azimuth": 351.027,
+"elevation": 32.1805
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 300,
+"azimuth": 316.2578,
+"elevation": 18.0921
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 420,
+"azimuth": 297.1466,
+"elevation": -1.7996
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 540,
+"azimuth": 282.2296,
+"elevation": -25.3654
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 660,
+"azimuth": 266.7793,
+"elevation": -50.1164
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 720,
+"azimuth": 255.5073,
+"elevation": -62.4166
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 840,
+"azimuth": 176.2106,
+"elevation": -79.5475
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 960,
+"azimuth": 103.1052,
+"elevation": -61.2089
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1080,
+"azimuth": 84.2684,
+"elevation": -36.435
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1200,
+"azimuth": 69.8402,
+"elevation": -12.2063
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1320,
+"azimuth": 53.1284,
+"elevation": 9.7412
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 0,
+"azimuth": 42.1362,
+"elevation": 47.3948
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 150,
+"azimuth": 341.7798,
+"elevation": 54.4025
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 300,
+"azimuth": 296.9246,
+"elevation": 33.568
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 420,
+"azimuth": 276.9849,
+"elevation": 9.8684
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 540,
+"azimuth": 259.9363,
+"elevation": -14.9985
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 660,
+"azimuth": 238.4182,
+"elevation": -38.259
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 720,
+"azimuth": 222.5707,
+"elevation": -47.8876
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 840,
+"azimuth": 174.5476,
+"elevation": -56.1723
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 960,
+"azimuth": 130.4759,
+"elevation": -44.2078
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1080,
+"azimuth": 105.7357,
+"elevation": -22.154
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1200,
+"azimuth": 88.2409,
+"elevation": 2.7516
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1320,
+"azimuth": 70.0307,
+"elevation": 26.9439
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 0,
+"azimuth": 74.5272,
+"elevation": 63.2273
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 150,
+"azimuth": 319.8225,
+"elevation": 76.8049
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 300,
+"azimuth": 271.7374,
+"elevation": 48.0763
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 420,
+"azimuth": 256.5986,
+"elevation": 23.4094
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 540,
+"azimuth": 241.4954,
+"elevation": 0.6136
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 660,
+"azimuth": 221.86,
+"elevation": -19.4178
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 720,
+"azimuth": 209.1416,
+"elevation": -26.6702
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 840,
+"azimuth": 178.1691,
+"elevation": -32.6624
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 960,
+"azimuth": 147.8171,
+"elevation": -25.2464
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1080,
+"azimuth": 125.3582,
+"elevation": -8.0058
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1200,
+"azimuth": 108.9867,
+"elevation": 14.1612
+},
+{
+"name": "Sydney",
+"lat": -33.8688,
+"lon": 151.2093,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1320,
+"azimuth": 94.5417,
+"elevation": 38.4298
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 0,
+"azimuth": 269.7249,
+"elevation": -9.6021
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 150,
+"azimuth": 269.5115,
+"elevation": -47.1377
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 300,
+"azimuth": 266.3727,
+"elevation": -84.6411
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 420,
+"azimuth": 90.6948,
+"elevation": -65.3369
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 540,
+"azimuth": 90.2418,
+"elevation": -35.3265
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 660,
+"azimuth": 90.0769,
+"elevation": -5.267
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 720,
+"azimuth": 90.0131,
+"elevation": 9.765
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 840,
+"azimuth": 89.8635,
+"elevation": 39.6993
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 960,
+"azimuth": 89.4468,
+"elevation": 69.6913
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1080,
+"azimuth": 271.3874,
+"elevation": 80.3074
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1200,
+"azimuth": 270.3561,
+"elevation": 50.3139
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1320,
+"azimuth": 270.1962,
+"elevation": 20.3379
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 0,
+"azimuth": 293.8056,
+"elevation": -10.2181
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 150,
+"azimuth": 303.102,
+"elevation": -43.5803
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 300,
+"azimuth": 351.0014,
+"elevation": -66.4325
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 420,
+"azimuth": 45.5956,
+"elevation": -55.6119
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 540,
+"azimuth": 62.5121,
+"elevation": -30.8679
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 660,
+"azimuth": 66.5234,
+"elevation": -3.5796
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 720,
+"azimuth": 66.1368,
+"elevation": 10.1665
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 840,
+"azimuth": 59.9808,
+"elevation": 37.0014
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 960,
+"azimuth": 36.6241,
+"elevation": 60.0748
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1080,
+"azimuth": 336.2756,
+"elevation": 64.0592
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1200,
+"azimuth": 303.5695,
+"elevation": 43.6925
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1320,
+"azimuth": 294.6749,
+"elevation": 17.3073
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 0,
+"azimuth": 270.3598,
+"elevation": -13.2797
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 150,
+"azimuth": 270.3341,
+"elevation": -50.8078
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 300,
+"azimuth": 274.4308,
+"elevation": -88.3165
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 420,
+"azimuth": 89.7489,
+"elevation": -61.668
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 540,
+"azimuth": 89.8226,
+"elevation": -31.6547
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 660,
+"azimuth": 89.7917,
+"elevation": -1.4574
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 720,
+"azimuth": 89.7545,
+"elevation": 13.4132
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 840,
+"azimuth": 89.6028,
+"elevation": 43.3706
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 960,
+"azimuth": 88.9332,
+"elevation": 73.364
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1080,
+"azimuth": 271.1922,
+"elevation": 76.6315
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1200,
+"azimuth": 270.2895,
+"elevation": 46.6378
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1320,
+"azimuth": 270.0905,
+"elevation": 16.669
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 0,
+"azimuth": 246.0616,
+"elevation": -10.9627
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 150,
+"azimuth": 236.099,
+"elevation": -44.186
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 300,
+"azimuth": 186.7243,
+"elevation": -66.2072
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 420,
+"azimuth": 133.8239,
+"elevation": -54.6782
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 540,
+"azimuth": 117.4189,
+"elevation": -29.8621
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 660,
+"azimuth": 113.4733,
+"elevation": -2.5397
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 720,
+"azimuth": 113.8715,
+"elevation": 11.1619
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 840,
+"azimuth": 120.1367,
+"elevation": 37.9875
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 960,
+"azimuth": 144.3188,
+"elevation": 60.9122
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1080,
+"azimuth": 205.7486,
+"elevation": 64.0025
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1200,
+"azimuth": 237.1886,
+"elevation": 43.1259
+},
+{
+"name": "Quito",
+"lat": -0.1807,
+"lon": -78.4678,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1320,
+"azimuth": 245.539,
+"elevation": 16.634
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 0,
+"azimuth": 18.1521,
+"elevation": -19.6414
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 150,
+"azimuth": 56.3525,
+"elevation": -11.7946
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 300,
+"azimuth": 92.0018,
+"elevation": 0.9814
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 420,
+"azimuth": 120.4829,
+"elevation": 10.6082
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 540,
+"azimuth": 150.5504,
+"elevation": 17.8553
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 660,
+"azimuth": 182.2331,
+"elevation": 20.3197
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 720,
+"azimuth": 198.1584,
+"elevation": 19.4164
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 840,
+"azimuth": 228.9369,
+"elevation": 13.7474
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 960,
+"azimuth": 257.8978,
+"elevation": 4.6445
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1080,
+"azimuth": 286.1236,
+"elevation": -5.7656
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1200,
+"azimuth": 315.3004,
+"elevation": -14.6564
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1320,
+"azimuth": 346.3137,
+"elevation": -19.6802
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 0,
+"azimuth": 16.9934,
+"elevation": 4.2243
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 150,
+"azimuth": 50.8646,
+"elevation": 11.3007
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 300,
+"azimuth": 84.6616,
+"elevation": 23.1475
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 420,
+"azimuth": 113.7503,
+"elevation": 33.329
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 540,
+"azimuth": 147.0547,
+"elevation": 41.2034
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 660,
+"azimuth": 184.4493,
+"elevation": 43.7581
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 720,
+"azimuth": 203.2549,
+"elevation": 42.5113
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 840,
+"azimuth": 237.8578,
+"elevation": 35.7808
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 960,
+"azimuth": 267.8779,
+"elevation": 25.9195
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1080,
+"azimuth": 295.2872,
+"elevation": 15.825
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1200,
+"azimuth": 322.1421,
+"elevation": 7.8139
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1320,
+"azimuth": 349.4199,
+"elevation": 3.6647
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 0,
+"azimuth": 21.9252,
+"elevation": -18.5754
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 150,
+"azimuth": 59.7573,
+"elevation": -10.1815
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 300,
+"azimuth": 95.2814,
+"elevation": 2.5524
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 420,
+"azimuth": 123.9387,
+"elevation": 12.0642
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 540,
+"azimuth": 154.3093,
+"elevation": 18.7778
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 660,
+"azimuth": 186.1571,
+"elevation": 20.499
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 720,
+"azimuth": 202.0525,
+"elevation": 19.2166
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 840,
+"azimuth": 232.6213,
+"elevation": 12.9303
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 960,
+"azimuth": 261.3976,
+"elevation": 3.5312
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1080,
+"azimuth": 289.6301,
+"elevation": -6.9501
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1200,
+"azimuth": 318.9974,
+"elevation": -15.5479
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1320,
+"azimuth": 350.2097,
+"elevation": -20.0269
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 0,
+"azimuth": 24.4809,
+"elevation": -42.3437
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 150,
+"azimuth": 66.7597,
+"elevation": -33.1348
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 300,
+"azimuth": 102.656,
+"elevation": -20.3506
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 420,
+"azimuth": 129.5677,
+"elevation": -11.0609
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 540,
+"azimuth": 156.6016,
+"elevation": -4.8107
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 660,
+"azimuth": 184.0809,
+"elevation": -3.0366
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 720,
+"azimuth": 197.8247,
+"elevation": -4.051
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 840,
+"azimuth": 224.9617,
+"elevation": -9.4857
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 960,
+"azimuth": 251.8115,
+"elevation": -18.3024
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1080,
+"azimuth": 279.6725,
+"elevation": -28.6055
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1200,
+"azimuth": 310.7639,
+"elevation": -37.9569
+},
+{
+"name": "Tromso",
+"lat": 69.6496,
+"lon": 18.956,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1320,
+"azimuth": 346.5591,
+"elevation": -43.3503
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 0,
+"azimuth": 225.102,
+"elevation": 60.7651
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 150,
+"azimuth": 256.8803,
+"elevation": 29.7515
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 300,
+"azimuth": 271.7684,
+"elevation": -4.8926
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 420,
+"azimuth": 284.277,
+"elevation": -32.5883
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 540,
+"azimuth": 308.1485,
+"elevation": -57.8639
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 660,
+"azimuth": 14.3075,
+"elevation": -68.134
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 720,
+"azimuth": 45.5454,
+"elevation": -60.9413
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 840,
+"azimuth": 73.2187,
+"elevation": -36.5264
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 960,
+"azimuth": 86.4231,
+"elevation": -8.9905
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1080,
+"azimuth": 97.602,
+"elevation": 18.9277
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1200,
+"azimuth": 113.5354,
+"elevation": 45.8603
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+3,
+20
+],
+"minute": 1320,
+"azimuth": 154.718,
+"elevation": 66.8069
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 0,
+"azimuth": 280.161,
+"elevation": 69.8339
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 150,
+"azimuth": 284.2318,
+"elevation": 35.6224
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 300,
+"azimuth": 294.1976,
+"elevation": 2.8168
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 420,
+"azimuth": 307.7594,
+"elevation": -21.4711
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 540,
+"azimuth": 331.79,
+"elevation": -39.8216
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 660,
+"azimuth": 8.6584,
+"elevation": -44.7777
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 720,
+"azimuth": 26.4873,
+"elevation": -40.5161
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 840,
+"azimuth": 51.2719,
+"elevation": -22.6588
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 960,
+"azimuth": 65.2338,
+"elevation": 1.5369
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1080,
+"azimuth": 73.8166,
+"elevation": 27.4305
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1200,
+"azimuth": 79.1523,
+"elevation": 54.6027
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+6,
+21
+],
+"minute": 1320,
+"azimuth": 72.9922,
+"elevation": 82.0055
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 0,
+"azimuth": 231.2086,
+"elevation": 58.675
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 150,
+"azimuth": 259.163,
+"elevation": 26.6397
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 300,
+"azimuth": 273.5602,
+"elevation": -8.162
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 420,
+"azimuth": 286.6686,
+"elevation": -35.7071
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 540,
+"azimuth": 313.683,
+"elevation": -60.2105
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 660,
+"azimuth": 23.2401,
+"elevation": -66.7686
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 720,
+"azimuth": 50.4542,
+"elevation": -58.2224
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 840,
+"azimuth": 75.0155,
+"elevation": -33.1548
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 960,
+"azimuth": 87.6787,
+"elevation": -5.5074
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1080,
+"azimuth": 99.0814,
+"elevation": 22.3267
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1200,
+"azimuth": 116.4737,
+"elevation": 48.9534
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+9,
+22
+],
+"minute": 1320,
+"azimuth": 163.8268,
+"elevation": 67.9411
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 0,
+"azimuth": 207.5554,
+"elevation": 40.122
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 150,
+"azimuth": 236.0255,
+"elevation": 16.3543
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 300,
+"azimuth": 250.2706,
+"elevation": -14.9558
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 420,
+"azimuth": 257.0603,
+"elevation": -41.8015
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 540,
+"azimuth": 259.8906,
+"elevation": -69.2304
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 660,
+"azimuth": 108.2346,
+"elevation": -82.6324
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 720,
+"azimuth": 100.0937,
+"elevation": -68.9916
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 840,
+"azimuth": 102.9872,
+"elevation": -41.5652
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 960,
+"azimuth": 109.8038,
+"elevation": -14.7276
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1080,
+"azimuth": 120.4831,
+"elevation": 10.677
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1200,
+"azimuth": 138.7337,
+"elevation": 32.3252
+},
+{
+"name": "Honolulu",
+"lat": 21.3069,
+"lon": -157.8583,
+"date": [
+2026,
+12,
+21
+],
+"minute": 1320,
+"azimuth": 170.3967,
+"elevation": 44.6905
+}
+]
+}

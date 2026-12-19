@@ -244,6 +244,17 @@ export function bindMathcore(e: any) {
         return { rise: val(o[0]), set: val(o[1]), noon: o[2], polar: polar as -1 | 0 | 1 };
       } finally { e.m_free(p); }
     },
+    /** The sun's position at `minute` minutes after 0:00 UTC of the date y-m-d, at latitude lat, longitude lon (east
+     *  positive): { azimuth 0..360 clockwise from true north, elevation degrees above the horizon (apparent, with
+     *  refraction) }. astral 3.2's NOAA algorithm. */
+    sunPos(y: number, mo: number, d: number, minute: number, lat: number, lon: number) {
+      const p = e.m_malloc(2 * 8);
+      try {
+        e.m_sun_pos(y, mo, d, minute, lat, lon, p);
+        const o = new Float64Array(mem(), p, 2);
+        return { azimuth: o[0], elevation: o[1] };
+      } finally { e.m_free(p); }
+    },
     /** GSTIN format + check character. */
     gstinValid: (g: string) => !!withStr(g.trim().toUpperCase(), (p, n) => e.m_gstin_valid(p, n)),
   };
