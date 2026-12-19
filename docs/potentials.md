@@ -63,7 +63,7 @@ before it is built (CLAUDE.md, top).
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
-   Auto & Taxi Fare Meter · 233 Wikipedia Around Me (its host approved already) ·
+   Auto & Taxi Fare Meter ·
    243 Altitude & Trek Helper ·
    164 Qibla · 230 Window Seat.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
@@ -122,7 +122,12 @@ before it is built (CLAUDE.md, top).
    the sun now — projected from the phone's orientation by the W3C DeviceOrientation matrix and a pinhole model (unit-tested from first principles), the sun
    positions from mathcore's m_sun_pos (reused from #165). The times and compass bearings (sunrise/highest/sunset, golden & blue hours, the two solstices) are
    shown as text too, so it works without the camera; ≈ 0 MB, no new module — a bespoke getUserMedia loop like the QR scanner (not in the camera sweep); in
-   Device; CLAUDE.md §3 "Sun Path AR").
+   Device; CLAUDE.md §3 "Sun Path AR"). 233 Wikipedia Around Me (19 Dec 2026 — **PC + mobile, not mobile-only** (a PC geolocates by Wi-Fi/IP — the list,
+   distances and bearings still help, and the compass arrow degrades to the bearing in words; flagged to the owner); the Wikipedia articles about places
+   near you from en.wikipedia.org's GeoSearch (a host already approved — CSP unchanged), nearest first with how far and which way, a tap for the REST
+   summary and a link, and on a phone the compass turns an arrow to the place; ≈ 0 MB, no new module — geo.wasm, wikiSummary and the compass pipeline are
+   all on the site; in Everyday; CLAUDE.md §3 "Wikipedia Around Me". **Walk-mode read-aloud of the next place was left out** — Claude's judgement: it
+   adds no engine but a background GPS-watch read-aloud is a materially bigger, separate feature; the owner can ask for it.)
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -599,7 +604,6 @@ not repeated. As in round 11:
 **Around you**
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 233 | **Wikipedia Around Me**: the Wikipedia articles about places near you — a fort, a temple, a stepwell, a station, an old bungalow — nearest first, with an arrow and the distance; a tap reads the summary; **Walk mode** reads the next one aloud as you come near it — a heritage walk through Old Delhi, Hampi, Fort Kochi or Varanasi's ghats | Wikipedia's GeoSearch (en.wikipedia.org — a host approved already), the voices (on the site) · ≈ 0 MB | mobile | waiting |
 | 234 | **Nature Around Me**: the plants, birds, butterflies and animals people have photographed near you, with their names and the months they are seen — what is in flower now; a nature walk's checklist for children | iNaturalist's open API (data; only photos under Creative Commons licences, each credited; whether its picture host answers a page — CORS — to check) · ≈ 0 MB | mobile | waiting |
 | 235 | **Planes Overhead (AR)**: point the phone at a plane → its flight number and airline, its type, height and speed, and where it flies from and to where the network knows the route; without the camera, a list of the planes above you | the planes' own ADS-B broadcasts as an open network collects them — adsb.lol or the OpenSky Network (data, anonymous; CORS to check); the camera and the compass · ≈ 0 MB | mobile | waiting |
 | 236 | **Peak Finder**: point the phone at a range → each peak named with its height and distance on the skyline — Kanchenjunga from Darjeeling, Nanda Devi from Kausani, the Dhauladhar from McLeod Ganj | our C draws the skyline from open elevation tiles (AWS's Terrain Tiles — data, about 10 MB a view, est.), the earth's curve and the air's bending allowed for; the peaks from OpenStreetMap at build time · ≈ 1 MB (est.) | mobile | waiting |

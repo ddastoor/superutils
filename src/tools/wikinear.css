@@ -1,0 +1,22 @@
+.wn-findrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.wn-radius { padding: 6px 10px; min-height: 36px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.wn-locstatus:not(:empty), .wn-liststatus:not(:empty) { margin-top: 8px; }
+
+.wn-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.wn-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; }
+.wn-meta { font-variant-numeric: tabular-nums; }
+
+.wn-detail { margin-top: 12px; }
+.wn-dtitle { margin: 0 0 2px; font-size: 1.15rem; }
+.wn-dmeta { font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+.wn-dtext p { margin: 0 0 8px; }
+.wn-dlink { margin-top: 4px; }
+.wn-open { font-weight: 600; }
+
+.wn-arrowbox { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 4px 0 12px; }
+.wn-arrow { font-size: 3rem; line-height: 1; color: var(--accent); transition: transform 0.12s ease-out; }
+.wn-arrowword { text-align: center; font-size: 0.95rem; }
+
+@media (max-width: 760px) {
+  .wn-dtitle { font-size: 1.05rem; }
+}

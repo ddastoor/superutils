@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **258 tabs in 11 categories — 174 PC + mobile, 70 PC only, 14 Mobile only** (regenerate with
+Current total: **259 tabs in 11 categories — 175 PC + mobile, 70 PC only, 14 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -652,7 +652,8 @@ Namer (**BUILT** 18 Dec 2026, potentials #122 — §3 "Colour Picker & Namer") �
 potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**Mobile only**; **BUILT** 18 Dec 2026, potentials #240 — §3
 "Compass Darts") · `gpshunt` GPS Treasure Hunt (**Mobile only**; **BUILT** 18 Dec 2026, potentials #239 — §3 "GPS Treasure Hunt") ·
 `lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `sundial` Solar Time &
-Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sundial Maker") · `stopwatch` · `countdown` ·
+Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sundial Maker") · `wikinear` Wikipedia Around Me
+(**BUILT** 19 Dec 2026, potentials #233 — §3 "Wikipedia Around Me") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4419,6 +4420,43 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Wikipedia Around Me — BUILT (potentials #233; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`wikinear` in `src/tools/wikinear.ts` + `.css`, the reckoning `src/lib/wikinear.ts` (no DOM); the distance and bearing are geo.wasm's (`inverse`),
+the summary the Photo Dictionary's `wikiSummary` (`src/lib/wikipedia.ts`), the compass the shared pipeline (`headingOf`, the Compass tab's), the arrow
+Back to My Spot's `arrowAngle`, the compass word the Solar Panel Helper's `compass16`; unit `tests/unit/wikinear.test.mjs` 23, e2e
+`tests/e2e/wikinear.e2e.mjs` 20.) The owner's row (potentials #233): "the Wikipedia articles about places near you — point and it lists the monuments,
+buildings and sights around you with a line each, tap one for its summary and a link; on a phone an arrow turns to the place".
+- **PC + mobile, not mobile-only** (the row and its round grouped it "mobile"; §2 reserves mobile-only for apps that need a part of the phone, and a
+  PC geolocates by Wi-Fi / IP — rougher, but the list, the distances and the bearings still help, and the live compass arrow simply degrades to the
+  bearing in words): `platform: 'both'`, in **Everyday** beside Lightning Distance and the Sundial. Flagged to the owner (19 Dec 2026), consistent with
+  #122, #123, #141, #142, #172, #245 and #246; one word flips it to phone-only. Geolocation is feature-detected: no `navigator.geolocation` → "Sorry —
+  this device doesn't support location, which this app needs…". **≈ 0 MB added** — geo.wasm, `wikiSummary` and the compass pipeline are all already on
+  the site; en.wikipedia.org is an approved data host (CSP unchanged).
+- **The data host: en.wikipedia.org** (already approved — the Photo Dictionary and Wallpapers use it): **MediaWiki's GeoSearch**
+  (`/w/api.php?action=query&list=geosearch&gscoord=LAT|LON&gsradius=M&gslimit=N&gsprop=type|dim&format=json&origin=*`, anonymous CORS) for the pages near
+  a point, and **the REST page summary** (`wikiSummary`, reused) for an article's extract. Only your coordinates and a title are sent; the answers are
+  shown as plain text, **no pictures fetched** (the CSP's `img-src` stays `'self'`, as the Photo Dictionary). Wikipedia's text is CC BY-SA 4.0 — every
+  article links to its page.
+- **The reckoning** (`src/lib/wikinear.ts`, pure): `GEO_MAX` 10 km (MediaWiki's cap), `geosearchUrl(lat, lon, radiusM, limit)` (radius clamped 10 – 10,000,
+  limit 1 – 500), `readGeosearch(json)` → the pages with coordinates, deduplicated by page id, in the order returned (MediaWiki returns them nearest-first;
+  out-of-range or coordinate-less entries dropped), `withDistance(places, lat, lon, inverse)` → each place with its geodesic distance and bearing (geo.wasm's
+  `inverse`, injected so the unit suite runs the real engine), **sorted nearest-first**, `fmtDist` ("within 10 m", "320 m" to 10 m under a kilometre,
+  "1.5 km", "12 km"), `fmtBearing` ("NE · 47°" — `compass16` + `fmtDeg`).
+- **The tab:** your location found as the tab opens (**Use my location** to update; a rough fix over 500 m is said, over 2,000 m warned), a radius select
+  (1 / 2 / 5 / 10 km; a change re-fetches), the places as a list — a button a place, its title and "`fmtDist` · `fmtBearing`" under it —; **tap one** → its
+  summary (the REST extract; "several meanings" and "no article" said), **Open on Wikipedia ↗** (a new tab, `rel="noopener noreferrer"`) and the CC BY-SA
+  credit; **on a phone the compass turns an arrow to it** (`arrowAngle(bearing, heading)`, the shared pipeline — `screenAngle`, `motionPermission` for iOS,
+  `webkitCompassHeading` or `headingOf`), else (a PC, or no compass) the direction in words ("It is to your W (270° from north)."). `reqId` drops a stale
+  fetch's answer; Wikipedia's 429 is said ("busy — try again in a minute"); the screen is kept on. Kept while the page is open; nothing is stored or sent
+  but the coordinates and the titles. **Lazy:** at open the tab's code (its controls) and geo.wasm (the distances); `wikiSummary` fetches only on a tap.
+  `onLeave('wikinear', …)` stops the orientation listener.
+- **Measured:** unit — `geosearchUrl` (every parameter, the radius and limit clamps), `readGeosearch` (parse, dedupe by page id, order kept, bad entries
+  dropped), `withDistance` over the real geo.wasm (India Gate ~2 km east, Rashtrapati Bhavan ~0.9 km west of the Delhi point, nearest first),
+  `fmtDist` / `fmtBearing` boundaries. e2e — a PC run (the list with distances and bearings, nearest first; a tap loads the summary and the safe
+  Open-on-Wikipedia link with the CC BY-SA credit; the direction in words; the radius re-fetches), a phone (a dispatched compass reading turns the arrow
+  to the selected place and says "Turn until the arrow points up"), an empty area ("No Wikipedia places were found…"), no Geolocation → the "sorry…" note,
+  WCAG 2.2 A / AA in both themes, the phone layout.
 
 ### Everyday timers and randomness — as built after the Nov 2026 bug hunt
 (`src/tools/everyday.ts`; e2e `stopwatch` 21, `countdown` 44, `pomodoro` 37, `interval` 23, `dice` 21, `coin` 18, `rng` 37,
@@ -8305,6 +8343,12 @@ the clock / compass wording: per-frame vector arithmetic and a rotation matrix, 
 Coordinates reading beside geo.wasm). The one real computation — the sun's azimuth and elevation — is mathcore's **m_sun_pos** (NOAA, reused from #165,
 validated against astral); the camera frame comes from the browser's DeviceOrientation, the latitude from Geolocation, the live view and the overlay from the
 browser's `<video>` and `<canvas>`. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 259).
+Dec 2026 (Wikipedia Around Me, potentials #233): `src/lib/wikinear.ts` — `geosearchUrl` (a query string with clamps), `readGeosearch` (the API's JSON
+read, deduped by page id, order kept), `withDistance` (the geodesic injected, a `.map` then a sort over the places), `fmtDist` / `fmtBearing` (wording):
+string glue and a short array transform, no loop over pixels or data. The one real computation — the distance and bearing to each place — is geo.wasm's
+`inverse` (already on the site); the summary is the Photo Dictionary's `wikiSummary` (the browser's fetch + a parse), the heading the browser's
+DeviceOrientation (the Compass tab's `headingOf`), the location the Geolocation API. No new engine, and en.wikipedia.org is an already-approved host
+(the CSP is unchanged — `docs/WASM-AUDIT.md`, tab 260).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).
@@ -8510,6 +8554,7 @@ only when a tool needs live data and the owner has accepted that tool. **Approve
 | `api.github.com` (REST, no key: a short hash or a branch made a full commit, a path missing at a commit explained) | `diff` (to-do #14) | the repository, the path, the commits | what the raw files cannot say (60 requests an hour without an account, said when used up) — approved with the host above |
 | `en.wikipedia.org` (Wikimedia REST: `/api/rest_v1/page/summary/<title>`) | `photodict`, `wallpapers` | one word, or the phrase the reader selected; a picture's article or artist | a short summary under each word and phrase (owner, 21 Nov 2026; `src/lib/wikipedia.ts`; a switch turns it off); a picture's story (Wallpapers) |
 | `en.wikipedia.org` (Wikimedia REST: `/api/rest_v1/feed/featured/<y>/<m>/<d>`) | `wallpapers` | the reader's date | Wikimedia Commons' Picture of the Day (owner, 21 Nov 2026; approved with the pick of group 1, 28 Nov 2026) |
+| `en.wikipedia.org` (MediaWiki action API: `/w/api.php?action=query&list=geosearch&gscoord=LAT\|LON&gsradius=M&gslimit=N&origin=*`) | `wikinear` | your coordinates and the radius | the Wikipedia pages near you (potentials #233, built 19 Dec 2026) — the host is already approved and the CSP is unchanged; the titles it returns are then looked up through the summary endpoint above |
 | `commons.wikimedia.org` (MediaWiki's action API: `/w/api.php?action=query&generator=search…&origin=*`) | `wallpapers` | the words searched | Commons' featured pictures with their author, licence and description — Wikimedia limits how often it is asked (its 429 is said) |
 | `upload.wikimedia.org` (the files) | `wallpapers` | a picture's address | Commons' pictures: a thumbnail of a standard width, or the original |
 | `collectionapi.metmuseum.org` (the Met's Open Access API: `/public/collection/v1.1/search`, `/v1/objects/<id>`) and `images.metmuseum.org` (its pictures) | `wallpapers` | the words searched, an object's id, a picture's address | the Met's public-domain paintings (CC0) |

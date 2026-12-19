@@ -222,18 +222,35 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   the camera + a dispatched orientation reading driving the overlay via `data-ar` — facing north: N centred, E right, W left, S behind; facing east: E centred,
   N left —, the southern-hemisphere facts, the no-camera and no-Geolocation notes, WCAG both themes, phone). §3 "Sun Path AR", §3a glue note (uses §5.1b
   `m_sun_pos`), WASM-AUDIT 259. **258 tabs / 174 PC+mobile / 70 PC only / 14 mobile only.** Committed + pushed to main.
+- **GROUP 2 — #233 Wikipedia Around Me** (19 Dec 2026 — `src/tools/wikinear.ts` + `.css`, pure helpers `src/lib/wikinear.ts`; **≈ 0 MB** — reuses geo.wasm's
+  `inverse` (distance + bearing), the Photo Dictionary's `wikiSummary` and en.wikipedia.org's **GeoSearch** (`/w/api.php?...list=geosearch`), the shared compass
+  pipeline (`headingOf`) and Back to My Spot's `arrowAngle`; **no new module, and en.wikipedia.org is an already-approved host — the CSP is unchanged**). **PC +
+  mobile, not mobile-only** (the row/round said "mobile", but a PC geolocates by Wi-Fi/IP — the list, distances and bearings still help, and the compass arrow
+  degrades to the bearing in words; flagged to the owner, like #122/#123/#141/#142/#172/#245/#246). In **Everyday**, beside Lightning Distance and the Sundial.
+  Your location found as the tab opens (Use my location to update); a radius select (1/2/5/10 km); the nearby pages listed nearest-first with "how far · which
+  way"; a tap → the REST summary + "Open on Wikipedia ↗" (new tab, rel noopener) + CC BY-SA credit; on a phone the compass turns an arrow to the selected place,
+  else the bearing in words. No pictures fetched (img-src stays 'self'); `reqId` drops stale fetches; 429 → "Wikipedia is busy". unit `wikinear.test.mjs` 23
+  (`geosearchUrl` + clamps, `readGeosearch` dedupe/order, `withDistance` over real geo.wasm, `fmtDist`/`fmtBearing`), e2e `wikinear.e2e.mjs` 20 (en.wikipedia.org
+  stubbed with `page.route`; a PC run — list/distances/bearings nearest-first, tap → summary + safe link + CC BY-SA, direction in words, radius re-fetch; a phone
+  — a dispatched compass reading turns the arrow; an empty area; no-Geolocation note; WCAG both themes; phone). **Fixes caught by the sweeps:** the registry
+  description said "compass" → the other-device substring check matched the mobile-only **Compass** app (reworded to "an arrow points the way"); the `isMobileLike()`
+  gate blocked `startOrient()` in Playwright's Pixel 7 (now starts orientation unconditionally on select — on a PC no events fire, so the bearing stays in words);
+  a dark-mode contrast fail on the `.wn-radius` native select (gave it surface/text/border tokens, as worldclock's `.wc-set`). §3 "Wikipedia Around Me", §3a glue
+  note + an "Approved data APIs" row for the GeoSearch endpoint (host already approved, CSP unchanged), WASM-AUDIT 260. **259 tabs / 175 PC+mobile / 70 PC only /
+  14 mobile only.** Committed + pushed to main.
 - **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone": every
-  GPS-/sensor-only, no-new-host app is now built** — #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239, #245, #165 and #166. **SKIP 164 Qibla**
-  — world-faith scope, removed 17 Dec (do NOT build it). What is LEFT in group 2 all **needs a data host or bundled data** — surface to the owner **one at a
-  time** (name the app, its host/data and rough size; wait for the go-ahead) before building, per the data-host rule:
-  • **233 Wikipedia Around Me** — en.wikipedia.org (the host is **already approved** in §3a; the nearby-articles REST API), ≈ 0 MB, mobile only. The readiest.
+  no-new-host app is now built** — #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239, #245, #165, #166 and **#233** (#233 used en.wikipedia.org,
+  which was already approved, so it needed no new go-ahead). **SKIP 164 Qibla** — world-faith scope, removed 17 Dec (do NOT build it). What is LEFT in group 2 all
+  **needs a data host or bundled data the owner has not yet weighed** — surface to the owner **one at a time** (name the app, its host/data and rough size; wait
+  for the go-ahead) before building, per the data-host rule:
   • **159 Train Stop Alarm** — no host (India's stations bundled as our data, a few hundred KB), mobile only; rings 2 km before your station, screen kept on.
+    The most nearly autonomous (no new host; bundled data is small) — but still worth a one-line heads-up since it bundles a station list.
   • **161 Auto & Taxi Fare Meter** — no host, but the city fare charts are **volatile data that goes stale** (like the income-tax calculator §2 left out) —
     **flag that to the owner**; bundled charts + GPS distance/waiting, mobile only.
   • **243 Altitude & Trek Helper** — no host, but the **EGM96 geoid grid ≈ 2 MB** (size-check against the ≈324 MB of room; our C reads it), mobile only.
-  • **230 Window Seat** — needs **OpenStreetMap data ≈ 3–6 MB** (size-check + a host to approve), mobile only.
-  **Recommended next: 233 Wikipedia Around Me** — its host is already approved, so it needs no new go-ahead and is ≈ 0 MB; still mention it to the owner first
-  (it is the group's host-using tier). The §"📷 camera" and §"📱 Mobile hardware apps" rules apply to all. After group 2, groups 3+ of docs/potentials.md's
+  • **230 Window Seat** — needs **OpenStreetMap data ≈ 3–6 MB** (size-check + a NEW host to approve), mobile only.
+  **Recommended: surface these four to the owner now (one message, one at a time or a short list), since each needs a genuine decision** (bundled-but-stale
+  data, a size-check, or a new host). The §"📷 camera" and §"📱 Mobile hardware apps" rules apply to all. After group 2, groups 3+ of docs/potentials.md's
   10-Dec suggested order.
   **Process:** **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is

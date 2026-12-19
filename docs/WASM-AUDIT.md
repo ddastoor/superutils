@@ -3344,3 +3344,23 @@ Looked at first (STANDING RULE #1):
   point at the sky (§2's phone-hardware rule). The start page's note and the "made for phones" page stand in on a PC. **No camera-sweep entry:** the tab uses a
   bespoke `getUserMedia` loop (like the QR scanner's live camera), not an `imageInput`/`imagePicker`, so the camera sweep — which only inspects picture pickers —
   does not cover it.
+
+### 260. `wikinear` — Wikipedia Around Me (19 Dec 2026; potentials #233 — group 2 of the suggested order, "build out the rest")
+- **Our module:** none — nothing to build. The tab shows the Wikipedia articles about places near you, how far and which way, with a summary on tap.
+- **Existing WebAssembly modules looked at:** the two real computations already have them on the site — **geo.wasm** (Karney's geodesic, the Coordinates / Back to My
+  Spot engine) gives the distance and bearing to each place (`inverse`), and the compass heading comes from the browser's own DeviceOrientation (the Compass tab's
+  `headingOf`, `src/lib/sensors.ts`). The nearby pages and the article summary come from **en.wikipedia.org** — MediaWiki's GeoSearch and the REST page summary
+  (`wikiSummary`, reused from the Photo Dictionary) — a data fetch, not library code (§1 rule 2; the host is already approved, §3a "Approved data APIs", and the
+  CSP is unchanged).
+- **Decision:** reuse geo.wasm, `wikiSummary` and the shared orientation pipeline. The rest is thin TypeScript glue in `src/lib/wikinear.ts` — the GeoSearch URL with
+  its clamps, reading and deduplicating the API's JSON, a `.map`-then-sort over the places to attach distance/bearing, and the distance/bearing wording — string work
+  and a short array transform, no loop over pixels or data, which §7 keeps in TS (as the sibling GPS / geo tabs do beside geo.wasm). **≈ 0 MB added; no new engine,
+  no new host.**
+- **Tests:** unit `tests/unit/wikinear.test.mjs` 23 (`geosearchUrl` parameters and clamps; `readGeosearch` parse, dedupe by page id, order kept, out-of-range
+  dropped; `withDistance` over the real geo.wasm — India Gate ~2 km east, Rashtrapati Bhavan ~0.9 km west of a Delhi point, nearest first; `fmtDist` / `fmtBearing`
+  boundaries). e2e `tests/e2e/wikinear.e2e.mjs` 20 (en.wikipedia.org stubbed with `page.route`; a PC run with the list, distances, bearings, a tap → summary + the
+  safe Open-on-Wikipedia link + CC BY-SA credit, the direction in words, the radius re-fetch; a phone with a dispatched compass reading turning the arrow; an empty
+  area; no Geolocation → the "sorry…" note; WCAG both themes; the phone).
+- **Platform:** **PC + mobile** (`'both'`) — the list, the distances and the bearings work from a PC's Wi-Fi/IP fix, and the live compass arrow degrades to the
+  bearing in words where there is no compass; §2 reserves mobile-only for apps that need a part of the phone. Flagged to the owner, one word flips it to phone-only.
+  **No camera** (no picture picker — not in the camera sweep).
