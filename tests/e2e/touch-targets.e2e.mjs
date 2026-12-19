@@ -28,7 +28,12 @@ export default async (ctx) => {
         while (t > 0 && inside(x, t - 1)) t--; while (bt < innerHeight - 1 && inside(x, bt + 1)) bt++;
         while (l > 0 && inside(l - 1, y)) l--; while (rt < innerWidth - 1 && inside(rt + 1, y)) rt++;
         const h = bt - t + 1, w = rt - l + 1;
-        if (h < 44 || w < 44) out.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" ${Math.round(w)} × ${Math.round(h)}`);
+        const name = `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" ${Math.round(w)} × ${Math.round(h)}`;
+        // The Sudoku 9×9 input grid (CLAUDE.md §3 Sudoku, "essential presentation"): nine cells cannot each be ≥ 44 px
+        // wide on a 390 px phone (9 × 44 > 390), so the grid is a narrow documented exemption — but still held to
+        // WCAG 2.5.8's 24 px minimum for a dense input grid.
+        if (el.closest('.sv-grid')) { if (h < 24 || w < 24) out.push(`${name} (below WCAG 2.5.8’s 24 px)`); continue; }
+        if (h < 44 || w < 44) out.push(name);
       }
       return { out, sideways: document.documentElement.scrollWidth > innerWidth + 1 };
     });
