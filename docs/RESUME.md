@@ -238,20 +238,36 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   a dark-mode contrast fail on the `.wn-radius` native select (gave it surface/text/border tokens, as worldclock's `.wc-set`). §3 "Wikipedia Around Me", §3a glue
   note + an "Approved data APIs" row for the GeoSearch endpoint (host already approved, CSP unchanged), WASM-AUDIT 260. **259 tabs / 175 PC+mobile / 70 PC only /
   14 mobile only.** Committed + pushed to main.
-- **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone": every
-  no-new-host app is now built** — #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239, #245, #165, #166 and **#233** (#233 used en.wikipedia.org,
-  which was already approved, so it needed no new go-ahead). **SKIP 164 Qibla** — world-faith scope, removed 17 Dec (do NOT build it). What is LEFT in group 2 all
-  **needs a data host or bundled data the owner has not yet weighed** — surface to the owner **one at a time** (name the app, its host/data and rough size; wait
-  for the go-ahead) before building, per the data-host rule:
-  • **159 Train Stop Alarm** — no host (India's stations bundled as our data, a few hundred KB), mobile only; rings 2 km before your station, screen kept on.
-    The most nearly autonomous (no new host; bundled data is small) — but still worth a one-line heads-up since it bundles a station list.
-  • **161 Auto & Taxi Fare Meter** — no host, but the city fare charts are **volatile data that goes stale** (like the income-tax calculator §2 left out) —
-    **flag that to the owner**; bundled charts + GPS distance/waiting, mobile only.
-  • **243 Altitude & Trek Helper** — no host, but the **EGM96 geoid grid ≈ 2 MB** (size-check against the ≈324 MB of room; our C reads it), mobile only.
-  • **230 Window Seat** — needs **OpenStreetMap data ≈ 3–6 MB** (size-check + a NEW host to approve), mobile only.
-  **Recommended: surface these four to the owner now (one message, one at a time or a short list), since each needs a genuine decision** (bundled-but-stale
-  data, a size-check, or a new host). The §"📷 camera" and §"📱 Mobile hardware apps" rules apply to all. After group 2, groups 3+ of docs/potentials.md's
-  10-Dec suggested order.
+- **GROUP 2 — #159 Train Stop Alarm** (19 Dec 2026 — owner: "keep building out as you see fit", delegating the group-2 tie-break. `src/tools/trainalarm.ts`
+  + `.css`, pure arrival reckoning `src/lib/trainalarm.ts`; **≈ 0 MB, no new module or host** — reuses geo.wasm's `inverse`, the Point to Any Place tab's
+  `resolvePlace` (the DIGIPIN reader + geo.wasm + GeoNames towns), the Speedometer's `addFix` (speed → ETA), the shared compass pipeline (`headingOf`,
+  Back to My Spot's `arrowAngle`), Back to My Spot's `encodeAt`/`parseAt` (the kept link), and WebAudio + `navigator.vibrate` for the alarm). **Mobile only**
+  (the phone's GPS carried on the journey; §2 phone-hardware rule), in **Everyday**. **Decision I made under "as you see fit":** dropped the row's bundled
+  station database (stale / huge worldwide / India-only otherwise — the kind of data §2 avoids) — you **set the stop by pasting its map link / Plus Code /
+  coordinates / DIGIPIN, or a town** (resolvePlace) — so it needs no bundle and no host and works worldwide. **Honest limit, said in the tab** (as elsewhere in
+  the codebase): a web page can't watch location with the screen locked, so it works while the tab is open and keeps the screen on (Wake Lock). Set a stop →
+  choose a warning distance (500 m / 1 km default / 2 / 3 / 5 km) → Start → a live distance, an ETA, a compass arrow, and a repeating alarm banner (🔔 Your stop
+  is near!) + vibration on arrival (fired once per approach, re-armed at 1.5× the radius); Copy link (`#/trainalarm?at=…`), Change the stop, feature-detects
+  Geolocation. unit `trainalarm.test.mjs` 37, e2e `trainalarm.e2e.mjs` 30 (set a stop by coords, distance/trend, the compass arrow, arrival rings the banner,
+  Stop the alarm, the kept link, Change the stop, no-Geolocation, WCAG both themes, phone). **Two test-only fixes caught by the e2e** (no code weakened): the
+  distance assertion parsed "3.3 km" as 3.3 (fixed to a text regex); "Change the stop" is hidden while running by design (test now taps Stop first). §2 count
+  260 / 175 PC+mobile / 70 PC only / **15 mobile only**; §3 "Train Stop Alarm", §3a glue note, WASM-AUDIT 261; off potentials.md (row + waiting-list + a Built
+  note). Committed + pushed to main.
+- **Next steps:** **group 1 ("The camera reads it") is complete.** **Group 2 "Location on the phone": every no-new-host app is now built** — #162, #163, #246,
+  #242, #240, #160, #244, #229, #238, #172, #239, #245, #165, #166, **#233** and **#159** (both reused already-approved facilities — Wikipedia's host, and for
+  #159 nothing but on-site engines). **SKIP 164 Qibla** — world-faith scope, removed 17 Dec (do NOT build it). What is LEFT in group 2 all **needs a data host,
+  bundled data, or a stale-data judgement the owner should weigh** — the owner said "as you see fit", which delegates the *choice of app* but, by the standing
+  data-host rule, **NOT permission to add a new external host**: still surface anything needing a new host before building. Options:
+  • **243 Altitude & Trek Helper** — no new host, but the **EGM96 geoid grid ≈ 2 MB** (size-check: fits easily in the ≈324 MB of room; needs a tiny wasm op to
+    bilinear-interpolate the grid, or TS glue over a small grid). Buildable autonomously. GPS altitude is poor, but the geoid correction (ellipsoidal → mean
+    sea level) is the right thing and trek stats are useful. **My recommended next pick.**
+  • **161 Auto & Taxi Fare Meter** — no new host; **reframe like Meter Reading Snap** (cost = distance/time × rates YOU enter / edit per city) so there are **no
+    baked stale tariffs** — then it is a clean GPS trip-meter + arithmetic app (mobile only, like the Speedo). Buildable autonomously with that reframe.
+  • **230 Window Seat** — needs **OpenStreetMap / Overpass data ≈ 3–6 MB AND a NEW data host** → **must get explicit CSP approval from the owner first; do NOT
+    build it on "as you see fit".**
+  After group 2: **groups 3+ of docs/potentials.md's 10-Dec suggested order** (group 3 = "Sound, light and motion on the phone", mobile-only, ≈ 4 MB incl.
+  YAMNet — several apps; size-check and, where a model is added, note it). Keep going app-by-app under "as you see fit"; still surface any NEW host, and keep
+  each app within the size cap.
   **Process:** **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'

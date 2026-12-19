@@ -62,7 +62,7 @@ before it is built (CLAUDE.md, top).
    in Codes & Files; CLAUDE.md §3 "Stock Counter"); 142 QR Treasure Hunt (18 Dec 2026 — PC + mobile; make clue cards as QR
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
-2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 159 Train Stop Alarm · 161
+2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 161
    Auto & Taxi Fare Meter ·
    243 Altitude & Trek Helper ·
    164 Qibla · 230 Window Seat.
@@ -127,7 +127,12 @@ before it is built (CLAUDE.md, top).
    near you from en.wikipedia.org's GeoSearch (a host already approved — CSP unchanged), nearest first with how far and which way, a tap for the REST
    summary and a link, and on a phone the compass turns an arrow to the place; ≈ 0 MB, no new module — geo.wasm, wikiSummary and the compass pipeline are
    all on the site; in Everyday; CLAUDE.md §3 "Wikipedia Around Me". **Walk-mode read-aloud of the next place was left out** — Claude's judgement: it
-   adds no engine but a background GPS-watch read-aloud is a materially bigger, separate feature; the owner can ask for it.)
+   adds no engine but a background GPS-watch read-aloud is a materially bigger, separate feature; the owner can ask for it.) 159 Train Stop Alarm
+   (19 Dec 2026 — mobile only; set your stop by pasting its map link / Plus Code / coordinates / DIGIPIN (resolvePlace — **no station database**, so
+   never stale and worldwide), choose a warning distance, and the phone's GPS rings (WebAudio + vibration) when within it, with a live distance, an ETA
+   and a compass arrow; the honest limit said in the tab — a web page can't watch location with the screen locked, so it keeps the screen on while open;
+   ≈ 0 MB, no new module or host — geo.wasm, pointto's resolvePlace, the Speedometer's trip meter and the compass pipeline are all on the site; in
+   Everyday; CLAUDE.md §3 "Train Stop Alarm".)
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -525,7 +530,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 **Location**
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 159 | **Train Stop Alarm**: choose your station (India's railway stations with their places) or any point → the phone rings 2 km before it while the screen stays on — sleep on the overnight train | Geolocation, a station list (open data, bundled) · < 0.5 MB | mobile | waiting |
 | 161 | **Auto & Taxi Fare Meter**: GPS distance and waiting time → the fare by your city's official auto and taxi chart (Bengaluru, Mumbai, Delhi, Chennai, Kolkata, Hyderabad, Pune …) — check the meter | Geolocation, the charts as our data (they change: kept up to date by hand) · < 0.1 MB | mobile | waiting |
 | 164 | **Qibla & Prayer Times**: the Qibla's direction on the compass and the day's prayer times where you are, by the usual methods | the compass, location, the sun's position as the World Clock works it out (on the site) · ≈ 0 MB | mobile | waiting |
 | 167 | **ISS & Satellites Overhead**: when the space station and bright satellites pass over you tonight, and an arrow to find them (#24's Sky Map names the stars) | CelesTrak's orbits (data, no key), SGP4 in our C · < 0.1 MB | mobile | waiting |

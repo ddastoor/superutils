@@ -21,6 +21,7 @@ const AT_OPEN = {
   lorem: [/textkit-lorem-[\w-]+\.wasm/, 'the first paragraphs are made as the tab opens (textkit-lorem.wasm: the lipsum crate\'s Markov chain over Cicero, 0.13 MB)'],
   case: [/textkit-[\w-]+\.wasm/, 'the sample sentence is shown in all its conversions at once (textkit.wasm, 0.21 MB)'],
   coords: [/geo-[\w-]+\.wasm/, 'the sample distance is worked out at once (geo.wasm: Karney\'s geodesic routines, 36 KB)'],
+  wikinear: [/geo-[\w-]+\.wasm/, 'the tab finds your location as it opens and measures the nearby places from it (geo.wasm: Karney\'s geodesic routines, 61 KB, the same as the Coordinates tab)'],
   terminal: [/busybox-[\w-]+\.wasm/, 'the shell is ready at once (BusyBox, 0.5 MB)'],
   qr: [/zxing_full/, 'the QR code is drawn as you type (zxing-cpp, 1.5 MB)'],
   barcode: [/zxing_full/, 'the barcode is drawn as you type (zxing-cpp, 1.5 MB)'],

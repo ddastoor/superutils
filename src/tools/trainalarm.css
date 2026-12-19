@@ -1,0 +1,70 @@
+/* Train Stop Alarm (#159) */
+.ta-setup { display: flex; flex-direction: column; gap: 8px; }
+.ta-setrow { display: flex; }
+.ta-note { font-size: 13px; }
+.ta-stopinfo { font-weight: 600; font-size: 15px; margin: 4px 0 10px; }
+.ta-stopinfo:empty { margin: 0; }
+
+.ta-controls { display: flex; flex-direction: column; gap: 10px; }
+.ta-btnrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.ta-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px 12px;
+  margin: 14px 0;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  text-align: center;
+}
+.ta-arrow {
+  width: 108px;
+  height: 108px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms ease-out;
+}
+.ta-arrow-head {
+  width: 0;
+  height: 0;
+  border-left: 30px solid transparent;
+  border-right: 30px solid transparent;
+  border-bottom: 70px solid var(--accent, #2563eb);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+.ta-dist {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: clamp(36px, 12vw, 60px);
+  line-height: 1;
+  color: var(--text, inherit);
+}
+.ta-eta { font-size: 17px; font-weight: 600; color: var(--text, inherit); }
+.ta-eta:empty { display: none; }
+.ta-dir { font-size: 15px; color: var(--muted, #5d6676); }
+
+.ta-alarm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 22px 14px;
+  margin: 14px 0;
+  border-radius: var(--radius, 12px);
+  background: color-mix(in srgb, var(--accent, #2563eb) 16%, var(--surface, #fff));
+  border: 2px solid var(--accent, #2563eb);
+  text-align: center;
+}
+.ta-alarm-big { font-size: clamp(24px, 7vw, 34px); font-weight: 800; color: var(--text, inherit); }
+.ta-alarm-sub { font-size: 15px; color: var(--muted, #5d6676); }
+
+.ta-compassnote { margin-top: 8px; font-size: 13px; }
+.ta-compassnote:empty { margin: 0; }
+.ta-status { margin-top: 10px; }
+.ta-status:empty { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) { .ta-arrow { transition: none; } }

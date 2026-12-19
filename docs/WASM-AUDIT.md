@@ -3364,3 +3364,26 @@ Looked at first (STANDING RULE #1):
 - **Platform:** **PC + mobile** (`'both'`) — the list, the distances and the bearings work from a PC's Wi-Fi/IP fix, and the live compass arrow degrades to the
   bearing in words where there is no compass; §2 reserves mobile-only for apps that need a part of the phone. Flagged to the owner, one word flips it to phone-only.
   **No camera** (no picture picker — not in the camera sweep).
+
+### 261. `trainalarm` — Train Stop Alarm (19 Dec 2026; potentials #159 — group 2 of the suggested order, "keep building out as you see fit")
+- **Our module?** None. Everything the app needs is already a WebAssembly engine on the site or a browser API: the distance and bearing to the stop
+  are **geo.wasm**'s `inverse` (Karney's geodesic on WGS-84); the stop is read from a pasted map link / Plus Code / coordinates / DIGIPIN / town by the
+  Point to Any Place tab's **`resolvePlace`** (the DIGIPIN reader + geo.wasm + the GeoNames towns, fetched only for a bare town name); the speed behind
+  the ETA is the Speedometer's **`addFix`** (doppler-or-segment, glitch-rejected); the heading for the arrow is the browser's DeviceOrientation through the
+  Compass tab's `headingOf`; the location is the Geolocation API; the alarm is WebAudio (a scheduled beep pattern) + `navigator.vibrate`.
+- **Candidates weighed, and rejected.** (1) **Bundle a station database** (the row's sketch): a worldwide station list is huge, and an India-only one is
+  the kind of stale, scope-narrowing data the project avoids (§2's left-out income-tax calculator; the 17 Dec India-first carve-out). Instead the stop is
+  **set by pasting its map link / Plus Code / coordinates / DIGIPIN**, reusing `resolvePlace` — zero bundle, zero new host, works worldwide, never stale.
+  (2) **A map-tile picker** to drop a pin would need a new tile host (CSP) and is heavier than pasting a link; rejected. (3) **Background geolocation** so
+  the alarm fires with the screen locked — **no web API provides it** (a page's `watchPosition` is suspended when the screen locks); the tab says so plainly
+  and keeps the screen on with the Wake Lock while open (the honest limit, like "a web page cannot scroll-capture" and "cannot share a live location without
+  a server" elsewhere).
+- **What stays TS (§7):** `src/lib/trainalarm.ts` is per-fix arithmetic and wording — `arrivalPhase` (one comparison), `smoothSpeed` (an EMA), `etaMinutes`
+  (one divide), `trend` (two comparisons), `fmtEta`, `rearmed`, the radii table. No loop over pixels or data; the real computation is geo.wasm's and the
+  Speedometer's. The tool's alarm is WebAudio + vibration. This is the same altitude §7 keeps in TS for the sibling GPS apps (Speedo, Back to My Spot).
+- **Size:** **≈ 0 MB** — no new module, model, data file or host. The tab's own code (lib + tool + css) only.
+- **Tests:** unit `tests/unit/trainalarm.test.mjs` 37 (the arrival reckoning), e2e `tests/e2e/trainalarm.e2e.mjs` 30 (set a stop by coordinates, the
+  distance and trend, the compass arrow, arrival within the radius rings the alarm banner, Stop the alarm, the kept link, Change the stop, no-Geolocation,
+  WCAG 2.2 A / AA both themes, the phone). The place-reading, the geodesic and the trip-meter speed are tested in their own suites (pointto, geo, speedo).
+- **Platform:** **Mobile only** (`'mobile'`) — it needs the phone's GPS carried on the journey; a PC geolocates by Wi-Fi/IP and does not travel with you
+  (§2's phone-hardware rule). **No camera** (no picture picker — not in the camera sweep).

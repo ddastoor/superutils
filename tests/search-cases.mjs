@@ -236,6 +236,7 @@ export default [
   ['solar panel helper', 'solarpanel'], ['best angle for solar panel', 'solarpanel'], ['solar panel tilt', 'solarpanel'], ['which way to face solar panel', 'solarpanel'],
   ['sun path ar', 'sunpath'], ['where does the sun rise', 'sunpath'], ['golden hour', 'sunpath'], ['which windows get sun', 'sunpath'],
   ['wikipedia around me', 'wikinear'], ['places near me', 'wikinear'], ['nearby wikipedia', 'wikinear'], ['landmarks near me', 'wikinear'],
+  ['train stop alarm', 'trainalarm'], ['wake me at my stop', 'trainalarm'], ['nap on the train', 'trainalarm'], ['arrival alarm', 'trainalarm'],
   ['run tracker', 'track'], ['track my run', 'track'], ['ghost runner', 'track'], ['map my ride', 'track'],
   ['point to any place', 'pointto'], ['find each other', 'pointto'], ['meet halfway', 'pointto'], ['i am here link', 'pointto'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],

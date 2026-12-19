@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **259 tabs in 11 categories — 175 PC + mobile, 70 PC only, 14 Mobile only** (regenerate with
+Current total: **260 tabs in 11 categories — 175 PC + mobile, 70 PC only, 15 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -450,7 +450,9 @@ and GPS, to draw the sun's path over the live sky — a PC has none held up to t
 (the phone's GPS recorded while
 you move with it), `pointto`
 Point to Any Place & Find Each Other (the phone's compass, to turn the arrow — a PC has none), `gpshunt` GPS Treasure Hunt
-(the phone's GPS carried spot to spot, and the compass for the arrow — a PC cannot walk the ground). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
+(the phone's GPS carried spot to spot, and the compass for the arrow — a PC cannot walk the ground), `trainalarm` Train Stop Alarm
+(the phone's GPS carried on the journey, to ring near your stop — a PC geolocates by Wi-Fi / IP and does not travel with you).
+(`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
 PC.) `keyboard` Keyboard Test is PC only (physical keyboard). Opening a hidden tool by URL shows an explanation.
 **The start page says what the other kind of device has** (to-do #36; owner, 27 Nov 2026: "When the app opens in the mobile
 on the landing page indicate to the user that there are additional PC-only apps and when the app opens in the PC, notify to
@@ -653,7 +655,8 @@ potentials #142 — §3 "QR Treasure Hunt") · `compassdarts` Compass Darts (**M
 "Compass Darts") · `gpshunt` GPS Treasure Hunt (**Mobile only**; **BUILT** 18 Dec 2026, potentials #239 — §3 "GPS Treasure Hunt") ·
 `lightning` Lightning Distance (**BUILT** 18 Dec 2026, potentials #172 — §3 "Lightning Distance") · `sundial` Solar Time &
 Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sundial Maker") · `wikinear` Wikipedia Around Me
-(**BUILT** 19 Dec 2026, potentials #233 — §3 "Wikipedia Around Me") · `stopwatch` · `countdown` ·
+(**BUILT** 19 Dec 2026, potentials #233 — §3 "Wikipedia Around Me") · `trainalarm` Train Stop Alarm (**Mobile only**;
+**BUILT** 19 Dec 2026, potentials #159 — §3 "Train Stop Alarm") · `stopwatch` · `countdown` ·
 `pomodoro` · `interval` · `dice` · `coin` · `rng` ·
 `picker` · `teams`
 
@@ -4420,6 +4423,47 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Train Stop Alarm — BUILT (potentials #159; group 2 of the suggested order — owner, 19 Dec 2026, "keep building out as you see fit")
+(`trainalarm` in `src/tools/trainalarm.ts` + `.css`, the arrival reckoning `src/lib/trainalarm.ts` (no DOM); the place-reading is the
+Point to Any Place tab's `resolvePlace`, the distance and bearing geo.wasm's `inverse`, the speed (for the ETA) the Speedometer's
+`addFix`, the compass the shared pipeline (`headingOf`, Back to My Spot's `arrowAngle`), the kept link Back to My Spot's
+`encodeAt` / `parseAt`, the alarm WebAudio + `navigator.vibrate`; unit `tests/unit/trainalarm.test.mjs` 37, e2e `tests/e2e/trainalarm.e2e.mjs`
+30.) The owner's row (potentials #159): "pick your destination station and the phone alarms before you reach it — doze off on the train without
+missing your stop".
+- **Mobile only** (`platform: 'mobile'`, in **Everyday** beside the other GPS apps): it needs the phone's GPS carried on the journey — a PC
+  geolocates by Wi-Fi / IP and does not travel with you (§2's phone-hardware rule; the start page's note and the "made for phones" page stand in
+  on a PC). Geolocation is feature-detected (the owner's standing rule): no `navigator.geolocation` → "Sorry — your phone doesn't support location
+  (GPS)…". **≈ 0 MB added** — geo.wasm, the Point to Any Place reader, the Speedometer trip meter and the compass pipeline are all already on the
+  site; the alarm is WebAudio + vibration; no new engine, no new host.
+- **No station database — and an honest limit.** Rather than bundle a station list (stale, huge for the world, India-only otherwise), you **set
+  the stop by pasting its map link, a Plus Code, coordinates or a DIGIPIN** (from your maps app: find the station, Share → copy the link, paste),
+  or type a nearby town — read by `resolvePlace` (the Point to Any Place tab's; towns are fetched only for a bare town name, nothing at open). And,
+  said plainly in the tab (as the codebase is honest elsewhere — "a web page cannot scroll-capture", "cannot share a live location without a
+  server"): **a web page cannot watch your location once the screen is locked**, so it works while the tab is open and the screen is on (it holds
+  the screen on with the Wake Lock) — rest the phone face-up; it rings when near.
+- **The reckoning** (`src/lib/trainalarm.ts`, pure — the unit suite runs it in Node): `arrivalPhase(distanceM, radiusM)` → 'arrived' (≤ the
+  radius) / 'approaching'; `smoothSpeed(prev, sample, alpha=0.3)` an EMA so the ETA does not jump (a 0 sample — standing still per the trip
+  meter's gates — eases it down, not to 0); `etaMinutes(distanceM, speedMps)` (null below a slow walk, `ETA_MIN_MPS` 0.8); `fmtEta` ("under a
+  minute", "about 7 min", "about 1 h 05 min", "—"); `trend(prevDist, dist)` closer / farther / steady (±20 m, so jitter reads steady) + `TREND_WORD`;
+  `rearmed(distanceM, radiusM)` (`REARM` 1.5 — you must leave by 1.5× the radius for a fresh approach to ring again, so standing at the line does not
+  ring over and over); `RADII` (500 m, 1 km default, 2, 3, 5 km).
+- **The tab:** set the stop (a text box + "Set the stop", or a kept link `#/trainalarm?at=lat,lon&n=label`), the warning distance (`RADII`), **Start**
+  / **Stop** / **Change the stop** (hidden while running) / **Copy link to this stop**; while running a live panel — a big distance (`fmtRange`), an
+  ETA line (or "You're nearly there." on arrival), a compass **arrow** to the stop (or the bearing in words with no compass) and the trend; on arrival
+  (within the radius) a **🔔 Your stop is near!** banner with a repeating WebAudio alarm + vibration and **Stop the alarm** (fired once per approach,
+  re-armed only when you leave by 1.5× the radius). The screen is kept on while running (`screenOn`); `onLeave('trainalarm', …)` stops the watch, the
+  orientation listener and the alarm. The alarm's AudioContext is opened in the Start tap so it may sound later from a GPS callback. Kept while the page
+  is open; nothing stored or sent. **No camera** (no picture picker — not in the camera sweep). **Lazy:** at open the tab's code (its form and panel) —
+  nothing else; geo.wasm with "Set the stop" / Start, the Point to Any Place reader with it, the Speedometer's trip meter inline; the towns only for a
+  bare town name.
+- **Measured:** unit — `arrivalPhase` (at, inside, exactly at the radius, no-distance), `smoothSpeed` (first sample, EMA pull, a 0 and a negative
+  sample), `etaMinutes` (known answers, the floor), `fmtEta`, `trend` (±20 m seam), `rearmed`, the radii well-formed. e2e — the desktop "made for
+  phones" note; on an Android phone set a stop ~3.3 km due north by coordinates, Start → the distance shown (≈ 3.3 km) and the trend line; a dispatched
+  compass reading shows and turns the arrow (facing the stop → up; facing away → turned) with "turn until the arrow points up"; travelling within the
+  1 km radius rings — the alarm banner shows, the ETA says "nearly there", the distance is small — and Stop the alarm hides it; Copy link gives a
+  `#/trainalarm?at=…` link (read from the clipboard); Stop then Change the stop brings the form back; a kept link restores the stop by name and offers
+  Start; no Geolocation → the "sorry…" note; WCAG 2.2 A / AA in both themes (the panel and the alarm showing); the phone layout.
 
 ### Wikipedia Around Me — BUILT (potentials #233; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
 (`wikinear` in `src/tools/wikinear.ts` + `.css`, the reckoning `src/lib/wikinear.ts` (no DOM); the distance and bearing are geo.wasm's (`inverse`),
@@ -8349,6 +8393,11 @@ string glue and a short array transform, no loop over pixels or data. The one re
 `inverse` (already on the site); the summary is the Photo Dictionary's `wikiSummary` (the browser's fetch + a parse), the heading the browser's
 DeviceOrientation (the Compass tab's `headingOf`), the location the Geolocation API. No new engine, and en.wikipedia.org is an already-approved host
 (the CSP is unchanged — `docs/WASM-AUDIT.md`, tab 260).
+Dec 2026 (Train Stop Alarm, potentials #159): `src/lib/trainalarm.ts` — `arrivalPhase` (one comparison), `smoothSpeed` (an EMA, one multiply-add),
+`etaMinutes` (one divide), `trend` (two comparisons), `fmtEta` / `rearmed` / the radii table: trivial per-fix arithmetic and wording, no loop over
+pixels or data. The place-reading is the Point to Any Place tab's `resolvePlace` (the DIGIPIN reader + geo.wasm + the GeoNames towns), the distance and
+bearing geo.wasm's `inverse`, the speed the Speedometer's `addFix` (its own §7 glue), the heading the browser's DeviceOrientation (the Compass tab's
+`headingOf`), the location the Geolocation API, the alarm WebAudio + `navigator.vibrate`. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 261).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

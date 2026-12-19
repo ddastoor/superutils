@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**259 tabs** in 11 categories — 175 PC + mobile, 70 PC only, 14 mobile only.
+**260 tabs** in 11 categories — 175 PC + mobile, 70 PC only, 15 mobile only.
 
 ## Images (28)
 
@@ -262,7 +262,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `zip` | Create Zip | PC + mobile | Zip files, optionally with a password. | zip, compress, archive, password zip, aes |
 | `unzip` | Extract Archive | PC + mobile | Open zip, 7z, rar, tar, gz files. | unzip, extract, open, zip, 7z, rar, tar, gz, … |
 
-## Everyday (25)
+## Everyday (26)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -280,7 +280,8 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `compassdarts` | Compass Darts | **Mobile only** | A game: “Point to Tokyo!” — turn, aim with the phone’s compass and tap; see how many degrees off you were and how far the place is. The globe will surprise you. | compass darts, compass game, direction game, pointing game, point to, geography game, geography quiz, which way is, … |
 | `gpshunt` | GPS Treasure Hunt | **Mobile only** | Hide a treasure hunt in the real world: walk marking spots with clues, seal them into one encrypted link or QR, and players are led spot to spot by “warmer / colder” and an arrow. | gps treasure hunt, gps scavenger hunt, outdoor treasure hunt, geocaching, geocache, location hunt, walking hunt, waypoint hunt, … |
 | `lightning` | Lightning Distance | PC + mobile | How far is the storm? Tap when you see the lightning and again when you hear the thunder — the gap gives the distance, and a list shows whether the storm is coming closer. | lightning distance, how far is the lightning, how far is the storm, thunder distance, lightning to thunder, flash to bang, flash bang, count the seconds, … |
-| `wikinear` | Wikipedia Around Me | PC + mobile | The Wikipedia articles about places near you — how far and which way each is, with a summary and a link when you tap one; on a phone the compass turns an arrow to it. | wikipedia around me, wikipedia nearby, nearby places, places near me, what is near me, around me, points of interest, landmarks near me, … |
+| `wikinear` | Wikipedia Around Me | PC + mobile | The Wikipedia articles about places near you — how far and which way each is, with a summary and a link when you tap one; on a phone an arrow points the way. | wikipedia around me, wikipedia nearby, nearby places, places near me, what is near me, around me, points of interest, landmarks near me, … |
+| `trainalarm` | Train Stop Alarm | **Mobile only** | Set your stop, then rest: the phone’s GPS watches you travel and rings when you’re nearly there — a nap on the train, a late bus, a long drive. Set the stop by pasting its map link, a Plus Code or coordinates. | train stop alarm, train alarm, station alarm, wake me at my stop, wake me up at, arrival alarm, arrive alarm, get off alarm, … |
 | `sundial` | Solar Time & Sundial Maker | PC + mobile | The sun’s own time where you stand — how far it runs ahead of or behind the clock (the equation of time), today and across the year — and a printable paper sundial for your latitude, aligned to geographic north. | sundial, sun dial, solar time, apparent solar time, sun time, equation of time, local solar time, sun clock, … |
 | `stopwatch` | Stopwatch | PC + mobile | Stopwatch with laps. | stopwatch, timer, lap, time, chronometer |
 | `countdown` | Countdown Timer | PC + mobile | Countdown with alarm. | timer, minute timer, egg timer, countdown, timer, alarm, kitchen timer, minutes |
