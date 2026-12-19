@@ -1,0 +1,27 @@
+.sa-findrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.sa-locstatus:not(:empty) { margin-top: 8px; }
+
+.sa-facts { margin: 12px 0; }
+.sa-title { margin: 0 0 6px; font-size: 1.05rem; }
+.sa-h3 { margin: 12px 0 6px; font-size: 1rem; }
+.sa-h3:first-child { margin-top: 0; }
+.sa-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.sa-rl { flex: 0 0 auto; min-width: 8.5em; }
+.sa-rv { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sa-rs { flex: 1 1 12em; }
+.sa-tip { margin-top: 8px; }
+
+.sa-arnote:not(:empty) { margin-top: 8px; }
+.sa-arwrap {
+  position: relative; margin-top: 10px; width: 100%; max-width: 480px;
+  aspect-ratio: 3 / 4; max-height: 70vh; margin-inline: auto;
+  background: #000; border-radius: 10px; overflow: hidden;
+}
+.sa-video, .sa-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sa-video { object-fit: cover; }
+.sa-canvas { pointer-events: none; }
+
+@media (max-width: 760px) {
+  .sa-rl { min-width: 0; flex: 1 1 100%; }
+  .sa-arwrap { max-width: none; }
+}

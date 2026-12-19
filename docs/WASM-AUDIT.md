@@ -3321,3 +3321,26 @@ Looked at first (STANDING RULE #1):
   themes, the phone).
 - **Platform:** **Mobile only** (`'mobile'`) — it needs the phone's GPS (the angles depend on your latitude) and, to check a panel, its motion sensors; a PC has
   neither (§2's phone-hardware rule). The start page's note and the "made for phones" page stand in on a PC. No camera (no picture picker — not in the camera sweep).
+
+### 259. `sunpath` — Sun Path AR (19 Dec 2026; potentials #166 — group 2 of the suggested order, "build out the rest")
+- **The engine on the site:** the sun's azimuth and apparent elevation are **mathcore's `m_sun_pos`** (NOAA, reused from #165 — already on the site, validated against
+  astral; §5.1b). The live view is the browser's **back camera** (`getUserMedia({ facingMode: 'environment' })`), the camera's pose the browser's
+  **DeviceOrientation**, the latitude the browser's **Geolocation API**, the overlay the browser's `<canvas>`. `≈ 0 MB` — no new module, no new host.
+- **WASM-first (§1):** the one real computation — where the sun is — is a WebAssembly engine (`m_sun_pos`). The rest is glue (§7): the **AR projection** is a fixed
+  3×3 rotation from the three orientation angles (the W3C DeviceOrientation ZXY matrix, `cameraBasis`) and a pinhole projection (`projectDir`: a dot product and a
+  divide) — the same altitude as the Compass / True North orientation math already in TS (`src/lib/sensors.ts`'s `headingOf`); the day arcs reuse solarpanel's
+  `dayPath` (one `m_sun_pos` call per step), and the golden/blue crossings are a linear interpolation between samples. No pixel loop, parser, codec or search of
+  our own; the overlay is `<canvas>` drawing over a `<video>`. So `src/lib/sunpath.ts` stays TS, with the projection unit-tested from first principles.
+- **The projection validated from first principles** (`tests/unit/sunpath.test.mjs` 45): `cameraBasis` against hand-derived known orientations (a phone held
+  vertical facing north → the back camera looks north level; flat on a table → it looks straight down; orthonormal; landscape a pure rotation of right/up about
+  the forward axis); `projectDir` with the clean edge case that a sun at azimuth = hFov/2 lands exactly at the right edge (x = 1), plus centre / left / up /
+  behind and the off-axis angle. The day arcs and golden/blue over the real mathcore (June higher and longer than December; the twilight ordering).
+- **Decision:** mathcore's `m_sun_pos` + the browser's Camera / DeviceOrientation / Geolocation / canvas + pure TS (the AR projection, the day arcs, the golden/blue
+  reckoning, the wording). ≈ 0 MB added, all lazy (mathcore at open for the facts and the live sun; the camera only on "Show the sky in AR"). `tests/unit/sunpath.test.mjs`
+  45 + `m_sun_pos` in `solar.test.mjs`. `tests/e2e/sunpath.e2e.mjs` 24 (the facts panel, the camera + a dispatched orientation reading driving the overlay via the
+  canvas's `data-ar` hook — facing north N centred, E right, W left, S behind; facing east E centred, N left —, the southern-hemisphere facts, the no-camera and
+  no-Geolocation notes, WCAG both themes, the phone).
+- **Platform:** **Mobile only** (`'mobile'`) — the AR view needs the phone's back camera held up to the sky, its orientation and its GPS; a PC has none of these to
+  point at the sky (§2's phone-hardware rule). The start page's note and the "made for phones" page stand in on a PC. **No camera-sweep entry:** the tab uses a
+  bespoke `getUserMedia` loop (like the QR scanner's live camera), not an `imageInput`/`imagePicker`, so the camera sweep — which only inspects picture pickers —
+  does not cover it.

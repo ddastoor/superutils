@@ -234,6 +234,7 @@ export default [
   ['field area by walking', 'fieldarea'], ['measure my land', 'fieldarea'], ['how many acres', 'fieldarea'],
   ['true north', 'truenorth'], ['magnetic declination', 'truenorth'], ['compass correction', 'truenorth'],
   ['solar panel helper', 'solarpanel'], ['best angle for solar panel', 'solarpanel'], ['solar panel tilt', 'solarpanel'], ['which way to face solar panel', 'solarpanel'],
+  ['sun path ar', 'sunpath'], ['where does the sun rise', 'sunpath'], ['golden hour', 'sunpath'], ['which windows get sun', 'sunpath'],
   ['run tracker', 'track'], ['track my run', 'track'], ['ghost runner', 'track'], ['map my ride', 'track'],
   ['point to any place', 'pointto'], ['find each other', 'pointto'], ['meet halfway', 'pointto'], ['i am here link', 'pointto'],
   ['decibel', 'soundmeter'], ['noise meter', 'soundmeter'], ['sound meter', 'soundmeter'],

@@ -433,7 +433,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **257 tabs in 11 categories — 174 PC + mobile, 70 PC only, 13 Mobile only** (regenerate with
+Current total: **258 tabs in 11 categories — 174 PC + mobile, 70 PC only, 14 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -445,7 +445,9 @@ with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
 `compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
 north — a PC has no compass), `solarpanel` Solar Panel Helper (the phone's GPS for your latitude, and its motion sensors
-to check a panel the phone is laid on — a PC has neither), `track` Walk, Run & Ride Tracker (the phone's GPS recorded while
+to check a panel the phone is laid on — a PC has neither), `sunpath` Sun Path AR (the phone's back camera, its orientation
+and GPS, to draw the sun's path over the live sky — a PC has none held up to the sky), `track` Walk, Run & Ride Tracker
+(the phone's GPS recorded while
 you move with it), `pointto`
 Point to Any Place & Find Each Other (the phone's compass, to turn the arrow — a PC has none), `gpshunt` GPS Treasure Hunt
 (the phone's GPS carried spot to spot, and the compass for the arrow — a PC cannot walk the ground). (`photodict` Photo Dictionary was mobile only until the owner made it PC + mobile on 21 Nov 2026 — the webcam on a
@@ -662,9 +664,10 @@ Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sund
 `fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
 `truenorth` True North (**BUILT** 18 Dec 2026, potentials #244 — §3 "True North") ·
 `solarpanel` Solar Panel Helper (**BUILT** 19 Dec 2026, potentials #165 — §3 "Solar Panel Helper") ·
+`sunpath` Sun Path AR (**BUILT** 19 Dec 2026, potentials #166 — §3 "Sun Path AR") ·
 `track` Walk, Run & Ride Tracker (**BUILT** 18 Dec 2026, potentials #229 — §3 "Walk, Run & Ride Tracker") ·
 `pointto` Point to Any Place & Find Each Other (**BUILT** 18 Dec 2026, potentials #238 — §3 "Point to Any Place") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `solarpanel`, `track`, `pointto` are **Mobile only**.
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `solarpanel`, `sunpath`, `track`, `pointto` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4719,6 +4722,42 @@ tilt and direction for a solar panel where you are; laid on the panel, the phone
   the direction advice well-formed); the sun-today chart and its rise/noon/set rows; a southern-hemisphere location faces north; no Geolocation → the
   "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
 
+### Sun Path AR — BUILT (potentials #166; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
+(`sunpath` in `src/tools/sunpath.ts` + `.css`, the reckoning and the AR projection `src/lib/sunpath.ts` (no DOM, the unit suite runs it over the real
+mathcore); the sun's position is mathcore's **`m_sun_pos`** (NOAA, §5.1b — validated against astral), the day arcs and `sunVector` shared from
+`src/lib/solarpanel.ts`; the phone's orientation via DeviceOrientation; unit `tests/unit/sunpath.test.mjs` 45, e2e `tests/e2e/sunpath.e2e.mjs` 24.) The
+owner's row (potentials #166): "the sun's path across the sky drawn over the camera's view — where it rises and sets today, in June, in December — and
+today's golden and blue hours; for photographers and for which rooms of a flat get the sun".
+- **Mobile only** (`platform: 'mobile'`, in **Device** beside Solar Panel Helper): the AR view needs the phone's **back camera** held up to the sky, its
+  **orientation** and its **GPS** — a PC has none of these to point at the sky (§2's phone-hardware rule; the start page's note and the "made for phones"
+  page stand in on a PC). Feature-detected: no `navigator.geolocation` → "Sorry — your phone doesn't support location (GPS)…"; the camera denied / absent →
+  a note (the facts still work); no motion reading within ~1.8 s → a note (ditto). **≈ 0 MB added** — mathcore (already on the site; `m_sun_pos` reused
+  from #165) and the browser's Camera / DeviceOrientation / Geolocation APIs; no new host, no new module.
+- **The facts (always, text — useful without the camera):** once located, today's sunrise / highest / sunset (time + the compass bearing it rises and sets
+  in, from the day arc's azimuths), the morning and evening golden- and blue-hour times (`goldenBlue` — golden = the sun from −4° to +6°, blue = −6° to −4°,
+  crossings interpolated from the 10-min samples), and the June and December **solstice** arcs (the year's extremes — how far north the sun rises in summer,
+  how low and short in winter). A 12 / 24-hour toggle.
+- **The AR overlay** ("Show the sky in AR"): the back camera (`getUserMedia({ facingMode: 'environment' })`, a bespoke live loop — no `imageInput`, so it is
+  not in the camera sweep, like the QR scanner) as a `<video>` background with a `<canvas>` over it, redrawn each frame (requestAnimationFrame) from the
+  latest orientation: the horizon, the four cardinals (N / E / S / W), the three day arcs (today, June, December — labelled, each a dark halo under a colour
+  so it reads over any background), the sunrise / sunset markers with their times, and the **sun now** (its live position from `m_sun_pos` at the current
+  UTC instant). **The projection** (`cameraBasis` + `projectDir`, unit-tested from first principles): the W3C DeviceOrientation ZXY matrix gives the back
+  camera's view basis in east-north-up (forward = −deviceZ, screen right / up adjusted for the screen angle); a pinhole model (horizontal FOV ≈ 67°, the
+  overlay lined up roughly — the camera's exact FOV is not known, said in the tab) places each world direction on the screen. The compass heading folds in
+  iOS's `webkitCompassHeading` where present. The screen is kept on while it runs (`screenOn`); `onLeave('sunpath', …)` stops the camera and the listener.
+  A `data-ar` hook on the canvas (the cardinals' and the sun's projected screen coords each frame) lets the e2e drive and check the overlay.
+- **Lazy:** at open the tab's code (its facts and AR scaffold) and mathcore (the small engine — the facts and the live sun); the camera and its loop only on
+  "Show the sky in AR". Nothing is stored or sent.
+- **Measured:** unit — `cameraBasis` (the W3C matrix: a phone held vertical facing north → the back camera looks north level; flat on a table → it looks
+  down; orthonormal; landscape a pure rotation), `projectDir` (a sun dead ahead → screen centre; a sun at azimuth = hFov/2 → the right edge, x = 1; left /
+  up / behind; the off-axis angle), `dirOf` = solarpanel's `sunVector`, `solsticeArcs` (June climbs higher and lasts longer than December; northern-hemisphere
+  June sunrise north of east, December south of east), `goldenBlue` (the morning blue→golden→golden-end order, the evening order, golden straddling sunrise /
+  sunset, the −4° boundary shared), the clock wording. e2e — the desktop "made for phones" note; on an Android phone at Delhi the facts (sunrise / highest /
+  sunset with bearings, golden/blue morning & evening, the two solstices), the 12 / 24-hour toggle; the camera + a dispatched orientation reading drive the
+  overlay (facing north → N centred and in front, E right, W left, S behind; facing east → E centred, N to the left — read off the `data-ar` hook), the live
+  sun projected; hide the AR view; a southern-hemisphere location (midday sun due north); no camera → a note with the facts still working; no Geolocation →
+  the "sorry…" note; WCAG 2.2 A / AA in both themes; the phone layout.
+
 ### Walk, Run & Ride Tracker — BUILT (potentials #229; group 2 of the suggested order — owner, 17 Dec 2026, "build out the rest")
 (`track` in `src/tools/track.ts` + `.css`, the smoother, the tally, the exports and the wording `src/lib/track.ts` (no DOM); the distances and
 bearings are geo.wasm's (`g_inverse`), the Excel sheet.wasm's, the kilometre announcements the browser's Web Speech; unit `tests/unit/track.test.mjs`
@@ -8259,6 +8298,13 @@ keeps in TS (like the Coordinates / Speedo per-fix math beside geo.wasm). The on
 mathcore's **m_sun_pos** (NOAA; a new export of the engine already on the site, §5.1b), validated against astral; the panel's own slope and the heading
 come from the browser's DeviceOrientation (`src/lib/sensors.ts`'s `panelFromDevice` and `headingOf`), the latitude from the Geolocation API, the sun-today
 chart from the browser's canvas. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 258).
+Dec 2026 (Sun Path AR, potentials #166): `src/lib/sunpath.ts` — `solsticeArcs` / `goldenBlue` / `crossTime` (day arcs from solarpanel's `dayPath`, which calls
+`m_sun_pos` per step; the golden/blue crossings a linear interpolation between samples), and the **AR projection** — `cameraBasis` (the W3C DeviceOrientation
+ZXY rotation, a fixed 3×3 from three angles) and `projectDir` (a dot product and a divide — the pinhole model) — plus `dirOf` (= solarpanel's `sunVector`) and
+the clock / compass wording: per-frame vector arithmetic and a rotation matrix, which §7 keeps in TS (like the Compass / True North orientation math and the
+Coordinates reading beside geo.wasm). The one real computation — the sun's azimuth and elevation — is mathcore's **m_sun_pos** (NOAA, reused from #165,
+validated against astral); the camera frame comes from the browser's DeviceOrientation, the latitude from Geolocation, the live view and the overlay from the
+browser's `<video>` and `<canvas>`. No new engine, no new host (`docs/WASM-AUDIT.md`, tab 259).
 Dec 2026 (Statement PDF Unlocker, potentials #190): `src/lib/pdfpass.ts` — the password built from the user's typed details by an issuer's documented rule
 (a few string joins and a date split a rule), the candidates deduped, the fields a kind needs; the open and the try are MuPDF's (`tryPasswords` in
 `src/lib/pdf.ts`: `authenticatePassword` per candidate — no engine of our own, no brute force; `docs/WASM-AUDIT.md`, tab 237).

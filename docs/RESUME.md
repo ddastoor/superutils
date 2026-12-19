@@ -209,26 +209,33 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   e2e `solarpanel.e2e.mjs` 26 (best angle at Delhi, a dispatched orientation reading driving the live tilt + advice, the sun chart + rows, southern-hemisphere
   facing north, no-Geolocation note, WCAG both themes, phone). §3 "Solar Panel Helper", §3a glue note, §5.1b `m_sun_pos`, WASM-AUDIT 258. No camera (no picture
   picker). **257 tabs / 174 PC+mobile / 70 PC only / 13 mobile only.** Committed + pushed to main.
-- **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone" is under way —
-  #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239, #245 and #165 built.** Remaining group 2 (the 10-Dec order): 159 Train Stop Alarm · 161 Auto & Taxi Fare Meter ·
-  233 Wikipedia Around Me (host approved) · 243 Altitude & Trek Helper · 164 Qibla (**SKIP** — world-faith scope, removed 17 Dec) ·
-  166 Sun Path AR · 230 Window Seat. **These differ from group 1:** they need the phone's **GPS/compass hardware → genuinely
-  `platform:'mobile'`** (not 'both'; and the §"Mobile hardware apps say when the phone lacks it" rule — feature-detect and show "sorry, your phone
-  doesn't support …", as #162 does). The group's shared cost is the **EGM96 geoid ≈ 2 MB** (height-above-sea-level); size-check it when first needed (well within the
-  ≈324 MB of room). The remaining GPS-only / no-new-host apps are done (Location Test #246, Waypoint Logger #242, Compass Darts #240, Field Area #160,
-  True North #244, Walk/Run/Ride #229, Point to Any Place #238, GPS Treasure Hunt #239, Lightning #172, Sundial #245, Solar Panel #165 — all Geolocation /
-  DeviceOrientation / mathcore's sun, no external host).
-  **Next up: 166 Sun Path AR** (the phone's **camera** + orientation + location + mathcore's `m_sun_pos` — an AR overlay of the sun's path across the live
-  camera view: where it rises/sets today, in June, in December; today's golden and blue hours; mobile only, ≈ 0 MB, reuses m_sun_pos). It is the first group-2
-  app that needs the **camera** overlaid with orientation — the harder one, so build it carefully (a bespoke getUserMedia loop like the QR scanner, EXEMPT in
-  the camera sweep; the sun's screen position from its azimuth/elevation vs the phone's heading/pitch). **SKIP 164 Qibla** — world-faith scope, removed on
-  17 Dec (do NOT build it). After #166, the host-/data-needing group-2 apps (surface to the owner one at a time before building): 233 Wikipedia Around Me
-  (host already approved), 159 Train Stop Alarm (bundled, no host), 161 Auto & Taxi Fare Meter (bundled fare charts, volatile — flag), 243 Altitude & Trek
-  Helper (EGM96 geoid ≈ 2 MB — size-check), 230 Window Seat (OSM data ≈ 3–6 MB — size-check + host).
-  **Needs a data host (surface to the owner one at a time):** 233 Wikipedia Around Me (host already approved — en.wikipedia.org
-  GeoSearch), 159 Train Stop Alarm (a bundled station list, no host — buildable), 161 Auto & Taxi Fare Meter (bundled city charts, no host — volatile,
-  flag), 243 Altitude & Trek Helper (EGM96 geoid ≈ 2 MB, no host — size-check), 230 Window Seat (OpenStreetMap towns/rivers/peaks at build time, ≈ 3 – 6
-  MB — surface). **Then:** **any app needing a NEW data host
+- **GROUP 2 — #166 Sun Path AR** (19 Dec 2026 — `src/tools/sunpath.ts` + `.css`, pure helpers + the AR projection `src/lib/sunpath.ts`; **≈ 0 MB** — mathcore's
+  **`m_sun_pos`** reused from #165, the browser's Camera / DeviceOrientation / Geolocation / canvas; no new module, no host). **Mobile only** (`'mobile'`) —
+  the AR view needs the phone's back camera held to the sky, its orientation and GPS; a PC has none. In **Device**, beside Solar Panel Helper. Point the phone
+  at the sky → the sun's path drawn over the live back-camera view: the horizon, the four cardinals, the arcs for today + the June and December solstices
+  (labelled, a dark halo under each colour), the sunrise/sunset markers, and the sun now (live from m_sun_pos). **The projection** — `cameraBasis` (the W3C
+  DeviceOrientation ZXY matrix → the back camera's ENU basis) + `projectDir` (a pinhole model, hFOV ≈ 67°) — is unit-tested **from first principles** (vertical
+  facing north → camera looks north level; flat → looks down; a sun at az = hFOV/2 → the right edge x = 1; left/up/behind). The **facts** (sunrise/highest/sunset
+  with bearings, golden & blue hours, the two solstices) are shown as text too, so it works without the camera; a 12/24-hour toggle. A bespoke getUserMedia loop
+  (like the QR scanner) — **not** an imageInput, so not in the camera sweep. A `data-ar` hook (the cardinals' and the sun's projected coords each frame) drives
+  the e2e. unit `sunpath.test.mjs` 45 (the projection, the arcs, golden/blue, wording) + `m_sun_pos` in `solar.test.mjs`, e2e `sunpath.e2e.mjs` 24 (the facts,
+  the camera + a dispatched orientation reading driving the overlay via `data-ar` — facing north: N centred, E right, W left, S behind; facing east: E centred,
+  N left —, the southern-hemisphere facts, the no-camera and no-Geolocation notes, WCAG both themes, phone). §3 "Sun Path AR", §3a glue note (uses §5.1b
+  `m_sun_pos`), WASM-AUDIT 259. **258 tabs / 174 PC+mobile / 70 PC only / 14 mobile only.** Committed + pushed to main.
+- **Next steps:** **group 1 ("The camera reads it") is complete** (125, 127, 126, 128, 123, 122, 141, 142). **Group 2 "Location on the phone": every
+  GPS-/sensor-only, no-new-host app is now built** — #162, #163, #246, #242, #240, #160, #244, #229, #238, #172, #239, #245, #165 and #166. **SKIP 164 Qibla**
+  — world-faith scope, removed 17 Dec (do NOT build it). What is LEFT in group 2 all **needs a data host or bundled data** — surface to the owner **one at a
+  time** (name the app, its host/data and rough size; wait for the go-ahead) before building, per the data-host rule:
+  • **233 Wikipedia Around Me** — en.wikipedia.org (the host is **already approved** in §3a; the nearby-articles REST API), ≈ 0 MB, mobile only. The readiest.
+  • **159 Train Stop Alarm** — no host (India's stations bundled as our data, a few hundred KB), mobile only; rings 2 km before your station, screen kept on.
+  • **161 Auto & Taxi Fare Meter** — no host, but the city fare charts are **volatile data that goes stale** (like the income-tax calculator §2 left out) —
+    **flag that to the owner**; bundled charts + GPS distance/waiting, mobile only.
+  • **243 Altitude & Trek Helper** — no host, but the **EGM96 geoid grid ≈ 2 MB** (size-check against the ≈324 MB of room; our C reads it), mobile only.
+  • **230 Window Seat** — needs **OpenStreetMap data ≈ 3–6 MB** (size-check + a host to approve), mobile only.
+  **Recommended next: 233 Wikipedia Around Me** — its host is already approved, so it needs no new go-ahead and is ≈ 0 MB; still mention it to the owner first
+  (it is the group's host-using tier). The §"📷 camera" and §"📱 Mobile hardware apps" rules apply to all. After group 2, groups 3+ of docs/potentials.md's
+  10-Dec suggested order.
+  **Process:** **any app needing a NEW data host
   (a transit/elevation/maps API) is surfaced to the owner one at a time for explicit CSP approval before building** (Wikipedia Around Me's host is
   already approved). Each app: its own commit + push to main, unit + e2e suites (fake Geolocation/Orientation via Playwright — see the Device tabs'
   `compass`/`level` suites and `_phases`/CDP patterns), off potentials.md, into CLAUDE.md §2/§3/§3a (+ §5.1/§6 for a new engine), WASM-AUDIT, docs/TOOLS.md
