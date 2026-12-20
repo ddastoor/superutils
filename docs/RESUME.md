@@ -15,7 +15,36 @@ changes to main, and also … make the site live off of main"). The old working 
 merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site is published from main since 27 Nov 2026**
 (the owner allowed main in the `github-pages` environment; first deploy 754d1b5 — CLAUDE.md §7, Deploy).
 
-## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 (latest) — "Build out the rest": the whole potentials.md backlog, minus World-faith (removed) and #74 (on hold)
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 20 Dec 2026 (latest) — "Build all of it": the creator tools for YouTube Clip and FFmpeg
+- **Owner, 20 Dec 2026:** asked for real content-creator uses of the **YouTube Clip** tab ("give me the starting video link … split the video into
+  20-minute chunks with a remainder … or enter the number of chunks … show me one by one all the appropriate YouTube downloader CLI commands …
+  Any more nice things you can do? … actual real things that content creators use with videos … really convenient to use"), then the same
+  for the **FFmpeg** tab, and answered both brainstorms with **"Build all of it"** (the order Claude proposed: the YouTube set → the ★ FFmpeg
+  picks → the rest). The two brainstorms are in the session; the lists below are the whole scope.
+- **YouTube Clip (commands only — the page writes them, the owner runs yt-dlp; nothing fetched, CSP unchanged):** a job picker with presets —
+  a clip (as before, + Record in this browser) · many clips from a list of times · a clip around a moment · a vertical clip for Shorts/Reels/
+  TikTok (crop, blurred background or bars; captions burned in) · split into parts by length (with the remainder) or by number — one command
+  per part, or download once + split with ffmpeg · split by the video's chapters (`--split-chapters`) · the whole video or its sound (MP3 best/
+  320/192, M4A or Opus as YouTube has it, WAV) · subtitles / auto-captions · thumbnail · a still frame at a moment · description, info and
+  comments · a playlist (items, archive) · a channel's latest N (shorts/streams, date) · many links at once · check first (formats, length,
+  subtitles). **Save as** for all: quality cap, editor-friendly H.264 + AAC, exact cuts, SponsorBlock (cut / cut more / mark), embed
+  details, cookies from a browser, file names. **Commands:** each with Copy, "Copy all", **scripts** (.sh — bash; .bat — `%` doubled, CRLF,
+  runs beside yt-dlp.exe), notes, and links on to the site's tabs. Engine `src/lib/ytcmds.ts` (no DOM). Tests: known answers; **yt-dlp's own
+  parser, templates, download ranges and format sorter** on every yt-dlp command (pip yt-dlp, skipped with a note where missing); bash runs
+  the .sh with stub tools; native ffmpeg runs the ffmpeg steps.
+- **FFmpeg (in order; every filter checked present in the tab's ffmpeg.wasm 5.1 — only vid.stab, Rubber Band and VP9/H.265 need the on-hold
+  newer build, so not in scope):** ★ A — jump cuts (video), dead-time speed-up (`mpdecimate`), round webcam bubble, polished screen recording;
+  ★ B — auto-ducking (`sidechaincompress`), voice polish keeping the video, loudness targets (−14/−16/−23); ★ C — LUT (.cube, `lut3d`), lower
+  thirds + animated title cards, platform presets, ProRes/DNxHR + PCM intermediates (DaVinci Resolve on Linux); ★ D — recipes (chained jobs),
+  batch, "copy as a script for your PC". Then E — punch-in zoom, freeze frame, speed ramp, exact-length parts, seamless loop (Spotify
+  Canvas), teaser, split at every scene cut; F — `adeclip`/`adeclick`/`afftdn`/`dialoguenhance`, OBS multi-track, split at the gaps,
+  karaoke, separate-mic auto-sync; G — `grayworld`/`normalize`/`cas`/`nlmeans`, curves looks, grain, vignette, 2.39:1 bars, B&W film,
+  colour pop (`chromahold`), VHS; H — Shorts progress bar, countdown/Starting soon/BRB, burned-in timecode/date, TikTok-style caption styling,
+  blur a box for a time range, YouTube end screen; I — VFR → CFR, slow audio drift, metadata + cover art, chapters, ringtones (.m4r),
+  audiobook M4B, photos → timelapse (`deflicker`), web bundle, loop to N hours, "explain this command", the YouTube → FFmpeg hand-off.
+- **Status:** in progress — the YouTube set first (task list in the session: #22 – #33).
+
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — "Build out the rest": the whole potentials.md backlog, minus World-faith (removed) and #74 (on hold)
 - **Owner: "remove 'World-faith calendars & times'.. still keep 'the JS/TS → WebAssembly sweep (#74);' on hold. build out the rest."**
   → the standing directive now: **build out the entire potentials.md backlog**, group by group in the 10-Dec suggested order, each app
   size-checked inline, built to the full §8 checklist, committed and pushed on its own. Two carve-outs: **group 2 "World-faith calendars
