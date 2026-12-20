@@ -5,6 +5,11 @@ gave, every design decision made on their behalf, and the exact procedures to re
 deploy the app. Read it fully before changing anything. Keep it updated in the same commit as any change
 that affects it.
 
+> ## ▶▶ HAND-OFF (20 Dec 2026): start with `docs/AGENT-HANDOFF.md`
+> The owner's session ended mid-task on 20 Dec 2026. `docs/AGENT-HANDOFF.md` says exactly where the work stopped (the YouTube Clip
+> tab's e2e suite is stale and must be rewritten first), everything still to build (the FFmpeg creator set, the potentials backlog,
+> todo.md) and how to work. Read it right after this file, then `docs/RESUME.md`.
+
 > ## ▶ RESUME POINT: `docs/RESUME.md`
 > Owner rule: `docs/RESUME.md` is the sync point for when a session stops (usage limit, reset). **Read it right after
 > this file and continue from its "Next steps". Update it in every commit that changes status, and push often** —

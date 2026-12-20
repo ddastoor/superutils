@@ -1,5 +1,8 @@
 # RESUME HERE — sync point
 
+> **20 Dec 2026 — hand-off:** the owner's session ended mid-task. Start with **`docs/AGENT-HANDOFF.md`** (where the work stopped,
+> everything still to do, how to work), then the top section below.
+
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), then this file, then
 continues from "Next steps" without asking the owner anything already decided.
@@ -49,8 +52,14 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
     `tests/lib/ytdlp_check.py`), `ytclip` 41. Found and fixed on the way: `--embed-metadata` alone embeds the whole video's chapters into a
     clip (now `--no-embed-chapters` for stretches); a cut every N s on a file a hair longer than N × parts makes a sliver part (once with the
     length known: the cuts listed, `-segment_times`); captions on a vertical clip need the exact cut (forced).
-  - **Next:** #23 the tab's UI (`src/tools/youtube.ts` rewritten round the engine; keep Record in this browser and Get yt-dlp) and its e2e
-    (`tests/e2e/youtube.e2e.mjs` — its old command string changes); then #24 docs (CLAUDE.md §3 YouTube Clip), sweeps, push.
+  - **Done (20 Dec): the tab's new UI** (`56b70c8`) — `src/tools/youtube.ts` + `.css` rebuilt round the engine (one link box that switches
+    the job for a playlist or channel, quick choices, each job's fields, Save as showing only what a job takes, numbered commands with Copy
+    each / Copy all / .sh / .bat / links.txt, notes, links on to the site's tabs; Record in this browser and Get yt-dlp kept). Builds,
+    tsc clean, no console errors.
+  - **STOPPED HERE (owner, 20 Dec 2026: the subscription ended — "make a … handoff … commit, and push … After that, stop").** The
+    hand-off guide is **`docs/AGENT-HANDOFF.md`**. **Next:** (a) rewrite `tests/e2e/youtube.e2e.mjs` — **it still tests the old UI and
+    fails** (the plan and every expected command string are in the guide, §2.3); (b) the docs (CLAUDE.md §3 YouTube Clip, registry
+    description, keywords, search cases, WASM-AUDIT, `npm run docs`) and the sweeps; then (c) the FFmpeg set #25 – #33 (guide §3).
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — "Build out the rest": the whole potentials.md backlog, minus World-faith (removed) and #74 (on hold)
 - **Owner: "remove 'World-faith calendars & times'.. still keep 'the JS/TS → WebAssembly sweep (#74);' on hold. build out the rest."**
