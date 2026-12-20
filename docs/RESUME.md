@@ -43,6 +43,14 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
   blur a box for a time range, YouTube end screen; I — VFR → CFR, slow audio drift, metadata + cover art, chapters, ringtones (.m4r),
   audiobook M4B, photos → timelapse (`deflicker`), web bundle, loop to N hours, "explain this command", the YouTube → FFmpeg hand-off.
 - **Status:** in progress — the YouTube set first (task list in the session: #22 – #33).
+  - **Done (20 Dec): the YouTube command engine** — `src/lib/ytcmds.ts` (every job above, the Save options, `.sh` / `.bat` writers,
+    `parseClipList`, `parseLinks`, `relevant`) and `parseLink` in `src/lib/ytclip.ts` (videos, playlists, channels: @handle with tabs,
+    channel/UC…, c/…, user/…). Unit `ytcmds` 325 with yt-dlp (196 without: `YTDLP_PYTHON=/path/to/venv/python`, the checker
+    `tests/lib/ytdlp_check.py`), `ytclip` 41. Found and fixed on the way: `--embed-metadata` alone embeds the whole video's chapters into a
+    clip (now `--no-embed-chapters` for stretches); a cut every N s on a file a hair longer than N × parts makes a sliver part (once with the
+    length known: the cuts listed, `-segment_times`); captions on a vertical clip need the exact cut (forced).
+  - **Next:** #23 the tab's UI (`src/tools/youtube.ts` rewritten round the engine; keep Record in this browser and Get yt-dlp) and its e2e
+    (`tests/e2e/youtube.e2e.mjs` — its old command string changes); then #24 docs (CLAUDE.md §3 YouTube Clip), sweeps, push.
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — "Build out the rest": the whole potentials.md backlog, minus World-faith (removed) and #74 (on hold)
 - **Owner: "remove 'World-faith calendars & times'.. still keep 'the JS/TS → WebAssembly sweep (#74);' on hold. build out the rest."**
