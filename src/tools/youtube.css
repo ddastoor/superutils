@@ -3,3 +3,15 @@
 .yt-player { position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
 .yt-player:empty { display: none; }
 .yt-frame { width: 100%; height: 100%; border: 0; display: block; }
+/* the job's quick choices and the commands */
+.yt-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.yt-save { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 16px; align-items: start; }
+.yt-save-toggles { display: flex; flex-direction: column; gap: 8px; }
+.yt-cmds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: ytcmd; }
+.yt-cmd { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface-2); counter-increment: ytcmd; }
+.yt-cmd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.yt-cmd-label { font-weight: 600; font-size: 14px; }
+.yt-cmd-label::before { content: counter(ytcmd) ". "; color: var(--muted); font-weight: 400; }
+.yt-cmd-line { margin: 6px 0 0; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.yt-then { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.yt-then:empty { display: none; }
