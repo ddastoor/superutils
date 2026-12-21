@@ -273,6 +273,7 @@ export const TOOLS: Tool[] = [
   t('httpstatus', 'HTTP Status Codes', 'What every HTTP status code means.', 'software', 'Server', () => swRef().then((m) => m.httpstatus), 'pc'),
   t('mime', 'MIME Types', 'File extension ⇄ MIME type lookup.', 'software', 'FileType2', () => swRef().then((m) => m.mime), 'pc'),
   t('ports', 'Port Numbers', 'Well-known TCP/UDP ports.', 'software', 'Cable', () => swRef().then((m) => m.ports), 'pc'),
+  t('wireguard', 'WireGuard Config Generator', 'Generate Curve25519 (X25519) keypairs, PresharedKeys, server wg0.conf and client .conf files with QR codes for the WireGuard phone app — all in WebAssembly.', 'software', 'Network', () => import('./tools/wireguard').then((m) => m.mount), 'pc'),
   t('ascii', 'ASCII Table', 'ASCII codes in dec, hex, oct, binary.', 'software', 'Table2', () => swRef().then((m) => m.ascii), 'pc'),
   t('keycode', 'Key Codes', 'Inspect keyboard events (key, code, keyCode).', 'software', 'Command', () => swRef().then((m) => m.keycode), 'pc'),
   t('gradient', 'CSS Gradient', 'Build linear/radial gradients.', 'software', 'Blend', () => swWeb().then((m) => m.gradient), 'pc'),

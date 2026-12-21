@@ -311,4 +311,5 @@ export default [
   ['altimeter', 'altitude'], ['height above sea level', 'altitude'], ['egm96 geoid', 'altitude'], ['boiling point at altitude', 'altitude'], ['altitude sickness', 'altitude'],
   ['auto fare meter', 'faremeter'], ['taxi fare meter', 'faremeter'], ['check auto meter', 'faremeter'], ['taximeter', 'faremeter'],
   ['shamir secret split', 'shamir'], ['split password into shares', 'shamir'], ['ssss', 'shamir'], ['k of n shares', 'shamir'],
+  ['wireguard config', 'wireguard'], ['wg0.conf', 'wireguard'], ['wg genkey', 'wireguard'], ['wireguard qr', 'wireguard'],
 ];

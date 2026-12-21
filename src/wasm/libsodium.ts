@@ -15,6 +15,10 @@ export interface StreamCrypto {
   pwhash(password: Uint8Array, salt: Uint8Array, ops: number, memKiB: number, outLen?: number): Uint8Array;
   pushStream(key: Uint8Array): { header: Uint8Array; push(m: Uint8Array, final: boolean): Uint8Array; dispose(): void };
   pullStream(key: Uint8Array, header: Uint8Array): { pull(c: Uint8Array): { m: Uint8Array; final: boolean } | null; dispose(): void };
+  /** RFC 7748 / WireGuard X25519: derive the 32-byte Curve25519 public key from a 32-byte private key. */
+  x25519PublicKey(priv: Uint8Array): Uint8Array;
+  /** Generate a fresh clamped X25519 keypair (equivalent to `wg genkey | wg pubkey`). */
+  x25519Keypair(): { privateKey: Uint8Array; publicKey: Uint8Array };
 }
 
 /** Binds a ready libsodium.js module (browser and Node tests). */
@@ -40,6 +44,18 @@ export function bindLibsodium(s: any): StreamCrypto {
         },
         dispose() {},
       };
+    },
+    x25519PublicKey(priv: Uint8Array): Uint8Array {
+      if (priv.length !== 32) throw new Error('Curve25519 private key must be 32 bytes.');
+      return s.crypto_scalarmult_base(priv);
+    },
+    x25519Keypair(): { privateKey: Uint8Array; publicKey: Uint8Array } {
+      const privateKey: Uint8Array = s.randombytes_buf(32);
+      // Standard WireGuard (wg genkey) Curve25519 scalar clamping
+      privateKey[0] &= 248;
+      privateKey[31] = (privateKey[31] & 127) | 64;
+      const publicKey: Uint8Array = s.crypto_scalarmult_base(privateKey);
+      return { privateKey, publicKey };
     },
   };
 }

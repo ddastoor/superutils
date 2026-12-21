@@ -204,6 +204,7 @@ export const KEYWORDS: Record<string, string> = {
   'httpstatus': 'http status, status code, 404, 500, 301, 429, response code, rest',
   'mime': 'mime type, content type, media type, extension, application/json',
   'ports': 'port, ports, tcp, udp, well known ports, 443, 22, 5432, firewall',
+  'wireguard': 'wireguard, wireguard config, wg0.conf, wg genkey, wg pubkey, wg genpsk, vpn config generator, x25519 keypair, curve25519, preshared key, wireguard qr code, split tunnel vpn, full tunnel vpn, self hosted vpn, iptables masquerade, nftables wireguard',
   'ascii': 'ascii, ascii table, character codes, control characters, hex, decimal',
   'keycode': 'keycode, key code, event.key, event.code, keyboard event, javascript',
   'gradient': 'css gradient, linear gradient, radial gradient, background, colors',

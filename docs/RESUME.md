@@ -14,6 +14,11 @@ pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing r
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.14.0`): Built `#27 WireGuard Config Generator` (`wireguard`, Software, PC only; 264 tabs, ≈ 0 MB):**
+  - Extended `src/wasm/libsodium.ts` with `x25519Keypair()` (Curve25519 clamped `wg genkey`) and `x25519PublicKey()` (`crypto_scalarmult_base`, exact RFC 7748 §6.1 X25519).
+  - Added `src/lib/wireguard.ts`, `src/tools/wireguard.ts`, `src/tools/wireguard.css`: generates server `wg0.conf` + multi-peer client `.conf` files (IPv4 CIDR + optional IPv6 ULA `/64`, full/split/custom `AllowedIPs`, per-peer PresharedKeys, DNS, MTU, `PersistentKeepalive`, Linux `iptables`/`nftables`/none NAT hooks), lazy per-peer QR SVGs & PNG downloads for the WireGuard phone app (`qrdraw.ts`), `wireguard-configs.zip` export (`fflate`), and standalone `wg genkey` / `wg pubkey` derivation.
+  - Verified: unit `wireguard` **70/70** (`3,315/3,315` across 5 suites); e2e `wireguard` **21/21** + `other-device` **51/51** + `shell` **72/72** + `scroll-focus` **10/10**; 8-viewport responsive audit light & dark (**16/16**).
+  - Next: `#62 Authenticator Export Reader` (`v1.15.0`).
 - **Done (21 Dec, Release `v1.13.0`): Built `#9 Shamir Secret Split` (`shamir`, Security, PC + mobile; 263 tabs, ≈ 0 MB):**
   - Added standalone constant-time GF(256) `wasm/shamir/shamir.c` → `src/wasm/bin/shamir.wasm` (10.7 KB, compiled with Zig `0.17.1`, WASI `arc4random_buf` CSPRNG, compact FIPS 180-4 SHA-256 for 64-bit integrity tag & per-share check digits, `secure_zero` wiping).
   - Added `src/lib/shamir.ts`, `src/tools/shamir.ts`, `src/tools/shamir.css`: split UTF-8 text or small files (≤ 64 KB) into `N` (`2..255`) self-describing `SU-SHAMIR-1` shares where any `K` (`2..N`) recover it; typo pinpointing, duplicate warnings, cross-split `setId` detection, printable `.txt` cards, lazy per-share QR SVG (`qrdraw.ts`), and "Test recovery now".

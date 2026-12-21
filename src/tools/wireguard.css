@@ -1,0 +1,97 @@
+.wg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.wg-num {
+  width: 100%;
+  min-width: 0;
+}
+.wg-route-row {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+.wg-psk-row {
+  margin-top: 10px;
+}
+.wg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.wg-status {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.wg-results {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+.wg-conf-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.wg-conf-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.wg-conf-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wg-peer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+.wg-qr-wrap {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+.wg-qr {
+  width: 220px;
+  padding: 10px;
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.wg-qr svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.wg-kp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .wg-grid,
+  .wg-kp-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wg-peer-body {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .wg-grid,
+  .wg-kp-grid {
+    grid-template-columns: 1fr;
+  }
+}

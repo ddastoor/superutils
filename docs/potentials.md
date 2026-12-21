@@ -152,8 +152,8 @@ before it is built (CLAUDE.md, top).
    Check · 138 AR Tape Measure · 139 Will It Fit? · 185 Depth Camera · 186 Thermal Camera Viewer · 184 TV & AC Remote by the Headphone
    Socket (≈ 1 – 5 MB).
 6. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 8 age Encrypt · 62 Authenticator Export Reader · 68
-   KeePass Vault Viewer · 27 WireGuard Config · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker (Mbed TLS) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
-   **Built:** 9 Shamir Secret Split (21 Dec 2026 — PC + mobile, Security; constant-time GF(256) Shamir + SHA-256-64 integrity tag in our own `shamir.wasm`, 10.7 KB; split text or ≤ 64 KB files into N shares, any K recover, typo-checking `SU-SHAMIR-1` tokens, printable `.txt` cards & lazy per-share QR SVG; ≈ 0 MB; CLAUDE.md §3 "Shamir Secret Split").
+   KeePass Vault Viewer · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker (Mbed TLS) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
+   **Built:** 9 Shamir Secret Split (21 Dec 2026 — PC + mobile, Security; constant-time GF(256) Shamir + SHA-256-64 integrity tag in our own `shamir.wasm`, 10.7 KB; split text or ≤ 64 KB files into N shares, any K recover, typo-checking `SU-SHAMIR-1` tokens, printable `.txt` cards & lazy per-share QR SVG; ≈ 0 MB; CLAUDE.md §3 "Shamir Secret Split"). 27 WireGuard Config Generator (21 Dec 2026 — PC only, Software; `libsodium.js` X25519 keypairs + PSKs, dual-stack IPv4/IPv6 server `wg0.conf` + multi-peer client `.conf` files, iptables/nftables/none NAT, full/split/custom routing, lazy phone QR SVGs & PNGs via `qrdraw.ts`, `.zip` bundle via `fflate`, and standalone `wg genkey`/`wg pubkey`; ≈ 0 MB; CLAUDE.md §3 "WireGuard Config Generator").
 7. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
     Effects · 57 Lottie Viewer · 35 DjVu · 37 Hidden Message · U4 JBIG2 in Compress PDF · U5 unpaper in the Doc Scanner · 188 Song ID
     for your own music.
@@ -322,7 +322,7 @@ from the sandbox (GitHub is not reachable there): measure it before building.
 | 23 | **Circuit Simulator**: build electronic circuits and watch current flow (students, hobbyists) | Falstad / Sharp CircuitJS1 (GPL-2.0) | JavaScript (Java compiled with GWT) — no compiled equivalent | ≈ 2 MB | PC (works on tablets) | waiting |
 | 24 | **Sky Map / Planetarium**: point the phone at the sky to name stars and planets | Stellarium Web Engine (AGPL-3.0, C) | official C source → wasm; star catalogue subset hosted here | tens of MB | both (sensors on phones) | waiting |
 | 26 | **Certificate Maker**: CSR, self-signed certificates, PEM ⇄ DER ⇄ PFX/P12 | Mbed TLS (C, Apache-2.0) | own wasm build; complements Certificate Decoder | < 1 MB | PC (Software) | waiting |
-| 27 | **WireGuard Config Generator**: keys + config file + QR for the phone app | WireGuard config format | our libsodium (X25519) + zxing QR | none | PC (Software) | waiting |
+| 27 | **WireGuard Config Generator**: keys + config file + QR for the phone app | WireGuard config format | our libsodium (X25519) + zxing QR | none | PC (Software) | **built 21 Dec 2026** — CLAUDE.md §3 "WireGuard Config Generator" (`libsodium.js` + `qrdraw.ts` + `fflate`, ≈ 0 MB) |
 | 28 | **Code Runner**: Lua / Ruby / PHP / C snippets | Lua (MIT, C), ruby.wasm (official), php-wasm (official), wasm-clang (Apache-2.0) | own Lua build; official builds for the others | Lua < 1 MB; others 10–40 MB each | PC (Software) | waiting |
 | 29 | **Password Breach Check** (inside Password Strength) | Have I Been Pwned "Pwned Passwords" range API (free, no key) | only the first 5 characters of the password's SHA-1 are sent (k-anonymity); **needs the owner's approval of a new data-API host** (`api.pwnedpasswords.com`) | none | PC (Software) | waiting |
 

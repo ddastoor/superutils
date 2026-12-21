@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**263 tabs** in 11 categories — 177 PC + mobile, 70 PC only, 16 mobile only.
+**264 tabs** in 11 categories — 177 PC + mobile, 71 PC only, 16 mobile only.
 
 ## Images (28)
 
@@ -184,7 +184,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `handwriting` | Handwriting Analysis | PC + mobile | Photograph a handwritten page: its slant, size, spacing, lines, margins and pen measured — and, for fun, what graphology reads into them. | handwriting analysis, handwriting analyser, handwriting analyzer, graphology, graphologist, analyse my handwriting, analyze my handwriting, what does my handwriting say, … |
 | `photodict` | Photo Dictionary | PC + mobile | Photograph a page; get the hardest words with their dictionary meanings. | photo dictionary, dictionary, meaning, meanings, define, definition, vocabulary, vocab, … |
 
-## Software (56)
+## Software (57)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -238,6 +238,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `httpstatus` | HTTP Status Codes | **PC only** | What every HTTP status code means. | http status, status code, 404, 500, 301, 429, response code, rest |
 | `mime` | MIME Types | **PC only** | File extension ⇄ MIME type lookup. | mime type, content type, media type, extension, application/json |
 | `ports` | Port Numbers | **PC only** | Well-known TCP/UDP ports. | port, ports, tcp, udp, well known ports, 443, 22, 5432, … |
+| `wireguard` | WireGuard Config Generator | **PC only** | Generate Curve25519 (X25519) keypairs, PresharedKeys, server wg0.conf and client .conf files with QR codes for the WireGuard phone app — all in WebAssembly. | wireguard, wireguard config, wg0.conf, wg genkey, wg pubkey, wg genpsk, vpn config generator, x25519 keypair, … |
 | `ascii` | ASCII Table | **PC only** | ASCII codes in dec, hex, oct, binary. | ascii, ascii table, character codes, control characters, hex, decimal |
 | `keycode` | Key Codes | **PC only** | Inspect keyboard events (key, code, keyCode). | keycode, key code, event.key, event.code, keyboard event, javascript |
 | `gradient` | CSS Gradient | **PC only** | Build linear/radial gradients. | css gradient, linear gradient, radial gradient, background, colors |
