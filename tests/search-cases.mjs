@@ -320,4 +320,5 @@ export default [
   ['code screenshot', 'codeshot'], ['code to png', 'codeshot'], ['ray.so', 'codeshot'], ['carbon code image', 'codeshot'],
   ['certificate maker', 'certmaker'], ['generate csr', 'certmaker'], ['self signed certificate', 'certmaker'], ['pem to pfx', 'certmaker'],
   ['phone to pc beam', 'beam'], ['send files over wifi', 'beam'], ['airdrop alternative', 'beam'], ['webrtc file transfer', 'beam'],
+  ['music tag editor', 'musictag'], ['mp3 tag editor', 'musictag'], ['id3 tag editor', 'musictag'], ['add cover art to mp3', 'musictag'],
 ];

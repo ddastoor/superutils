@@ -613,6 +613,7 @@ Screenshot Real?": a payment screenshot or a photo checked for signs of editing;
 `cleanlink` Clean Link (**BUILT** 28 Nov 2026, potentials #101 — §3 "Clean Link": links without their tracking parts) · `metastrip` Metadata Remover (**BUILT** 21 Dec 2026, potentials #36 — §3 "Metadata Remover": inspect & strip hidden metadata from PDF, Word/Excel/PowerPoint/ODF, MP4/MOV/M4A, MP3/WAV/FLAC & images) — all both.
 
 **Media**: `video` Video Compressor (both, **BUILT**) · `audio` Audio Recorder (both, **BUILT**) · `tts` Text-to-Speech (both, **BUILT**) ·
+`musictag` Music Tag Editor (both, **BUILT** 21 Dec 2026, potentials #19 — §3 "Music Tag Editor") ·
 `worldradio` World Radio (both, **BUILT** 28 Nov 2026, potentials #116 — §3 "World Radio") ·
 `faceblur` Video Face Blur (both, **BUILT** 4 Dec 2026, potentials #17 — §3 "Video Face Blur") ·
 `bestshot` Best Shot from a Video (both, **BUILT** 4 Dec 2026, potentials #99 — §3 "Best Shot from a Video") ·
@@ -4440,6 +4441,26 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Music Tag Editor — BUILT (potentials #19; group 7 "Media and file formats" — 21 Dec 2026)
+(`musictag` in `src/tools/musictag.ts` + `.css`, lazy TagLib 2.3.2 WebAssembly loader in `src/wasm/taglib.ts` (`taglib-wasm`,
+MIT wrapper + LGPL-2.1/MPL-1.1 TagLib C++, `taglib-web.wasm` 722 KB), core tagging + RFC 7845 Opus `METADATA_BLOCK_PICTURE`
+supplement + batch album helper + safe filename formatter + `fflate` ZIP packager in `src/lib/musictag.ts` (no DOM);
+Cover Art uses `imagePicker` with webcam/camera support and normalizes non-JPG/PNG or oversized > 1400 px images via `imgio.ts`;
+unit `tests/unit/musictag.test.mjs` 247 independently verified by `ffprobe` & `ffmpeg -v error`, e2e `tests/e2e/musictag.e2e.mjs` 32.)
+- **PC + mobile** (`platform: 'both'`, in **Media**): losslessly edits Title, Artist, Album Artist, Album, Year/Date, Track
+  (`N` or `N/Total`), Disc (`N` or `N/Total`), Genre (with common genre datalist), Composer, Comment, multi-line Lyrics, and
+  embedded Cover Art (add/replace/extract/remove) across **MP3, FLAC, M4A/MP4/AAC, OGG Vorbis, Opus, WAV, AIFF, WMA, MKA,
+  WavPack, APE, Musepack, TrueAudio, OggFLAC, Speex, and DSF** with zero audio re-encoding. Includes built-in `<audio controls>`
+  playback preview, format/codec/bitrate/sample-rate/channel badges, **Batch Album Helper** (apply shared Album/Album Artist/
+  Artist/Year/Genre/Disc/Cover Art + auto-number `1/N..N/N` across all loaded tracks in one click), optional clean tag-based
+  filename export (`01 - Artist - Title.ext`), individual saves, and batch `.zip` download. **+0.8 MB added** (`dist/` 679.5 MB;
+  zero WASM fetched on open, released via `lazyEngine` on leave).
+- **Verified:** unit `musictag` 247/247 (MP3, FLAC, M4A faststart, M4A mdat, OGG Vorbis, Opus, WAV full 12-field + Unicode +
+  cover art + cover removal round-trips verified independently by `ffprobe` & `ffmpeg -v error -f null -`; `3,593/3,593` across
+  5 suites); e2e `musictag` 32/32 (zero WASM on open, 5-format batch, Cover Art + webcam check, individual MP3 & renamed ZIP
+  verified by `ffprobe` + `unzipSync`, corrupt file error, WCAG 2.2 A/AA light & dark, desktop + 390px + 320px geometry,
+  `phoneLayout`, Clear all) + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### Phone ⇄ PC Beam — BUILT (potentials #79; group 8 "Between devices" — 21 Dec 2026)
 (`beam` in `src/tools/beam.ts` + `.css`, pure WebRTC DataChannel SDP minifier/reconstructor (`B1O:`/`B1A:` + `fflate`
