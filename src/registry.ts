@@ -249,6 +249,7 @@ export const TOOLS: Tool[] = [
   t('cidr', 'Subnet / CIDR Calculator', 'IPv4/IPv6 ranges, masks, hosts, subnetting.', 'software', 'Network', () => swNet().then((m) => m.cidr), 'pc'),
   t('chmod', 'chmod Calculator', 'Unix permissions ⇄ octal.', 'software', 'FileKey', () => swNet().then((m) => m.chmod), 'pc'),
   t('x509', 'Certificate Decoder', 'Decode X.509 certificates and CSRs (PEM/DER).', 'software', 'ShieldCheck', () => swNet().then((m) => m.x509), 'pc'),
+  t('certmaker', 'Certificate Maker', 'Generate RSA/ECDSA keypairs, PKCS#10 CSRs with SANs, self-signed X.509 v3 certificates & Dev Root CA chains, and convert PEM ⇄ DER ⇄ PKCS#12 (.p12/.pfx) locally.', 'software', 'ShieldPlus', () => import('./tools/certmaker').then((m) => m.mount), 'pc'),
   t('sshkey', 'SSH Key Generator', 'Ed25519 key pairs in OpenSSH format.', 'software', 'KeySquare', () => swNet().then((m) => m.sshkey), 'pc'),
   t('hmac', 'HMAC Generator', 'HMAC-SHA256/512 for webhook signatures.', 'software', 'BadgeCheck', () => swNet().then((m) => m.hmac), 'pc'),
   t('pwhash', 'Password Hash Tool', 'Generate and verify Argon2id, bcrypt, PBKDF2 hashes.', 'software', 'LockKeyhole', () => swNet().then((m) => m.pwhash), 'pc'),

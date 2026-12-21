@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**270 tabs** in 11 categories — 182 PC + mobile, 72 PC only, 16 mobile only.
+**271 tabs** in 11 categories — 182 PC + mobile, 73 PC only, 16 mobile only.
 
 ## Images (29)
 
@@ -189,7 +189,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `handwriting` | Handwriting Analysis | PC + mobile | Photograph a handwritten page: its slant, size, spacing, lines, margins and pen measured — and, for fun, what graphology reads into them. | handwriting analysis, handwriting analyser, handwriting analyzer, graphology, graphologist, analyse my handwriting, analyze my handwriting, what does my handwriting say, … |
 | `photodict` | Photo Dictionary | PC + mobile | Photograph a page; get the hardest words with their dictionary meanings. | photo dictionary, dictionary, meaning, meanings, define, definition, vocabulary, vocab, … |
 
-## Software (58)
+## Software (59)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -214,6 +214,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `cidr` | Subnet / CIDR Calculator | **PC only** | IPv4/IPv6 ranges, masks, hosts, subnetting. | subnet, cidr, ip, ipv4, ipv6, netmask, network, hosts, … |
 | `chmod` | chmod Calculator | **PC only** | Unix permissions ⇄ octal. | file permissions, chmod 755, chmod 644, chmod, permissions, unix, linux, octal, … |
 | `x509` | Certificate Decoder | **PC only** | Decode X.509 certificates and CSRs (PEM/DER). | certificate, x509, ssl, tls, pem, der, csr, san, … |
+| `certmaker` | Certificate Maker | **PC only** | Generate RSA/ECDSA keypairs, PKCS#10 CSRs with SANs, self-signed X.509 v3 certificates & Dev Root CA chains, and convert PEM ⇄ DER ⇄ PKCS#12 (.p12/.pfx) locally. | certificate maker, generate certificate, self signed certificate, self-signed cert, csr generator, generate csr, pkcs10, create ssl cert, … |
 | `sshkey` | SSH Key Generator | **PC only** | Ed25519 key pairs in OpenSSH format. | ssh, key, ed25519, keygen, openssh, public key, private key, fingerprint, … |
 | `hmac` | HMAC Generator | **PC only** | HMAC-SHA256/512 for webhook signatures. | hmac, signature, webhook, sha256, sha512, verify, github, stripe |
 | `pwhash` | Password Hash Tool | **PC only** | Generate and verify Argon2id, bcrypt, PBKDF2 hashes. | bcrypt, argon2, pbkdf2, password hash, verify, seed, database |

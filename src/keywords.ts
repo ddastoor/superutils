@@ -180,6 +180,7 @@ export const KEYWORDS: Record<string, string> = {
   'cidr': 'subnet, cidr, ip, ipv4, ipv6, netmask, network, hosts, range, vpc, calculator',
   'chmod': 'file permissions, chmod 755, chmod 644, chmod, permissions, unix, linux, octal, rwx, 755, 644, umask',
   'x509': 'certificate, x509, ssl, tls, pem, der, csr, san, expiry, fingerprint, decode, openssl',
+  'certmaker': 'certificate maker, generate certificate, self signed certificate, self-signed cert, csr generator, generate csr, pkcs10, create ssl cert, localhost ssl, dev root ca, ca chain, pem to der, der to pem, pkcs12, pfx, p12, create p12, unpack pfx, x509 generator, openssl req, san certificate',
   'sshkey': 'ssh, key, ed25519, keygen, openssh, public key, private key, fingerprint, authorized_keys',
   'hmac': 'hmac, signature, webhook, sha256, sha512, verify, github, stripe',
   'pwhash': 'bcrypt, argon2, pbkdf2, password hash, verify, seed, database',

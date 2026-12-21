@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **270 tabs in 11 categories — 182 PC + mobile, 72 PC only, 16 Mobile only** (regenerate with
+Current total: **271 tabs in 11 categories — 182 PC + mobile, 73 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -642,6 +642,7 @@ Generator · `color` Color Converter · `jwt` JWT Decoder. New: `sqlite` SQLite 
 XPath · `json2types` JSON → Types (TS/Go/Rust/Java/Python) · `jsondiff` JSON Diff · `sqlfmt` SQL Formatter
 (our own formatter, Rust → devcore-sqlfmt.wasm) · `prettier` Code Formatter (Biome's official wasm, dprint's JSON and markup plugins; Prettier for Markdown and as the fallback — §3) · `mockdata` Mock Data Generator · `mdtable`
 Markdown Table · `cidr` Subnet / CIDR (IPv4+IPv6) · `chmod` chmod Calculator · `x509` Certificate Decoder (own
+· `certmaker` Certificate Maker (**BUILT** 21 Dec 2026, potentials #26 — §3 "Certificate Maker")
 DER parser) · `sshkey` SSH Key Generator (Ed25519, OpenSSH format, libsodium) · `hmac` HMAC Generator · `pwhash`
 Password Hash Tool (Argon2id/bcrypt/PBKDF2) · `apikey` API Key Generator · `curl` cURL Converter · `cron` Cron
 Explainer · `escape` String Escape · `unicode` Unicode Inspector · `hexview` Hex Viewer · `logview` Log Viewer ·
@@ -4439,6 +4440,24 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Certificate Maker — BUILT (potentials #26; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`certmaker` in `src/tools/certmaker.ts` + `.css`, pure ASN.1 DER encoder/parser, RFC 5280 X.509 v3 certificate & CA-chain
+signer, RFC 2986 PKCS#10 CSR builder, PEM ⇄ DER converter, and RFC 7292 PBES2 PKCS#12 (`.p12`/`.pfx`) pack/unpack engine in
+`src/lib/certmaker.ts` (no DOM); RSA-2048/4096 & ECDSA P-256/P-384 keygen/signing, PBKDF2-HMAC-SHA256, AES-256-CBC, and
+HMAC-SHA256 via native WebCrypto; `.zip` bundles via `fflate`; unit `tests/unit/certmaker.test.mjs` 29 verified against
+`OpenSSL 3.5.5`, e2e `tests/e2e/certmaker.e2e.mjs` 18.)
+- **PC only** (`platform: 'pc'`, in **Software** beside `x509` — owner rule: all Software tabs are PC only): generates
+  RSA-2048/4096 and ECDSA P-256/P-384 keypairs, self-signed X.509 v3 certificates, Root CA + CA-signed Leaf certificate chains
+  (with DNS, IPv4, IPv6, Email & URI SANs, BasicConstraints, KeyUsage, ExtendedKeyUsage, SKI/AKI, UTCTime/post-2050
+  GeneralizedTime, and SHA-256/SHA-1 fingerprints), PKCS#10 CSRs with SAN/EKU extensions, PEM ⇄ DER conversions, and modern
+  RFC 7292 PBES2 (AES-256-CBC + PBKDF2-SHA256 + HMAC-SHA256) `.p12`/`.pfx` bundles (compatible with OpenSSL 3.x without
+  `-legacy`, macOS, Windows, and Java) with one-click `.zip` export. **≈ 0 MB added** (zero WASM fetched on open).
+- **Verified:** unit `certmaker` 29/29 (every generated private key, X.509 v3 cert, post-2050 RSA cert, Root CA → Leaf chain,
+  PKCS#10 CSR, and PBES2 `.p12` cryptographically verified by `openssl pkey`, `openssl x509`, `openssl verify -CAfile`,
+  `openssl req -verify`, and `openssl pkcs12 -info`) + `registry` 1,640 + `search` 1,650 + `searchable` 28 + `css-vars` 6
+  (**3,353/3,353**); e2e `certmaker` 18/18 + `other-device` 51 + `shell` 72 + `scroll-focus` 10 + full 271-tab sweeps
+  (`lazy` **1,324/1,324**, `camera` **66/66**, `touch-targets` **4/4**); 8-viewport light & dark responsive audit **16/16**.
 
 ### Code Screenshot — BUILT (potentials #60; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`codeshot` in `src/tools/codeshot.ts` + `.css`, pure stateful 18-language lexer, highlight/diff line parser, 8 editor themes,
