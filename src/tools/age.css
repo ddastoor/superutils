@@ -1,0 +1,66 @@
+.age-mode-bar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.age-seg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.age-file-wrap {
+  margin-bottom: 10px;
+}
+.age-file-info {
+  margin-top: 6px;
+  font-size: 0.88rem;
+}
+.age-pass-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.age-cred-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.age-opt-row {
+  margin-top: 10px;
+}
+.age-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.age-status {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.age-out {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.age-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.age-copy-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .age-pass-grid,
+  .age-cred-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -19,6 +19,14 @@ export interface StreamCrypto {
   x25519PublicKey(priv: Uint8Array): Uint8Array;
   /** Generate a fresh clamped X25519 keypair (equivalent to `wg genkey | wg pubkey`). */
   x25519Keypair(): { privateKey: Uint8Array; publicKey: Uint8Array };
+  /** RFC 7748 X25519 Diffie-Hellman shared secret (throws on low-order / all-zero result). */
+  x25519Shared(priv: Uint8Array, pub: Uint8Array): Uint8Array;
+  /** RFC 8439 IETF ChaCha20-Poly1305 AEAD encrypt (32-byte key, 12-byte nonce). */
+  chacha20Poly1305Encrypt(key: Uint8Array, nonce12: Uint8Array, plaintext: Uint8Array, aad?: Uint8Array | null): Uint8Array;
+  /** RFC 8439 IETF ChaCha20-Poly1305 AEAD decrypt (returns null on authentication failure). */
+  chacha20Poly1305Decrypt(key: Uint8Array, nonce12: Uint8Array, ciphertext: Uint8Array, aad?: Uint8Array | null): Uint8Array | null;
+  /** Constant-time byte array equality. */
+  memcmp(a: Uint8Array, b: Uint8Array): boolean;
 }
 
 /** Binds a ready libsodium.js module (browser and Node tests). */
@@ -56,6 +64,21 @@ export function bindLibsodium(s: any): StreamCrypto {
       privateKey[31] = (privateKey[31] & 127) | 64;
       const publicKey: Uint8Array = s.crypto_scalarmult_base(privateKey);
       return { privateKey, publicKey };
+    },
+    x25519Shared(priv: Uint8Array, pub: Uint8Array): Uint8Array {
+      if (priv.length !== 32 || pub.length !== 32) throw new Error('X25519 keys must be 32 bytes.');
+      return s.crypto_scalarmult(priv, pub);
+    },
+    chacha20Poly1305Encrypt(key: Uint8Array, nonce12: Uint8Array, plaintext: Uint8Array, aad: Uint8Array | null = null): Uint8Array {
+      return s.crypto_aead_chacha20poly1305_ietf_encrypt(plaintext, aad, null, nonce12, key);
+    },
+    chacha20Poly1305Decrypt(key: Uint8Array, nonce12: Uint8Array, ciphertext: Uint8Array, aad: Uint8Array | null = null): Uint8Array | null {
+      try { return s.crypto_aead_chacha20poly1305_ietf_decrypt(null, ciphertext, aad, nonce12, key); }
+      catch { return null; }
+    },
+    memcmp(a: Uint8Array, b: Uint8Array): boolean {
+      if (a.length !== b.length) return false;
+      return s.memcmp(a, b);
     },
   };
 }

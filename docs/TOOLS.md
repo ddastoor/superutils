@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**265 tabs** in 11 categories — 178 PC + mobile, 71 PC only, 16 mobile only.
+**266 tabs** in 11 categories — 179 PC + mobile, 71 PC only, 16 mobile only.
 
 ## Images (28)
 
@@ -83,12 +83,13 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `emergency` | Family Emergency Card | PC + mobile | A wallet card, bag stickers and a lock-screen picture for each of the family: blood group, allergies, medicines and emergency numbers, as text and a QR code any phone reads without the internet. | emergency card, emergency, in case of emergency, ice, ice card, ice contact, medical card, medical id, … |
 | `library` | PDF Library Search | PC + mobile | Search every word of a folder of PDFs, e-books and Word, Excel or PowerPoint files at once: each page found with its words marked, a click shows it. Read on your device, nothing stored. | pdf library search, library search, search pdfs, search my pdfs, search all pdfs, search many pdfs, search pdf folder, search a folder, … |
 
-## Security (11)
+## Security (12)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
 | `pgp` | OpenPGP | PC + mobile | Keys, encrypt, decrypt, sign and verify (GnuPG compatible). | verify signature, signed message, encrypt for someone, gpg encrypt, pgp, gpg, gnupg, openpgp, … |
 | `sodium` | Sodium Encrypt | PC + mobile | Password-encrypt files or text (Argon2id + XChaCha20). | encrypt, decrypt, password, libsodium, argon2, xchacha20, secure, lock file, … |
+| `age` | age Encrypt | PC + mobile | Standard age v1 file and text encryption (X25519 keys, scrypt passphrase, ChaCha20-Poly1305 STREAM, ASCII armor) — interoperable with the age and rage CLI tools. | age encrypt, age encryption, rage encryption, age-keygen, age1, age-secret-key, encrypt file with age, decrypt .age, … |
 | `sharelink` | Encrypted Share Link | PC + mobile | Turn a secret message into a password-protected link. | share, link, secret, message, encrypted, url, send password, note, … |
 | `shamir` | Shamir Secret Split | PC + mobile | Split a password, recovery seed, emergency note, or small file into N shares so any K shares recover it and fewer than K reveal nothing — GF(256) in WebAssembly with integrity verification and QR codes. | shamir secret sharing, shamir split, secret split, ssss, k of n, m of n, split password, split seed phrase, … |
 | `authmigrate` | Authenticator Export Reader | PC + mobile | Read Google Authenticator’s “Transfer accounts” QR code (otpauth-migration://) into individual 2FA QR codes, Base32 secrets, live verification codes, and otpauth:// backups — all on your device. | authenticator export reader, google authenticator export, transfer accounts qr, otpauth-migration, otpauth migration, extract 2fa secrets, export google authenticator, migrate 2fa, … |
