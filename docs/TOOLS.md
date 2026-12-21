@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**268 tabs** in 11 categories — 181 PC + mobile, 71 PC only, 16 mobile only.
+**269 tabs** in 11 categories — 182 PC + mobile, 71 PC only, 16 mobile only.
 
 ## Images (29)
 
@@ -84,7 +84,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `emergency` | Family Emergency Card | PC + mobile | A wallet card, bag stickers and a lock-screen picture for each of the family: blood group, allergies, medicines and emergency numbers, as text and a QR code any phone reads without the internet. | emergency card, emergency, in case of emergency, ice, ice card, ice contact, medical card, medical id, … |
 | `library` | PDF Library Search | PC + mobile | Search every word of a folder of PDFs, e-books and Word, Excel or PowerPoint files at once: each page found with its words marked, a click shows it. Read on your device, nothing stored. | pdf library search, library search, search pdfs, search my pdfs, search all pdfs, search many pdfs, search pdf folder, search a folder, … |
 
-## Security (13)
+## Security (14)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -94,6 +94,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `sharelink` | Encrypted Share Link | PC + mobile | Turn a secret message into a password-protected link. | share, link, secret, message, encrypted, url, send password, note, … |
 | `shamir` | Shamir Secret Split | PC + mobile | Split a password, recovery seed, emergency note, or small file into N shares so any K shares recover it and fewer than K reveal nothing — GF(256) in WebAssembly with integrity verification and QR codes. | shamir secret sharing, shamir split, secret split, ssss, k of n, m of n, split password, split seed phrase, … |
 | `authmigrate` | Authenticator Export Reader | PC + mobile | Read Google Authenticator’s “Transfer accounts” QR code (otpauth-migration://) into individual 2FA QR codes, Base32 secrets, live verification codes, and otpauth:// backups — all on your device. | authenticator export reader, google authenticator export, transfer accounts qr, otpauth-migration, otpauth migration, extract 2fa secrets, export google authenticator, migrate 2fa, … |
+| `keepass` | KeePass Vault Viewer | PC + mobile | Open KeePass (.kdbx v3/v4) password vaults locally with master password and optional key file — search entries, copy passwords, download attachments, and view live 2FA TOTP codes (read-only). | keepass, keepass viewer, kdbx, kdbx viewer, open kdbx, keepassxc, keepassdx, password vault, … |
 | `hash` | Hash / Checksum | PC + mobile | SHA-256, MD5, SHA-3, BLAKE2/3, CRC, xxHash of files or text — and check a download against its checksum. | hash, checksum, md5, sha1, sha256, sha512, sha224, sha384, … |
 | `password` | Password Generator | PC + mobile | Strong random passwords. | password, generate, random, strong, secure, pin |
 | `passphrase` | Passphrase Generator | PC + mobile | Memorable diceware passphrases. | passphrase, diceware, words, memorable, eff, password |

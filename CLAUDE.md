@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **268 tabs in 11 categories — 181 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
+Current total: **269 tabs in 11 categories — 182 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -605,7 +605,7 @@ warned. Resume: the photo is a JPEG (quality 85); file names are made safe (`saf
 | `sheet` | CSV / Excel Viewer & Converter | **PC** — **BUILT** (sheet.wasm; open xlsx/xlsm/xlsb/xls/ods/csv/tsv/json and the "Excel" files that are web pages or Excel 2003 XML, sheet tabs incl. hidden, separator override, filter, export CSV (BOM) / TSV / JSON / XLSX; as built: §3 "CSV / Excel"; unit `sheet.test.mjs` 120 + `sheetdata.test.mjs` 42, e2e 32) |
 | `markdown` | Markdown Editor | both — **BUILT** (cmark-gfm wasm; live preview, toolbar + Ctrl+B/I/K, .md open/save, standalone .html, print of the preview only; as built: §3 "Markdown Editor"; unit 29 incl. the 744 GFM spec examples, e2e 46) |
 
-**Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `age` age Encrypt (**BUILT** 21 Dec 2026, potentials #8 — §3 "age Encrypt") · `shamir` Shamir Secret Split (**BUILT** 21 Dec 2026, potentials #9 — §3 "Shamir Secret Split") · `authmigrate` Authenticator Export Reader (**BUILT** 21 Dec 2026, potentials #62 — §3 "Authenticator Export Reader") · `sharelink` Encrypted Share Link (ciphertext in the
+**Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `age` age Encrypt (**BUILT** 21 Dec 2026, potentials #8 — §3 "age Encrypt") · `shamir` Shamir Secret Split (**BUILT** 21 Dec 2026, potentials #9 — §3 "Shamir Secret Split") · `authmigrate` Authenticator Export Reader (**BUILT** 21 Dec 2026, potentials #62 — §3 "Authenticator Export Reader") · `keepass` KeePass Vault Viewer (**BUILT** 21 Dec 2026, potentials #68 — §3 "KeePass Vault Viewer") · `sharelink` Encrypted Share Link (ciphertext in the
 URL `#fragment`, never sent to a server) · `hash` Hash / Checksum · `password` Password Generator ·
 `passphrase` Passphrase Generator · `realcheck` Is This Screenshot Real? (**BUILT** 28 Nov 2026, potentials #82 — §3 "Is This
 Screenshot Real?": a payment screenshot or a photo checked for signs of editing; signs, never a proof) · `scamcheck` Scam & QR Check
@@ -4440,6 +4440,27 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
 
+### KeePass Vault Viewer — BUILT (potentials #68; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`keepass` in `src/tools/keepass.ts` + `.css`, pure KDBX 3.1 & KDBX 4.0/4.1 vault decryptor & XML parser in `src/lib/keepass.ts`
+(no DOM); Argon2d / Argon2id / SHA-256 / SHA-512 / HMAC-SHA256 via `hash-wasm` (WASM); ChaCha20 IETF stream (`chacha20IetfXor`)
+& constant-time `memcmp` via `libsodium.js` (WASM); AES-256-CBC via native WebCrypto; GZip via `fflate`; live 2FA TOTP codes via
+`keys.wasm` + `hash-wasm` (`src/lib/totp.ts`); compact supplementary `wasm/kdbx/kdbx.c` → `src/wasm/bin/kdbx.wasm` (11.1 KB,
+Zig 0.17.1) for NIST FIPS 197 AES-256-ECB / multi-round AES-KDF, DJB Salsa20/20 inner stream, and Schneier Twofish-256-CBC;
+unit `tests/unit/keepass.test.mjs` 49, e2e `tests/e2e/keepass.e2e.mjs` 28.)
+- **PC + mobile** (`platform: 'both'`, in **Security** beside `authmigrate`): read-only local viewer for KeePass 2.x (`.kdbx` v3.1,
+  v4.0, v4.1 — KeePass, KeePassXC, KeePassDX, Strongbox). Supports master password + all 5 KeePass key file formats (XML v2.0 with
+  SHA-256 prefix check, XML v1.0, raw 32-byte binary, 64-char hex, arbitrary file SHA-256), instant header inspection before unlock,
+  constant-time KDBX 4 header & per-block HMAC verification, synchronized protected-value decryption across `<History>`, KDBX 3 XML
+  & KDBX 4 inner binary attachment downloads, KDBX 4 base64 int64 timestamps, live ticking 2FA TOTP codes (`otp` `otpauth://`,
+  `TimeOtp-Secret-Base32`, and legacy `TOTP Seed`), live search (excluding protected custom field values), group & Recycle Bin
+  filtering, masked passwords with Reveal/Hide/Copy, and one-click **Lock & wipe** clearing memory. **≈ 0 MB added** (11.1 KB
+  `kdbx.wasm`; zero heavy loads on open; nothing leaves the device or touches browser storage).
+- **Verified:** unit `keepass` 49/49 (FIPS 197 AES-256, eSTREAM Salsa20/20, Schneier Twofish-256 vectors; full KDBX 3.1 AES-KDF +
+  AES-256-CBC + Salsa20 + History sync; full KDBX 4.0 Argon2d + ChaCha20 + inner binary attachment + int64 date + KeePassXC TOTP;
+  full KDBX 4.1 Argon2id + Twofish-256-CBC + XML v2.0 keyfile; all 5 keyfile formats; header/block tamper & wrong-password checks;
+  legacy `.kdb` & corrupt guards) + `registry` 1,628 + `search` 1,640 + `searchable` 28 + `css-vars` 6 (**3,351/3,351**); e2e
+  `keepass` 28/28 + `shell` 72 + `scroll-focus` 10 (**110/110**); 8-viewport light & dark responsive audit **16/16**.
+
 ### Favicon & App-Icon Maker — BUILT (potentials #41; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`favicon` in `src/tools/favicon.ts` + `.css`, pure binary ICO encoder/parser, PNG IHDR validator, W3C maskable placement math,
 `site.webmanifest` & HTML `<head>` snippet builders, vector text/emoji SVG generator & `fflate` ZIP packager in
@@ -8273,6 +8294,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
 | shamir: constant-time GF(256) Shamir's Secret Sharing (AES polynomial 0x11B, Horner evaluation, Fermat $a^{254}$ inversion, Lagrange interpolation) + compact FIPS 180-4 SHA-256 (64-bit authenticated payload tag + per-share check digits) backed by WASI `arc4random_buf` CSPRNG | C | **us** (`wasm/shamir`, 10.7 KB; no tried-and-tested WebAssembly Shamir module exists on npm — `docs/WASM-AUDIT.md`, tab 266) | shamir |
+| kdbx: NIST FIPS 197 AES-256-ECB + multi-round AES-KDF, DJB Salsa20/20 stream cipher, and Schneier Twofish-256-CBC (supplementing `hash-wasm` Argon2d/Argon2id/SHA/HMAC, `libsodium.js` ChaCha20 IETF, and WebCrypto AES-256-CBC) | C | **us** (`wasm/kdbx`, 11.1 KB; fills the 3 KDBX ciphers/KDFs not exposed by existing WASM modules — `docs/WASM-AUDIT.md`, tab 272) | keepass |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |
 | subsync: **Earshot 2.0** (pykeio's voice detector — a 19-KB network in pure Rust, with WebAssembly SIMD), **chardetng 1.0 / encoding_rs** (a subtitle file's legacy encoding), **realfft / rustfft** (the cross-correlation) + ours: the five subtitle formats read and their times written back in place, **ffsubsync 0.5.1's alignment ported** (its FFT over frame-rate ratios, its split for cuts — held to ffsubsync's own aligners), a streaming resampler (audio.wasm's kernel) | Rust | **us** (`wasm/subsync`, 0.63 MB — §5.1x; ffsubsync is Python, and RNNoise — on the site — heard less speech and more music, 11 – 14 × slower: `docs/WASM-AUDIT.md`, tab 222) | subsync |
 | textcore: tool-search ranking, rare-word ranking (tokeniser, lemmatiser, wordfreq hash table), XY-cut reading order (columns numbered only where they are real: `minh`), **the Screenshot Finder's index** (`find.c`: pictures' words, a query's words the same, a prefix or inside, read apart or together, the OCR's slips, one slip of the keyboard, the words that matched), **the tables of a page** (`table.c`, `t_tables`: ruled grids and columns that line up — Tabula's and Camelot's two ways; MuPDF's own `table-hunt` loses columns: docs/WASM-AUDIT.md 191) | C (own code) | **us** (`wasm/textcore`) | search box, emoji (search), photodict, epub, clipper (the order of a story's parts), kindlepdf (a page's regions), pdf-tables, worldclock (the city search), finder (the search of the pictures' words) |

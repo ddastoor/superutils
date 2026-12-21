@@ -25,6 +25,8 @@ export interface StreamCrypto {
   chacha20Poly1305Encrypt(key: Uint8Array, nonce12: Uint8Array, plaintext: Uint8Array, aad?: Uint8Array | null): Uint8Array;
   /** RFC 8439 IETF ChaCha20-Poly1305 AEAD decrypt (returns null on authentication failure). */
   chacha20Poly1305Decrypt(key: Uint8Array, nonce12: Uint8Array, ciphertext: Uint8Array, aad?: Uint8Array | null): Uint8Array | null;
+  /** RFC 8439 IETF ChaCha20 stream XOR (32-byte key, 12-byte nonce, initial 32-bit block counter). */
+  chacha20IetfXor(key: Uint8Array, nonce12: Uint8Array, data: Uint8Array, ic?: number): Uint8Array;
   /** Constant-time byte array equality. */
   memcmp(a: Uint8Array, b: Uint8Array): boolean;
 }
@@ -75,6 +77,11 @@ export function bindLibsodium(s: any): StreamCrypto {
     chacha20Poly1305Decrypt(key: Uint8Array, nonce12: Uint8Array, ciphertext: Uint8Array, aad: Uint8Array | null = null): Uint8Array | null {
       try { return s.crypto_aead_chacha20poly1305_ietf_decrypt(null, ciphertext, aad, nonce12, key); }
       catch { return null; }
+    },
+    chacha20IetfXor(key: Uint8Array, nonce12: Uint8Array, data: Uint8Array, ic = 0): Uint8Array {
+      if (key.length !== 32 || nonce12.length !== 12) throw new Error('ChaCha20 IETF requires 32-byte key and 12-byte nonce.');
+      if (!data.length) return new Uint8Array(0);
+      return s.crypto_stream_chacha20_ietf_xor_ic(data, nonce12, ic >>> 0, key);
     },
     memcmp(a: Uint8Array, b: Uint8Array): boolean {
       if (a.length !== b.length) return false;
