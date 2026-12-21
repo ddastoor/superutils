@@ -41,6 +41,8 @@ export function describeStep(s: RecipeStep): string {
     case 'convert': return `Convert to ${String(o.fmt || 'mp4').toUpperCase()}`;
     case 'audio': return `Extract audio (${o.aud})`;
     case 'titlecard': return o.tcKind === 'card' ? `Title card (${o.tcCardDur} s: ${o.tcName})` : `Lower third (${o.tcName})`;
+    case 'autofix': return `Auto clean-up (${[o.afWb && 'WB', o.afLevels && 'levels', o.afSharpen !== 'off' && `sharpen ${o.afSharpen}`, o.afNlmeans !== 'off' && `NLMeans ${o.afNlmeans}`].filter(Boolean).join(', ')})`;
+    case 'looks': return `Film look (${[o.lkPreset !== 'none' && o.lkPreset, o.lkGrain !== 'off' && `${o.lkGrain} grain`, o.lkVignette !== 'off' && `${o.lkVignette} vignette`, o.lkBars && '2.39:1 bars'].filter(Boolean).join(', ')})`;
     default: return t;
   }
 }

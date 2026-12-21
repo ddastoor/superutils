@@ -7,7 +7,7 @@ export type Job =
   | 'convert' | 'remux' | 'platform' | 'intermediate' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
   | 'trim' | 'cutout' | 'jumpcut' | 'freezeframe' | 'join' | 'transitions' | 'split' | 'scenesplit' | 'teaser' | 'loop' | 'reverse'
   | 'compress' | 'resize' | 'crop' | 'bars' | 'fit' | 'rotate' | 'fps' | 'v360'
-  | 'colours' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'titlecard' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
+  | 'colours' | 'autofix' | 'looks' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'titlecard' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'punchin' | 'canvas' | 'visualiser' | 'soundpic'
   | 'speed' | 'speedramp' | 'slowmo' | 'timelapse' | 'deadtime'
   | 'volume' | 'loudnorm' | 'voicepolish' | 'repair' | 'obstracks' | 'gapsplit' | 'karaoke' | 'micsync' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
@@ -19,7 +19,7 @@ export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
   ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['platform', 'Platform preset (YouTube, Reels/TikTok, WhatsApp, X …)'], ['intermediate', 'Editing intermediate (ProRes / DNxHR .mov)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
   ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['freezeframe', 'Freeze frame (pause on a moment)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['scenesplit', 'Split at every scene cut (clips)'], ['teaser', 'Teaser / highlight reel (N short clips)'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
   ['Size and shape', [['compress', 'Compress video'], ['resize', 'Resize'], ['crop', 'Crop'], ['bars', 'Remove black bars'], ['fit', 'Fit to a shape (blurred background or bars)'], ['rotate', 'Rotate / flip'], ['fps', 'Frame rate'], ['v360', '360° or wide-lens video → a normal view']]],
-  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
+  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['autofix', 'Auto picture clean-up (white balance, levels, sharpen, NLMeans)'], ['looks', 'Film looks & colour presets (vintage, B&W film, colour pop, VHS, bars)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['punchin', 'Punch-in zoom (zoom in on a moment)'], ['canvas', 'Seamless loop / Spotify Canvas (9:16)'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
   ['Speed', [['speed', 'Speed up / slow down'], ['speedramp', 'Speed ramp (fast/slow middle section)'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
   ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['repair', 'Audio repair (de-clip, de-click, denoise, dialogue boost)'], ['obstracks', 'OBS multi-track audio (extract or mix tracks)'], ['gapsplit', 'Split at silent gaps (songs / talks)'], ['karaoke', 'Karaoke (remove centred vocals — phase cancel)'], ['micsync', 'Auto-sync separate microphone (FFT match)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
@@ -269,7 +269,83 @@ export const DEFAULTS: Record<string, any> = {
   gsLevel: '-40', gsGap: '1.5', gsMinTrack: '3',
   krBass: true, krCutoff: '120',
   msMode: 'replace', msMax: '15',
+  // creator set G (task #31)
+  afWb: true, afLevels: false, afSharpen: 'light', afNlmeans: 'off',
+  lkPreset: 'vintage', lkGrain: 'light', lkVignette: 'off', lkBars: false, lkPopColour: '#e53935', lkPopSim: 18, lkAt: '1',
 };
+
+/** Pure filter chain for Auto picture clean-up (`grayworld`, `normalize`, `cas`, `nlmeans`). */
+export function autofixFilter(o: Record<string, any>): { vf: string; labels: string[] } {
+  const parts: string[] = [], labels: string[] = [];
+  if (o.afWb) { parts.push('grayworld'); labels.push('auto white balance'); }
+  if (o.afLevels) { parts.push('normalize=blackpt=black:whitept=white:smoothing=30:independence=0'); labels.push('auto levels'); }
+  const cas = ({ light: 'cas=strength=0.35', medium: 'cas=strength=0.6', strong: 'cas=strength=0.9' } as Record<string, string>)[o.afSharpen];
+  if (cas) { parts.push(cas); labels.push(`sharpen (${o.afSharpen})`); }
+  const nl = ({ light: 'nlmeans=s=2:p=5:r=9', medium: 'nlmeans=s=4:p=7:r=11' } as Record<string, string>)[o.afNlmeans];
+  if (nl) { parts.push(nl); labels.push(`NLMeans denoise (${o.afNlmeans})`); }
+  if (!parts.length) throw new Error('Turn on at least one clean-up step — nothing is selected.');
+  return { vf: `${parts.join(',')},format=yuv420p`, labels };
+}
+
+/** Pure filter chain for Film looks & colour presets (`curves`, `noise`, `vignette`, 2.39:1 bars, B&W film, `chromahold`, VHS). */
+export function looksFilter(o: Record<string, any>, p: Probe): { vf: string; labels: string[] } {
+  const W = even(p.w || 1280), H = even(p.h || 720);
+  const preset = String(o.lkPreset || 'none'), grain = String(o.lkGrain || 'off'), vig = String(o.lkVignette || 'off'), bars = !!o.lkBars;
+  const parts: string[] = [], labels: string[] = [];
+  const CURVES: Record<string, [string, string]> = {
+    vintage: ['curves=preset=vintage', 'vintage'],
+    cross: ['curves=preset=cross_process', 'cross-process'],
+    contrast: ['curves=preset=increase_contrast', 'punchy contrast'],
+    strong: ['curves=preset=strong_contrast', 'high contrast'],
+    lighter: ['curves=preset=lighter', 'brighter lift'],
+    darker: ['curves=preset=darker', 'moody dark'],
+  };
+  if (CURVES[preset]) {
+    parts.push(CURVES[preset][0]); labels.push(CURVES[preset][1]);
+  } else if (preset === 'bwfilm') {
+    parts.push('hue=s=0', 'curves=preset=strong_contrast'); labels.push('B&W film');
+    if (grain === 'off') { parts.push('noise=alls=12:allf=t+u'); labels.push('film grain'); }
+  } else if (preset === 'colorpop') {
+    const raw = String(o.lkPopColour || '').trim();
+    if (!/^#?[0-9a-f]{6}$/i.test(raw)) throw new Error('Colour pop target must be a hex colour like #e53935.');
+    const hex = raw.replace('#', '').toUpperCase();
+    const sim = Math.max(3, Math.min(50, num(o.lkPopSim ?? 18))) / 100;
+    parts.push(`chromahold=color=0x${hex}:similarity=${fmtS(sim)}:blend=0.05`);
+    labels.push(`colour pop (#${hex})`);
+  } else if (preset === 'vhs') {
+    const lw = even(Math.max(80, Math.round(W / 2))), lh = even(Math.max(60, Math.round(H / 2)));
+    parts.push(`scale=${lw}:${lh}:flags=bilinear`, `scale=${W}:${H}:flags=bilinear`, 'chromashift=cbh=-4:crh=4', 'curves=preset=vintage');
+    labels.push('retro VHS');
+    if (grain === 'off') { parts.push('noise=alls=20:allf=t+u'); labels.push('tape noise'); }
+  } else if (preset !== 'none') {
+    throw new Error(`Unknown look preset "${preset}".`);
+  }
+  const gr = ({ light: 'noise=alls=8:allf=t+u', medium: 'noise=alls=16:allf=t+u', heavy: 'noise=alls=26:allf=t+u' } as Record<string, string>)[grain];
+  if (gr) { parts.push(gr); labels.push(`${grain} grain`); }
+  const vg = ({ soft: 'vignette=angle=PI/5', strong: 'vignette=angle=PI/3.2' } as Record<string, string>)[vig];
+  if (vg) { parts.push(vg); labels.push(`${vig} vignette`); }
+  if (bars) {
+    const targetH = Math.round(W / 2.39);
+    const bh = Math.floor((H - targetH) / 2);
+    if (bh >= 2) {
+      parts.push(`drawbox=x=0:y=0:w=iw:h=${bh}:color=black:t=fill`, `drawbox=x=0:y=ih-${bh}:w=iw:h=${bh}:color=black:t=fill`);
+      labels.push('2.39:1 cinemascope bars');
+    } else {
+      const pw = even(Math.max(W, Math.round(H * 2.39)));
+      parts.push(`pad=${pw}:${H}:(ow-iw)/2:0:color=black`);
+      labels.push('2.39:1 widescreen pad');
+    }
+  }
+  if (!parts.length) throw new Error('Choose a look, film grain, vignette or 2.39:1 bars first — nothing would change.');
+  return { vf: `${parts.join(',')},format=yuv420p`, labels };
+}
+
+/** 1-frame side-by-side Before / After PNG extraction command for previewing Picture filters in < 0.3 s. */
+export function stillPreviewArgs(inFile: string, atSec: number, vf: string, pw: number, ph: number): string[] {
+  const t = Math.max(0, atSec);
+  const fc = `[0:V:0]scale=${even(pw)}:${even(ph)},split=2[b][g];[g]${vf}[a]`;
+  return ['-ss', fmtS(t), '-i', inFile, '-filter_complex', fc, '-map', '[b]', '-frames:v', '1', '-update', '1', 'before.png', '-map', '[a]', '-frames:v', '1', '-update', '1', 'after.png'];
+}
 
 /** Audio tracks of a file (0-based audio stream index `0:a:<idx>`) with human-readable labels for OBS multi-track UI. */
 export interface AudioTrackInfo { idx: number; codec: string; ch: number; layout: string; title: string; lang: string; label: string }
@@ -2067,6 +2143,25 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
         args: [...I, '-i', c.in2!, '-filter_complex', fc, ...(isAudio ? ['-map', '[a]'] : ['-map', '0:V:0', '-map', '[a]', '-c:v', 'copy']), ...enc, `out.${ext}`],
         outputs: [`out.${ext}`],
         note: 'Offset is measured automatically by FFT cross-correlation in WebAssembly when you click Run.',
+      };
+    }
+    // ================================================================ creator set G (task #31)
+    case 'autofix': {
+      needVideo(p);
+      const { vf, labels } = autofixFilter(o);
+      return {
+        args: [...I, '-vf', vf, ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Auto picture clean-up (${labels.join(', ')})`,
+      };
+    }
+    case 'looks': {
+      needVideo(p);
+      const { vf, labels } = looksFilter(o, p);
+      return {
+        args: [...I, '-vf', vf, ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Look applied: ${labels.join(', ')}`,
       };
     }
     case 'raw': {

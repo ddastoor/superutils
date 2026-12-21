@@ -238,4 +238,52 @@ export default async (t, { load, root, wasm }) => {
     t.ok(md5(outPath, '0:v') === md5(M('micsync-cam.mp4'), '0:v') && Math.abs(residMs) < 10 && res.snr > 20 && near(info(outPath).dur, 4, 0.15),
       `micsync output: video bit-exact, residual lag ${residMs.toFixed(2)} ms (SNR ${res.snr.toFixed(1)}×), dur=${info(outPath).dur}s · ${b.note}`);
   }
+
+  // ================================================================ Set G: auto clean-up, film looks & preview
+  refuse('autofix', { afWb: false, afLevels: false, afSharpen: 'off', afNlmeans: 'off' }, C(vid), /at least one clean-up step/, 'autofix nothing selected');
+  refuse('autofix', {}, C(aud, { in1: 'in1.wav', ext: 'wav' }), /needs a video/, 'autofix on audio');
+  refuse('looks', { lkPreset: 'none', lkGrain: 'off', lkVignette: 'off', lkBars: false }, C(vid), /nothing would change/, 'looks nothing selected');
+  refuse('looks', { lkPreset: 'colorpop', lkPopColour: 'red' }, C(vid), /hex colour/, 'looks colorpop invalid hex');
+  refuse('looks', {}, C(aud, { in1: 'in1.wav', ext: 'wav' }), /needs a video/, 'looks on audio');
+  t.ok(J.stillPreviewArgs('/probe/prev.mp4', 1.2, 'curves=preset=vintage', 640, 360).includes('after.png'), 'stillPreviewArgs generates before.png & after.png');
+
+  // 13. autofix (grayworld + normalize + cas, and nlmeans on small clip)
+  r = run('autofix', { afWb: true, afLevels: true, afSharpen: 'medium', afNlmeans: 'off' }, [M('clip.mp4')]);
+  if (ok(r, 'autofix wb+levels+cas')) {
+    const i = info(r.out);
+    t.ok(i.v.width === 640 && i.v.height === 360 && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a') && mad(frame(r.out, 1), frame(M('clip.mp4'), 1)) > 2,
+      `autofix wb+levels+cas: ${i.v.width}×${i.v.height}, audio bit-exact · ${r.note}`);
+  }
+  r = run('autofix', { afWb: false, afLevels: false, afSharpen: 'off', afNlmeans: 'light' }, [M('stereo.mp4')]); // small 160×90 so nlmeans is fast
+  if (ok(r, 'autofix nlmeans')) t.ok(near(info(r.out).dur, 3, 0.15) && /NLMeans/.test(r.note), `autofix nlmeans: ${r.note}`);
+
+  // 14. looks: vintage + vignette + 2.39:1 cinemascope bars
+  r = run('looks', { lkPreset: 'vintage', lkGrain: 'light', lkVignette: 'soft', lkBars: true }, [M('clip.mp4')]);
+  if (ok(r, 'looks vintage+vignette+2.39 bars')) {
+    const f = frame(r.out, 1), topBar = mean(f, [0.1, 0.0, 0.9, 0.1]), botBar = mean(f, [0.1, 0.9, 0.9, 1.0]), mid = mean(f, [0.2, 0.3, 0.8, 0.7]);
+    t.ok(topBar.every((c) => c < 8) && botBar.every((c) => c < 8) && mid.some((c) => c > 30) && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'),
+      `looks vintage + 2.39:1 bars: top=${topBar.map(Math.round)} bot=${botBar.map(Math.round)} mid=${mid.map(Math.round)}`);
+  }
+
+  // 15. looks: B&W film (zero chroma saturation: R≈G≈B)
+  r = run('looks', { lkPreset: 'bwfilm', lkGrain: 'off', lkVignette: 'off', lkBars: false }, [M('scenes.mp4')]);
+  if (ok(r, 'looks bwfilm')) {
+    const [rr, gg, bb] = mean(frame(r.out, 0.3), [0.5, 0.1, 0.9, 0.5]); // scene 1 was pure red!
+    t.ok(Math.abs(rr - gg) < 8 && Math.abs(gg - bb) < 8, `looks B&W film desaturates red scene: RGB=[${[rr, gg, bb].map(Math.round)}]`);
+  }
+
+  // 16. looks: colour pop (keep red on scenes.mp4: red scene stays saturated, blue scene becomes grey!)
+  r = run('looks', { lkPreset: 'colorpop', lkPopColour: '#ff0000', lkPopSim: 20, lkGrain: 'off', lkVignette: 'off', lkBars: false }, [M('scenes.mp4')]);
+  if (ok(r, 'looks colorpop red')) {
+    const redSc = mean(frame(r.out, 0.3), [0.5, 0.1, 0.9, 0.5]), blueSc = mean(frame(r.out, 1.3), [0.5, 0.1, 0.9, 0.5]);
+    t.ok(redSc[0] - redSc[2] > 100 && Math.abs(blueSc[2] - blueSc[0]) < 15,
+      `looks colorpop red: red scene RGB=[${redSc.map(Math.round)}] kept, blue scene RGB=[${blueSc.map(Math.round)}] desaturated`);
+  }
+
+  // 17. looks: retro VHS (chromashift + down/up scale + noise + vintage)
+  r = run('looks', { lkPreset: 'vhs', lkGrain: 'medium', lkVignette: 'off', lkBars: false }, [M('clip.mp4')]);
+  if (ok(r, 'looks vhs')) {
+    const i = info(r.out);
+    t.ok(i.v.width === 640 && i.v.height === 360 && mad(frame(r.out, 1), frame(M('clip.mp4'), 1)) > 10, `looks VHS: ${i.v.width}×${i.v.height} · ${r.note}`);
+  }
 };

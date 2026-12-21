@@ -4,7 +4,7 @@
 // line is shown so it can be copied to a real terminal, or edited in "Your own arguments".
 import { h, card, field, actions, button, select, input, segmented, toggle, slider, stack, note, progress, filePicker, outputBox, toast, errMsg, fmtBytes, fmtTime, baseName, extOf, downloadBlob, copy, clear, type Mount } from '../ui';
 import { onLeave } from '../lifecycle';
-import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
+import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, autofixFilter, looksFilter, stillPreviewArgs, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
 import { RECIPE_PRESETS, canChain, describeStep, adaptNative, ffShScript, ffBatScript, type RecipeStep, type NativeCmd } from '../lib/ffscript';
 import { cropBox } from '../lib/imgtools';
 import { loadImg, encodeImg } from '../lib/imgio';
@@ -254,6 +254,24 @@ export const mount: Mount = (root) => {
       rotate: () => [sel('Turn', 'rot', [['cw', '90° clockwise'], ['ccw', '90° anticlockwise'], ['180', '180°'], ['h', 'Mirror (left ↔ right)'], ['v', 'Flip (upside down)']])],
       fps: () => [sel('Frames per second', 'fps', [['60', '60'], ['30', '30'], ['25', '25'], ['24', '24'], ['15', '15']])],
       colours: () => [range('Brightness', 'bright', -30, 30, ' %'), range('Contrast', 'contrast', 50, 200, ' %'), range('Saturation', 'sat', 0, 300, ' %'), sw('Black and white', 'bw')],
+      autofix: () => [h('div', { class: 'row' },
+        sel('Sharpen (CAS)', 'afSharpen', [['off', 'Off'], ['light', 'Light (recommended)'], ['medium', 'Medium'], ['strong', 'Strong']]),
+        sel('NLMeans denoise (high quality)', 'afNlmeans', [['off', 'Off (fast)'], ['light', 'Light (slow)'], ['medium', 'Medium (very slow)']], () => renderOpts())),
+      sw('Auto white balance (grayworld)', 'afWb'),
+      sw('Auto levels / contrast stretch (normalize)', 'afLevels'),
+      o.afNlmeans !== 'off' ? note('NLMeans is very compute-heavy in single-threaded WebAssembly (several seconds per second of video) — best for short clips, or export a PC script (.sh / .bat) for long videos.', 'warn') : null,
+      ...comparePreviewPart('autofix'),
+      info2('Corrects colour cast (grayworld), stretches flat contrast (normalize), sharpens edges without halos (cas), and optionally runs non-local-means denoising.')],
+      looks: () => [h('div', { class: 'row' },
+        sel('Look preset', 'lkPreset', [['vintage', 'Vintage film'], ['cross', 'Cross-process'], ['contrast', 'Punchy contrast'], ['strong', 'High contrast'], ['lighter', 'Brighter lift'], ['darker', 'Moody dark'], ['bwfilm', 'Black & white film'], ['colorpop', 'Colour pop (keep one colour)'], ['vhs', 'Retro VHS tape'], ['none', 'None (grain / vignette / bars only)']], () => renderOpts()),
+        sel('Film grain', 'lkGrain', [['off', 'Off'], ['light', 'Light'], ['medium', 'Medium'], ['heavy', 'Heavy']]),
+        sel('Vignette', 'lkVignette', [['off', 'Off'], ['soft', 'Soft'], ['strong', 'Strong']])),
+      o.lkPreset === 'colorpop' ? h('div', { class: 'row' },
+        field('Colour to keep', input({ type: 'color', value: o.lkPopColour, onInput: (v: string) => { o.lkPopColour = v; update(); }, attrs: { 'aria-label': 'Colour to keep' } })),
+        range('Colour match range', 'lkPopSim', 3, 50, ' %')) : null,
+      sw('Add 2.39:1 cinemascope black bars', 'lkBars'),
+      ...comparePreviewPart('looks'),
+      info2('Applies film curves, temporal film grain, optical vignette, 2.39:1 widescreen bars, selective colour pop (chromahold), or retro VHS chroma shift + tape noise.')],
       lut: () => [range('LUT intensity', 'lutStrength', 0, 100, ' %'), info2('Applies a 3D colour look-up table (.cube, .3dl, .dat, .m3d, .csp) using tetrahedral interpolation. Lower the intensity to blend it subtly with the original picture.')],
       stabilise: () => [info2('Smooths a shaky hand-held video (FFmpeg\'s deshake): the picture is moved against the shake.')],
       denoise: () => [sel('Strength', 'denoise', [['light', 'Light'], ['medium', 'Medium'], ['strong', 'Strong (softer picture)']]), info2('Removes the grain of videos taken in low light (FFmpeg\'s hqdn3d).')],
@@ -564,6 +582,46 @@ export const mount: Mount = (root) => {
       h('div', { class: 'row' }, inp('Picture at (seconds)', 'lgAt', 'text', { attrs: { inputmode: 'decimal' } }), button('Show it', () => renderOpts(), { small: true, variant: 'secondary' })),
       info2('The box is filled from the pixels around it (FFmpeg\'s delogo): a logo on a calm background disappears best. Drag the box or its corners, or type where it is.')];
   }
+  /** Before / After single-frame PNG preview for Picture looks & auto clean-up (fast: 1 frame in < 0.3 s). */
+  let previewUrls: string[] = [];
+  function comparePreviewPart(kind: 'autofix' | 'looks'): Array<Node | null> {
+    if (!main || !p1.video) return [];
+    const box = h('div', { class: 'ff-compare', hidden: true });
+    const say = h('div', { class: 'muted small', 'aria-live': 'polite' });
+    const btn = button('Preview before / after still', async () => {
+      if (!main || !p1.video || running) return;
+      btn.disabled = true; say.textContent = 'Rendering 1-frame before / after preview…';
+      try {
+        await runDone.catch(() => {});
+        const W = Math.min(640, p1.w || 640), H = Math.max(32, Math.round(W * (p1.h || 360) / (p1.w || 640)));
+        const pw = Math.max(2, Math.round(W / 2) * 2), ph = Math.max(2, Math.round(H / 2) * 2);
+        const { vf } = kind === 'autofix' ? autofixFilter(o) : looksFilter(o, { ...p1, w: pw, h: ph });
+        const at = Math.max(0, Math.min(Number(o.lkAt) || 0, p1.dur ? Math.max(0, p1.dur - 0.05) : 1));
+        const f = await engine();
+        try { await f.unmount('/probe'); } catch { /* */ }
+        try { await f.createDir('/probe'); } catch { /* */ }
+        const name = `prev.${extOfName(main.name)}`;
+        await f.mount('WORKERFS', { files: [new File([main], name, { type: main.type })] }, '/probe');
+        const args = stillPreviewArgs(`/probe/${name}`, at, vf, pw, ph);
+        logLines = [];
+        const code = await f.exec(['-hide_banner', '-y', ...args]);
+        try { await f.unmount('/probe'); } catch { /* */ }
+        if (code) throw new Error('Preview failed — check the filter settings.');
+        const bData = await f.readFile('before.png'); await f.deleteFile('before.png');
+        const aData = await f.readFile('after.png'); await f.deleteFile('after.png');
+        previewUrls.forEach(URL.revokeObjectURL); previewUrls = [];
+        const ub = URL.createObjectURL(new Blob([bData as BlobPart], { type: 'image/png' }));
+        const ua = URL.createObjectURL(new Blob([aData as BlobPart], { type: 'image/png' }));
+        previewUrls.push(ub, ua);
+        clear(box).append(
+          h('figure', null, h('figcaption', { class: 'muted small' }, `Before (${at.toFixed(1)} s)`), h('img', { src: ub, alt: 'Original frame before look' })),
+          h('figure', null, h('figcaption', { class: 'muted small' }, 'After'), h('img', { src: ua, alt: 'Graded frame after look' })),
+        );
+        box.hidden = false; say.textContent = '';
+      } catch (e) { say.textContent = errMsg(e); } finally { btn.disabled = false; }
+    }, { icon: 'Eye', small: true, variant: 'secondary' });
+    return [h('div', { class: 'row' }, inp('Preview still at (seconds)', 'lkAt', 'text', { attrs: { inputmode: 'decimal' } }), btn), say, box];
+  }
   /** "Remove location and metadata": what the file says, before the copy is made. */
   function metaPart(): Array<Node | null> {
     if (!main) return [info2('Choose a video or a sound file: what it says about where, when and with what it was made is listed here.')];
@@ -853,5 +911,5 @@ export const mount: Mount = (root) => {
     h('details', { class: 'rec-opts' }, h('summary', null, 'FFmpeg log'), logBox));
   root.append(card(null, stack(picker, mainCam.el)), work, actions(runBtn, stopBtn),
     note('FFmpeg 5.1 runs here as WebAssembly on one CPU core: re-encoding is ~10–20× slower than native FFmpeg. Fast tasks (trim without re-encoding, extract audio, remove audio) take seconds.', 'info'));
-  return () => { live = false; stopNote = 'left'; urls.forEach(URL.revokeObjectURL); };
+  return () => { live = false; stopNote = 'left'; urls.forEach(URL.revokeObjectURL); previewUrls.forEach(URL.revokeObjectURL); };
 };

@@ -1,16 +1,19 @@
 # RESUME HERE — sync point
 
-> **21 Dec 2026 — FFmpeg creator sets ★ A–D + E–F complete (`v1.2.0`–`v1.7.0`):** SuperUtils is developed on the owner's
+> **21 Dec 2026 — FFmpeg creator sets ★ A–D + E–G complete (`v1.2.0`–`v1.8.0`):** SuperUtils is developed on the owner's
 > headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8 responsive/a11y fixes (`v1.0.0`), YouTube Clip
-> (`#22–#24`, `v1.1.0`), and FFmpeg Creator Sets `★ A–D` + `E–F` (`#25–#30`, `v1.2.0`–`v1.7.0`) are **complete, verified,
-> and released**. **Exact next step:** **Set `G` (Task `#31`)** — colour looks (`curves`, film grain, vignette, 2.39:1 bars,
-> B&W film, colour pop, VHS), `grayworld`/`normalize`/`cas`/`nlmeans`, and before/after still preview (`docs/AGENT-HANDOFF.md` §3).
+> (`#22–#24`, `v1.1.0`), and FFmpeg Creator Sets `★ A–D` + `E–G` (`#25–#31`, `v1.2.0`–`v1.8.0`) are **complete, verified,
+> and released**. **Exact next step:** **Set `H` (Task `#32`)** — Shorts progress bar, countdown / Starting soon / BRB
+> screens, burned-in timecode / date, TikTok word-by-word captions, timed blur box, and YouTube end screen (`docs/AGENT-HANDOFF.md` §3).
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.8.0`): FFmpeg Creator Set `G` (Task `#31`) — 84 jobs in 10 groups:**
+  - Added **Auto picture clean-up** (`autofix`: `grayworld` auto white balance, temporally smoothed `normalize`, `cas` sharpen, optional `nlmeans` with slow-in-wasm warning), **Film looks & colour presets** (`looks`: 6 `curves` presets, film grain `noise`, `vignette`, 2.39:1 cinemascope bars, B&W film, selective colour pop `chromahold`, retro VHS `chromashift` + tape noise), and **1-frame Before / After still preview** (`stillPreviewArgs`, responsive `.ff-compare` grid).
+  - Verified: unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (131), `ffjobs4` (66), `ffscript` (37), `search` (1,585), `searchable` (28), `css-vars` (6) = **2,191/2,191**; Playwright E2E `ffmpeg-creator-g` (**11/11**); 8-viewport responsive audit light & dark (**16/16**).
 - **Done (21 Dec, Release `v1.7.0`): FFmpeg Creator Set `F` (Task `#30`) — 82 jobs in 10 groups (+ `audio.wasm` FFT cross-correlation):**
   - Extended `wasm/audio/studio.c` (`src/wasm/bin/audio.wasm`, built with user-space Zig `0.17.1`) with GCC-PHAT FFT cross-correlation (`a_xcorr_lag`, `xcorrLag` in `src/wasm/audio.ts` / `audio.worker.ts`) and documented in `docs/WASM-AUDIT.md` `#263`.
   - Added 5 Sound jobs: **Audio repair** (`repair`: `adeclip`, `adeclick`, `afftdn`, stereo `dialoguenhance` → stereo mix + `alimiter`), **OBS multi-track** (`obstracks`: extract named tracks zipped, mix chosen tracks, or keep 1 track, video copied), **Split at silent gaps** (`gapsplit`: `silencedetect` → internal gap midpoints zipped), **Karaoke** (`karaoke`: stereo L−R phase cancellation with optional bass-keep + honest disclaimer), and **Separate-mic FFT auto-sync** (`micsync`: 8 kHz `f32le` PCM → `audio.wasm` `xcorrLag` → exact trim/delay with video copied bit-for-bit).
