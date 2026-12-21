@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **261 tabs in 11 categories — 176 PC + mobile, 70 PC only, 15 Mobile only** (regenerate with
+Current total: **262 tabs in 11 categories — 176 PC + mobile, 70 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -454,7 +454,7 @@ The per-category notes below record decisions; when they disagree with the regis
 hidden on phones) or **Mobile only** (`'mobile'`, hidden on desktops) — the `platform` field in
 `src/registry.ts`. Mobile only = needs phone hardware: `level` Bubble Level, `compass` Compass, `touch` Touch
 Test, `speedo` GPS Speedometer & Trip Meter (the phone's GPS, while you move with it — a PC geolocates by Wi-Fi / IP,
-with no speed), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
+with no speed), `faremeter` Auto & Taxi Fare Meter (the phone's GPS carried during a ride to measure distance and traffic waiting — a PC does not ride in an auto or cab), `backspot` Back to My Spot (the phone's GPS and compass, carried to and from the spot), `waypoints` Waypoint Logger (points
 marked by walking to each with the phone's GPS), `fieldarea` Field Area by Walking (the boundary walked with the phone's GPS),
 `compassdarts` Compass Darts (the phone's compass, turned to aim), `truenorth` True North (the phone's compass, levelled to true
 north — a PC has no compass), `solarpanel` Solar Panel Helper (the phone's GPS for your latitude, and its motion sensors
@@ -676,6 +676,7 @@ Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sund
 **Device** (all both): `webcam` · `mic` · `speaker` · `keyboard` · `pixels` · `touch` · `screen` ·
 `loctest` Location Test (**BUILT** 18 Dec 2026, potentials #246 — §3 "Location Test") · `level` ·
 `compass` · `speedo` GPS Speedometer & Trip Meter (**BUILT** 18 Dec 2026, potentials #162 — §3 "GPS Speedometer & Trip Meter") ·
+`faremeter` Auto & Taxi Fare Meter (**BUILT** 21 Dec 2026, potentials #161 — §3 "Auto & Taxi Fare Meter") ·
 `backspot` Back to My Spot (**BUILT** 18 Dec 2026, potentials #163 — §3 "Back to My Spot") ·
 `waypoints` Waypoint Logger (**BUILT** 18 Dec 2026, potentials #242 — §3 "Waypoint Logger") ·
 `fieldarea` Field Area by Walking (**BUILT** 18 Dec 2026, potentials #160 — §3 "Field Area by Walking") ·
@@ -685,7 +686,7 @@ Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sund
 `track` Walk, Run & Ride Tracker (**BUILT** 18 Dec 2026, potentials #229 — §3 "Walk, Run & Ride Tracker") ·
 `altitude` Altitude & Trek Helper (**BUILT** 21 Dec 2026, potentials #243 — §3 "Altitude & Trek Helper") ·
 `pointto` Point to Any Place & Find Each Other (**BUILT** 18 Dec 2026, potentials #238 — §3 "Point to Any Place") ·
-`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `solarpanel`, `sunpath`, `track`, `pointto` are **Mobile only**.
+`soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `faremeter`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `solarpanel`, `sunpath`, `track`, `pointto` are **Mobile only**.
 
 Batch 3 (accepted): **Math & Science** category (new): `graph` Graphing Calculator · `equation` Equation
 Solver · `stats` Statistics · `matrix` Matrix · `fraction` Fraction · `primes` Prime/LCM/GCD · `periodic` Periodic
@@ -4438,6 +4439,25 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
 
+### Auto & Taxi Fare Meter — BUILT (potentials #161; group 2 of the suggested order — 21 Dec 2026)
+(`faremeter` in `src/tools/faremeter.ts` + `.css`, pure tariff/waiting/comparison logic in `src/lib/faremeter.ts` (no DOM);
+WGS-84 geodesic leg distance via `geo.wasm` `inverse`; unit `tests/unit/faremeter.test.mjs` 50, e2e `tests/e2e/faremeter.e2e.mjs` 30.)
+- **Mobile only** (`platform: 'mobile'`, in **Device** beside `speedo`): needs the phone's GPS carried during a ride to measure live
+  distance and traffic waiting — a PC geolocates by Wi-Fi / IP and does not travel with you (desktop shows the standard "made for phones"
+  notice). **≈ 0 MB added** (reuses `geo.wasm`, `screenOn`, `onLeave`; zero new WASM, models, or external hosts).
+- **User-entered city rates (no stale baked charts):** the user enters their city's base/minimum fare, distance included in base, per-km
+  or per-mile rate, waiting charge per minute, free waiting grace minutes, night surcharge %, luggage/toll extras, currency symbol, and
+  rounding step — and can click **Copy link for this tariff** (`#/faremeter?…` hash fragment) to bookmark their city's rate card without
+  storing anything in browser storage or on a server.
+- **Live ride tracking & meter check (`src/lib/faremeter.ts`):** `addRideFix` measures geodesic legs (`geo.wasm` `inverse`), enforces
+  anti-jitter accuracy gating and GPS glitch rejection (`> 500 km/h`), separates cruising (`≥ 5 km/h`) from traffic waiting (`tickWait`
+  advances waiting between GPS callbacks without double-counting), supports Pause/Resume, Night fare toggle, live breakdown rows,
+  **Compare with driver's meter** (flags close match within normal GPS margin vs overcharge), **Copy breakdown**, and a quick manual
+  distance + waiting calculator.
+- **Verified:** unit `faremeter` 50/50 + `speedo` 65/65 + `geo` 69/69 + `registry` 1,586/1,586 + `search` 1,603/1,603 + `css-vars` 6/6;
+  e2e `faremeter` 30/30 + `other-device` 51/51 + `shell` 72/72 + `scroll-focus` 10/10 + `lazy` + `touch-targets`; 8-viewport responsive
+  audit light & dark 16/16.
+
 ### Altitude & Trek Helper — BUILT (potentials #243; group 2 of the suggested order — 21 Dec 2026)
 (`altitude` in `src/tools/altitude.ts` + `.css`, physics/climb/WMS logic in `src/lib/altitude.ts` (no DOM); EGM96 15' geoid separation
 `N(lat, lon)` evaluated in WebAssembly by `wasm/geo/geoid.c` inside `geo.wasm` over `public/models/geoid/egm96-15.pgm`, 2.08 MB public domain,
@@ -8131,7 +8151,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | audio: **LAME 4.0** libmp3lame (MP3 encoder) + own C (WAV writer — 16-bit by the browser's own rule, waveform peaks, levels, gain/fades, scale, mix, Kaiser windowed-sinc resampler) + `studio.c`: **DeepFilterNet 3's signal processing** (a C port of libDF's STFT, ERB features, norms, mask and deep filter — held to libDF) and **the studio finish** (rumble filter, expander, EQ, compressor, de-esser, BS.1770-4 loudness, 4× oversampled true-peak limiter — held to FFmpeg's ebur128); **MP3 as a stream** (`a_mp3s_*`: fed a piece at a time, ID3v2.3 tags and a cover through LAME's own id3tag code, the LAME / Xing frame written after the tag — the Audiobook) | C | **us** (`wasm/audio`) | audio (and tts, noise — Studio voice —, pitch, slideshow, audiobook) |
 | Signalsmith Stretch 1.3.2 (tempo and pitch, polyphonic) | C++ | Signalsmith Audio (official `signalsmith-stretch`, WebAssembly in an AudioWorklet) — rendered offline by `src/lib/stretch.ts` | pitch (replaced our WSOLA in Nov 2026: `docs/WASM-AUDIT.md`, tab 145) |
 | espeak: **eSpeak NG 1.52.0** (+ English phoneme tables and dictionary compiled from the same release, linked in, served to its fopen/stat from memory) + glue (IPA for Kokoro, piper-phonemize-style sentences) | C | **us** (`wasm/espeak`) | tts, audiobook, camreader |
-| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`), **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0), the **World Magnetic Model WMM-2025** ported to C (`wmm.c`, NOAA / BGS; `g_declination` — the magnetic declination for True North), and **GeographicLib's 12-point bicubic EGM96 geoid evaluator** (`geoid.c`, MIT; `g_geoid_*` over the lazily fetched public-domain `egm96-15.pgm`, 2.08 MB — for Altitude & Trek Helper) | C | **us** (`wasm/geo`, 70 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251, nor the WMM — tab 252, nor EGM96 geoid interpolation — tab 264) | coords, digipin, fieldarea, truenorth, altitude |
+| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`), **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0), the **World Magnetic Model WMM-2025** ported to C (`wmm.c`, NOAA / BGS; `g_declination` — the magnetic declination for True North), and **GeographicLib's 12-point bicubic EGM96 geoid evaluator** (`geoid.c`, MIT; `g_geoid_*` over the lazily fetched public-domain `egm96-15.pgm`, 2.08 MB — for Altitude & Trek Helper) | C | **us** (`wasm/geo`, 70 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251, nor the WMM — tab 252, nor EGM96 geoid interpolation — tab 264) | coords, digipin, fieldarea, truenorth, altitude, faremeter |
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |

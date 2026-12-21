@@ -62,8 +62,7 @@ before it is built (CLAUDE.md, top).
    in Codes & Files; CLAUDE.md §3 "Stock Counter"); 142 QR Treasure Hunt (18 Dec 2026 — PC + mobile; make clue cards as QR
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
-2. **Location on the phone** (mobile only; Window Seat's places 3 – 6 MB): 161
-   Auto & Taxi Fare Meter ·
+2. **Location on the phone** (mobile only; Window Seat's places 3 – 6 MB): **all non-CSP apps built.** Left (needs CSP host approval):
    230 Window Seat *(164 Qibla skipped — world-faith scope removed 17 Dec 2026)*.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
@@ -136,6 +135,9 @@ before it is built (CLAUDE.md, top).
    public-domain `egm96-15.pgm` (2.08 MB, SHA-256 pinned in `scripts/assets.json`, freed on leave), day's climb/descent with hysteresis and elevation
    profile, IAPWS-95 water boiling point + cooking note, ISA barometric pressure & oxygen share, and Wilderness Medical Society acclimatisation
    planner above 3,000 m with AMS/HAPE/HACE signs under a "not medical advice" disclaimer; +2.08 MB, no new host; in Device; CLAUDE.md §3 "Altitude & Trek Helper".)
+   161 Auto & Taxi Fare Meter (21 Dec 2026 — mobile only; GPS ride meter with user-entered city rates — no baked stale tariffs — measuring WGS-84 geodesic distance
+   via `geo.wasm` and traffic waiting time, base/extra/waiting/night/extras breakdown, driver-meter overcharge comparison, manual ride check, and bookmarkable
+   `#/faremeter?…` tariff link with zero browser storage; ≈ 0 MB, no new module or host; in Device; CLAUDE.md §3 "Auto & Taxi Fare Meter".)
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -533,7 +535,6 @@ something like 'sorry your phone doesn't support necessary hardware/feature'".
 **Location**
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 161 | **Auto & Taxi Fare Meter**: GPS distance and waiting time → the fare by your city's official auto and taxi chart (Bengaluru, Mumbai, Delhi, Chennai, Kolkata, Hyderabad, Pune …) — check the meter | Geolocation, the charts as our data (they change: kept up to date by hand) · < 0.1 MB | mobile | waiting |
 | 164 | **Qibla & Prayer Times**: the Qibla's direction on the compass and the day's prayer times where you are, by the usual methods | the compass, location, the sun's position as the World Clock works it out (on the site) · ≈ 0 MB | mobile | waiting |
 | 167 | **ISS & Satellites Overhead**: when the space station and bright satellites pass over you tonight, and an arrow to find them (#24's Sky Map names the stars) | CelesTrak's orbits (data, no key), SGP4 in our C · < 0.1 MB | mobile | waiting |
 | 168 | **Earthquakes Near You**: the latest earthquakes within 1,000 km — how far, how strong, how long ago | the USGS's GeoJSON feeds (data, no key) · ≈ 0 MB | mobile | waiting |
