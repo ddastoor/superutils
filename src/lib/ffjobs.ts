@@ -10,7 +10,7 @@ export type Job =
   | 'colours' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'titlecard' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'punchin' | 'canvas' | 'visualiser' | 'soundpic'
   | 'speed' | 'speedramp' | 'slowmo' | 'timelapse' | 'deadtime'
-  | 'volume' | 'loudnorm' | 'voicepolish' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
+  | 'volume' | 'loudnorm' | 'voicepolish' | 'repair' | 'obstracks' | 'gapsplit' | 'karaoke' | 'micsync' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
   | 'subBurn' | 'subAdd' | 'subExtract'
   | 'analyse' | 'meta'
   | 'raw';
@@ -22,7 +22,7 @@ export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
   ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['punchin', 'Punch-in zoom (zoom in on a moment)'], ['canvas', 'Seamless loop / Spotify Canvas (9:16)'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
   ['Speed', [['speed', 'Speed up / slow down'], ['speedramp', 'Speed ramp (fast/slow middle section)'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
-  ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
+  ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['repair', 'Audio repair (de-clip, de-click, denoise, dialogue boost)'], ['obstracks', 'OBS multi-track audio (extract or mix tracks)'], ['gapsplit', 'Split at silent gaps (songs / talks)'], ['karaoke', 'Karaoke (remove centred vocals — phase cancel)'], ['micsync', 'Auto-sync separate microphone (FFT match)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
   ['Subtitles', [['subBurn', 'Burn in subtitles'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
   ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata']]],
   ['Expert', [['raw', 'Your own arguments']]],
@@ -263,7 +263,97 @@ export const DEFAULTS: Record<string, any> = {
   cvStart: '0', cvDur: '4', cvFade: '0.75', cvShape: '9:16', cvFit: 'crop',
   tsCount: '3', tsClipLen: '1.5', tsMode: 'scenes',
   ssSens: 'medium', ssMin: '0.5',
+  // creator set F (task #30)
+  rpDeclip: true, rpDeclick: true, rpDenoise: 'light', rpDialogue: false,
+  obsMode: 'extract', obsFmt: 'm4a', obsTracks: '',
+  gsLevel: '-40', gsGap: '1.5', gsMinTrack: '3',
+  krBass: true, krCutoff: '120',
+  msMode: 'replace', msMax: '15',
 };
+
+/** Audio tracks of a file (0-based audio stream index `0:a:<idx>`) with human-readable labels for OBS multi-track UI. */
+export interface AudioTrackInfo { idx: number; codec: string; ch: number; layout: string; title: string; lang: string; label: string }
+export function audioTracksOf(p: Probe): AudioTrackInfo[] {
+  const out: AudioTrackInfo[] = [];
+  for (const s of p.streams) {
+    if (s.kind !== 'audio') continue;
+    const idx = out.length;
+    const name = s.title ? ` — ${s.title}` : s.lang ? ` (${s.lang})` : '';
+    const detail = [s.codec, s.layout || (s.ch ? `${s.ch} ch` : '')].filter(Boolean).join(', ');
+    out.push({ idx, codec: s.codec, ch: s.ch, layout: s.layout, title: s.title, lang: s.lang, label: `Track ${idx + 1}${name}${detail ? ` [${detail}]` : ''}` });
+  }
+  return out;
+}
+/** Midpoints of internal silent gaps spaced at least `minTrack` seconds from the file's ends and from each other. */
+export function gapCutPoints(silences: Array<[number, number]>, dur: number, minTrack: number): number[] {
+  const cuts: number[] = [];
+  let prev = 0;
+  for (const [a, b] of silences) {
+    if (a <= 0.15 || b >= dur - 0.15) continue; // ignore leading/trailing silence
+    const mid = +((a + b) / 2).toFixed(4);
+    if (mid >= prev + minTrack && mid <= dur - minTrack) { cuts.push(mid); prev = mid; }
+  }
+  return cuts;
+}
+/** Separate-mic FFT cross-correlation settings (audio.wasm `a_xcorr_lag` runs at 8 kHz mono float32). */
+export const MICSYNC_SR = 8000;
+export const MICSYNC_MIN_SNR = 7.5;
+export function buildMicSyncExtract(c: JobCtx, o: Record<string, any>) {
+  const { p } = c;
+  if (!p.audio) throw new Error('This file has no sound to match against.');
+  if (!c.in2) throw new Error('Choose the separate microphone recording.');
+  if (c.p2 && !c.p2.audio) throw new Error('The separate microphone file has no sound.');
+  const maxLag = num(o.msMax ?? '15');
+  if (!(maxLag >= 1 && maxLag <= 60)) throw new Error('Maximum search offset must be between 1 and 60 seconds.');
+  const baseDur = Math.min(p.dur || 60, c.p2?.dur || 60);
+  const windowSec = Math.min(60, Math.max(4, baseDur + maxLag));
+  return {
+    refArgs: ['-t', fmtS(windowSec), '-i', c.in1, '-map', '0:a:0', '-ac', '1', '-ar', String(MICSYNC_SR), '-f', 'f32le', 'ref.f32'],
+    micArgs: ['-t', fmtS(windowSec), '-i', c.in2, '-map', '0:a:0', '-ac', '1', '-ar', String(MICSYNC_SR), '-f', 'f32le', 'mic.f32'],
+    windowSec,
+    maxLagSamples: Math.round(maxLag * MICSYNC_SR),
+  };
+}
+/** Build the final FFmpeg sync command from the measured lag in seconds (`sig[t + lag] ≈ ref[t]`) and SNR confidence. */
+export function buildMicSyncApply(c: JobCtx, o: Record<string, any>, lagSec: number, snr: number): Built {
+  const { p } = c, base = c.ext || 'mp4', isAudio = !p.video && p.audio, I = ['-i', c.in1];
+  if (!p.audio) throw new Error('This file has no sound to match against.');
+  if (!c.in2) throw new Error('Choose the separate microphone recording.');
+  if (c.p2 && !c.p2.audio) throw new Error('The separate microphone file has no sound.');
+  const maxLag = num(o.msMax ?? '15');
+  if (!(snr >= MICSYNC_MIN_SNR)) {
+    throw new Error(`Could not match the two recordings reliably (FFT confidence ${snr.toFixed(1)}×, need ≥ ${MICSYNC_MIN_SNR}×). Check that both recorded the same event within ±${fmtS(maxLag)} s.`);
+  }
+  const mRate = c.p2?.rate || p.rate || 48000;
+  const mCh = c.p2?.channels || 2, mLy = c.p2?.layout || '';
+  const alignStep = lagSec > 0.0005
+    ? `atrim=start=${fmtS(lagSec)},asetpts=PTS-STARTPTS`
+    : lagSec < -0.0005
+      ? `adelay=delays=${Math.round(-lagSec * mRate)}S:all=1`
+      : 'anull';
+  const fitDur = p.dur > 0 ? `,apad,atrim=end=${fmtS(p.dur)},asetpts=PTS-STARTPTS` : '';
+  const lagMs = lagSec * 1000;
+  const offsetDesc = Math.abs(lagMs) < 0.5 ? 'already aligned (0 ms)'
+    : lagMs > 0 ? `external mic trimmed by ${lagMs.toFixed(1)} ms at start`
+      : `external mic delayed by ${(-lagMs).toFixed(1)} ms`;
+  const note = `Synced separate mic (${offsetDesc}; FFT match confidence ${snr.toFixed(1)}×)`;
+  if (o.msMode === 'mix') {
+    const outCh = p.channels === 1 && mCh === 1 ? 1 : p.channels > 2 && [6, 8].includes(p.channels) ? p.channels : 2;
+    const ly = ({ 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' } as Record<number, string>)[outCh];
+    const fc = [
+      `[0:a:0]${upmix(p.channels, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly}[cam]`,
+      `[1:a:0]${alignStep}${fitDur},${upmix(mCh, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly}[mic]`,
+      '[cam][mic]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.97:level=false:latency=true[a]',
+    ].join(';');
+    if (isAudio) { const [ext, enc] = audioOut(base, outCh); return { args: [...I, '-i', c.in2, '-filter_complex', fc, '-map', '[a]', ...enc, `out.${ext}`], outputs: [`out.${ext}`], note }; }
+    const ext = videoOutExt(base);
+    return { args: [...I, '-i', c.in2, '-filter_complex', fc, '-map', '0:V:0', '-map', '[a]', '-c:v', 'copy', ...reAudioFor(ext, outCh, ly), `out.${ext}`], outputs: [`out.${ext}`], note };
+  }
+  const fc = `[1:a:0]${alignStep}${fitDur}[a]`;
+  if (isAudio) { const [ext, enc] = audioOut(base, mCh, mLy); return { args: [...I, '-i', c.in2, '-filter_complex', fc, '-map', '[a]', ...enc, `out.${ext}`], outputs: [`out.${ext}`], note }; }
+  const ext = videoOutExt(base);
+  return { args: [...I, '-i', c.in2, '-filter_complex', fc, '-map', '0:V:0', '-map', '[a]', '-c:v', 'copy', ...reAudioFor(ext, mCh, mLy), `out.${ext}`], outputs: [`out.${ext}`], note };
+}
 
 /** Parse scene-cut timestamps from FFmpeg's `scdet` stderr log (`lavfi.scd.time: <sec>`). */
 export function parseSceneTimes(log: string): number[] {
@@ -1859,6 +1949,126 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
         },
       };
     }
+    // ================================================================ creator set F (task #30)
+    case 'repair': {
+      needAudio(p);
+      const parts: string[] = [];
+      const labels: string[] = [];
+      if (o.rpDeclip) { parts.push('adeclip'); labels.push('de-clip'); }
+      if (o.rpDeclick) { parts.push('adeclick'); labels.push('de-click'); }
+      const dn = ({ light: 'afftdn=nf=-30', medium: 'afftdn=nf=-25', strong: 'afftdn=nf=-20' } as Record<string, string>)[o.rpDenoise];
+      if (dn) { parts.push(dn); labels.push(`denoise (${o.rpDenoise})`); }
+      if (o.rpDialogue) {
+        if (p.channels !== 2) throw new Error('Dialogue boost requires stereo sound (it extracts and lifts the centre voice) — turn it off for mono or surround files.');
+        // dialoguenhance takes stereo and outputs 3.0 (FL, FR, FC); mix the enhanced centre back into stereo with limiter
+        parts.push('dialoguenhance=original=1:enhance=1.5', 'pan=stereo|c0=c0+0.9*c2|c1=c1+0.9*c2', 'alimiter=limit=0.97:level=false:latency=true');
+        labels.push('dialogue boost');
+      }
+      if (!parts.length) throw new Error('Turn on at least one repair step — nothing is selected.');
+      return soundJob(c, base, parts.join(','), p.channels, p.layout, `Audio repaired (${labels.join(', ')})${p.video ? ' — video copied untouched' : ''}`);
+    }
+    case 'obstracks': {
+      const tracks = audioTracksOf(p);
+      if (tracks.length < 2) throw new Error('This file has fewer than 2 audio tracks — OBS multi-track works on files with 2 or more audio streams.');
+      const mode = o.obsMode === 'mix' ? 'mix' : o.obsMode === 'keep' ? 'keep' : 'extract';
+      const rawSel = String(o.obsTracks ?? '').trim();
+      const picked = rawSel
+        ? [...new Set(rawSel.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 0 && n < tracks.length))]
+        : mode === 'keep' ? [0] : tracks.map((t) => t.idx);
+      if (!picked.length) throw new Error('Select at least one audio track.');
+      if (mode === 'extract') {
+        const fmt = o.obsFmt === 'mp3' ? 'mp3' : o.obsFmt === 'wav' ? 'wav' : 'm4a';
+        const args: string[] = [...I], outputs: string[] = [], used = new Set<string>();
+        for (const k of picked) {
+          const tr = tracks[k];
+          const slug = tr.title.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+          let out = `track-${k + 1}${slug ? `-${slug}` : ''}.${fmt}`;
+          if (used.has(out)) out = `track-${k + 1}.${fmt}`;
+          used.add(out);
+          const enc = fmt === 'mp3' ? mp3Args('v2') : fmt === 'wav' ? ['-c:a', 'pcm_s16le'] : aacArgs(192, tr.ch || 2, tr.layout);
+          args.push('-map', `0:a:${k}`, '-vn', ...enc, out);
+          outputs.push(out);
+        }
+        return { args, outputs, zip: 'tracks', note: `Extracted ${outputs.length} of ${tracks.length} audio tracks as ${fmt.toUpperCase()}` };
+      }
+      if (mode === 'keep') {
+        if (picked.length !== 1) throw new Error('Choose a single audio track to keep.');
+        const k = picked[0], tr = tracks[k];
+        if (isAudio) {
+          const ext = AUDIO_EXT[tr.codec] || 'mka';
+          return { args: [...I, '-map', `0:a:${k}`, '-c:a', 'copy', `out.${ext}`], outputs: [`out.${ext}`], note: `Kept ${tr.label} (stream copied)` };
+        }
+        const ext = videoOutExt(base);
+        const canCopy = ext === 'mkv' || (ext === 'webm' ? /^(opus|vorbis)$/.test(tr.codec) : /^(aac|mp3|ac3|eac3|alac|opus)$/.test(tr.codec));
+        const aEnc = canCopy ? ['-c:a', 'copy'] : reAudioFor(ext, tr.ch || 2, tr.layout);
+        return { args: [...I, '-map', '0:V:0', '-map', `0:a:${k}`, '-c:v', 'copy', ...aEnc, `out.${ext}`], outputs: [`out.${ext}`], note: `Kept ${tr.label} (video copied untouched)` };
+      }
+      if (picked.length < 2) throw new Error('Choose at least 2 tracks to mix together.');
+      const selTracks = picked.map((k) => tracks[k]);
+      const outCh = selTracks.every((t) => t.ch === 1) ? 1 : 2, ly = outCh === 1 ? 'mono' : 'stereo';
+      const f = selTracks.map((t, i) => `[0:a:${t.idx}]${upmix(t.ch || 2, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly}[t${i}]`);
+      f.push(`${selTracks.map((_, i) => `[t${i}]`).join('')}amix=inputs=${selTracks.length}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.97:level=false:latency=true[a]`);
+      const note = `Mixed ${selTracks.length} tracks (${selTracks.map((t) => t.title || `Track ${t.idx + 1}`).join(' + ')})${p.video ? ' — video copied untouched' : ''}`;
+      if (isAudio) { const [ext, enc] = audioOut(base, outCh); return { args: [...I, '-filter_complex', f.join(';'), '-map', '[a]', ...enc, `out.${ext}`], outputs: [`out.${ext}`], note }; }
+      const ext = videoOutExt(base);
+      return { args: [...I, '-filter_complex', f.join(';'), '-map', '0:V:0', '-map', '[a]', '-c:v', 'copy', ...reAudioFor(ext, outCh, ly), `out.${ext}`], outputs: [`out.${ext}`], note };
+    }
+    case 'gapsplit': {
+      needAudio(p); needDur(p);
+      const lvl = num(o.gsLevel ?? '-40'), gap = num(o.gsGap ?? '1.5'), minTrack = num(o.gsMinTrack ?? '3');
+      if (!(lvl >= -80 && lvl <= -10)) throw new Error('Silence threshold must be between −80 dB and −10 dB.');
+      if (!(gap >= 0.2 && gap <= 30)) throw new Error('Minimum gap length must be between 0.2 and 30 seconds.');
+      if (!(minTrack >= 0.5)) throw new Error('Minimum track length must be at least 0.5 seconds.');
+      if (minTrack * 2 >= p.dur) throw new Error(`The file is only ${fmtS(p.dur)} s long — lower the minimum track length so at least two parts can fit.`);
+      const [aExt, aEnc] = audioOut(isAudio ? base : 'm4a', p.channels, p.layout);
+      const outPattern = isAudio ? `track-%03d.${aExt}` : 'track-%03d.mp4';
+      const buildSeg = (list: string) => isAudio
+        ? [...I, '-vn', ...aEnc, '-f', 'segment', '-segment_times', list, '-reset_timestamps', '1', '-segment_start_number', '1', outPattern]
+        : [...I, '-map', '0:V:0', '-map', '0:a:0', ...X264(20), '-sc_threshold', '0', '-force_key_frames', list, ...aacArgs(160, p.channels, p.layout), '-f', 'segment', '-segment_times', list, '-reset_timestamps', '1', '-segment_start_number', '1', outPattern];
+      return {
+        args: [...I, '-map', '0:a:0', '-af', `silencedetect=noise=${fmtS(lvl)}dB:d=${fmtS(gap)}`, '-f', 'null', '-'], outputs: [],
+        preview: buildSeg('GAP_TIMES'),
+        then: (log) => {
+          const cuts = gapCutPoints(stretchesOf(log).silence, p.dur, minTrack);
+          if (!cuts.length) throw new Error('No internal silent gaps were found — try a louder silence threshold or a shorter gap length.');
+          const list = cuts.map(fmtS).join(',');
+          return {
+            args: buildSeg(list),
+            outputs: [], pattern: isAudio ? new RegExp(`^track-\\d{3}\\.${aExt}$`) : /^track-\d{3}\.mp4$/, zip: 'tracks',
+            note: `Split at ${cuts.length} silent gap${cuts.length > 1 ? 's' : ''} (${cuts.map(clock).join(', ')}) into ${cuts.length + 1} tracks`,
+          };
+        },
+      };
+    }
+    case 'karaoke': {
+      needAudio(p);
+      if (p.channels !== 2) throw new Error(`Karaoke centre removal requires stereo audio (left − right phase cancellation) — this file is ${p.channels === 1 ? 'mono' : p.layout || `${p.channels} channels`}.`);
+      const cutoff = num(o.krCutoff ?? '120');
+      if (o.krBass && !(cutoff >= 60 && cutoff <= 300)) throw new Error('Bass-keep cutoff must be between 60 Hz and 300 Hz.');
+      const honesty = 'Phase-cancellation centre removal (L − R), not an AI vocal remover: works only on stereo tracks where vocals are panned dead centre.';
+      if (!o.krBass) {
+        return soundJob(c, base, 'pan=stereo|c0=c0-c1|c1=c1-c0', 2, 'stereo', honesty);
+      }
+      const fc = `[0:a:0]asplit=2[hi][lo];[hi]highpass=f=${fmtS(cutoff)},pan=stereo|c0=c0-c1|c1=c1-c0[side];[lo]lowpass=f=${fmtS(cutoff)}[bass];[side][bass]amix=inputs=2:normalize=0,alimiter=limit=0.97:level=false:latency=true[a]`;
+      const note = `Centred vocals cancelled (keeping bass below ${Math.round(cutoff)} Hz). ${honesty}`;
+      if (isAudio) { const [ext, enc] = audioOut(base, 2, 'stereo'); return { args: [...I, '-filter_complex', fc, '-map', '[a]', ...enc, `out.${ext}`], outputs: [`out.${ext}`], note }; }
+      const ext = videoOutExt(base);
+      return { args: [...I, '-filter_complex', fc, '-map', '0:V:0', '-map', '[a]', '-c:v', 'copy', ...reAudioFor(ext, 2, 'stereo'), `out.${ext}`], outputs: [`out.${ext}`], note };
+    }
+    case 'micsync': {
+      buildMicSyncExtract(c, o);
+      // Preview / native command template (in the browser, runOne extracts 8 kHz PCM and finds exact lag via audio.wasm FFT)
+      const ext = isAudio ? audioOut(base, c.p2?.channels || 2, c.p2?.layout || '')[0] : videoOutExt(base);
+      const enc = isAudio ? audioOut(base, c.p2?.channels || 2, c.p2?.layout || '')[1] : reAudioFor(ext, c.p2?.channels || 2, c.p2?.layout || '');
+      const fc = o.msMode === 'mix'
+        ? '[1:a:0]atrim=start=OFFSET_SEC,asetpts=PTS-STARTPTS[mic];[0:a:0][mic]amix=inputs=2:duration=first:normalize=0[a]'
+        : '[1:a:0]atrim=start=OFFSET_SEC,asetpts=PTS-STARTPTS[a]';
+      return {
+        args: [...I, '-i', c.in2!, '-filter_complex', fc, ...(isAudio ? ['-map', '[a]'] : ['-map', '0:V:0', '-map', '[a]', '-c:v', 'copy']), ...enc, `out.${ext}`],
+        outputs: [`out.${ext}`],
+        note: 'Offset is measured automatically by FFT cross-correlation in WebAssembly when you click Run.',
+      };
+    }
     case 'raw': {
       const args = (String(o.raw).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, ''));
       if (args[0] === 'ffmpeg') args.shift();
@@ -1883,6 +2093,7 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
 export function secondFor(job: Job, o: Record<string, any>): { label: string; accept: string; optional?: boolean } | null {
   if (job === 'merge') return { label: o.mergeMode === 'mix' ? 'Choose the music' : 'Choose the audio file', accept: 'audio/*,video/*' };
   if (job === 'duck') return { label: 'Choose the background music', accept: 'audio/*,video/*' };
+  if (job === 'micsync') return { label: 'Choose the separate microphone recording', accept: 'audio/*,video/*' };
   if (job === 'audio2mp4' && o.a2m === 'still') return { label: 'Choose a picture (optional)', accept: 'image/*', optional: true };
   if (job === 'logo') return { label: 'Choose the logo picture', accept: 'image/*' };
   if (job === 'pip') return { label: 'Choose the small video (or a picture)', accept: 'video/*,image/*' };

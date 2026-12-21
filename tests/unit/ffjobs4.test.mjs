@@ -1,14 +1,15 @@
 // FFmpeg tab, creator sets E–I (src/lib/ffjobs.ts): pure helpers, exhaustive edge cases & refusals, and native FFmpeg
 // 6.1 execution with decoded pixel, frequency, loudness, stream, and duration read-back.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export default async (t, { load, root }) => {
+export default async (t, { load, root, wasm }) => {
   const J = await load('/src/lib/ffjobs.ts');
-  const { haveNative, probeLog, info, near, frame, mean, mad, pcm, rms, md5 } = await import(pathToFileURL(`${root}/tests/lib/ffread.mjs`).href);
+  const { bindAudio } = await load('/src/wasm/audio.ts');
+  const { haveNative, probeLog, info, near, frame, mean, mad, pcm, rms, goertzel, md5, onset } = await import(pathToFileURL(`${root}/tests/lib/ffread.mjs`).href);
   const M = (n) => `${root}/tests/fixtures/media/${n}`;
   const P = (x) => ({ ...J.EMPTY_PROBE, streams: [], meta: [], ...x });
   const vid = P({ dur: 6, w: 640, h: 360, fps: 25, video: true, vcodec: 'h264', audio: true, acodec: 'aac', rate: 48000, channels: 1, layout: 'mono' });
@@ -125,4 +126,116 @@ export default async (t, { load, root }) => {
   }
   r = run('scenesplit', { ssSens: 'low' }, [M('dot.mp4')]); // smooth single scene → refused
   t.ok(/No scene cuts were found/.test(r.refused || ''), `scenesplit single scene refused: "${r.refused}"`);
+
+  // ================================================================ Set F: pure helpers, audio.wasm xcorrLag, refusals
+  t.eq(J.gapCutPoints([[0, 0.8], [1.5, 2.5], [4.0, 5.2], [6.8, 7.0]], 7.0, 1.0), [2.0, 4.6], 'gapCutPoints skips leading/trailing silence and cuts midpoints');
+  t.eq(J.gapCutPoints([[0.5, 1.5], [3.5, 4.5]], 5.0, 2.0), [], 'gapCutPoints respects minTrack margin from ends');
+  const stereoVid = P({ dur: 6, w: 640, h: 360, fps: 25, video: true, vcodec: 'h264', audio: true, acodec: 'aac', rate: 48000, channels: 2, layout: 'stereo' });
+  const twoTracks = P({ dur: 2, video: true, audio: true, channels: 2, streams: [
+    { kind: 'video', codec: 'h264', tag: '', pic: false, lang: '', ch: 0, layout: '', title: '' },
+    { kind: 'audio', codec: 'aac', tag: '', pic: false, lang: '', ch: 2, layout: 'stereo', title: 'Desktop' },
+    { kind: 'audio', codec: 'pcm_s16le', tag: '', pic: false, lang: '', ch: 1, layout: 'mono', title: 'Mic' },
+  ] });
+  t.eq(J.audioTracksOf(twoTracks).map((x) => x.label), ['Track 1 — Desktop [aac, stereo]', 'Track 2 — Mic [pcm_s16le, mono]'], 'audioTracksOf lists audio streams with titles');
+
+  // Set F refusals
+  refuse('repair', { rpDeclip: false, rpDeclick: false, rpDenoise: 'off', rpDialogue: false }, C(vid), /at least one repair step/, 'repair nothing enabled');
+  refuse('repair', { rpDialogue: true }, C(vid), /Dialogue boost requires stereo/, 'repair dialogue boost on mono');
+  refuse('obstracks', {}, C(vid), /fewer than 2 audio tracks/, 'obstracks on single-track file');
+  refuse('obstracks', { obsMode: 'mix', obsTracks: '0' }, C(twoTracks), /at least 2 tracks to mix/, 'obstracks mix with 1 track');
+  refuse('obstracks', { obsMode: 'keep', obsTracks: '0,1' }, C(twoTracks), /single audio track to keep/, 'obstracks keep with 2 tracks');
+  refuse('gapsplit', { gsMinTrack: '4' }, C(vid), /lower the minimum track length/, 'gapsplit minTrack*2 >= dur');
+  refuse('karaoke', {}, C(vid), /requires stereo audio.*mono/, 'karaoke on mono');
+  refuse('micsync', {}, C(vid), /Choose the separate microphone/, 'micsync without 2nd file');
+  refuse('micsync', { msMax: '90' }, C(vid, { in2: 'in2.wav', p2: aud }), /between 1 and 60/, 'micsync max lag > 60s');
+  { let m = ''; try { J.buildMicSyncApply(C(vid, { in2: 'in2.wav', p2: aud }), { ...J.DEFAULTS }, 0.1, 3.2); } catch (e) { m = e.message; } t.ok(/Could not match.*confidence 3\.2/.test(m), `micsync low SNR refused: "${m}"`); }
+
+  // audio.wasm GCC-PHAT xcorrLag unit tests (positive, negative, zero, unrelated noise)
+  const au = bindAudio(await wasm('audio'));
+  {
+    let st = 0x9e3779b9;
+    const rnd = () => { st ^= st << 13; st ^= st >>> 17; st ^= st << 5; return ((st >>> 0) / 0xffffffff) * 2 - 1; };
+    const sr = 8000, N = sr * 3;
+    const ref = Float32Array.from({ length: N }, (_, i) => (Math.sin(2 * Math.PI * 2.3 * i / sr) > 0 ? 1 : 0.05) * (0.4 * Math.sin(2 * Math.PI * 300 * i / sr) + 0.4 * rnd()));
+    const pos = new Float32Array(N), neg = new Float32Array(N), un = Float32Array.from({ length: N }, () => rnd());
+    for (let i = 1000; i < N; i++) pos[i] = ref[i - 1000] * 0.7 + 0.05 * rnd();
+    for (let i = 0; i < N - 1400; i++) neg[i] = ref[i + 1400] * 0.8 + 0.05 * rnd();
+    const rp = au.xcorrLag(ref, pos, sr * 2), rn = au.xcorrLag(ref, neg, sr * 2), ru = au.xcorrLag(ref, un, sr * 2);
+    t.ok(near(rp.lag, 1000, 1) && rp.snr > 30, `audio.wasm xcorrLag +1000: lag=${rp.lag.toFixed(2)}, snr=${rp.snr.toFixed(1)}`);
+    t.ok(near(rn.lag, -1400, 1) && rn.snr > 30, `audio.wasm xcorrLag -1400: lag=${rn.lag.toFixed(2)}, snr=${rn.snr.toFixed(1)}`);
+    t.ok(ru.snr < J.MICSYNC_MIN_SNR, `audio.wasm xcorrLag unrelated noise below threshold: snr=${ru.snr.toFixed(2)}`);
+  }
+
+  // ---- native FFmpeg 6.1 execution for Set F
+  // 8. audio repair (stereo dialogue boost + declip + declick + denoise, video copied)
+  r = run('repair', { rpDeclip: true, rpDeclick: true, rpDenoise: 'medium', rpDialogue: true }, [M('stereo.mp4')]);
+  if (ok(r, 'repair stereo + dialogue boost')) {
+    const i = info(r.out);
+    t.ok(i.a[0].channels === 2 && md5(r.out, '0:v') === md5(M('stereo.mp4'), '0:v'), `repair stereo + dialogue boost: video bit-exact, 2ch stereo out · ${r.note}`);
+  }
+  r = run('repair', { rpDeclip: true, rpDeclick: false, rpDenoise: 'light', rpDialogue: false }, [M('noisy-tone.wav')]);
+  if (ok(r, 'repair mono wav')) t.ok(near(info(r.out).dur, info(M('noisy-tone.wav')).dur, 0.1), `repair mono wav: ${info(r.out).dur} s`);
+
+  // 9. OBS multi-track (extract, mix, keep on obs.mkv)
+  r = run('obstracks', { obsMode: 'extract', obsFmt: 'm4a', obsTracks: '' }, [M('obs.mkv')]);
+  if (ok(r, 'obstracks extract')) {
+    t.ok(r.outs.length === 2 && r.outs.includes('track-1.m4a') && r.outs.includes('track-2-Mic.m4a'), `obstracks extract: ${r.outs.join(', ')}`);
+  }
+  r = run('obstracks', { obsMode: 'mix', obsTracks: '0,1' }, [M('obs.mkv')]);
+  if (ok(r, 'obstracks mix')) {
+    const i = info(r.out);
+    t.ok(i.a.length === 1 && md5(r.out, '0:v') === md5(M('obs.mkv'), '0:v'), `obstracks mix: 1 mixed audio track, video bit-exact · ${r.note}`);
+  }
+  r = run('obstracks', { obsMode: 'keep', obsTracks: '1' }, [M('obs.mkv')]);
+  if (ok(r, 'obstracks keep track 2')) {
+    const i = info(r.out);
+    t.ok(i.a.length === 1 && i.a[0].codec_name === 'pcm_s16le' && md5(r.out, '0:v') === md5(M('obs.mkv'), '0:v'), `obstracks keep Mic: pcm_s16le kept, video bit-exact`);
+  }
+
+  // 10. Split at silent gaps (pauses.wav: leading 0-1s, tone 1-2s, internal gap 2-3.5s, tone 3.5-4.5s, trailing 4.5-5.5s -> 2 tracks)
+  r = run('gapsplit', { gsLevel: '-40', gsGap: '0.8', gsMinTrack: '1' }, [M('pauses.wav')]);
+  if (ok(r, 'gapsplit pauses.wav')) {
+    t.ok(r.outs.length === 2 && /Split at 1 silent gap \(0:02\.75\) into 2 tracks/.test(r.note), `gapsplit into 2 tracks (${r.outs.join(', ')}): ${r.note}`);
+  }
+
+  // 11. Karaoke centre vocal cancel (with & without bass-keep on karaoke-mix.wav: 1000 Hz centred, 440 Hz left, 80 Hz centred)
+  const leftCh = (p) => { const s = pcm(p, 2, 16000); return Float32Array.from({ length: s.length >> 1 }, (_, i) => s[i * 2]); };
+  r = run('karaoke', { krBass: true, krCutoff: '120' }, [M('karaoke-mix.wav')]);
+  if (ok(r, 'karaoke bass-keep')) {
+    const oL = leftCh(M('karaoke-mix.wav')), x = leftCh(r.out), a0 = 4000, a1 = 28000;
+    const vOrig = goertzel(oL, 16000, 1000, a0, a1);
+    const vOut = goertzel(x, 16000, 1000, a0, a1), gOut = goertzel(x, 16000, 440, a0, a1), bOut = goertzel(x, 16000, 80, a0, a1);
+    t.ok(vOrig - vOut > 25 && gOut > -20 && bOut > -22, `karaoke bass-keep: 1 kHz vocal dropped ${(vOrig - vOut).toFixed(1)} dB, 440 Hz guitar ${gOut.toFixed(1)} dB, 80 Hz bass kept ${bOut.toFixed(1)} dB`);
+  }
+  r = run('karaoke', { krBass: false }, [M('karaoke-mix.wav')]);
+  if (ok(r, 'karaoke full phase cancel')) {
+    const x = leftCh(r.out), a0 = 4000, a1 = 28000;
+    const vOut = goertzel(x, 16000, 1000, a0, a1), bOut = goertzel(x, 16000, 80, a0, a1), gOut = goertzel(x, 16000, 440, a0, a1);
+    t.ok(vOut < -45 && bOut < -45 && gOut > -20, `karaoke raw L-R: 1 kHz ${vOut.toFixed(1)} dB, 80 Hz ${bOut.toFixed(1)} dB, 440 Hz ${gOut.toFixed(1)} dB`);
+  }
+
+  // 12. Separate-mic FFT auto-sync end-to-end (extract 8 kHz f32le → audio.wasm xcorrLag → buildMicSyncApply)
+  {
+    const dir = join(tmp, 'j-micsync'); mkdirSync(join(dir, 'in'), { recursive: true });
+    copyFileSync(M('micsync-cam.mp4'), join(dir, 'in/in1.mp4'));
+    copyFileSync(M('micsync-mic.wav'), join(dir, 'in/in2.wav'));
+    const p1 = J.parseProbe(probeLog(M('micsync-cam.mp4'))), p2 = J.parseProbe(probeLog(M('micsync-mic.wav')));
+    const c = { in1: 'in1.mp4', in2: 'in2.wav', p: p1, p2, ext: 'mp4', ext2: 'wav' };
+    const ex = J.buildMicSyncExtract(c, { ...J.DEFAULTS, msMax: '5' });
+    const runRaw = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-y', ...args.map((a) => (/^in\d+\.\w+$/.test(a) ? join(dir, 'in', a) : a))], { cwd: dir, encoding: 'utf8' });
+    t.eq(runRaw(ex.refArgs).status, 0, 'micsync ref f32le extract');
+    t.eq(runRaw(ex.micArgs).status, 0, 'micsync mic f32le extract');
+    const rdF32 = (fn) => { const b = readFileSync(join(dir, fn)); return new Float32Array(b.buffer, b.byteOffset, Math.floor(b.byteLength / 4)).slice(); };
+    const { lag, snr } = au.xcorrLag(rdF32('ref.f32'), rdF32('mic.f32'), ex.maxLagSamples);
+    const lagSec = lag / J.MICSYNC_SR;
+    t.ok(near(lagSec, 0.35, 0.005) && snr > 20, `micsync FFT measured +0.35 s: ${(lagSec * 1000).toFixed(2)} ms (SNR ${snr.toFixed(1)}×)`);
+    const b = J.buildMicSyncApply(c, { ...J.DEFAULTS, msMode: 'replace', msMax: '5' }, lagSec, snr);
+    const ap = runRaw(b.args);
+    t.eq(ap.status, 0, 'micsync apply ran clean');
+    const outPath = join(dir, b.outputs[0]);
+    const res = au.xcorrLag(pcm(M('micsync-cam.mp4'), 1, 8000), pcm(outPath, 1, 8000), 4000);
+    const residMs = (res.lag / 8000) * 1000;
+    t.ok(md5(outPath, '0:v') === md5(M('micsync-cam.mp4'), '0:v') && Math.abs(residMs) < 10 && res.snr > 20 && near(info(outPath).dur, 4, 0.15),
+      `micsync output: video bit-exact, residual lag ${residMs.toFixed(2)} ms (SNR ${res.snr.toFixed(1)}×), dur=${info(outPath).dur}s · ${b.note}`);
+  }
 };

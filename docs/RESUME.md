@@ -1,16 +1,20 @@
 # RESUME HERE — sync point
 
-> **21 Dec 2026 — FFmpeg creator sets ★ A–D + E complete (`v1.2.0`–`v1.6.0`):** SuperUtils is developed on the owner's
+> **21 Dec 2026 — FFmpeg creator sets ★ A–D + E–F complete (`v1.2.0`–`v1.7.0`):** SuperUtils is developed on the owner's
 > headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8 responsive/a11y fixes (`v1.0.0`), YouTube Clip
-> (`#22–#24`, `v1.1.0`), and FFmpeg Creator Sets `★ A–D` + `E` (`#25–#29`, `v1.2.0`–`v1.6.0`) are **complete, verified,
-> and released**. **Exact next step:** **Set `F` (Task `#30`)** — audio repair (`adeclip`/`adeclick`/`afftdn`/`dialoguenhance`),
-> OBS multi-track extractor/mixer, split at gaps, karaoke centre removal, and separate-mic FFT auto-sync (`docs/AGENT-HANDOFF.md` §3).
+> (`#22–#24`, `v1.1.0`), and FFmpeg Creator Sets `★ A–D` + `E–F` (`#25–#30`, `v1.2.0`–`v1.7.0`) are **complete, verified,
+> and released**. **Exact next step:** **Set `G` (Task `#31`)** — colour looks (`curves`, film grain, vignette, 2.39:1 bars,
+> B&W film, colour pop, VHS), `grayworld`/`normalize`/`cas`/`nlmeans`, and before/after still preview (`docs/AGENT-HANDOFF.md` §3).
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.7.0`): FFmpeg Creator Set `F` (Task `#30`) — 82 jobs in 10 groups (+ `audio.wasm` FFT cross-correlation):**
+  - Extended `wasm/audio/studio.c` (`src/wasm/bin/audio.wasm`, built with user-space Zig `0.17.1`) with GCC-PHAT FFT cross-correlation (`a_xcorr_lag`, `xcorrLag` in `src/wasm/audio.ts` / `audio.worker.ts`) and documented in `docs/WASM-AUDIT.md` `#263`.
+  - Added 5 Sound jobs: **Audio repair** (`repair`: `adeclip`, `adeclick`, `afftdn`, stereo `dialoguenhance` → stereo mix + `alimiter`), **OBS multi-track** (`obstracks`: extract named tracks zipped, mix chosen tracks, or keep 1 track, video copied), **Split at silent gaps** (`gapsplit`: `silencedetect` → internal gap midpoints zipped), **Karaoke** (`karaoke`: stereo L−R phase cancellation with optional bass-keep + honest disclaimer), and **Separate-mic FFT auto-sync** (`micsync`: 8 kHz `f32le` PCM → `audio.wasm` `xcorrLag` → exact trim/delay with video copied bit-for-bit).
+  - Verified: unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (131), `ffjobs4` (54), `ffscript` (37), `audio` (61), `audiobook` (61), `search` (1,583), `searchable` (28), `registry` (1,574) = **3,867/3,867**; Playwright E2E `ffmpeg-creator-f` (**17/17**) & `ffmpeg-sound` (**15/15**); 8-viewport responsive audit light & dark (**16/16**).
 - **Done (21 Dec, Release `v1.6.0`): FFmpeg Creator Set `E` (Task `#29`) — 77 jobs in 10 groups:**
   - Added **Punch-in zoom** (`punchin`, `scale=eval=frame,crop` smooth/snap), **Freeze frame** (`freezeframe`, `tpad=stop_mode=clone` + synced silence), **Speed ramp** (`speedramp`), **Exact-length parts** (`splitExact` inside `split` with forced keyframes), **Seamless loop / Spotify Canvas** (`canvas`, `xfade` end-into-start loop), **Teaser / highlight reel** (`teaser`, `scdet` or even), and **Split at scene cuts** (`scenesplit`, `scdet` → `-segment_times` clips zipped).
   - Verified: unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (131), `ffjobs4` (25), `ffscript` (37), `search` (1,580), `searchable` (28) = **2,139/2,139**; Playwright E2E `ffmpeg-creator-e` (**15/15**); 8-viewport responsive audit light & dark (**16/16**).

@@ -4,7 +4,7 @@
 // line is shown so it can be copied to a real terminal, or edited in "Your own arguments".
 import { h, card, field, actions, button, select, input, segmented, toggle, slider, stack, note, progress, filePicker, outputBox, toast, errMsg, fmtBytes, fmtTime, baseName, extOf, downloadBlob, copy, clear, type Mount } from '../ui';
 import { onLeave } from '../lifecycle';
-import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
+import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
 import { RECIPE_PRESETS, canChain, describeStep, adaptNative, ffShScript, ffBatScript, type RecipeStep, type NativeCmd } from '../lib/ffscript';
 import { cropBox } from '../lib/imgtools';
 import { loadImg, encodeImg } from '../lib/imgio';
@@ -73,7 +73,7 @@ export const mount: Mount = (root) => {
   const joinBox = h('div', { class: 'stack' }, clipList, clipPick); joinBox.hidden = true;
   const batchList = h('ol', { class: 'ff-batch-list' });
   const batchMore = filePicker({ accept: 'video/*,audio/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', multiple: true, label: 'Add more files to batch', compact: true, onFiles: (fs) => { if (!main) { takeMain(fs[0], fs); return; } batch = batch.length ? [...batch, ...fs] : [main, ...fs]; renderBatch(); syncRunLabel(); update(); } });
-  const batchBox = h('div', { class: 'stack' }, h('div', { class: 'row' }, h('strong', { class: 'small' }, 'Batch queue'), button('Clear batch (keep first)', () => { batch = main ? [main] : []; renderBatch(); syncRunLabel(); update(); }, { small: true, variant: 'ghost' })), batchList, batchMore);
+  const batchBox = card('Batch queue', stack(h('div', { class: 'row' }, button('Clear batch (keep first)', () => { batch = main ? [main] : []; renderBatch(); syncRunLabel(); update(); }, { small: true, variant: 'ghost' })), batchList, batchMore));
   batchBox.hidden = true;
   const recipeList = h('ol', { class: 'ff-recipe-list' });
   const recipeEmpty = h('div', { class: 'muted small' }, 'No steps yet — pick a preset below or click “Add step to recipe” to chain multiple tasks.');
@@ -307,6 +307,41 @@ export const mount: Mount = (root) => {
         sel('Loudness target', 'vpTarget', [['-14', '−14 LUFS (YouTube)'], ['-16', '−16 LUFS (podcast)'], ['-23', '−23 LUFS (broadcast)'], ['none', 'Keep original level']])),
       sw('Tame harsh “s” sounds (de-esser)', 'vpDeess'),
       info2('Cuts 80 Hz rumble, reduces background noise (afftdn), tames sibilance (deesser), evens dynamics (acompressor), and runs two-pass loudness normalisation — while copying the video stream bit-for-bit.')],
+      repair: () => [h('div', { class: 'row' },
+        sel('Background noise reduction', 'rpDenoise', [['off', 'Off'], ['light', 'Light (afftdn −30 dB)'], ['medium', 'Medium (−25 dB)'], ['strong', 'Strong (−20 dB)']])),
+      sw('Repair digital clipping (adeclip)', 'rpDeclip'),
+      sw('Remove clicks and pops (adeclick)', 'rpDeclick'),
+      sw('Boost centre dialogue (stereo only — dialoguenhance)', 'rpDialogue'),
+      info2('Repairs clipped peaks, sharp clicks/pops, steady hiss and buried stereo dialogue while copying the video stream untouched.')],
+      obstracks: () => {
+        const tracks = audioTracksOf(p1);
+        const selSet = new Set(String(o.obsTracks ?? '').trim() ? String(o.obsTracks).split(',').map(Number) : o.obsMode === 'keep' ? [0] : tracks.map((t) => t.idx));
+        const trackUi = !tracks.length ? null
+          : tracks.length < 2 ? note('This file has only 1 audio track — OBS multi-track needs 2 or more audio streams.', 'warn')
+            : o.obsMode === 'keep'
+              ? field('Track to keep', select<string>(tracks.map((t) => [String(t.idx), t.label]), String([...selSet][0] ?? 0), (v) => { o.obsTracks = v; update(); }))
+              : field('Audio tracks to include', h('div', { class: 'stack' }, ...tracks.map((t) => toggle(t.label, selSet.has(t.idx), (checked) => {
+                if (checked) selSet.add(t.idx); else selSet.delete(t.idx);
+                o.obsTracks = [...selSet].sort((a, b) => a - b).join(',');
+                update();
+              }))));
+        return [field('Action', segmented<string>([['extract', 'Extract each track'], ['mix', 'Mix chosen tracks'], ['keep', 'Keep one track']], o.obsMode, (v) => { o.obsMode = v; o.obsTracks = ''; renderOpts(); })),
+          o.obsMode === 'extract' ? sel('Save extracted tracks as', 'obsFmt', [['m4a', 'M4A (AAC)'], ['mp3', 'MP3 (VBR V2)'], ['wav', 'WAV (16-bit PCM)']]) : null,
+          trackUi,
+          info2('Lists every audio stream in an OBS or multi-track recording so you can extract each track (mic, desktop, game) separately, mix chosen tracks together, or keep a single track while copying video untouched.')];
+      },
+      gapsplit: () => [h('div', { class: 'row' },
+        sel('Counts as silence', 'gsLevel', [['-30', 'Loud room (−30 dB)'], ['-35', 'Moderate (−35 dB)'], ['-40', 'Normal (−40 dB)'], ['-50', 'Quiet room (−50 dB)'], ['-60', 'Almost nothing (−60 dB)']]),
+        sel('Gap length between tracks', 'gsGap', [['0.5', '0.5 s'], ['1', '1 s'], ['1.5', '1.5 s'], ['2', '2 s'], ['3', '3 s']]),
+        sel('Minimum track length', 'gsMinTrack', [['1', '1 s'], ['3', '3 s'], ['5', '5 s'], ['10', '10 s'], ['30', '30 s']])),
+      info2('Detects silent gaps in pass 1 and splits at the middle of each internal gap into numbered tracks (zipped) — ideal for splitting a recording of several songs or talks.')],
+      karaoke: () => [sw('Keep bass frequencies (usually centred in the mix)', 'krBass'),
+        o.krBass ? sel('Keep bass below', 'krCutoff', [['80', '80 Hz'], ['120', '120 Hz (recommended)'], ['160', '160 Hz'], ['200', '200 Hz']]) : null,
+        note('Note: this is classic left − right phase cancellation, NOT an AI vocal remover. It removes anything panned dead centre (often lead vocals on studio stereo tracks), while off-centre instruments, stereo reverb and backing vocals remain.', 'warn')],
+      micsync: () => [h('div', { class: 'row' },
+        sel('Result sound', 'msMode', [['replace', 'Replace camera audio with external mic'], ['mix', 'Mix external mic with camera audio']]),
+        sel('Maximum offset to search', 'msMax', [['5', '±5 s'], ['15', '±15 s'], ['30', '±30 s'], ['60', '±60 s']])),
+      info2('Extracts both audio tracks at 8 kHz, runs GCC-PHAT FFT cross-correlation in WebAssembly (audio.wasm) to find the exact millisecond offset, then trims or delays the external mic and copies the video untouched.')],
       silence: () => [field('Remove', segmented<string>([['ends', 'At the start and end'], ['all', 'Every pause']], o.silWhere, (v) => { o.silWhere = v; renderOpts(); })),
         h('div', { class: 'row' }, o.silWhere === 'all' ? sel('Pauses longer than', 'silMin', [['0.5', '0.5 s'], ['1', '1 s'], ['2', '2 s']]) : null, sel('Counts as silence', 'silLevel', [['-40', 'Quiet (−40 dB)'], ['-50', 'Very quiet (−50 dB)'], ['-60', 'Almost nothing (−60 dB)']])),
         info2('The result is the sound only (removing time from a video would put picture and sound out of step).')],
@@ -567,7 +602,7 @@ export const mount: Mount = (root) => {
       const runOne = async (primary: File, pr: Probe, j: Job, optsMap: Record<string, any>, useExtra: boolean, tag: string) => {
         const pExt = extOfName(primary.name), pIn = `in1.${pExt}`;
         const c: JobCtx = useExtra ? { ...ctx(), in1: pIn, p: pr, ext: pExt } : { in1: pIn, p: pr, ext: pExt };
-        let b: Built = buildJob(j, optsMap, c); // refusals before FFmpeg starts
+        let b: Built = j === 'micsync' ? (buildMicSyncExtract(c, optsMap), buildJob(j, optsMap, c)) : buildJob(j, optsMap, c); // refusals before FFmpeg starts
         if (jobsOnCore >= RECYCLE && !execing) fresh();
         const f = await engine(); alive();
         await mountInputs(f, primary, pIn, useExtra); alive();
@@ -589,7 +624,19 @@ export const mount: Mount = (root) => {
           ran = false;
           return log;
         };
-        if (b.then) b = b.then(await exec(b, 'Measuring', true));
+        if (j === 'micsync') {
+          const ex = buildMicSyncExtract(c, optsMap);
+          await exec({ args: ex.refArgs, outputs: ['ref.f32'] }, 'Extracting camera audio', false);
+          const refRaw = await f.readFile('ref.f32'); await f.deleteFile('ref.f32');
+          await exec({ args: ex.micArgs, outputs: ['mic.f32'] }, 'Extracting microphone audio', false);
+          const micRaw = await f.readFile('mic.f32'); await f.deleteFile('mic.f32');
+          const toF32 = (u8: Uint8Array) => { const copy = u8.slice(); return new Float32Array(copy.buffer, 0, Math.floor(copy.byteLength / 4)); };
+          prog.set(null, `${tag}Matching audio by FFT (WebAssembly)…`);
+          const { audio } = await import('../lib/audio-client');
+          const { lag, snr } = await audio('xcorrLag', toF32(refRaw), toF32(micRaw), ex.maxLagSamples);
+          alive();
+          b = buildMicSyncApply(c, optsMap, lag / MICSYNC_SR, snr);
+        } else if (b.then) b = b.then(await exec(b, 'Measuring', true));
         const notes: string[] = [];
         let files: Array<{ name: string; blob: Blob }> = [], report = '', what = 'Working';
         for (;;) {
@@ -760,7 +807,7 @@ export const mount: Mount = (root) => {
   const info = h('pre', { class: 'ff-info muted small' });
   const takeMain = (f: File, allFiles: File[] = [f]) => {
     stopJob(`Stopped: a new file was chosen (${f.name}).`); // the running job was of the file before
-    main = f; batch = allFiles.length > 1 ? [...allFiles] : []; second = null; secondText = undefined; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderBatch(); syncRunLabel(); renderOpts(); probe();
+    main = f; batch = allFiles.length > 1 ? [...allFiles] : []; second = null; secondText = undefined; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; o.obsTracks = ''; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderBatch(); syncRunLabel(); renderOpts(); probe();
   };
   const picker = filePicker({ accept: 'video/*,audio/*,image/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', multiple: true, label: 'Choose a video or audio file', hint: 'Any format FFmpeg reads — choose multiple files for batch mode', onFiles: (fs) => { if (!fs.length) return; mainCam.stop(); takeMain(fs[0], fs); } });
   // a picture from the webcam as the file to work on (owner, 21 Nov 2026: the camera wherever a picture can be chosen)
@@ -800,9 +847,9 @@ export const mount: Mount = (root) => {
     toast(`Added step ${recipe.length}: ${describeStep(recipe[recipe.length - 1])}`, 'ok');
   }, { icon: 'Plus', small: true, variant: 'secondary' });
   work.append(
-    card('Input', info, secondBox, batchBox),
+    card('Input', info, secondBox),
     card('What to do', stack(field('Task', jobSel), joinBox, opts, field('Command (copy it to run FFmpeg on your computer)', cmd), h('div', { class: 'ff-cmd-actions' }, editRaw, dlSh, dlBat, addRecipeBtn))),
-    recipeDetails, prog, status, outCard,
+    batchBox, recipeDetails, prog, status, outCard,
     h('details', { class: 'rec-opts' }, h('summary', null, 'FFmpeg log'), logBox));
   root.append(card(null, stack(picker, mainCam.el)), work, actions(runBtn, stopBtn),
     note('FFmpeg 5.1 runs here as WebAssembly on one CPU core: re-encoding is ~10–20× slower than native FFmpeg. Fast tasks (trim without re-encoding, extract audio, remove audio) take seconds.', 'info'));

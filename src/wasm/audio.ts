@@ -161,6 +161,17 @@ export function bindAudio(e: any) {
       const { p, n } = putPlanar(chs);
       try { return takePlanar(e.a_resample(p, n, chs.length, ratio), chs.length); } finally { e.a_free(p); }
     },
+    /** GCC-PHAT FFT cross-correlation lag in samples (sig[t + lag] ≈ ref[t]) and peak-to-RMS confidence ratio. */
+    xcorrLag(ref: Float32Array, sig: Float32Array, maxLag = 0): { lag: number; snr: number } {
+      const pr = e.a_malloc(ref.byteLength || 4), ps = e.a_malloc(sig.byteLength || 4), po = e.a_malloc(16);
+      try {
+        new Float32Array(mem(), pr, ref.length).set(ref);
+        new Float32Array(mem(), ps, sig.length).set(sig);
+        if (e.a_xcorr_lag(pr, ref.length, ps, sig.length, maxLag, po) !== 0) throw new Error(err());
+        const v = new Float64Array(mem(), po, 2);
+        return { lag: v[0], snr: v[1] };
+      } finally { e.a_free(pr); e.a_free(ps); e.a_free(po); }
+    },
   };
 }
 export type AudioEngine = ReturnType<typeof bindAudio>;

@@ -9,7 +9,7 @@ export interface RecipeStep { job: Job; opts: Record<string, any> }
 export interface RecipePreset { id: string; label: string; steps: RecipeStep[] }
 
 /** Jobs that cannot be chained in a single-file recipe (multi-clip inputs, reports, multi-file zips, or mandatory 2nd file). */
-const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'raw']);
+const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'obstracks', 'gapsplit', 'micsync', 'raw']);
 export function canChain(job: Job, o: Record<string, any>): string | null {
   if (NO_RECIPE.has(job)) return `“${JOB_TITLE[job]}” cannot be chained inside a recipe — run it on its own.`;
   const sec = secondFor(job, o);
@@ -31,6 +31,8 @@ export function describeStep(s: RecipeStep): string {
     case 'fade': return `Fade (${o.fadeWhich}, ${o.fadeLen} s)`;
     case 'loudnorm': return `Normalise loudness (${o.lnTarget} LUFS, ${o.lnPeak} dBTP)`;
     case 'voicepolish': return `Voice polish (${o.vpTarget === 'none' ? 'keep level' : `${o.vpTarget} LUFS`})`;
+    case 'repair': return `Audio repair (${[o.rpDeclip && 'de-clip', o.rpDeclick && 'de-click', o.rpDenoise !== 'off' && `denoise ${o.rpDenoise}`, o.rpDialogue && 'dialogue'].filter(Boolean).join(', ')})`;
+    case 'karaoke': return `Karaoke centre removal${o.krBass ? ` (keep bass <${o.krCutoff} Hz)` : ''}`;
     case 'jumpcut': return `Jump cuts (${o.jcLevel} dB, >${o.jcMin} s)`;
     case 'deadtime': return `Dead-time (${o.dtMode === 'cut' ? 'cut frozen' : `${o.dtSpeed}× frozen`})`;
     case 'screenpolish': return `Polished screen (${o.spRes === 'keep' ? 'keep size' : `${o.spRes}p`}, ${o.spFrame})`;
@@ -113,6 +115,8 @@ export function adaptNative(b: Built, opts: { job: Job; realName: (n: string) =>
     notes.push('Native FFmpeg 6/7 does not need -compression_level:a 4 for stereo Opus (workaround for FFmpeg 5.1 wasm libopus; safe to keep or remove).');
   if (b.fonts)
     notes.push('Subtitles / titles use Noto Sans on your system (install fonts-noto-core or swap Fontname in the .ass file if missing).');
+  if (opts.job === 'micsync')
+    notes.push('Separate-mic auto-sync measures the exact offset with FFT cross-correlation in WebAssembly inside the browser — replace OFFSET_SEC with the measured offset (or use adelay if the external mic started later).');
 
   const writes = b.writes?.map(([p, text]) => [p.replace(/^\/work\//, ''), text.replace(/\/in\/(in\d+\.\w+)/g, (_, n) => opts.realName(n))] as [string, string]);
   if (b.then) {

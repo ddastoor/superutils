@@ -26,7 +26,7 @@ export EPUBCHECK="/home/dastoor/.local/epubcheck/epubcheck.jar"
 - **Reference Verifiers:**
   - `yt-dlp` (`2026.12.12`) in `/home/dastoor/.local/share/superutils-venv` (`uv` at `~/.local/bin/uv`; `YTDLP_PYTHON` enables all 325 checks in `tests/unit/ytcmds.test.mjs`).
   - Static `ffmpeg` & `ffprobe` (`6.1.1`) in `/home/dastoor/.local/bin/` (matches the 6.1 reference expectations in `ffjobs`, `ffjobs2`, `slides`, and `ytcmds`).
-  - OpenJDK `21` (`~/.local/jdk-21`), W3C `epubcheck` (`~/.local/epubcheck/epubcheck.jar`), `pdftotext` (`26.01.0`), `gpg` (`2.4.8`), and authenticated `gh` CLI.
+  - OpenJDK `21` (`~/.local/jdk-21`), W3C `epubcheck` (`~/.local/epubcheck/epubcheck.jar`), `pdftotext` (`26.01.0`), `gpg` (`2.4.8`), Zig `0.17.1` (`/home/dastoor/.local/bin/zig` for `wasm/*/build.sh`), and authenticated `gh` CLI.
 
 ---
 

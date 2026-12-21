@@ -470,3 +470,102 @@ API float *a_studio_finish(const float *x, uint32_t n, uint32_t ch, uint32_t fla
   g_outlen = n;
   return y;
 }
+
+// ------------------------------------------------------------------ FFT cross-correlation (GCC-PHAT, separate-mic sync)
+static void fft_radix2(float *re, float *im, int n, int inv) {
+  for (int i = 1, j = 0; i < n; i++) {
+    int bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      float tr = re[i]; re[i] = re[j]; re[j] = tr;
+      float ti = im[i]; im[i] = im[j]; im[j] = ti;
+    }
+  }
+  const double sign = inv ? 1.0 : -1.0;
+  for (int len = 2; len <= n; len <<= 1) {
+    const double ang = sign * 2.0 * M_PI / len;
+    const double wlen_r = cos(ang), wlen_i = sin(ang);
+    const int half = len >> 1;
+    for (int i = 0; i < n; i += len) {
+      double wr = 1.0, wi = 0.0;
+      for (int j = 0; j < half; j++) {
+        const int u = i + j, v = u + half;
+        const float vr = (float)(re[v] * wr - im[v] * wi), vi = (float)(re[v] * wi + im[v] * wr);
+        re[v] = re[u] - vr; im[v] = im[u] - vi;
+        re[u] += vr; im[u] += vi;
+        const double nwr = wr * wlen_r - wi * wlen_i;
+        wi = wr * wlen_i + wi * wlen_r;
+        wr = nwr;
+      }
+    }
+  }
+  if (inv) {
+    const float inv_n = 1.f / n;
+    for (int i = 0; i < n; i++) { re[i] *= inv_n; im[i] *= inv_n; }
+  }
+}
+
+/* GCC-PHAT cross-correlation lag (in samples) where sig[t + lag] best aligns with ref[t].
+ * Positive lag means sig starts earlier than ref (trim `lag` samples from sig); negative lag means sig starts later
+ * (delay sig by `-lag` samples). out[0] = sub-sample lag, out[1] = peak-to-RMS confidence ratio (SNR). Returns 0 on success. */
+API int a_xcorr_lag(const float *ref, uint32_t n_ref, const float *sig, uint32_t n_sig, uint32_t max_lag, double *out) {
+  if (!ref || !sig || !out || n_ref < 32 || n_sig < 32) { strcpy(g_err, "audio too short to sync"); return -1; }
+  uint32_t need = n_ref + n_sig, n = 1;
+  while (n < need && n < (1u << 21)) n <<= 1;
+  if (n > (1u << 20)) n = 1u << 20; // cap at 1M FFT (~131 s at 8 kHz)
+  const uint32_t nr = n_ref < n ? n_ref : n, ns = n_sig < n ? n_sig : n;
+  float *ar = calloc(n, sizeof(float)), *ai = calloc(n, sizeof(float));
+  float *br = calloc(n, sizeof(float)), *bi = calloc(n, sizeof(float));
+  if (!ar || !ai || !br || !bi) { free(ar); free(ai); free(br); free(bi); strcpy(g_err, "out of memory"); return -1; }
+  double mr = 0, ms = 0;
+  for (uint32_t i = 0; i < nr; i++) mr += ref[i];
+  for (uint32_t i = 0; i < ns; i++) ms += sig[i];
+  mr /= nr; ms /= ns;
+  for (uint32_t i = 0; i < nr; i++) ar[i] = (float)(ref[i] - mr);
+  for (uint32_t i = 0; i < ns; i++) br[i] = (float)(sig[i] - ms);
+  fft_radix2(ar, ai, (int)n, 0);
+  fft_radix2(br, bi, (int)n, 0);
+  double mean_mag = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    const float xr = ar[i], xi = ai[i], yr = br[i], yi = bi[i];
+    const float pr = xr * yr + xi * yi, pi = xr * yi - xi * yr; // conj(X) * Y
+    ar[i] = pr; ai[i] = pi;
+    mean_mag += sqrt((double)pr * pr + (double)pi * pi);
+  }
+  const double eps = 0.05 * (mean_mag / n) + 1e-12;
+  for (uint32_t i = 0; i < n; i++) {
+    const double mag = sqrt((double)ar[i] * ar[i] + (double)ai[i] * ai[i]);
+    const float w = (float)(1.0 / (mag + eps));
+    ar[i] *= w; ai[i] *= w;
+  }
+  fft_radix2(ar, ai, (int)n, 1);
+  uint32_t lim = max_lag;
+  if (lim == 0 || lim > n / 2 - 2) lim = n / 2 - 2;
+  if (lim > nr && lim > ns) lim = nr > ns ? nr : ns;
+  int best_k = 0;
+  double best_v = -1e30;
+  for (int k = -(int)lim; k <= (int)lim; k++) {
+    const uint32_t idx = (uint32_t)(k < 0 ? (int)n + k : k);
+    if (ar[idx] > best_v) { best_v = ar[idx]; best_k = k; }
+  }
+  // Parabolic sub-sample peak interpolation and background RMS for SNR confidence
+  const uint32_t i0 = (uint32_t)((best_k + (int)n) % (int)n);
+  const uint32_t ip = (uint32_t)((best_k - 1 + (int)n) % (int)n);
+  const uint32_t in = (uint32_t)((best_k + 1 + (int)n) % (int)n);
+  const double denom = ar[ip] - 2.0 * ar[i0] + ar[in];
+  double frac = fabs(denom) > 1e-15 ? 0.5 * (ar[ip] - ar[in]) / denom : 0.0;
+  if (frac > 0.5) frac = 0.5;
+  if (frac < -0.5) frac = -0.5;
+  double sum2 = 0; uint32_t cnt = 0;
+  for (int k = -(int)lim; k <= (int)lim; k++) {
+    if (abs(k - best_k) <= 16) continue;
+    const uint32_t idx = (uint32_t)(k < 0 ? (int)n + k : k);
+    sum2 += (double)ar[idx] * ar[idx]; cnt++;
+  }
+  const double bg_rms = sqrt(sum2 / (cnt ? cnt : 1));
+  out[0] = (double)best_k + frac;
+  out[1] = bg_rms > 1e-15 ? best_v / bg_rms : 0.0;
+  free(ar); free(ai); free(br); free(bi);
+  return 0;
+}
