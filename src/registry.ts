@@ -284,6 +284,7 @@ export const TOOLS: Tool[] = [
   t('gradient', 'CSS Gradient', 'Build linear/radial gradients.', 'software', 'Blend', () => swWeb().then((m) => m.gradient), 'pc'),
   t('shadow', 'CSS Box Shadow', 'Design box shadows visually.', 'software', 'SquareDashed', () => swWeb().then((m) => m.shadow), 'pc'),
   t('svgo', 'SVG Optimizer', 'Minify SVG files.', 'software', 'PenTool', () => swWeb().then((m) => m.svgo), 'pc'),
+  t('codeshot', 'Code Screenshot', 'Turn code into a styled, syntax-highlighted Retina PNG or standalone vector SVG — 18 languages, 8 editor themes, gradients, line highlights and diff markers.', 'software', 'Camera', () => import('./tools/codeshot').then((m) => m.mount), 'pc'),
   t('patch', 'Patch Applier', 'Apply a unified diff to text.', 'software', 'FileDiff', () => swMisc().then((m) => m.patch), 'pc'),
 
   // ---------------------------------------------------------------- Codes & Files

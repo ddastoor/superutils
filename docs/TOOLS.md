@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**269 tabs** in 11 categories — 182 PC + mobile, 71 PC only, 16 mobile only.
+**270 tabs** in 11 categories — 182 PC + mobile, 72 PC only, 16 mobile only.
 
 ## Images (29)
 
@@ -189,7 +189,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `handwriting` | Handwriting Analysis | PC + mobile | Photograph a handwritten page: its slant, size, spacing, lines, margins and pen measured — and, for fun, what graphology reads into them. | handwriting analysis, handwriting analyser, handwriting analyzer, graphology, graphologist, analyse my handwriting, analyze my handwriting, what does my handwriting say, … |
 | `photodict` | Photo Dictionary | PC + mobile | Photograph a page; get the hardest words with their dictionary meanings. | photo dictionary, dictionary, meaning, meanings, define, definition, vocabulary, vocab, … |
 
-## Software (57)
+## Software (58)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -249,6 +249,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `gradient` | CSS Gradient | **PC only** | Build linear/radial gradients. | css gradient, linear gradient, radial gradient, background, colors |
 | `shadow` | CSS Box Shadow | **PC only** | Design box shadows visually. | box shadow, css shadow, drop shadow, elevation |
 | `svgo` | SVG Optimizer | **PC only** | Minify SVG files. | svg, optimize, minify, svgo, compress svg, clean svg |
+| `codeshot` | Code Screenshot | **PC only** | Turn code into a styled, syntax-highlighted Retina PNG or standalone vector SVG — 18 languages, 8 editor themes, gradients, line highlights and diff markers. | code screenshot, code to image, code to png, code to svg, carbon, ray.so, syntax highlight image, pretty code image, … |
 | `patch` | Patch Applier | **PC only** | Apply a unified diff to text. | patch, diff, unified diff, apply patch, git diff |
 
 ## Codes & Files (13)

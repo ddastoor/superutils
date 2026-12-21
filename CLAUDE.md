@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **269 tabs in 11 categories — 182 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
+Current total: **270 tabs in 11 categories — 182 PC + mobile, 72 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -697,7 +697,7 @@ Table. Calculators: `prepay` Loan Prepayment · `ppf` · `epf` · `nps` · `infl
 Builder (HTML → browser "Save as PDF"). Images: `signature` Signature Maker. Software (PC): `graphviz` (Graphviz C →
 wasm) · `python` (CPython 3.14 C → wasm32-wasi, built by us) · `totp` · `pwstrength` (zxcvbn) · `jsonschema` · `bitwise` · `ieee754` ·
 `contrast` · `baseenc` · `bindecode` · `httpstatus` · `mime` · `ports` · `wireguard` WireGuard Config Generator (**BUILT** 21 Dec 2026, potentials #27 — §3 "WireGuard Config Generator") · `ascii` · `keycode` · `gradient` · `shadow` ·
-`svgo` · `patch`.
+`svgo` · `codeshot` Code Screenshot (**BUILT** 21 Dec 2026, potentials #60 — §3 "Code Screenshot") · `patch`.
 **Speech to Text** (`stt`) — **removed by the owner on 20 Nov 2026** to make room for apps used more often (its two
 Whisper models were 238 MB of the site's 1 GB). The tab, its whisper.cpp build and its tests are in the git history
 (last in commit `f1e9f21`); Auto Subtitles (`docs/potentials.md` #13), which would have reused it, was removed with it.
@@ -4439,6 +4439,22 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Code Screenshot — BUILT (potentials #60; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`codeshot` in `src/tools/codeshot.ts` + `.css`, pure stateful 18-language lexer, highlight/diff line parser, 8 editor themes,
+10 backdrop presets, exact layout engine & taint-free standalone vector SVG builder (zero `<foreignObject>`) in
+`src/lib/codeshot.ts` (no DOM); Retina 1×/2×/3× PNG optimization via `@jsquash/oxipng` WASM (`src/lib/imgio.ts`); SVG
+optimization via `svgo.wasm` (OXVG); unit `tests/unit/codeshot.test.mjs` 61, e2e `tests/e2e/codeshot.e2e.mjs` 19.)
+- **PC only** (`platform: 'pc'`, in **Software** — owner rule: all Software tabs are PC only): turns pasted code into crisp,
+  syntax-highlighted Retina PNGs (Download PNG + Copy PNG to clipboard) or standalone vector SVGs (Download SVG + Copy SVG).
+  Supports 18 languages + auto-detection from filename or syntax (with real multi-line block comments, Python triple-quoted
+  strings, template literals, Rust lifetimes/macros, HTML comments/attributes, JSON/YAML/SQL/Bash/Diff), 8 themes (One Dark Pro,
+  Dracula, Tokyo Night, Nord, GitHub Dark/Light, Monokai, Solarized Light), 10 gradient/solid/transparent backdrops, macOS/Windows/
+  borderless window chrome, custom starting line number, focus & `+`/`-` diff line highlights (`2, 5-7, +9, -4`), padding, font
+  size, drop shadow, and optional caption. **≈ 0 MB added** (avoids ~15 MB Shiki/TextMate bundles; zero WASM loaded on open).
+- **Verified:** unit `codeshot` 61/61 + `registry` 1,634 + `search` 1,645 + `searchable` 28 + `css-vars` 6 (**3,374/3,374**);
+  e2e `codeshot` 19/19 + `other-device` 51 + `shell` 72 + `scroll-focus` 10 (**152/152**); 8-viewport light & dark responsive
+  audit **16/16**.
 
 ### KeePass Vault Viewer — BUILT (potentials #68; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`keepass` in `src/tools/keepass.ts` + `.css`, pure KDBX 3.1 & KDBX 4.0/4.1 vault decryptor & XML parser in `src/lib/keepass.ts`

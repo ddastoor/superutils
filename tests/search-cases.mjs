@@ -317,4 +317,5 @@ export default [
   ['metadata remover', 'metastrip'], ['remove pdf metadata', 'metastrip'], ['strip mp3 tags', 'metastrip'], ['clean docx metadata', 'metastrip'], ['scrub video metadata', 'metastrip'],
   ['favicon generator', 'favicon'], ['favicon.ico', 'favicon'], ['png to ico', 'favicon'], ['apple touch icon', 'favicon'], ['pwa icon generator', 'favicon'],
   ['keepass viewer', 'keepass'], ['open kdbx', 'keepass'], ['kdbx reader', 'keepass'], ['keepassxc vault', 'keepass'],
+  ['code screenshot', 'codeshot'], ['code to png', 'codeshot'], ['ray.so', 'codeshot'], ['carbon code image', 'codeshot'],
 ];

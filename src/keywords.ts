@@ -215,6 +215,7 @@ export const KEYWORDS: Record<string, string> = {
   'gradient': 'css gradient, linear gradient, radial gradient, background, colors',
   'shadow': 'box shadow, css shadow, drop shadow, elevation',
   'svgo': 'svg, optimize, minify, svgo, compress svg, clean svg',
+  'codeshot': 'code screenshot, code to image, code to png, code to svg, carbon, ray.so, syntax highlight image, pretty code image, share code snippet, code card, code picture, highlight code lines, diff screenshot, retina code png',
   'patch': 'patch, diff, unified diff, apply patch, git diff',
   'qr': 'qr, qr code, generate, wifi, wifi qr, wifi qr code, wi-fi qr code, upi, upi qr, upi qr code, payment, link, url, vcard, contact, text',
   'barcode': 'ean13, ean-13, ean 13, upc-a, upc a, isbn barcode, barcode, ean, upc, code128, code39, datamatrix, pdf417, aztec, generate',

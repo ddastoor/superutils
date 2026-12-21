@@ -14,6 +14,10 @@ pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing r
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.20.0`): Built `#60 Code Screenshot` (`codeshot`, Software, PC only; 270 tabs, ≈ 0 MB):**
+  - Added `src/lib/codeshot.ts`, `src/tools/codeshot.ts`, `src/tools/codeshot.css`: stateful 18-language highlighter + auto-detect, 8 editor themes, 10 gradient/solid/transparent backdrops, macOS/Windows/borderless chrome, custom start line, focus & `+`/`-` diff line highlights, direct Retina 1×/2×/3× PNG export optimized via `@jsquash/oxipng` WASM + clipboard copy, and standalone taint-free vector SVG export optimized via `svgo.wasm` (zero `<foreignObject>`, zero WASM loads on open).
+  - Verified: unit `codeshot` **61/61** (`3,374/3,374` across 5 suites); e2e `codeshot` **19/19** + `other-device` **51/51** + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark (**16/16**).
+  - Next: `#26 Certificate Maker` (`v1.21.0`).
 - **Done (21 Dec, Release `v1.19.0`): Built `#68 KeePass Vault Viewer` (`keepass`, Security, PC + mobile; 269 tabs, ≈ 0 MB):**
   - Built compact supplementary `wasm/kdbx/kdbx.c` → `src/wasm/bin/kdbx.wasm` (11.1 KB, Zig `0.17.1`: FIPS 197 AES-256-ECB & multi-round AES-KDF, DJB Salsa20/20, Schneier Twofish-256-CBC) + `src/wasm/kdbx.ts`, and added `chacha20IetfXor` to `src/wasm/libsodium.ts`.
   - Added `src/lib/keepass.ts`, `src/tools/keepass.ts`, `src/tools/keepass.css`: read-only local KDBX 3.1 & KDBX 4.0/4.1 vault viewer using `hash-wasm` (Argon2d/Argon2id/SHA-256/SHA-512/HMAC), `libsodium.js` (ChaCha20 IETF, `memcmp`), WebCrypto (AES-256-CBC), `fflate` (GZip), `keys.wasm` (live 2FA TOTP codes from `otp`, `TimeOtp-Secret-Base32`, and `TOTP Seed`), and `kdbx.wasm`; supports all 5 keyfile formats, instant header badge, synchronized protected decryption across `<History>`, binary attachments, search/group/Recycle Bin filters, masked secrets with Reveal/Copy, and Lock & wipe.
