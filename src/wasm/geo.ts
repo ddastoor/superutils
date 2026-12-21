@@ -94,6 +94,24 @@ export function bindGeo(e: any) {
       const b = new Float64Array(e.memory.buffer, e.g_box(), 2);
       return [b[0], b[1]];
     },
+    /** Load a GeographicLib 16-bit PGM geoid grid (e.g. egm96-15.pgm, 2.08 MB) into WASM memory. */
+    geoidLoad(pgm: Uint8Array): boolean {
+      const ptr = e.g_geoid_alloc(pgm.byteLength) as number;
+      if (!ptr) return false;
+      new Uint8Array(e.memory.buffer, ptr, pgm.byteLength).set(pgm);
+      return e.g_geoid_load(pgm.byteLength) === 1;
+    },
+    /** Free the loaded geoid grid buffer from WASM memory (call on tab leave). */
+    geoidFree(): void { e.g_geoid_free(); },
+    /** Whether a geoid grid is currently loaded. */
+    geoidLoaded(): boolean { return e.g_geoid_loaded() === 1; },
+    /** Geoid undulation N in metres at (lat, lon) using GeographicLib's 12-point bicubic (default) or bilinear stencil.
+     *  Orthometric height above mean sea level: H_MSL = h_WGS84 - N. Returns null if no grid loaded or coords invalid. */
+    geoidHeight(lat: number, lon: number, cubic = true): number | null {
+      if (e.g_geoid_height(lat, lon, cubic ? 1 : 0) !== 1) return null;
+      const v = new Float64Array(e.memory.buffer, e.g_out(), 1)[0];
+      return Number.isFinite(v) ? v : null;
+    },
   };
   /** the string buffer of codes.c: at most 95 bytes and a NUL */
   function put(s: string) {

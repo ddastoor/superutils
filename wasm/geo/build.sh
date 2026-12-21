@@ -9,7 +9,7 @@
 #   ZIG=/path/to/zig wasm/geo/build.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; ZIG="${ZIG:-zig}"
-URL=http://archive.ubuntu.com/ubuntu/pool/universe/p/proj/proj_9.9.0.orig.tar.gz
+URL=https://download.osgeo.org/proj/proj-9.9.0.tar.gz
 SHA=791a0610547eeabb17006cfd49cdbd2034f3240f47ed5e88a1031811f4e2bcf3
 WORK="${TMPDIR:-/tmp}/geo-build"; rm -rf "$WORK"; mkdir -p "$WORK"; cd "$WORK"
 curl -fsSL --retry 4 -o src.tgz "$URL"
@@ -29,7 +29,7 @@ sed -i -e 's/floorl(degrees->lat \* kGridLatPrecisionInverse)/olc_exact_floor(de
        -e 's/floorl(degrees->lon \* kGridLonPrecisionInverse)/olc_exact_floor(degrees->lon, kGridLonPrecisionInverse)/' "$WORK/olc.c"
 [ "$(grep -c 'olc_exact_floor(degrees->' "$WORK/olc.c")" = 2 ] && ! grep -q 'floorl' "$WORK/olc.c" || { echo "olc.c changed: the two floorl() calls were not found" >&2; exit 1; }
 $ZIG cc --target=wasm32-wasi -O2 -ffp-contract=off -I"$HERE/olc" -include "$HERE/olc_exact.h" -c "$WORK/olc.c" -o "$WORK/olc.o"
-OURS=("$HERE/glue.c" "$HERE/codes.c" "$HERE/wmm.c")
+OURS=("$HERE/glue.c" "$HERE/codes.c" "$HERE/wmm.c" "$HERE/geoid.c")
 $ZIG cc --target=wasm32-wasi -mexec-model=reactor -O2 -ffp-contract=off -I"$S" -I"$HERE/olc" \
   "$S/geodesic.c" "${OURS[@]}" "$WORK/olc.o" \
   $(cat "${OURS[@]}" | grep -oE '^API [^(]*\b(g_[a-z0-9_]+)\(' | grep -oE 'g_[a-z0-9_]+' | sed 's/^/-Wl,--export=/' | tr '\n' ' ') \

@@ -62,9 +62,8 @@ before it is built (CLAUDE.md, top).
    in Codes & Files; CLAUDE.md §3 "Stock Counter"); 142 QR Treasure Hunt (18 Dec 2026 — PC + mobile; make clue cards as QR
    codes (each a link to the app with the clue in its #fragment), print and hide them, players scan them in order and each
    opens the next clue — zxing-wasm only, ≈ 0 MB; a Make side and a Play side; in Everyday; CLAUDE.md §3 "QR Treasure Hunt").
-2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 161
+2. **Location on the phone** (mobile only; Window Seat's places 3 – 6 MB): 161
    Auto & Taxi Fare Meter ·
-   243 Altitude & Trek Helper ·
    230 Window Seat *(164 Qibla skipped — world-faith scope removed 17 Dec 2026)*.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
@@ -132,7 +131,11 @@ before it is built (CLAUDE.md, top).
    never stale and worldwide), choose a warning distance, and the phone's GPS rings (WebAudio + vibration) when within it, with a live distance, an ETA
    and a compass arrow; the honest limit said in the tab — a web page can't watch location with the screen locked, so it keeps the screen on while open;
    ≈ 0 MB, no new module or host — geo.wasm, pointto's resolvePlace, the Speedometer's trip meter and the compass pipeline are all on the site; in
-   Everyday; CLAUDE.md §3 "Train Stop Alarm".)
+   Everyday; CLAUDE.md §3 "Train Stop Alarm".) 243 Altitude & Trek Helper (21 Dec 2026 — **PC + mobile**; live GPS height above sea level correcting
+   WGS-84 ellipsoid height with GeographicLib's 12-point bicubic EGM96 15′ geoid engine in `geo.wasm` (`wasm/geo/geoid.c`) over the lazily fetched
+   public-domain `egm96-15.pgm` (2.08 MB, SHA-256 pinned in `scripts/assets.json`, freed on leave), day's climb/descent with hysteresis and elevation
+   profile, IAPWS-95 water boiling point + cooking note, ISA barometric pressure & oxygen share, and Wilderness Medical Society acclimatisation
+   planner above 3,000 m with AMS/HAPE/HACE signs under a "not medical advice" disclaimer; +2.08 MB, no new host; in Device; CLAUDE.md §3 "Altitude & Trek Helper".)
 3. **Sound, light and motion on the phone** (mobile only; ≈ 4 MB, YAMNet the most): 120 Torch, SOS & Morse Light · 121 Morse Reader ·
    181 Light Panel · 145 Hearing Test · 148 Sound Share · 150 RPM from Sound · 147 Echo Ruler · 143 Sound Identifier · 146 Sleep
    Sounds Log · 149 Noise Evidence · 152 Height Meter · 153 G-Force Meter · 154 Vibration Meter · 155 Jump Meter · 156 Walk Counter ·
@@ -623,9 +626,7 @@ not repeated. As in round 11:
 | 241 | **Geotag Photo Camera**: photos with the place, date, time, direction and height stamped on them and written into their EXIF — as India's "GPS map camera" apps do for site inspections, scheme verification, insurance claims and deliveries; a day's photos → one PDF report (each photo with its stamp, a table of the places, the points as KML); the address where Nominatim is approved, else the coordinates, a DIGIPIN and a Plus Code — not an official geotag where a scheme asks for its own app (said) | the live camera, ExifTool (writes the GPS tags) and MuPDF (on the site); OpenStreetMap's Nominatim for the address (data, the host of #170) · ≈ 0 MB | mobile | waiting |
 
 **Height, north and the sun**
-| # | New tab | Engine | Platform | Status |
-|---|---|---|---|---|
-| 243 | **Altitude & Trek Helper**: your height above sea level (a phone that gives the height above the WGS-84 ellipsoid is corrected by the geoid — in India the two differ by up to about 100 m), the day's climb, water's boiling point there (why dal and rice take longer), the air's oxygen as a share of sea level's, and the Wilderness Medical Society's rule above 3,000 m (sleep no more than 500 m higher a night, a rest day every 3 – 4 days) with the signs of altitude sickness — for Ladakh, Spiti, Kedarnath, Everest Base Camp; an aid, not medical advice | Geolocation; the EGM96 geoid grid (15′, 2.1 MB, public domain, as GeographicLib ships it) read by our C · ≈ 2 MB | mobile | waiting |
+_(#243 Altitude & Trek Helper built 21 Dec 2026 — see Group 2 Built above and CLAUDE.md §3 "Altitude & Trek Helper".)_
 
 **Upgrades to ideas already here:** #159 Train Stop Alarm could take the metro and bus stops of OpenStreetMap too; the GPS Speedometer (#162, built)
 could show the road's speed limit where OpenStreetMap has it; #152 Height Meter a height by its shadow (the sun's height where you are).

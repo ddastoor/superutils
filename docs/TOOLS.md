@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**260 tabs** in 11 categories — 175 PC + mobile, 70 PC only, 15 mobile only.
+**261 tabs** in 11 categories — 176 PC + mobile, 70 PC only, 15 mobile only.
 
 ## Images (28)
 
@@ -293,7 +293,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `picker` | List Picker | PC + mobile | Pick random items from a list. | random pick, choose, list, raffle, winner, lucky draw, decide |
 | `teams` | Team Splitter | PC + mobile | Split names into random teams. | teams, split, groups, random teams, players |
 
-## Device (21)
+## Device (22)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -315,6 +315,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `solarpanel` | Solar Panel Helper | **Mobile only** | The best tilt and direction to fix a solar panel where you are, worked out from the sun’s path over the year; lay the phone flat on a panel and it shows how far off it is; and the sun’s path today. | solar panel helper, solar panel angle, panel tilt, best angle for solar panel, solar panel direction, which way to face solar panel, solar panel orientation, tilt angle, … |
 | `sunpath` | Sun Path AR | **Mobile only** | Point your phone at the sky and see the sun’s path drawn over the camera — where it rises, is highest and sets today and at the summer and winter solstices, with the golden and blue hours. | sun path ar, sun path, sun tracker, where does the sun rise, where does the sun set, sun direction, sun position, sun over camera, … |
 | `track` | Walk, Run & Ride Tracker | **Mobile only** | Record a walk, run, ride or trek from your phone’s GPS: distance, pace, kilometre splits said aloud, moving time, the climb and the route drawn. Follow it back by an arrow, race a loaded GPX as a ghost runner, and save as GPX, KML, CSV or a day’s trips as Excel. | walk run ride tracker, gps tracker, run tracker, running, jogging, walking, cycling, bike ride, … |
+| `altitude` | Altitude & Trek Helper | PC + mobile | Your height above mean sea level (WGS-84 GPS corrected by the EGM96 geoid), the day’s climb, water’s boiling point and air oxygen share there, and the Wilderness Medical Society’s acclimatisation planner above 3,000 m with signs of altitude sickness. | altitude, altimeter, elevation, height above sea level, msl, mean sea level, egm96, geoid, … |
 | `pointto` | Point to Any Place | **Mobile only** | An arrow along the great circle to any place — a city, coordinates, a DIGIPIN or Plus Code, a map link, or where a photo was taken. Share an “I am here” link so a friend can point at you and meet halfway. | point to any place, point to a place, which way is, which direction is, direction to, point the way, compass to a city, arrow to, … |
 | `soundmeter` | Sound Meter | PC + mobile | Approximate noise level in dB. | sound meter, decibel, db, noise, loudness, spl |
 | `ruler` | Ruler | PC + mobile | On-screen ruler (calibrate with a card). | ruler, measure, cm, inch, length, scale |

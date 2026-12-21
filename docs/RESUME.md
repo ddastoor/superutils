@@ -14,6 +14,11 @@ pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing r
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.11.0`): Built `#243 Altitude & Trek Helper` (`altitude`, Device, PC + mobile; 261 tabs, `dist/` = 678.4 MB):**
+  - Extended `wasm/geo/geoid.c` (`src/wasm/bin/geo.wasm`, +9 KB → 70 KB) with Charles Karney's GeographicLib 12-point bicubic & bilinear EGM96 geoid evaluator over the lazily fetched public-domain `public/models/geoid/egm96-15.pgm` (2.08 MB, SHA-256 pinned in `scripts/assets.json`, freed on tab leave). Verified `< 5 mm` vs independent OSGeo PROJ `us_nga_egm96_15.tif` across 10 global locations, exact pole longitude independence, and antimeridian wrap.
+  - Added `src/lib/altitude.ts`, `src/tools/altitude.ts`, `src/tools/altitude.css`: live GPS height above sea level (`H_MSL = h_WGS84 - N`, with WGS-84 toggle), hysteresis-filtered day's climb & descent + canvas elevation profile, IAPWS-95 water boiling point (exact to `< 0.005 °C` vs ITS-90 / NIST) + cooking guidance, US Standard Atmosphere 1976 barometric pressure & sea-level oxygen share, 8 one-tap presets (Sea level, Bengaluru, Manali, Leh, Kedarnath, Kaza/Spiti, Khardung La, Everest Base Camp), custom coordinate geoid lookup, and Wilderness Medical Society (WMS) acclimatisation planner (`≤ 500 m/night` above `3,000 m`, rest day every 3 ascent nights, AMS/HAPE/HACE signs, "not medical advice").
+  - Verified: unit `altitude` 121/121 + `geo` 69/69 + `registry` 1,580/1,580 + `search` 1,598/1,598 + `searchable` 28/28 + `css-vars` 6/6 (**3,457/3,457** across 9 suites); e2e `altitude` **40/40** + `lazy` **1,276/1,276** + `camera` **66/66** + `shell` **72/72** + `scroll-focus` **10/10** + `touch-targets` **4/4**; 8-viewport responsive audit light & dark (**16/16**).
+  - Next: `#161 Auto & Taxi Fare Meter` (last non-CSP Group 2 app, `v1.12.0`).
 - **Done (21 Dec, Release `v1.10.1`): Closed `todo #42` at the owner's word (`"Forget todo #42"`):**
   - Removed `#42` (PDF → EPUB rare-layout corpus long tail) from `## Open` in `todo.md` and moved its 3–4 Dec summary into `## Done`; updated `docs/AGENT-HANDOFF.md` and `docs/RESUME.md`. `todo.md` now has zero open items. Do not reopen `#42` unasked.
 

@@ -321,5 +321,17 @@
     "note": "AnimeGAN v2 face portrait: NCHW float32 in [-1, 1], exactly 512 × 512 (the export fixed the size in its reshapes)",
     "sha256": "1381b17ed988e14a1f3cf8954d88073c0884ff4b70128ebe599f0d6021bca63e",
     "size": 8594990
+  },
+  "geoid/egm96-15.pgm": {
+    "url": "https://sourceforge.net/projects/geographiclib/files/geoids-distrib/egm96-15.zip/download",
+    "archiveSha256": "c905dbac7dcf2715059afb64cf0865e1072b6640b2399c942ff681c556de5629",
+    "member": "geoids/egm96-15.pgm",
+    "license": "Public Domain (US NGA EGM96 15-minute geoid model; PGM grid packaged by Charles Karney / GeographicLib, MIT)",
+    "usedBy": [
+      "altitude"
+    ],
+    "note": "EGM96 15' grid (1440 x 721, 16-bit big-endian PGM, Offset -108, Scale 0.003) evaluated by geo.wasm geoid.c",
+    "sha256": "2a12f13b6df65cdea52432c7fa1b43f34b007148eb817bf032af5af710905caa",
+    "size": 2076888
   }
 }

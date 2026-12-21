@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **260 tabs in 11 categories — 175 PC + mobile, 70 PC only, 15 Mobile only** (regenerate with
+Current total: **261 tabs in 11 categories — 176 PC + mobile, 70 PC only, 15 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -683,6 +683,7 @@ Sundial Maker (**BUILT** 19 Dec 2026, potentials #245 — §3 "Solar Time & Sund
 `solarpanel` Solar Panel Helper (**BUILT** 19 Dec 2026, potentials #165 — §3 "Solar Panel Helper") ·
 `sunpath` Sun Path AR (**BUILT** 19 Dec 2026, potentials #166 — §3 "Sun Path AR") ·
 `track` Walk, Run & Ride Tracker (**BUILT** 18 Dec 2026, potentials #229 — §3 "Walk, Run & Ride Tracker") ·
+`altitude` Altitude & Trek Helper (**BUILT** 21 Dec 2026, potentials #243 — §3 "Altitude & Trek Helper") ·
 `pointto` Point to Any Place & Find Each Other (**BUILT** 18 Dec 2026, potentials #238 — §3 "Point to Any Place") ·
 `soundmeter` · `ruler` — `keyboard` is **PC only**; `level`, `compass`, `touch`, `speedo`, `backspot`, `waypoints`, `fieldarea`, `truenorth`, `solarpanel`, `sunpath`, `track`, `pointto` are **Mobile only**.
 
@@ -4437,6 +4438,28 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
 
+### Altitude & Trek Helper — BUILT (potentials #243; group 2 of the suggested order — 21 Dec 2026)
+(`altitude` in `src/tools/altitude.ts` + `.css`, physics/climb/WMS logic in `src/lib/altitude.ts` (no DOM); EGM96 15' geoid separation
+`N(lat, lon)` evaluated in WebAssembly by `wasm/geo/geoid.c` inside `geo.wasm` over `public/models/geoid/egm96-15.pgm`, 2.08 MB public domain,
+fetched at build time by `scripts/fetch-assets.mjs` and SHA-256 pinned in `scripts/assets.json`; unit `tests/unit/altitude.test.mjs` 121,
+e2e `tests/e2e/altitude.e2e.mjs` 40.)
+- **PC + mobile** (`platform: 'both'`, in **Device** beside `track` and `loctest`): live GPS altitude & day's climb work on phones with GPS,
+  and the EGM96 geoid lookup, boiling point, air oxygen share, and Wilderness Medical Society (WMS) acclimatisation planner work on both PC and
+  mobile without GPS. **+2.08 MB added** (`egm96-15.pgm` 2.08 MB + `geo.wasm` +9 KB; `dist/` = 678.4 MB of 1 GB; zero new external hosts).
+- **EGM96 geoid correction (WASM):** GeographicLib's 12-point bicubic stencil (`c3`, `c3n`, `c3s`, MIT) ported to C in `wasm/geo/geoid.c`
+  (`g_geoid_alloc`, `g_geoid_load`, `g_geoid_height`, `g_geoid_free`). Loaded lazily on first GPS start or geoid lookup (nothing fetched at open)
+  and freed on tab leave (`onLeave`). Held within `< 5 mm` of independent OSGeo PROJ `us_nga_egm96_15.tif` across 10 global locations, with exact
+  longitude independence at both poles and antimeridian wrap. Computes $H_{\text{MSL}} = h_{\text{WGS-84}} - N$ (with toggle to view raw WGS-84).
+- **Atmosphere, boiling point, climb & WMS safety (`src/lib/altitude.ts`):** US Standard Atmosphere 1976 barometric pressure & sea-level oxygen share
+  (plus effective sea-level O₂%), IAPWS-95 saturation vapour pressure inverted by Newton–Raphson for water boiling point (matches ITS-90 / NIST
+  Steam Tables to `< 0.005 °C` — `99.974 °C` at sea level, `88.3 °C` at Leh 3,500 m, `82.0 °C` at Everest Base Camp 5,364 m) + cooking notes;
+  day's climb & descent tracker with vertical hysteresis (`CLIMB_HYST_M = 3 m`, scaling up to 10 m on coarse vertical accuracy), glitch rejection
+  (`> 75 m/s` vertical jump), and live `<canvas>` elevation profile; WMS acclimatisation bands & day-by-day sleeping-elevation schedule (≤ 500 m/night
+  above 3,000 m, rest day every 3 ascent nights, fly-in jump warning) + AMS / HAPE / HACE signs under a prominent "not medical advice" disclaimer.
+- **Verified:** unit `altitude` 121/121 + `geo` 69/69 + `registry` 1,580/1,580 + `search` 1,598/1,598 + `css-vars` 6/6; e2e `altitude` 40/40
+  (zero loads on open, real EGM96 lookup, mocked live GPS climb/glitch/profile/reset, WCAG 2.2 A/AA light & dark, phone layout); site sweeps
+  `lazy` 1,276/1,276, `camera` 66/66, `shell` 72/72, `scroll-focus` 10/10, `touch-targets` 4/4; 8-viewport responsive audit light & dark 16/16.
+
 ### Train Stop Alarm — BUILT (potentials #159; group 2 of the suggested order — owner, 19 Dec 2026, "keep building out as you see fit")
 (`trainalarm` in `src/tools/trainalarm.ts` + `.css`, the arrival reckoning `src/lib/trainalarm.ts` (no DOM); the place-reading is the
 Point to Any Place tab's `resolvePlace`, the distance and bearing geo.wasm's `inverse`, the speed (for the ETA) the Speedometer's
@@ -8108,7 +8131,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | audio: **LAME 4.0** libmp3lame (MP3 encoder) + own C (WAV writer — 16-bit by the browser's own rule, waveform peaks, levels, gain/fades, scale, mix, Kaiser windowed-sinc resampler) + `studio.c`: **DeepFilterNet 3's signal processing** (a C port of libDF's STFT, ERB features, norms, mask and deep filter — held to libDF) and **the studio finish** (rumble filter, expander, EQ, compressor, de-esser, BS.1770-4 loudness, 4× oversampled true-peak limiter — held to FFmpeg's ebur128); **MP3 as a stream** (`a_mp3s_*`: fed a piece at a time, ID3v2.3 tags and a cover through LAME's own id3tag code, the LAME / Xing frame written after the tag — the Audiobook) | C | **us** (`wasm/audio`) | audio (and tts, noise — Studio voice —, pitch, slideshow, audiobook) |
 | Signalsmith Stretch 1.3.2 (tempo and pitch, polyphonic) | C++ | Signalsmith Audio (official `signalsmith-stretch`, WebAssembly in an AudioWorklet) — rendered offline by `src/lib/stretch.ts` | pitch (replaced our WSOLA in Nov 2026: `docs/WASM-AUDIT.md`, tab 145) |
 | espeak: **eSpeak NG 1.52.0** (+ English phoneme tables and dictionary compiled from the same release, linked in, served to its fopen/stat from memory) + glue (IPA for Kokoro, piper-phonemize-style sentences) | C | **us** (`wasm/espeak`) | tts, audiobook, camreader |
-| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`), **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0) and the **World Magnetic Model WMM-2025** ported to C (`wmm.c`, NOAA / BGS; `g_declination` — the magnetic declination for True North) | C | **us** (`wasm/geo`, 62 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251, nor the WMM — tab 252) | coords, digipin, fieldarea, truenorth |
+| geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`), **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0), the **World Magnetic Model WMM-2025** ported to C (`wmm.c`, NOAA / BGS; `g_declination` — the magnetic declination for True North), and **GeographicLib's 12-point bicubic EGM96 geoid evaluator** (`geoid.c`, MIT; `g_geoid_*` over the lazily fetched public-domain `egm96-15.pgm`, 2.08 MB — for Altitude & Trek Helper) | C | **us** (`wasm/geo`, 70 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251, nor the WMM — tab 252, nor EGM96 geoid interpolation — tab 264) | coords, digipin, fieldarea, truenorth, altitude |
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |

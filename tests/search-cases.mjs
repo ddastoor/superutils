@@ -308,4 +308,5 @@ export default [
   ['svg optimizer', 'svgo'], ['minify svg', 'svgo'],
   ['apply patch', 'patch'], ['patch', 'patch'],
   ['linux terminal', 'terminal'], ['busybox', 'terminal'], ['shell', 'terminal'], ['command line', 'terminal'],
+  ['altimeter', 'altitude'], ['height above sea level', 'altitude'], ['egm96 geoid', 'altitude'], ['boiling point at altitude', 'altitude'], ['altitude sickness', 'altitude'],
 ];
