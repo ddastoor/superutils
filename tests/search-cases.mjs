@@ -312,4 +312,5 @@ export default [
   ['auto fare meter', 'faremeter'], ['taxi fare meter', 'faremeter'], ['check auto meter', 'faremeter'], ['taximeter', 'faremeter'],
   ['shamir secret split', 'shamir'], ['split password into shares', 'shamir'], ['ssss', 'shamir'], ['k of n shares', 'shamir'],
   ['wireguard config', 'wireguard'], ['wg0.conf', 'wireguard'], ['wg genkey', 'wireguard'], ['wireguard qr', 'wireguard'],
+  ['google authenticator export', 'authmigrate'], ['otpauth-migration', 'authmigrate'], ['transfer accounts qr', 'authmigrate'], ['extract 2fa secrets', 'authmigrate'],
 ];

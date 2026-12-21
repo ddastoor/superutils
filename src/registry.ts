@@ -140,6 +140,7 @@ export const TOOLS: Tool[] = [
   t('sodium', 'Sodium Encrypt', 'Password-encrypt files or text (Argon2id + XChaCha20).', 'security', 'Lock', () => sec().then((m) => m.sodium)),
   t('sharelink', 'Encrypted Share Link', 'Turn a secret message into a password-protected link.', 'security', 'Link', () => sec().then((m) => m.sharelink)),
   t('shamir', 'Shamir Secret Split', 'Split a password, recovery seed, emergency note, or small file into N shares so any K shares recover it and fewer than K reveal nothing — GF(256) in WebAssembly with integrity verification and QR codes.', 'security', 'Split', () => import('./tools/shamir').then((m) => m.mount)),
+  t('authmigrate', 'Authenticator Export Reader', 'Read Google Authenticator’s “Transfer accounts” QR code (otpauth-migration://) into individual 2FA QR codes, Base32 secrets, live verification codes, and otpauth:// backups — all on your device.', 'security', 'QrCode', () => import('./tools/authmigrate').then((m) => m.mount)),
   t('hash', 'Hash / Checksum', 'SHA-256, MD5, SHA-3, BLAKE2/3, CRC, xxHash of files or text — and check a download against its checksum.', 'security', 'Fingerprint', () => sec().then((m) => m.hash)),
   t('password', 'Password Generator', 'Strong random passwords.', 'security', 'Asterisk', () => sec().then((m) => m.password)),
   t('passphrase', 'Passphrase Generator', 'Memorable diceware passphrases.', 'security', 'BookKey', () => sec().then((m) => m.passphrase)),

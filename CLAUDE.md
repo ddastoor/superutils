@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **264 tabs in 11 categories — 177 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
+Current total: **265 tabs in 11 categories — 178 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -604,7 +604,7 @@ warned. Resume: the photo is a JPEG (quality 85); file names are made safe (`saf
 | `sheet` | CSV / Excel Viewer & Converter | **PC** — **BUILT** (sheet.wasm; open xlsx/xlsm/xlsb/xls/ods/csv/tsv/json and the "Excel" files that are web pages or Excel 2003 XML, sheet tabs incl. hidden, separator override, filter, export CSV (BOM) / TSV / JSON / XLSX; as built: §3 "CSV / Excel"; unit `sheet.test.mjs` 120 + `sheetdata.test.mjs` 42, e2e 32) |
 | `markdown` | Markdown Editor | both — **BUILT** (cmark-gfm wasm; live preview, toolbar + Ctrl+B/I/K, .md open/save, standalone .html, print of the preview only; as built: §3 "Markdown Editor"; unit 29 incl. the 744 GFM spec examples, e2e 46) |
 
-**Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `shamir` Shamir Secret Split (**BUILT** 21 Dec 2026, potentials #9 — §3 "Shamir Secret Split") · `sharelink` Encrypted Share Link (ciphertext in the
+**Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `shamir` Shamir Secret Split (**BUILT** 21 Dec 2026, potentials #9 — §3 "Shamir Secret Split") · `authmigrate` Authenticator Export Reader (**BUILT** 21 Dec 2026, potentials #62 — §3 "Authenticator Export Reader") · `sharelink` Encrypted Share Link (ciphertext in the
 URL `#fragment`, never sent to a server) · `hash` Hash / Checksum · `password` Password Generator ·
 `passphrase` Passphrase Generator · `realcheck` Is This Screenshot Real? (**BUILT** 28 Nov 2026, potentials #82 — §3 "Is This
 Screenshot Real?": a payment screenshot or a photo checked for signs of editing; signs, never a proof) · `scamcheck` Scam & QR Check
@@ -4438,6 +4438,24 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Authenticator Export Reader — BUILT (potentials #62; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`authmigrate` in `src/tools/authmigrate.ts` + `.css`, protobuf wire decoder & Base32 / `otpauth://` URI builder in
+`src/lib/authmigrate.ts` (no DOM); QR scanning via `imageInput` + lazily loaded `zxing-cpp` (`src/lib/codesread.ts`); individual
+scannable `otpauth://` QR SVGs/PNGs via `src/lib/qrdraw.ts`; live ticking verification 2FA codes via `src/lib/totp.ts`
+(`hash-wasm` + `keys.wasm`); unit `tests/unit/authmigrate.test.mjs` 40, e2e `tests/e2e/authmigrate.e2e.mjs` 28.)
+- **PC + mobile** (`platform: 'both'`, in **Security** beside `shamir`): reads Google Authenticator's "Transfer accounts" QR code
+  (`otpauth-migration://offline?data=…`) via camera photo, webcam, screenshot upload/paste (`imageInput`), or pasted URI(s). Merges
+  multi-QR exports (`QR 1 of N`, `QR 2 of N`, …) with automatic deduplication, shows live 6/8-digit TOTP & HOTP verification codes,
+  keeps Base32 secrets masked until revealed, draws individual scannable `otpauth://` QR codes (SVG + PNG) for importing into Aegis,
+  Ente Auth, KeePassXC, Bitwarden, 2FAS, or Apple Passwords, and exports all accounts as `.txt` (`otpauth://` list) or `.json` backup.
+  **≈ 0 MB added** (reuses `zxing-cpp`, `hash-wasm`, `keys.wasm`, and `imageInput`; zero heavy loads on open).
+- **Verified:** unit `authmigrate` 40/40 (RFC 4648 Base32 vectors, protobuf wire cross-check with `devcore-bin.wasm`, RFC 6238 live
+  TOTP `94287082` via `keys.wasm` + `hash-wasm`, SHA1/SHA256/SHA512/MD5, 6/8 digits, HOTP counter, unknown-field skip, malformed input
+  errors) + `totp` 36 + `registry` 1,604 + `search` 1,618 + `searchable` 28 + `css-vars` 6 (**3,332/3,332**); e2e `authmigrate` 28/28
+  (real QR PNG decoded by `zxing-cpp`, live ticking codes, secret mask/reveal, individual QR SVG, multi-page merge, `.txt`/`.json`
+  downloads, WCAG 2.2 A/AA light & dark, phone layout) + site sweeps (`lazy`, `camera`, `touch-targets`, `shell`, `scroll-focus`);
+  8-viewport light & dark responsive audit **16/16**.
 
 ### WireGuard Config Generator — BUILT (potentials #27; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`wireguard` in `src/tools/wireguard.ts` + `.css`, pure CIDR/config/key helpers in `src/lib/wireguard.ts` (no DOM); X25519 keygen,
