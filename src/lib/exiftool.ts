@@ -33,8 +33,8 @@ export async function readPreviews(file: Blob, name: string, fetchWasm?: Fetch):
 }
 
 /** The file without its metadata (the picture's bytes untouched). */
-export async function stripFile(file: Blob, name: string, fetchWasm?: Fetch): Promise<Uint8Array> {
-  const r = await writeMetadata({ name: innerName(name), data: file }, {}, { args: STRIP_ARGS, fetch: fetchWasm });
+export async function stripFile(file: Blob, name: string, fetchWasm?: Fetch, args: string[] = STRIP_ARGS): Promise<Uint8Array> {
+  const r = await writeMetadata({ name: innerName(name), data: file }, {}, { args, fetch: fetchWasm });
   if (!r.success) throw new Error(exiftoolError(r.error) || 'ExifTool could not write this file.');
   return new Uint8Array(r.data);
 }

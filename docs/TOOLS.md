@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**266 tabs** in 11 categories — 179 PC + mobile, 71 PC only, 16 mobile only.
+**267 tabs** in 11 categories — 180 PC + mobile, 71 PC only, 16 mobile only.
 
 ## Images (28)
 
@@ -83,7 +83,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `emergency` | Family Emergency Card | PC + mobile | A wallet card, bag stickers and a lock-screen picture for each of the family: blood group, allergies, medicines and emergency numbers, as text and a QR code any phone reads without the internet. | emergency card, emergency, in case of emergency, ice, ice card, ice contact, medical card, medical id, … |
 | `library` | PDF Library Search | PC + mobile | Search every word of a folder of PDFs, e-books and Word, Excel or PowerPoint files at once: each page found with its words marked, a click shows it. Read on your device, nothing stored. | pdf library search, library search, search pdfs, search my pdfs, search all pdfs, search many pdfs, search pdf folder, search a folder, … |
 
-## Security (12)
+## Security (13)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -99,6 +99,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `realcheck` | Is This Screenshot Real? | PC + mobile | A payment screenshot or a photo checked for signs of editing — an amount painted over, a part copied, an editing app, what a payment app never writes. Signs, never a proof. | is this screenshot real, fake screenshot, fake payment screenshot, fake upi screenshot, fake gpay screenshot, fake phonepe screenshot, fake paytm screenshot, payment screenshot check, … |
 | `scamcheck` | Scam & QR Check | PC + mobile | Is this message, link, QR code or UPI request a scam? The site a link really goes to, look-alike names, the tricks scam messages use — checked on the phone. | scam check, is this a scam, scam message, scam sms, fake sms, fake message, phishing, phishing link, … |
 | `cleanlink` | Clean Link | PC + mobile | A link without its tracking parts (utm_, fbclid, si, igsh …) — Amazon and Flipkart links cut to the product, redirects unwrapped — and where it really goes. | clean link, clean url, remove tracking, remove tracking from link, tracking parameters, strip tracking, link cleaner, url cleaner, … |
+| `metastrip` | Metadata Remover | PC + mobile | Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device. | metadata remover, remove metadata, strip metadata, scrub metadata, clean file metadata, exiftool, pdf metadata, remove pdf author, … |
 
 ## Media (16)
 

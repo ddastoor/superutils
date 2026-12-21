@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **266 tabs in 11 categories — 179 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
+Current total: **267 tabs in 11 categories — 180 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -609,7 +609,7 @@ URL `#fragment`, never sent to a server) · `hash` Hash / Checksum · `password`
 `passphrase` Passphrase Generator · `realcheck` Is This Screenshot Real? (**BUILT** 28 Nov 2026, potentials #82 — §3 "Is This
 Screenshot Real?": a payment screenshot or a photo checked for signs of editing; signs, never a proof) · `scamcheck` Scam & QR Check
 (**BUILT** 28 Nov 2026, potentials #83 — §3 "Scam & QR Check": a message, link, UPI ID or QR code checked for the tricks scams use) ·
-`cleanlink` Clean Link (**BUILT** 28 Nov 2026, potentials #101 — §3 "Clean Link": links without their tracking parts) — all both.
+`cleanlink` Clean Link (**BUILT** 28 Nov 2026, potentials #101 — §3 "Clean Link": links without their tracking parts) · `metastrip` Metadata Remover (**BUILT** 21 Dec 2026, potentials #36 — §3 "Metadata Remover": inspect & strip hidden metadata from PDF, Word/Excel/PowerPoint/ODF, MP4/MOV/M4A, MP3/WAV/FLAC & images) — all both.
 
 **Media**: `video` Video Compressor (both, **BUILT**) · `audio` Audio Recorder (both, **BUILT**) · `tts` Text-to-Speech (both, **BUILT**) ·
 `worldradio` World Radio (both, **BUILT** 28 Nov 2026, potentials #116 — §3 "World Radio") ·
@@ -4438,6 +4438,32 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Metadata Remover — BUILT (potentials #36; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`metastrip` in `src/tools/metastrip.ts` + `.css`, pure container detector, privacy-risk classifier & lossless container
+engines in `src/lib/metastrip.ts` (no DOM); ExifTool WASM (`@uswriting/exiftool` on `zeroperl.wasm`) via lazily imported
+`src/lib/exiftool-client.ts` for images & ISO-BMFF video/audio (`MP4`/`MOV`/`M4A`/`M4V`/`3GP` with `-all=` plus explicit
+zeroing of the 6 binary `mvhd`/`tkhd`/`mdhd` timestamps); MuPDF WASM (`mupdf`) for PDF `/Info`, `/ID`, `/Root /Metadata`
+XMP, `/PieceInfo` & per-page/object metadata scrubbing (ExifTool's `zeroperl` cannot write PDFs because `overload.pm`
+requires dynamic `mro`); `fflate` ZIP + XML property/thumbnail scrubbing for OOXML (`DOCX`/`XLSX`/`PPTX`) and ODF
+(`ODT`/`ODS`/`ODP`) (with `[Content_Types].xml`, `_rels/.rels`, `META-INF/manifest.xml` hygiene, epoch ZIP timestamps,
+uncompressed ODF `mimetype` first entry, and honest advisories for document comments/tracked changes); lossless
+frame-preserving binary scrubbers for `MP3` (stacked ID3v2.2/2.3/2.4 + ID3v1/1.1/TAG+ + APEv1/v2), `WAV` (RIFF `LIST/INFO`,
+`id3 `, BWF `bext`, `_PMX` XMP, `iXML`, `axml`, `DISP`), and `FLAC` (RFC 9639 `VORBIS_COMMENT`, `PICTURE`, `APPLICATION`);
+inspect-only disclosure for `OGG`/`MKV`/`WebM`/`AVI`/`BMP` pointing to the FFmpeg tab; unit `tests/unit/metastrip.test.mjs`
+80, e2e `tests/e2e/metastrip.e2e.mjs` 25.)
+- **PC + mobile** (`platform: 'both'`, in **Security** beside `cleanlink`): single-file or mixed-batch inspection and lossless
+  scrubbing with automatic before→after re-inspection verification (`N → 0 identifying tags`), privacy-risk category filters
+  (`Location`, `Identity`, `Device / App`, `Dates`, `Embedded`, `Technical`), optional photo ICC colour-profile & orientation
+  preservation toggle (default on), individual clean downloads, and `clean-files.zip` batch download. **≈ 0 MB added**
+  (reuses ExifTool WASM, MuPDF WASM, and `fflate`; zero heavy downloads on open; also switched `src/tools/images.ts` to
+  lazy-import `exiftool-client.ts` so `#/exif` fetches zero ExifTool chunks before a photo is picked).
+- **Verified:** unit `metastrip` 80/80 (PDF MuPDF + independent ExifTool cross-check, rich XMP/PieceInfo PDF, OOXML DOCX/XLSX/PPTX,
+  ODF ODT, MP3/WAV/FLAC scrubbed & cross-checked with both ExifTool and `ffmpeg -v error -f null -` decode, MP4 timestamp zeroing,
+  MOV GPS removal, OGG inspect-only, corrupt/empty guards, ZIP dedup) + `exif` 25 + `exiftool` 66 + `registry` 1,616 + `search`
+  1,629 + `searchable` 28 + `css-vars` 6 (**3,450/3,450**); e2e `metastrip` 25/25 (zero WASM loads on open, mixed PDF+DOCX+MP3 batch
+  strip & ZIP verification, live MP4 via ExifTool worker, 0-byte error, WCAG 2.2 A/AA light & dark, phone layout) + `exif` 30 +
+  `scroll-focus` 10 + `shell` 72 (**137/137**); 8-viewport light & dark responsive audit **16/16**.
 
 ### age Encrypt — BUILT (potentials #8; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`age` in `src/tools/age.ts` + `.css`, full `age-encryption.org/v1` spec implementation in `src/lib/age.ts` (no DOM);

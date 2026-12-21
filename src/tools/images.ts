@@ -5,7 +5,7 @@
 import { h, card, button, stack, note, clear, fmtBytes, baseName, downloadBlob, shareOrDownload, toast, errMsg, type Mount } from '../ui';
 import { loadImg, encodeImg, previewOf, paint } from '../lib/imgio';
 import { imageInfoOf, imagePicker } from '../lib/imgtools';
-import { readPhotoTags, stripPhoto } from '../lib/exiftool-client';
+const exifClient = () => import('../lib/exiftool-client');
 import { photoInfo, gpsOf, isMetadata, notPicture } from '../lib/photoinfo';
 import { toDecimal, toDMS } from '../lib/coords';
 import './images.css';
@@ -31,7 +31,7 @@ export const exif: Mount = (root, ctx) => {
     loadImg(file).then((img) => { if (my === seq) paint(previewOf(img, 480), thumb); }).catch(() => { thumb.hidden = true; });
     const dims = imageInfoOf(file);
     let tags;
-    try { tags = await readPhotoTags(file); loaded = true; }
+    try { tags = await (await exifClient()).readPhotoTags(file); loaded = true; }
     catch (e) { if (my === seq) status.textContent = `This file could not be read: ${errMsg(e)}`; return; }
     if (my !== seq) return;
     const not = notPicture(tags);
@@ -65,14 +65,14 @@ export const exif: Mount = (root, ctx) => {
     let blob: Blob, name: string, how: string;
     const ext = extOf(file.name) || 'jpg';
     try {
-      const bytes = await stripPhoto(file);
+      const bytes = await (await exifClient()).stripPhoto(file);
       blob = new Blob([bytes as BlobPart], { type: file.type || EXT_MIME[ext] || 'application/octet-stream' });
       name = `${baseName(file.name)}-clean.${ext}`; how = 'picture untouched';
     } catch (e) {
       blob = await encodeImg(await loadImg(file), 'jpeg', 92);
       name = `${baseName(file.name)}-clean.jpg`; how = `re-saved as JPEG — ${errMsg(e)}`;
     }
-    const left = await readPhotoTags(new File([blob], name, { type: blob.type }));
+    const left = await (await exifClient()).readPhotoTags(new File([blob], name, { type: blob.type }));
     if (gpsOf(left)) throw new Error('The location could not be removed from this file — do not share it.');
     const rest = Object.keys(left).filter(isMetadata).filter((k) => !/:(Orientation|XResolution|YResolution|ResolutionUnit|YCbCrPositioning|ExifByteOrder|XMPToolkit)$/.test(k) && !/^XMP-(HDRGainMap|apdi|hdrgm)$/.test(k.split(':')[0]));
     ctx.isMobile ? await shareOrDownload(blob, name) : downloadBlob(blob, name);

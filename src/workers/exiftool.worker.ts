@@ -9,13 +9,13 @@ import { readPreviews, readTags, stripFile } from '../lib/exiftool';
 let base = '';
 const fetchWasm = () => fetch(new URL('vendor/exiftool/zeroperl.wasm', base));
 
-type Job = { id: number; op: 'read' | 'strip' | 'previews'; file: File; base: string };
-async function handle({ id, op, file, base: b }: Job) {
+type Job = { id: number; op: 'read' | 'strip' | 'previews'; file: File; base: string; args?: string[] };
+async function handle({ id, op, file, base: b, args }: Job) {
   base = b;
   try {
     if (op === 'read') (self as any).postMessage({ id, tags: await readTags(file, file.name, fetchWasm) });
     else if (op === 'previews') { const p = await readPreviews(file, file.name, fetchWasm); (self as any).postMessage({ id, previews: p }, Object.values(p).map((b) => b.buffer)); }
-    else { const out = await stripFile(file, file.name, fetchWasm); (self as any).postMessage({ id, buf: out.buffer }, [out.buffer]); }
+    else { const out = await stripFile(file, file.name, fetchWasm, args); (self as any).postMessage({ id, buf: out.buffer }, [out.buffer]); }
   } catch (err: any) {
     (self as any).postMessage({ id, error: err?.message || String(err) });
   }

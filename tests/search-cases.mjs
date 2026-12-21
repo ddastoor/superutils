@@ -314,4 +314,5 @@ export default [
   ['wireguard config', 'wireguard'], ['wg0.conf', 'wireguard'], ['wg genkey', 'wireguard'], ['wireguard qr', 'wireguard'],
   ['google authenticator export', 'authmigrate'], ['otpauth-migration', 'authmigrate'], ['transfer accounts qr', 'authmigrate'], ['extract 2fa secrets', 'authmigrate'],
   ['age encrypt', 'age'], ['age-keygen', 'age'], ['decrypt .age', 'age'], ['rage encryption', 'age'],
+  ['metadata remover', 'metastrip'], ['remove pdf metadata', 'metastrip'], ['strip mp3 tags', 'metastrip'], ['clean docx metadata', 'metastrip'], ['scrub video metadata', 'metastrip'],
 ];

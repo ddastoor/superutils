@@ -148,6 +148,7 @@ export const TOOLS: Tool[] = [
   t('realcheck', 'Is This Screenshot Real?', 'A payment screenshot or a photo checked for signs of editing — an amount painted over, a part copied, an editing app, what a payment app never writes. Signs, never a proof.', 'security', 'ScanEye', () => import('./tools/realcheck').then((m) => m.mount)),
   t('scamcheck', 'Scam & QR Check', 'Is this message, link, QR code or UPI request a scam? The site a link really goes to, look-alike names, the tricks scam messages use — checked on the phone.', 'security', 'ShieldAlert', () => import('./tools/scamcheck').then((m) => m.mount)),
   t('cleanlink', 'Clean Link', 'A link without its tracking parts (utm_, fbclid, si, igsh …) — Amazon and Flipkart links cut to the product, redirects unwrapped — and where it really goes.', 'security', 'Link2', () => import('./tools/cleanlink').then((m) => m.mount)),
+  t('metastrip', 'Metadata Remover', 'Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device.', 'security', 'Eraser', () => import('./tools/metastrip').then((m) => m.mount)),
 
   // ---------------------------------------------------------------- Media
   t('video', 'Video Compressor', 'Shrink videos to a target size (e.g. for WhatsApp).', 'media', 'Video', () => import('./tools/video').then((m) => m.mount)),
