@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **267 tabs in 11 categories — 180 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
+Current total: **268 tabs in 11 categories — 181 PC + mobile, 71 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -490,6 +490,7 @@ themes).
 | `bgremove` | Background Remover | both | MediaPipe selfie-multiclass (6 categories) → person mask in C (`p_person_mask`: hair+skin+clothes, accessories only next to the person) → `imgproc` guided-filter matte at full res → transparent PNG / colour / blur / another photo (`p_composite_img`) |
 | `cartoon` | Cartoonizer | both | `imgproc` filters (DoG lines, k-means, Kuwahara, dodge, halftone) + Magenta arbitrary style transfer (TF.js: WebGL → wasm XNNPACK → CPU) + AnimeGAN v2's anime looks (ONNX Runtime Web) |
 | `tosvg` | Image to SVG | both | colour: VTracer 0.6.5 (our vtracer.wasm); black and white: Potrace 1.16 (esm-potrace-wasm); imgproc's black and white (`flat.c`) |
+| `favicon` | Favicon & App-Icon Maker | both | **BUILT** 21 Dec 2026 (potentials #41 — §3 "Favicon & App-Icon Maker"): `@jsquash/resize` (Lanczos-3 WASM) + `@jsquash/oxipng` (WASM) + `svgo.wasm` + binary multi-size ICO encoder (`16/32/48` or `+64/256`) + `site.webmanifest` + HTML `<head>` tags + text/emoji SVG generator |
 | `clipart` | Clipart Maker | both | the subject cut out by U²-Net small (rembg's u2netp on ONNX Runtime Web), refined by imgproc's guided filter → imgproc `flat.c` (two smoothings, greedy k-means++ in CIE Lab, specks taken in, DoG ink lines) → VTracer → the styles (`src/lib/clipart.ts`) |
 | `redact` | Blur & Redact | both | MediaPipe BlazeFace on the whole photo + multi-scale square tiles (small faces in group photos), NMS + pixelate/blur/fill in `imgproc`; manual boxes; tap a box to keep it visible |
 | `watermark` | Watermark | both | canvas text/logo watermark |
@@ -4438,6 +4439,28 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Favicon & App-Icon Maker — BUILT (potentials #41; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`favicon` in `src/tools/favicon.ts` + `.css`, pure binary ICO encoder/parser, PNG IHDR validator, W3C maskable placement math,
+`site.webmanifest` & HTML `<head>` snippet builders, vector text/emoji SVG generator & `fflate` ZIP packager in
+`src/lib/favicon.ts` (no DOM); image Lanczos-3 resizing (`@jsquash/resize` WASM) and PNG optimisation (`@jsquash/oxipng` WASM)
+via `src/lib/imgio.ts` codec worker; SVG optimisation via `svgo.wasm` (OXVG); camera/webcam logo upload via `imagePicker`
+(`src/lib/imgtools.ts`); unit `tests/unit/favicon.test.mjs` 58, e2e `tests/e2e/favicon.e2e.mjs` 28.)
+- **PC + mobile** (`platform: 'both'`, in **Images** beside `tosvg`): turns any uploaded/pasted/camera logo (`SVG`, `PNG`, `JPG`,
+  `WebP`, `HEIC`) OR an instant text/emoji monogram (solid or diagonal gradient, font style, corner radius) into a complete modern
+  web & mobile icon pack: multi-size `favicon.ico` (`16/32/48`, optional `+64/256` with spec-compliant byte `0` for `256px`),
+  `favicon-16x16.png`, `favicon-32x32.png`, `favicon-48x48.png`, `mstile-150x150.png`, opaque `apple-touch-icon.png` (`180×180`),
+  `android-chrome-192x192.png`, `android-chrome-512x512.png`, W3C safe-zone `android-chrome-maskable-512x512.png` (enforcing `≥ 15%`
+  inset), optimized `favicon.svg` (when SVG or text/emoji), `site.webmanifest`, and copyable HTML `<head>` tags. Live light/dark
+  browser tab, iOS Home Screen, and Android adaptive circle/squircle previews (with toggleable 80% safe-zone guide ring), individual
+  saves, and `favicons.zip`. **≈ 0 MB added** (reuses `@jsquash/resize`, `@jsquash/oxipng`, `svgo.wasm`, and `fflate`; zero WASM
+  fetched on open).
+- **Verified:** unit `favicon` 58/58 (ICO binary format & byte `0` for 256px, PNG IHDR checks, invalid/corrupt rejection,
+  contain/cover/maskable geometry, manifest JSON, HTML escaping, SVG builder, ZIP) + `registry` 1,622 + `search` 1,635 +
+  `searchable` 28 + `css-vars` 6 (**3,349/3,349**); e2e `favicon` 28/28 (zero WASM loads on open, SVG → 11-file `favicons.zip`
+  verified byte-for-byte, extended 5-size 256px ICO, text/emoji mode, WCAG 2.2 A/AA light & dark, phone layout) + full 268-tab
+  site sweeps (`lazy` **1,312/1,312**, `camera` **66/66**, `touch-targets` **4/4**, `shell` **72/72**, `scroll-focus` **10/10**);
+  8-viewport light & dark responsive audit **16/16**.
 
 ### Metadata Remover — BUILT (potentials #36; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`metastrip` in `src/tools/metastrip.ts` + `.css`, pure container detector, privacy-risk classifier & lossless container

@@ -2,9 +2,9 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**267 tabs** in 11 categories — 180 PC + mobile, 71 PC only, 16 mobile only.
+**268 tabs** in 11 categories — 181 PC + mobile, 71 PC only, 16 mobile only.
 
-## Images (28)
+## Images (29)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `bgremove` | Background Remover | PC + mobile | Remove or replace the background of a portrait. | background, remove, transparent, png, cut out, replace, blur background, portrait, … |
 | `cartoon` | Cartoonizer | PC + mobile | Turn a photo into a cartoon, painting or sketch. | oil painting, painting effect, photo effect, art filter, cartoon, prisma, art, artistic, … |
 | `tosvg` | Image to SVG | PC + mobile | Trace a logo, signature or scan into a vector SVG: in colour or black and white. | image to svg, png to svg, jpg to svg, convert to svg, vectorize, vectorise, vectorizer, vector, … |
+| `favicon` | Favicon & App-Icon Maker | PC + mobile | Turn one logo (SVG, PNG, JPG) or text/emoji into a multi-size favicon.ico, Apple Touch Icon, Android maskable PWA icons, favicon.svg, site.webmanifest and HTML <head> tags. | favicon, favicon generator, favicon maker, favicon.ico, png to ico, svg to ico, ico converter, app icon generator, … |
 | `clipart` | Clipart Maker | PC + mobile | A photo made into clip art: the subject cut out in flat colours, as a cartoon, a sticker, line art or a silhouette. | clipart, clip art, clipart maker, clip art maker, photo to clipart, picture to clipart, make clipart, cartoon clipart, … |
 | `redact` | Blur & Redact | PC + mobile | Blur faces or hide parts of an image before sharing. | blur, redact, hide, censor, pixelate, face, privacy, number plate, … |
 | `watermark` | Watermark | PC + mobile | Add a text or logo watermark to photos. | add logo, logo on photo, add logo to image, logo on image, watermark image, watermark, logo, copyright, … |
@@ -99,7 +100,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `realcheck` | Is This Screenshot Real? | PC + mobile | A payment screenshot or a photo checked for signs of editing — an amount painted over, a part copied, an editing app, what a payment app never writes. Signs, never a proof. | is this screenshot real, fake screenshot, fake payment screenshot, fake upi screenshot, fake gpay screenshot, fake phonepe screenshot, fake paytm screenshot, payment screenshot check, … |
 | `scamcheck` | Scam & QR Check | PC + mobile | Is this message, link, QR code or UPI request a scam? The site a link really goes to, look-alike names, the tricks scam messages use — checked on the phone. | scam check, is this a scam, scam message, scam sms, fake sms, fake message, phishing, phishing link, … |
 | `cleanlink` | Clean Link | PC + mobile | A link without its tracking parts (utm_, fbclid, si, igsh …) — Amazon and Flipkart links cut to the product, redirects unwrapped — and where it really goes. | clean link, clean url, remove tracking, remove tracking from link, tracking parameters, strip tracking, link cleaner, url cleaner, … |
-| `metastrip` | Metadata Remover | PC + mobile | Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device. | metadata remover, remove metadata, strip metadata, scrub metadata, clean file metadata, exiftool, pdf metadata, remove pdf author, … |
+| `metastrip` | Metadata Remover | PC + mobile | Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device. | metadata remover, strip file metadata, scrub metadata, clean file metadata, exiftool, pdf metadata, remove pdf metadata, remove pdf author, … |
 
 ## Media (16)
 
