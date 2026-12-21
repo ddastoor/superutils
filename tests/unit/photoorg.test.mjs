@@ -33,8 +33,9 @@ export default async (t, { load }) => {
 
     // ---------------------------------------------------------------- the folder read in one run, against the native exiftool
     const { ZeroPerl, MemoryFileSystem } = await import('@6over3/zeroperl-ts');
+    const zeroperlWasm = readFileSync(new URL('../../node_modules/@6over3/zeroperl-ts/dist/esm/zeroperl.wasm', import.meta.url));
     const fs = new MemoryFileSystem({ '/': '' }), out = { text: '' }, dec = new TextDecoder();
-    const perl = await ZeroPerl.create({ env: P.PERL_ENV, fileSystem: fs, stdout: (d) => { out.text += typeof d === 'string' ? d : dec.decode(d, { stream: true }); }, stderr: () => {} });
+    const perl = await ZeroPerl.create({ env: P.PERL_ENV, fileSystem: fs, fetch: async () => new Response(zeroperlWasm), stdout: (d) => { out.text += typeof d === 'string' ? d : dec.decode(d, { stream: true }); }, stderr: () => {} });
     const run = { perl, fs, out };
     const files = truth.files.map((f) => {
       const bytes = readFileSync(new URL(f.from ? f.from : `photoorg/${f.path}`, FIX));

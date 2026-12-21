@@ -22,7 +22,8 @@ if (isMainThread) {
   // heaviest suites first, round-robin over workers
   const weight = (f) => readFileSync(join(here, 'unit', f)).length;
   const sorted = [...files].sort((a, b) => weight(b) - weight(a));
-  const n = Math.max(1, Math.min(cpus().length, files.length));
+  const maxThreads = Math.max(1, Number(process.env.UNIT_THREADS) || cpus().length);
+  const n = Math.max(1, Math.min(maxThreads, files.length));
   const buckets = Array.from({ length: n }, () => []);
   sorted.forEach((f, i) => buckets[i % n].push(f));
   const results = (await Promise.all(buckets.map((b) => new Promise((res, rej) => {
@@ -70,7 +71,10 @@ if (isMainThread) {
     return r;
   };
   const ctx = { load, wasm, root };
-  const out = await Promise.all(workerData.files.map(async (f) => {
+  // Run suites sequentially within each worker thread (parallelism comes from worker threads across CPU cores)
+  // so dozens of heavy WASM/WASI/fs.promises suites do not contend for fds or memory on the same event loop.
+  const out = [];
+  for (const f of workerData.files) {
     const fails = [], passes = { n: 0 }, s0 = performance.now();
     const j = (v) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? `${x}n` : x));
     // UNIT_VERBOSE=1 prints every passing check too (their messages carry what was measured)
@@ -83,8 +87,8 @@ if (isMainThread) {
     };
     try { await (await import(pathToFileURL(join(here, 'unit', f)).href)).default(t, ctx); }
     catch (e) { fails.push(`crashed: ${e.stack || e}`); }
-    return { f, fails, said, passed: passes.n, ms: performance.now() - s0 };
-  }));
+    out.push({ f, fails, said, passed: passes.n, ms: performance.now() - s0 });
+  }
   await vite.close();
   parentPort.postMessage(out);
 }
