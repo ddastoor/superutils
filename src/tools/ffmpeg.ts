@@ -5,6 +5,7 @@
 import { h, card, field, actions, button, select, input, segmented, toggle, slider, stack, note, progress, filePicker, outputBox, toast, errMsg, fmtBytes, fmtTime, baseName, extOf, downloadBlob, copy, clear, type Mount } from '../ui';
 import { onLeave } from '../lifecycle';
 import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
+import { RECIPE_PRESETS, canChain, describeStep, adaptNative, ffShScript, ffBatScript, type RecipeStep, type NativeCmd } from '../lib/ffscript';
 import { cropBox } from '../lib/imgtools';
 import { loadImg, encodeImg } from '../lib/imgio';
 import { liveCamera } from '../lib/livecam';
@@ -38,6 +39,10 @@ export const mount: Mount = (root) => {
   let p1: Probe = EMPTY_PROBE, p2: Probe | undefined, probing: Promise<void> = Promise.resolve(), secondReady: Promise<void> = Promise.resolve(), fontsIn = false, loadedOnce = false;
   /** the clips of "Join clips": the chosen file first; each added clip gets the name in3, in4 … inside FFmpeg */
   let clips: Array<{ file: File; name: string; probe: Probe }> = [], clipSeq = 2;
+  /** batch files (creator set D): empty or 1 file = single-file mode; 2+ files = run job/recipe over every file */
+  let batch: File[] = [];
+  /** recipe steps (creator set D): chained single-file jobs, each step's output feeding the next */
+  let recipe: RecipeStep[] = [];
   let job: Job = 'convert';
   const o: Record<string, any> = { ...DEFAULTS, ...keptAudio };
   const prog = progress();
@@ -66,6 +71,88 @@ export const mount: Mount = (root) => {
   const clipList = h('ol', { class: 'ff-clips' });
   const clipPick = filePicker({ accept: 'video/*,audio/*,.mkv,.avi,.ts,.m2ts,.wmv', multiple: true, label: 'Add clips to join', compact: true, onFiles: (fs) => addClips(fs) });
   const joinBox = h('div', { class: 'stack' }, clipList, clipPick); joinBox.hidden = true;
+  const batchList = h('ol', { class: 'ff-batch-list' });
+  const batchMore = filePicker({ accept: 'video/*,audio/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', multiple: true, label: 'Add more files to batch', compact: true, onFiles: (fs) => { if (!main) { takeMain(fs[0], fs); return; } batch = batch.length ? [...batch, ...fs] : [main, ...fs]; renderBatch(); syncRunLabel(); update(); } });
+  const batchBox = h('div', { class: 'stack' }, h('div', { class: 'row' }, h('strong', { class: 'small' }, 'Batch queue'), button('Clear batch (keep first)', () => { batch = main ? [main] : []; renderBatch(); syncRunLabel(); update(); }, { small: true, variant: 'ghost' })), batchList, batchMore);
+  batchBox.hidden = true;
+  const recipeList = h('ol', { class: 'ff-recipe-list' });
+  const recipeEmpty = h('div', { class: 'muted small' }, 'No steps yet — pick a preset below or click “Add step to recipe” to chain multiple tasks.');
+  const recipeClear = button('Clear recipe', () => { recipe = []; renderRecipe(); syncRunLabel(); update(); }, { small: true, variant: 'ghost' });
+  recipeClear.hidden = true;
+  const recipeSummary = h('summary', null, 'Recipe — chain multiple steps (optional)');
+  const recipeDetails = h('details', { class: 'rec-opts' }, recipeSummary,
+    stack(
+      h('div', { class: 'ff-presets' }, ...RECIPE_PRESETS.map((pr) => button(pr.label, () => {
+        recipe = pr.steps.map((s) => ({ job: s.job, opts: { ...s.opts } }));
+        recipeDetails.open = true; renderRecipe(); syncRunLabel(); update();
+      }, { small: true, variant: 'secondary' }))),
+      recipeEmpty, recipeList,
+      h('div', { class: 'row' }, recipeClear),
+      note('When steps are listed here, Run executes them one after another (each step’s output becomes the next step’s input) and gives one final file.', 'info'),
+    ));
+
+  function syncRunLabel() {
+    const n = batch.length > 1 ? batch.length : 0;
+    if (recipe.length && n) runBtn.setLabel(`Run recipe (${recipe.length} steps) on ${n} files`);
+    else if (recipe.length) runBtn.setLabel(`Run recipe (${recipe.length} step${recipe.length > 1 ? 's' : ''})`);
+    else if (n) runBtn.setLabel(`Run FFmpeg on ${n} files`);
+    else runBtn.setLabel('Run FFmpeg');
+  }
+  function renderBatch() {
+    batchBox.hidden = batch.length <= 1;
+    if (batch.length <= 1) return;
+    clear(batchList).append(...batch.map((f, i) => h('li', null,
+      h('span', { class: 'file-name small' }, f.name),
+      h('span', { class: 'muted small' }, fmtBytes(f.size)),
+      Object.assign(button('', () => {
+        batch.splice(i, 1);
+        if (i === 0 && batch[0]) { main = batch[0]; info.textContent = main.name; probe(); }
+        renderBatch(); syncRunLabel(); update();
+      }, { icon: 'X', small: true, variant: 'ghost', title: `Remove file ${i + 1} from batch` }), { disabled: batch.length <= 1 }),
+    )));
+  }
+  function renderRecipe() {
+    recipeSummary.textContent = recipe.length ? `Recipe — ${recipe.length} step${recipe.length > 1 ? 's' : ''} chained` : 'Recipe — chain multiple steps (optional)';
+    recipeEmpty.hidden = recipe.length > 0;
+    recipeClear.hidden = recipe.length === 0;
+    clear(recipeList).append(...recipe.map((s, i) => h('li', null,
+      h('span', { class: 'small' }, describeStep(s)),
+      Object.assign(button('', () => { [recipe[i - 1], recipe[i]] = [recipe[i], recipe[i - 1]]; renderRecipe(); update(); }, { icon: 'ArrowUp', small: true, variant: 'ghost', title: `Move step ${i + 1} earlier` }), { disabled: i === 0 }),
+      Object.assign(button('', () => { [recipe[i], recipe[i + 1]] = [recipe[i + 1], recipe[i]]; renderRecipe(); update(); }, { icon: 'ArrowDown', small: true, variant: 'ghost', title: `Move step ${i + 1} later` }), { disabled: i === recipe.length - 1 }),
+      button('', () => { recipe.splice(i, 1); renderRecipe(); syncRunLabel(); update(); }, { icon: 'X', small: true, variant: 'ghost', title: `Remove step ${i + 1}` }),
+    )));
+  }
+  /** Build native PC commands for the current mode (single job, multi-step recipe, or batch over multiple files). */
+  function buildNativePlan(): { cmds: NativeCmd[]; title: string; stem: string; cleanup: string[] } {
+    const outNameFor = (stem: string) => (n: string) => (n.startsWith('out.') ? `${stem}-out.${extOf(n)}` : n);
+    if (recipe.length) {
+      const cmds: NativeCmd[] = [], cleanup: string[] = [];
+      let curName = main!.name, curExt = extOfName(main!.name), curP = p1;
+      for (let i = 0; i < recipe.length; i++) {
+        const st = recipe[i], isLast = i === recipe.length - 1;
+        const cIn = `in1.${curExt}`;
+        const b = buildJob(st.job, st.opts, { in1: cIn, p: curP, ext: curExt });
+        const rawOut = b.outputs[0] || `out.${curExt}`, nextExt = extOf(rawOut) || 'mp4';
+        const stepOut = isLast ? `${baseName(main!.name)}-recipe.${nextExt}` : `step-${i + 1}.${nextExt}`;
+        if (!isLast) cleanup.push(stepOut);
+        cmds.push(adaptNative(b, { job: st.job, realName: () => curName, outName: () => stepOut }));
+        curName = stepOut; curExt = nextExt;
+        curP = { ...curP, dur: curP.dur || 10 };
+      }
+      return { cmds, title: `FFmpeg recipe (${recipe.length} steps) for ${main!.name}`, stem: `${baseName(main!.name)}-recipe`, cleanup };
+    }
+    if (batch.length > 1) {
+      const cmds: NativeCmd[] = [];
+      for (const f of batch) {
+        const ex = extOfName(f.name), cIn = `in1.${ex}`;
+        const b = buildJob(job, o, { ...ctx(), in1: cIn, ext: ex });
+        cmds.push(adaptNative(b, { job, realName: (n) => (n === cIn ? f.name : realName(n)), outName: outNameFor(baseName(f.name)) }));
+      }
+      return { cmds, title: `FFmpeg batch (${batch.length} files): ${job}`, stem: `batch-${job}`, cleanup: [] };
+    }
+    const b = build();
+    return { cmds: [adaptNative(b, { job, realName, outName: outNameFor(baseName(main!.name)) })], title: `FFmpeg: ${main!.name}`, stem: `${baseName(main!.name)}-${job}`, cleanup: [] };
+  }
 
   const extOfName = (n: string) => (extOf(n) || 'bin').toLowerCase();
   const in1 = () => `in1.${extOfName(main?.name || 'x.mp4')}`, in2 = () => `in2.${extOfName(second?.name || 'x.bin')}`;
@@ -75,6 +162,11 @@ export const mount: Mount = (root) => {
   function update() {
     if (!main) return;
     try {
+      if (recipe.length) {
+        const { cmds } = buildNativePlan();
+        cmd.value = cmds.map((c, i) => `# [${i + 1}/${cmds.length}] ${c.label}\n${c.twoPass ? `ffmpeg ${c.twoPass.measureArgs.map(quote).join(' ')}\n# then: ffmpeg ${c.twoPass.applyArgs.map(quote).join(' ')}` : `ffmpeg ${c.args.map(quote).join(' ')}`}`).join('\n');
+        return;
+      }
       const b = build(), { args } = b;
       const show = (a: string) => (/^in\d+\.\w+$/.test(a) ? realName(a) : /^out\./.test(a) ? `${baseName(main!.name)}-out.${extOf(a)}` : a.replace(/\/in\/(in\d+\.\w+)/g, (_, n) => realName(n)).replace(/\/work\//g, ''));
       const line = (a: string[]) => `ffmpeg ${a.map((x) => quote(show(x))).join(' ')}`;
@@ -326,10 +418,10 @@ export const mount: Mount = (root) => {
     })().catch((e) => { loading = null; throw e; }));
   }
   /** Every file of the job, read in place (WORKERFS) under /in with its in<n> name. */
-  async function mountInputs(f: any) {
+  async function mountInputs(f: any, primary: File = main!, primaryName: string = in1(), includeExtra = true) {
     try { await f.unmount('/in'); } catch { /* not mounted */ }
     try { await f.createDir('/in'); } catch { /* exists */ }
-    const files = [new File([main!], in1(), { type: main!.type }), ...(second ? [new File([second], in2(), { type: second.type })] : []), ...clips.filter((c) => c.name !== in1()).map((c) => new File([c.file], c.name, { type: c.file.type }))];
+    const files = [new File([primary], primaryName, { type: primary.type }), ...(includeExtra && second ? [new File([second], in2(), { type: second.type })] : []), ...(includeExtra ? clips.filter((c) => c.name !== primaryName).map((c) => new File([c.file], c.name, { type: c.file.type })) : [])];
     await f.mount('WORKERFS', { files }, '/in');
   }
   /** What FFmpeg says about one file (mounted alone at /probe). */
@@ -431,67 +523,121 @@ export const mount: Mount = (root) => {
     if (!main || running) return;
     running = true; stopNote = ''; runBtn.hidden = true; stopBtn.hidden = false; outCard.hidden = true; status.textContent = ''; status.classList.remove('err-text');
     const t0 = performance.now(), m = main, my = ++jobSeq, myJob = job; // the outputs are named after the file the job was run on
-    // a job stopped before FFmpeg's command began (FFmpeg still loading, the file being mounted) ends at its next step —
-    // it used to go on once FFmpeg had loaded and run to the end, after Stop or a new file
+    const myRecipe = recipe.map((s) => ({ job: s.job, opts: { ...s.opts } }));
+    const myBatch = batch.length > 1 ? [...batch] : [];
     const alive = () => { if (my !== jobSeq) throw new Error('stopped'); };
     let ran = false;
     try {
       await probing; await secondReady; alive();
-      let b: Built = build(); // refusals before FFmpeg starts
-      if (jobsOnCore >= RECYCLE && !execing) fresh(); // between jobs, never during one
-      const f = await engine(); alive();
-      await mountInputs(f); alive();
-      /** one command; `keep`: its whole log is read (a measuring pass, a report, names) */
-      const exec = async (bb: Built, what: string, keep: boolean) => {
-        if (bb.fonts) { await fonts(f); alive(); }
-        if (bb.writes) { try { await f.createDir('/work'); } catch { /* exists */ } for (const [path, text] of bb.writes) await f.writeFile(path, new TextEncoder().encode(text)); alive(); }
-        const real = bb.args.map((a) => (/^in\d+\.\w+$/.test(a) ? `/in/${a}` : a));
-        logLines = []; collect = keep ? [] : null;
-        onProg = (p) => prog.set(p, `${what}… ${Math.round(p * 100)} %`);
-        prog.set(null, `${what}…`);
-        ran = true;
-        let code: number;
-        execing = true;
-        try { code = await f.exec(['-hide_banner', '-y', ...real]); } finally { execing = false; jobsOnCore++; }
-        const log = (collect ?? logLines).join('\n'); collect = null;
-        alive();
-        logBox.textContent = logLines.slice(-60).join('\n');
-        if (code) throw new Error(`FFmpeg failed${what === 'Measuring' ? ' while measuring' : ''} (exit ${code}): ${logLines.filter((l) => /error|invalid|no such|failed|unknown|unable/i.test(l)).slice(0, 2).join(' · ') || 'see the log'}`);
-        ran = false; // it ran to its end: a refusal after it ("No black bars were found") needs no new FFmpeg
-        return log;
+      /** Execute one Built job on a mounted file (handles 2-pass `then`, `next` retries, `writes`, `fonts`, `jpeg`). */
+      const runOne = async (primary: File, pr: Probe, j: Job, optsMap: Record<string, any>, useExtra: boolean, tag: string) => {
+        const pExt = extOfName(primary.name), pIn = `in1.${pExt}`;
+        const c: JobCtx = useExtra ? { ...ctx(), in1: pIn, p: pr, ext: pExt } : { in1: pIn, p: pr, ext: pExt };
+        let b: Built = buildJob(j, optsMap, c); // refusals before FFmpeg starts
+        if (jobsOnCore >= RECYCLE && !execing) fresh();
+        const f = await engine(); alive();
+        await mountInputs(f, primary, pIn, useExtra); alive();
+        const exec = async (bb: Built, what: string, keep: boolean) => {
+          if (bb.fonts) { await fonts(f); alive(); }
+          if (bb.writes) { try { await f.createDir('/work'); } catch { /* exists */ } for (const [path, text] of bb.writes) await f.writeFile(path, new TextEncoder().encode(text)); alive(); }
+          const real = bb.args.map((a) => (/^in\d+\.\w+$/.test(a) ? `/in/${a}` : a));
+          logLines = []; collect = keep ? [] : null;
+          onProg = (p) => prog.set(p, `${tag}${what}… ${Math.round(p * 100)} %`);
+          prog.set(null, `${tag}${what}…`);
+          ran = true;
+          let code: number;
+          execing = true;
+          try { code = await f.exec(['-hide_banner', '-y', ...real]); } finally { execing = false; jobsOnCore++; }
+          const log = (collect ?? logLines).join('\n'); collect = null;
+          alive();
+          logBox.textContent = logLines.slice(-60).join('\n');
+          if (code) throw new Error(`FFmpeg failed${what === 'Measuring' ? ' while measuring' : ''} (exit ${code}): ${logLines.filter((l) => /error|invalid|no such|failed|unknown|unable/i.test(l)).slice(0, 2).join(' · ') || 'see the log'}`);
+          ran = false;
+          return log;
+        };
+        if (b.then) b = b.then(await exec(b, 'Measuring', true));
+        const notes: string[] = [];
+        let files: Array<{ name: string; blob: Blob }> = [], report = '', what = 'Working';
+        for (;;) {
+          const log = await exec(b, what, !!(b.report || b.names));
+          let names = b.outputs;
+          if (b.pattern) names = (await f.listDir('/')).map((n: any) => n.name).filter((n: string) => b.pattern!.test(n)).sort();
+          const shown = b.names ? b.names(names, log) : names;
+          files = [];
+          for (const [i, n] of names.entries()) {
+            let data: Uint8Array;
+            try { data = await f.readFile(n); await f.deleteFile(n); } catch { continue; }
+            let nm = shown[i] ?? n, blob = new Blob([data as BlobPart], { type: mimeOf(nm) });
+            if (b.jpeg && nm.endsWith('.png')) { blob = await encodeImg(await loadImg(blob), 'jpeg', 90); nm = asJpegName(nm); }
+            files.push({ name: nm.startsWith('out.') ? `${baseName(primary.name)}-out.${extOf(nm)}` : b.pattern ? nm : `${baseName(primary.name)}-${nm}`, blob });
+          }
+          alive();
+          if (b.report) report = b.report(log);
+          const nx = b.next ? b.next(files.reduce((sum, x) => sum + x.blob.size, 0)) : null;
+          if (nx && typeof nx === 'object') { b = nx; what = 'Too big — making it again, smaller'; continue; }
+          if (b.note) notes.push(b.note);
+          if (typeof nx === 'string') notes.push(nx);
+          break;
+        }
+        if (!files.length && !report) throw new Error('No output file was produced.');
+        if (j === 'meta' && files[0]) notes.push(await leftIn(files[0]));
+        return { files, notes, report, zip: b.zip };
       };
-      // a first command that only measures (black bars, the side of a voice, the hum, the loudness) decides the job
-      if (b.then) b = b.then(await exec(b, 'Measuring', true));
-      const notes: string[] = [];
-      let files: Array<{ name: string; blob: Blob }> = [], report = '', what = 'Working';
-      for (;;) {
-        const log = await exec(b, what, !!(b.report || b.names));
-        let names = b.outputs;
-        if (b.pattern) names = (await f.listDir('/')).map((n: any) => n.name).filter((n: string) => b.pattern!.test(n)).sort();
-        const shown = b.names ? b.names(names, log) : names;
-        files = [];
-        for (const [i, n] of names.entries()) {
-          let data: Uint8Array;
-          try { data = await f.readFile(n); await f.deleteFile(n); } catch { continue; /* not produced */ }
-          let nm = shown[i] ?? n, blob = new Blob([data as BlobPart], { type: mimeOf(nm) });
-          if (b.jpeg && nm.endsWith('.png')) { blob = await encodeImg(await loadImg(blob), 'jpeg', 90); nm = asJpegName(nm); } // MozJPEG
-          files.push({ name: nm.startsWith('out.') ? `${baseName(m.name)}-out.${extOf(nm)}` : b.pattern ? nm : `${baseName(m.name)}-${nm}`, blob });
+      /** Run a multi-step recipe on one file, passing each step's output as the next step's input. */
+      const runChain = async (primary: File, pr: Probe, prefix = '') => {
+        let curFile = primary, curProbe = pr;
+        const notes: string[] = [];
+        let lastRes: { files: Array<{ name: string; blob: Blob }>; notes: string[]; report: string; zip?: string } | null = null;
+        for (let k = 0; k < myRecipe.length; k++) {
+          const st = myRecipe[k];
+          const res = await runOne(curFile, curProbe, st.job, st.opts, false, `${prefix}Step ${k + 1}/${myRecipe.length} · `);
+          for (const nt of res.notes) notes.push(`Step ${k + 1} (${describeStep(st)}): ${nt}`);
+          lastRes = res;
+          if (k + 1 < myRecipe.length) {
+            const nextOut = res.files[0];
+            if (!nextOut) throw new Error(`Step ${k + 1} produced no file for step ${k + 2}.`);
+            curFile = new File([nextOut.blob], `step${k + 1}.${extOfName(nextOut.name)}`, { type: nextOut.blob.type });
+            curProbe = await probeFile(curFile, curFile.name, false);
+            alive();
+          }
+        }
+        const finalFiles = (lastRes?.files || []).map((x) => ({ ...x, name: `${baseName(primary.name)}-recipe.${extOfName(x.name)}` }));
+        return { files: finalFiles, notes, report: '', zip: 'recipe' };
+      };
+
+      if (myBatch.length > 1) {
+        const allFiles: Array<{ name: string; blob: Blob }> = [], allNotes: string[] = [], seen = new Map<string, number>();
+        for (let idx = 0; idx < myBatch.length; idx++) {
+          const bf = myBatch[idx], tag = `File ${idx + 1}/${myBatch.length} (${bf.name}) · `;
+          try {
+            const pr = idx === 0 && bf === m ? p1 : await probeFile(bf, `in1.${extOfName(bf.name)}`, false);
+            alive();
+            const res = myRecipe.length ? await runChain(bf, pr, tag) : await runOne(bf, pr, myJob, o, true, tag);
+            for (const fOut of res.files) {
+              const count = (seen.get(fOut.name) ?? 0) + 1; seen.set(fOut.name, count);
+              const unique = count === 1 ? fOut.name : `${baseName(fOut.name)}-${count}.${extOfName(fOut.name)}`;
+              allFiles.push({ name: unique, blob: fOut.blob });
+            }
+            for (const nt of res.notes) allNotes.push(`${bf.name}: ${nt}`);
+          } catch (err) {
+            if (stopNote) throw err;
+            allNotes.push(`Skipped ${bf.name}: ${errMsg(err)}`);
+            if (ran) { fresh(); ran = false; }
+          }
         }
         alive();
-        if (b.report) report = b.report(log);
-        // too big (the sticker): made again with the next settings
-        const nx = b.next ? b.next(files.reduce((sum, x) => sum + x.blob.size, 0)) : null;
-        if (nx && typeof nx === 'object') { b = nx; what = 'Too big — making it again, smaller'; continue; }
-        if (b.note) notes.push(b.note);
-        if (typeof nx === 'string') notes.push(nx);
-        break;
+        if (!allFiles.length) throw new Error(allNotes.join(' · ') || 'No output files were produced.');
+        if (!live || m !== main) return;
+        status.textContent = '';
+        showOutputs(allFiles, performance.now() - t0, 'batch', m, myJob, allNotes, '');
+        return;
       }
-      if (!files.length && !report) throw new Error('No output file was produced.');
-      if (myJob === 'meta' && files[0]) notes.push(await leftIn(files[0]));
+
+      const res = myRecipe.length ? await runChain(m, p1) : await runOne(m, p1, myJob, o, true, '');
       alive();
       if (!live || m !== main) return;
       status.textContent = '';
-      showOutputs(files, performance.now() - t0, b.zip, m, myJob, notes, report);
+      showOutputs(res.files, performance.now() - t0, res.zip, m, myJob, res.notes, res.report);
     } catch (e) {
       if (!live) return;
       if (stopNote) { status.textContent = stopNote; return; } // stopped on purpose: no error
@@ -518,7 +664,7 @@ export const mount: Mount = (root) => {
     clear(outs);
     const total = files.reduce((a, f) => a + f.blob.size, 0);
     outs.append(h('div', { class: 'muted small' }, files.length ? `${files.length} file${files.length > 1 ? 's' : ''} · ${fmtBytes(total)} · ${(ms / 1000).toFixed(1)} s` : `${(ms / 1000).toFixed(1)} s`));
-    for (const n of notes) outs.append(note(n, /^(Even at|Still in)/.test(n) ? 'warn' : 'info'));
+    for (const n of notes) outs.append(note(n, /^(Even at|Still in|Skipped )/.test(n) ? 'warn' : 'info'));
     if (report) {
       const name = `${baseName(m.name)}-analysis.txt`;
       outs.append(h('pre', { class: 'ff-report', tabindex: '0', 'aria-label': 'The report' }, report),
@@ -578,11 +724,11 @@ export const mount: Mount = (root) => {
   }
 
   const info = h('pre', { class: 'ff-info muted small' });
-  const takeMain = (f: File) => {
+  const takeMain = (f: File, allFiles: File[] = [f]) => {
     stopJob(`Stopped: a new file was chosen (${f.name}).`); // the running job was of the file before
-    main = f; second = null; secondText = undefined; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderOpts(); probe();
+    main = f; batch = allFiles.length > 1 ? [...allFiles] : []; second = null; secondText = undefined; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderBatch(); syncRunLabel(); renderOpts(); probe();
   };
-  const picker = filePicker({ accept: 'video/*,audio/*,image/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', label: 'Choose a video or audio file', hint: 'Any format FFmpeg reads — up to about 2 GB', onFiles: ([f]) => { mainCam.stop(); takeMain(f); } });
+  const picker = filePicker({ accept: 'video/*,audio/*,image/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', multiple: true, label: 'Choose a video or audio file', hint: 'Any format FFmpeg reads — choose multiple files for batch mode', onFiles: (fs) => { if (!fs.length) return; mainCam.stop(); takeMain(fs[0], fs); } });
   // a picture from the webcam as the file to work on (owner, 21 Nov 2026: the camera wherever a picture can be chosen)
   const mainCam = liveCamera({ instead: 'choose a file instead', onSnap: async (_img, file) => takeMain(await file()) });
   // the task list, in groups (a native select: keyboard, type-ahead and screen readers as everywhere)
@@ -598,10 +744,31 @@ export const mount: Mount = (root) => {
       job = 'raw'; o.raw = b.args.join(' '); jobSel.value = 'raw'; renderOpts();
     } catch (e) { toast(errMsg(e), 'err'); }
   }, { icon: 'Terminal', small: true, variant: 'ghost' });
+  const dlSh = button('Script for Linux / macOS (.sh)', () => {
+    if (!main) return;
+    try {
+      const { cmds, title, stem, cleanup } = buildNativePlan();
+      downloadBlob(new Blob([ffShScript(cmds, title, cleanup)], { type: 'text/x-shellscript' }), `${stem}.sh`);
+    } catch (e) { toast(errMsg(e), 'err'); }
+  }, { icon: 'Download', small: true, variant: 'secondary' });
+  const dlBat = button('Script for Windows (.bat)', () => {
+    if (!main) return;
+    try {
+      const { cmds, title, stem, cleanup } = buildNativePlan();
+      downloadBlob(new Blob([ffBatScript(cmds, title, cleanup)], { type: 'text/plain' }), `${stem}.bat`);
+    } catch (e) { toast(errMsg(e), 'err'); }
+  }, { icon: 'Download', small: true, variant: 'secondary' });
+  const addRecipeBtn = button('Add step to recipe', () => {
+    const why = canChain(job, o);
+    if (why) { toast(why, 'info'); return; }
+    recipe.push({ job, opts: { ...o } });
+    recipeDetails.open = true; renderRecipe(); syncRunLabel(); update();
+    toast(`Added step ${recipe.length}: ${describeStep(recipe[recipe.length - 1])}`, 'ok');
+  }, { icon: 'Plus', small: true, variant: 'secondary' });
   work.append(
-    card('Input', info, secondBox),
-    card('What to do', stack(field('Task', jobSel), joinBox, opts, field('Command (copy it to run FFmpeg on your computer)', cmd), h('div', { class: 'row' }, editRaw))),
-    prog, status, outCard,
+    card('Input', info, secondBox, batchBox),
+    card('What to do', stack(field('Task', jobSel), joinBox, opts, field('Command (copy it to run FFmpeg on your computer)', cmd), h('div', { class: 'ff-cmd-actions' }, editRaw, dlSh, dlBat, addRecipeBtn))),
+    recipeDetails, prog, status, outCard,
     h('details', { class: 'rec-opts' }, h('summary', null, 'FFmpeg log'), logBox));
   root.append(card(null, stack(picker, mainCam.el)), work, actions(runBtn, stopBtn),
     note('FFmpeg 5.1 runs here as WebAssembly on one CPU core: re-encoding is ~10–20× slower than native FFmpeg. Fast tasks (trim without re-encoding, extract audio, remove audio) take seconds.', 'info'));
