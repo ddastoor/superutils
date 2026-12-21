@@ -210,4 +210,66 @@ export default async (t, { load, root }) => {
   }
   r = run('screenpolish', { spFrame: 'none', spRes: 'keep', spVoice: true }, [allSil]);
   if (ok(r, 'screenpolish voice on silent audio')) t.ok(/sound was silent/.test(r.note), `screenpolish silent audio handled without loudnorm crash: ${r.note}`);
+
+  // ================================================================ creator set B (task #26): duck, voicepolish, loudnorm targets
+  refuse('loudnorm', {}, C(silentVid), /needs sound/, 'loudnorm without audio');
+  refuse('loudnorm', { lnTarget: '-40' }, C(vid), /between −36 and −5/, 'loudnorm target too low');
+  refuse('loudnorm', { lnPeak: '1' }, C(vid), /between −9 and 0/, 'loudnorm peak > 0');
+  refuse('voicepolish', {}, C(silentVid), /needs sound/, 'voicepolish without audio');
+  refuse('voicepolish', { vpTarget: '-40' }, C(vid), /between −36 and −5/, 'voicepolish target out of range');
+  refuse('duck', {}, C(silentVid, { in2: 'in2.wav', p2: aud, ext2: 'wav' }), /needs sound/, 'duck without voice audio');
+  refuse('duck', {}, C(vid), /Choose the background music/, 'duck without music file');
+  refuse('duck', {}, C(vid, { in2: 'in2.mp4', p2: silentVid, ext2: 'mp4' }), /music file has no sound/, 'duck with silent music file');
+  refuse('duck', { dkMusic: '2' }, C(vid, { in2: 'in2.wav', p2: aud, ext2: 'wav' }), /between 5 % and 100 %/, 'duck music level out of range');
+  refuse('duck', { dkRelease: '10' }, C(vid, { in2: 'in2.wav', p2: aud, ext2: 'wav' }), /between 50 ms and 2000 ms/, 'duck release out of range');
+  t.ok(J.secondFor('duck', J.DEFAULTS)?.accept === 'audio/*,video/*', 'secondFor(duck) accepts audio or video');
+
+  // ---------------------------------------------------------------- loudnorm two-pass platform targets
+  // Stereo file so single-channel dualmono offset is 0 (exact LUFS check)
+  for (const [target, peak, want] of [['-14', '-1', -14], ['-16', '-1.5', -16], ['-23', '-2', -23], ['-24', '-2', -24]]) {
+    r = run('loudnorm', { lnTarget: target, lnPeak: peak }, [M('stereo.mp4')]);
+    if (ok(r, `loudnorm ${target}/${peak}`)) {
+      const L = loud(r.out);
+      t.ok(near(L, want, 1.0) && md5(r.out, '0:v') === md5(M('stereo.mp4'), '0:v') && info(r.out).a[0].channels === 2 && new RegExp(`Normalised to −${Math.abs(want)} LUFS`).test(r.note),
+        `loudnorm ${target} LUFS / ${peak} dBTP: measured ${L.toFixed(1)} LUFS, video copied · ${r.note}`);
+    }
+  }
+  r = run('loudnorm', { lnTarget: '-16' }, [M('tone.wav')]);
+  if (ok(r, 'loudnorm WAV stays WAV')) t.ok(r.outs[0] === 'out.wav' && info(r.out).a[0].sample_rate === '48000', `loudnorm WAV stays WAV at 48 kHz (${r.outs[0]})`);
+  r = run('loudnorm', {}, [allSil]);
+  t.ok(/sound is silent/.test(r.refused || ''), `loudnorm on silent audio refused: "${r.refused}"`);
+
+  // ---------------------------------------------------------------- voicepolish (keeping video bit-identical)
+  for (const [f, target] of [['stereo.mp4', '-14'], ['surround.mkv', '-16'], ['lecture.wav', '-16']]) {
+    r = run('voicepolish', { vpTarget: target }, [M(f)]);
+    if (ok(r, `voicepolish ${f}`)) {
+      const i = info(r.out), i0 = info(M(f));
+      const vOk = !i0.v || md5(r.out, '0:v') === md5(M(f), '0:v');
+      t.ok(vOk && i.a[0].channels === i0.a[0].channels && /Voice polished/.test(r.note),
+        `voicepolish ${f} (${target} LUFS): ${i.a[0].channels} ch${i0.v ? ', video bit-exact copied' : ''}, loud=${loud(r.out).toFixed(1)} LUFS · ${r.note}`);
+    }
+  }
+  r = run('voicepolish', { vpTarget: 'none', vpDenoise: 'light', vpDeess: false, vpComp: 'off' }, [M('clip.mp4')]);
+  if (ok(r, 'voicepolish target=none single-pass')) t.ok(!r.b.then && md5(r.out, '0:v') === md5(M('clip.mp4'), '0:v'), 'voicepolish target=none skips loudnorm pass and copies video');
+  r = run('voicepolish', {}, [allSil]);
+  if (ok(r, 'voicepolish on silent audio')) t.ok(/sound was silent/.test(r.note), `voicepolish silent handled cleanly: ${r.note}`);
+
+  // ---------------------------------------------------------------- auto-ducking (sidechaincompress)
+  // jumpcut.mp4 has loud 440Hz voice 0-1.2s, silence 1.2-2.6s, 660Hz voice 2.6-3.8s, silence 3.8-5.0s;
+  // duck a steady 1200Hz music tone under it → 1200Hz must drop significantly during voice and recover during silence!
+  const music1200 = join(tmp, 'music1200.wav');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=1200:r=48000:d=2', '-af', 'volume=0.4', music1200]);
+  r = run('duck', { dkMusic: '60', dkDepth: 'strong', dkRelease: '150' }, [M('jumpcut.mp4'), music1200], { second: true });
+  if (ok(r, 'duck strong on jumpcut + 1200Hz music')) {
+    const i = info(r.out), x = pcm(r.out, 1, 48000);
+    const mDuringVoice = goertzel(x, 48000, 1200, 0.3 * 48000, 1.0 * 48000);
+    const mDuringPause = goertzel(x, 48000, 1200, 1.8 * 48000, 2.4 * 48000);
+    const vDuringVoice = goertzel(x, 48000, 440, 0.3 * 48000, 1.0 * 48000);
+    const vOrig = goertzel(pcm(M('jumpcut.mp4'), 1, 48000), 48000, 440, 0.3 * 48000, 1.0 * 48000);
+    t.ok(near(i.dur, 5, 0.1) && md5(r.out, '0:v') === md5(M('jumpcut.mp4'), '0:v'), `duck keeps 5 s duration and copies video bit-exact (music looped from 2 s)`);
+    t.ok(mDuringPause - mDuringVoice > 8 && near(vDuringVoice, vOrig, 1.0),
+      `duck dips 1200 Hz music during voice (${mDuringVoice.toFixed(1)} dB vs ${mDuringPause.toFixed(1)} dB in pause, dip ${(mDuringPause - mDuringVoice).toFixed(1)} dB) while keeping voice at its level (${vOrig.toFixed(1)} → ${vDuringVoice.toFixed(1)} dB)`);
+  }
+  r = run('duck', { dkMusic: '45', dkDepth: 'medium', dkRelease: '400' }, [M('pauses.wav'), M('tone.mp3')], { second: true });
+  if (ok(r, 'duck audio-only WAV + MP3')) t.ok(r.outs[0] === 'out.wav' && near(info(r.out).dur, 5.5, 0.15), `duck audio-only stays WAV (${r.outs[0]}, ${info(r.out).dur} s)`);
 };

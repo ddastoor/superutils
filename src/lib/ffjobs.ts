@@ -10,7 +10,7 @@ export type Job =
   | 'colours' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'visualiser' | 'soundpic'
   | 'speed' | 'slowmo' | 'timelapse' | 'deadtime'
-  | 'volume' | 'loudnorm' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'sound'
+  | 'volume' | 'loudnorm' | 'voicepolish' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
   | 'subBurn' | 'subAdd' | 'subExtract'
   | 'analyse' | 'meta'
   | 'raw';
@@ -22,7 +22,7 @@ export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
   ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
   ['Speed', [['speed', 'Speed up / slow down'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
-  ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
+  ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
   ['Subtitles', [['subBurn', 'Burn in subtitles'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
   ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata']]],
   ['Expert', [['raw', 'Your own arguments']]],
@@ -245,6 +245,10 @@ export const DEFAULTS: Record<string, any> = {
   dtMin: '2', dtNoise: '-60', dtMode: 'speed', dtSpeed: '8', dtSound: 'speed',
   bbSize: '24', bbPos: 'bl', bbOffset: '4', bbDelay: '0', bbRing: 'white', bbSound: 'main',
   spFrame: 'rounded', spBg: 'indigo', spPad: '6', spRes: '1080', spTune: 'stillimage', spVoice: true,
+  // creator set B (task #26)
+  lnTarget: '-16', lnPeak: '-1.5',
+  dkMusic: '45', dkDepth: 'medium', dkRelease: '400',
+  vpDenoise: 'medium', vpDeess: true, vpComp: 'medium', vpTarget: '-16',
 };
 
 /** Chained atempo filters for any positive speed factor (FFmpeg's atempo takes 0.5 – 2.0 per stage). */
@@ -500,10 +504,10 @@ function channelWeight(p: Probe) {
   return ch - lfe - surr + surr * 1.41;
 }
 /** A job on the first sound: a video's picture copied (its container kept where common), a sound file in its own kind. */
-function soundJob(c: JobCtx, base: string, af: string, ch: number, ly = '', note?: string): Built {
-  if (!c.p.video) { const [ext, enc] = audioOut(base, ch, ly); return { args: ['-i', c.in1, '-map', '0:a:0', '-af', af, ...enc, `out.${ext}`], outputs: [`out.${ext}`], note }; }
+function soundJob(c: JobCtx, base: string, af: string, ch: number, ly = '', note?: string, extra: string[] = []): Built {
+  if (!c.p.video) { const [ext, enc] = audioOut(base, ch, ly); return { args: ['-i', c.in1, '-map', '0:a:0', '-af', af, ...enc, ...extra, `out.${ext}`], outputs: [`out.${ext}`], note }; }
   const ext = videoOutExt(base);
-  return { args: ['-i', c.in1, '-map', '0:V:0', '-map', '0:a:0', '-c:v', 'copy', '-af', af, ...reAudioFor(ext, ch, ly), `out.${ext}`], outputs: [`out.${ext}`], note };
+  return { args: ['-i', c.in1, '-map', '0:V:0', '-map', '0:a:0', '-c:v', 'copy', '-af', af, ...reAudioFor(ext, ch, ly), ...extra, `out.${ext}`], outputs: [`out.${ext}`], note };
 }
 /** Ten notches at the mains frequency (as found) and its overtones, 3 + 0.3·k Hz wide: the hum 50 dB down once they
  *  have settled (half a second), speech within 0.4 dB of its level (docs/BUGHUNT.md, "Mains hum"). */
@@ -765,9 +769,64 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
     }
     case 'loudnorm': {
       needAudio(p);
-      const out = isAudio ? `out.${base === 'mp3' ? 'mp3' : 'm4a'}` : 'out.mp4';
-      const a = out.endsWith('mp3') ? ['-c:a', 'libmp3lame', '-q:a', '2'] : aacArgs(192, p.channels, p.layout);
-      return { args: [...I, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', ...(isAudio ? ['-vn'] : ['-c:v', 'copy']), ...a, '-ar', '48000', out], outputs: [out] };
+      const targetI = num(o.lnTarget ?? '-16'), targetTP = num(o.lnPeak ?? '-1.5');
+      if (!(targetI >= -36 && targetI <= -5)) throw new Error('Loudness target must be between −36 and −5 LUFS.');
+      if (!(targetTP >= -9 && targetTP <= 0)) throw new Error('True peak limit must be between −9 and 0 dBTP.');
+      return {
+        args: [...I, '-map', '0:a:0', '-af', `loudnorm=I=${fmtS(targetI)}:TP=${fmtS(targetTP)}:LRA=11:print_format=json`, '-f', 'null', '-'], outputs: [],
+        preview: soundJob(c, base, `loudnorm=I=${fmtS(targetI)}:TP=${fmtS(targetTP)}:LRA=11:measured_I=MEASURED:linear=true`, p.channels, p.layout, undefined, ['-ar', '48000']).args,
+        then: (log) => {
+          const m = parseLoudnorm(log), okM = !!(m && Number.isFinite(m.i) && m.i > -70 && Number.isFinite(m.tp) && Number.isFinite(m.thresh) && Number.isFinite(m.offset));
+          if (!okM) throw new Error('The sound is silent — nothing to normalise.');
+          return soundJob(c, base, loudnormPass2(m!, targetI, targetTP, 11), p.channels, p.layout,
+            `Normalised to ${minus(targetI, 0)} LUFS (true peak ${minus(targetTP)} dBTP; was ${minus(m!.i)} LUFS, peak ${minus(m!.tp)} dBTP)`, ['-ar', '48000']);
+        },
+      };
+    }
+    case 'voicepolish': {
+      needAudio(p);
+      const parts = ['highpass=f=80'];
+      const dn = ({ light: 'afftdn=nf=-30', medium: 'afftdn=nf=-25', strong: 'afftdn=nf=-20' } as Record<string, string>)[o.vpDenoise];
+      if (dn) parts.push(dn);
+      if (o.vpDeess) parts.push('deesser=i=0.4:m=0.5:f=0.5:s=o');
+      const cp = ({ light: 'acompressor=threshold=-20dB:ratio=2.5:attack=15:release=180:makeup=2', medium: 'acompressor=threshold=-18dB:ratio=4:attack=10:release=150:makeup=3', strong: 'acompressor=threshold=-16dB:ratio=6:attack=8:release=120:makeup=4' } as Record<string, string>)[o.vpComp];
+      if (cp) parts.push(cp);
+      const chain = parts.join(',');
+      if (o.vpTarget === 'none') return soundJob(c, base, chain, p.channels, p.layout, `Voice polished${p.video ? ' (video copied untouched)' : ''}`);
+      const targetI = num(o.vpTarget ?? '-16'), targetTP = -1.5;
+      if (!(targetI >= -36 && targetI <= -5)) throw new Error('Loudness target must be between −36 and −5 LUFS.');
+      return {
+        args: [...I, '-map', '0:a:0', '-af', `${chain},loudnorm=I=${fmtS(targetI)}:TP=${fmtS(targetTP)}:LRA=11:print_format=json`, '-f', 'null', '-'], outputs: [],
+        preview: soundJob(c, base, `${chain},loudnorm=I=${fmtS(targetI)}:TP=${fmtS(targetTP)}:LRA=11:measured_I=MEASURED:linear=true`, p.channels, p.layout, undefined, ['-ar', '48000']).args,
+        then: (log) => {
+          const m = parseLoudnorm(log), okM = !!(m && Number.isFinite(m.i) && m.i > -70 && Number.isFinite(m.tp) && Number.isFinite(m.thresh) && Number.isFinite(m.offset));
+          if (!okM) return soundJob(c, base, chain, p.channels, p.layout, `Voice cleaned${p.video ? ' (video copied)' : ''}; sound was silent — loudness left unchanged`);
+          return soundJob(c, base, `${chain},${loudnormPass2(m!, targetI, targetTP, 11)}`, p.channels, p.layout,
+            `Voice polished${p.video ? ' (video copied)' : ''} and normalised to ${minus(targetI, 0)} LUFS (was ${minus(m!.i)} LUFS)`, ['-ar', '48000']);
+        },
+      };
+    }
+    case 'duck': {
+      needAudio(p);
+      if (!c.in2) throw new Error('Choose the background music to duck under the voice.');
+      if (c.p2 && !c.p2.audio) throw new Error('The background music file has no sound.');
+      const musicPct = num(o.dkMusic), rel = num(o.dkRelease);
+      if (!(musicPct >= 5 && musicPct <= 100)) throw new Error('Music level must be between 5 % and 100 %.');
+      if (!(rel >= 50 && rel <= 2000)) throw new Error('Release time must be between 50 ms and 2000 ms.');
+      const dp = ({ light: { th: 0.03, ratio: 4, att: 25 }, medium: { th: 0.02, ratio: 8, att: 20 }, strong: { th: 0.015, ratio: 16, att: 15 } } as Record<string, { th: number; ratio: number; att: number }>)[o.dkDepth] ?? { th: 0.02, ratio: 8, att: 20 };
+      const m = c.p2?.channels || 2, outCh = p.channels === 1 && m === 1 ? 1 : p.channels > 2 && [6, 8].includes(p.channels) ? p.channels : 2;
+      const ly = ({ 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' } as Record<number, string>)[outCh];
+      // Trim looped music to voice duration before sidechaincompress so it terminates cleanly even when music loops infinitely
+      const fc = [
+        `[0:a:0]${upmix(p.channels, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly},asplit=2[v1][v2]`,
+        `[1:a:0]${p.dur ? `atrim=end=${fmtS(p.dur)},asetpts=PTS-STARTPTS,` : ''}volume=${fmtS(musicPct / 100)},${upmix(m, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly}[m]`,
+        `[m][v2]sidechaincompress=threshold=${dp.th}:ratio=${dp.ratio}:attack=${dp.att}:release=${fmtS(rel)}:makeup=1[d]`,
+        '[v1][d]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.97:level=false:latency=true[a]',
+      ].join(';');
+      const note = `Music at ${Math.round(musicPct)} % auto-ducked (${o.dkDepth}, ${Math.round(rel)} ms release) under voice`;
+      if (isAudio) { const [ext, enc] = audioOut(base, outCh); return { args: [...I, '-stream_loop', '-1', '-i', c.in2, '-filter_complex', fc, '-map', '[a]', ...enc, `out.${ext}`], outputs: [`out.${ext}`], note }; }
+      const ext = videoOutExt(base);
+      return { args: [...I, '-stream_loop', '-1', '-i', c.in2, '-filter_complex', fc, '-map', '0:V:0', '-map', '[a]', '-c:v', 'copy', ...reAudioFor(ext, outCh, ly), `out.${ext}`], outputs: [`out.${ext}`], note };
     }
     case 'silence': {
       needAudio(p);
@@ -1385,6 +1444,7 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
 /** The second file each job asks for (null: none). */
 export function secondFor(job: Job, o: Record<string, any>): { label: string; accept: string; optional?: boolean } | null {
   if (job === 'merge') return { label: o.mergeMode === 'mix' ? 'Choose the music' : 'Choose the audio file', accept: 'audio/*,video/*' };
+  if (job === 'duck') return { label: 'Choose the background music', accept: 'audio/*,video/*' };
   if (job === 'audio2mp4' && o.a2m === 'still') return { label: 'Choose a picture (optional)', accept: 'image/*', optional: true };
   if (job === 'logo') return { label: 'Choose the logo picture', accept: 'image/*' };
   if (job === 'pip') return { label: 'Choose the small video (or a picture)', accept: 'video/*,image/*' };

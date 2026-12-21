@@ -16,8 +16,8 @@ export default async (t, { load, root }) => {
   // ---------------------------------------------------------------- pure checks
   t.eq([J.secs('90'), J.secs('1:30'), J.secs('00:01:30.5'), J.secs('1.5'), J.secs(' 2 ')], [90, 90, 90.5, 1.5, 2], 'times: seconds, mm:ss, hh:mm:ss.s');
   t.ok([J.secs('abc'), J.secs('1:'), J.secs('-1'), J.secs('1:2:3:4'), J.secs('')].every(Number.isNaN), 'not times: NaN');
-  t.eq(J.JOBS.length, 65, '65 jobs: 39 original, 22 of to-do #32, and 4 of creator set A');
-  t.eq(new Set(J.JOBS.map(([j]) => j)).size, 65, 'each job once');
+  t.eq(J.JOBS.length, 67, '67 jobs: 39 original, 22 of to-do #32, 4 of set A, and 2 of set B');
+  t.eq(new Set(J.JOBS.map(([j]) => j)).size, 67, 'each job once');
   t.ok(J.JOBS.every(([j]) => j === 'raw' || Object.keys(J.DEFAULTS).length > 0), 'defaults exist');
   const P = (x) => ({ ...J.EMPTY_PROBE, ...x });
   const vid = P({ dur: 3, w: 640, h: 360, fps: 25, video: true, vcodec: 'h264', audio: true, acodec: 'aac', rate: 48000, channels: 1 });
@@ -126,11 +126,19 @@ export default async (t, { load, root }) => {
     const names = files.map((f, i) => { const k = i === 0 ? 1 : i === 1 && extra.second ? 2 : i + 2; const nm = `in${k}.${f.split('.').pop()}`; copyFileSync(f, join(dir, 'in', nm)); return nm; });
     const probes = files.map((f) => J.parseProbe(probeLog(f)));
     const c = { in1: names[0], p: probes[0], ext: names[0].split('.').pop(), ...(extra.second ? { in2: names[1], p2: probes[1], ext2: names[1].split('.').pop() } : {}), ...(extra.join ? { ins: names, ps: probes } : {}) };
-    const b = J.buildJob(job, { ...J.DEFAULTS, ...o }, c);
-    for (const [pth, text] of b.writes || []) writeFileSync(join(dir, pth.replace(/^\/work\//, 'work/')), text.replaceAll('/in/', `${dir}/in/`));
-    const args = b.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/in/', `${dir}/in/`).replaceAll('/work/', `${dir}/work/`).replaceAll('/fonts', `${tmp}/fonts`)));
-    try { execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { cwd: dir, stdio: 'pipe' }); }
-    catch (e) { return { error: String(e.stderr).slice(0, 400), dir, b }; }
+    let b = J.buildJob(job, { ...J.DEFAULTS, ...o }, c);
+    const execPass = (bb) => {
+      for (const [pth, text] of bb.writes || []) writeFileSync(join(dir, pth.replace(/^\/work\//, 'work/')), text.replaceAll('/in/', `${dir}/in/`));
+      const args = bb.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/in/', `${dir}/in/`).replaceAll('/work/', `${dir}/work/`).replaceAll('/fonts', `${tmp}/fonts`)));
+      return spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-y', ...args], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28 });
+    };
+    if (b.then) {
+      const p1r = execPass(b);
+      if (p1r.status) return { error: String(p1r.stderr).slice(-400), dir, b };
+      b = b.then(p1r.stderr);
+    }
+    const r2 = execPass(b);
+    if (r2.status) return { error: String(r2.stderr).slice(-400), dir, b };
     const outs = b.pattern ? readdirSync(dir).filter((x) => b.pattern.test(x)).sort() : b.outputs.filter((x) => existsSync(join(dir, x)));
     return { dir, b, outs, out: outs[0] && join(dir, outs[0]) };
   };

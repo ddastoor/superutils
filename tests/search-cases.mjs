@@ -89,7 +89,7 @@ export default [
   ['compress video', 'video'], ['video compressor', 'video'], ['whatsapp video size', 'video'],
   ['record audio', 'audio'], ['voice recorder', 'audio'], ['voice memo', 'audio'],
   ['text to speech', 'tts'], ['read aloud', 'tts'], ['tts', 'tts'],
-  ['ffmpeg', 'ffmpeg'], ['extract audio', 'ffmpeg'], ['mp4 to mp3', 'ffmpeg'], ['wav to mp4', 'ffmpeg'], ['convert video', 'ffmpeg'], ['jump cut', 'ffmpeg'], ['webcam bubble', 'ffmpeg'], ['polish screen recording', 'ffmpeg'],
+  ['ffmpeg', 'ffmpeg'], ['extract audio', 'ffmpeg'], ['mp4 to mp3', 'ffmpeg'], ['wav to mp4', 'ffmpeg'], ['convert video', 'ffmpeg'], ['jump cut', 'ffmpeg'], ['webcam bubble', 'ffmpeg'], ['polish screen recording', 'ffmpeg'], ['auto ducking', 'ffmpeg'], ['voice polish', 'ffmpeg'],
   ['screen record', 'screencast'], ['screencast', 'screencast'], ['record screen', 'screencast'],
   ['screenshot', 'screenshot'], ['screen capture delay', 'screenshot'], ['snip', 'screenshot'],
   ['youtube', 'youtube'], ['youtube clip', 'youtube'], ['yt-dlp', 'youtube'],
