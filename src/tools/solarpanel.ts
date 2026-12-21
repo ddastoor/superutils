@@ -55,7 +55,7 @@ export const mount: Mount = (root) => {
   const liveAdvice = h('div', { class: 'sp-advice' });
 
   // ---- the sun today ----
-  const sunCanvas = h('canvas', { class: 'sp-sun', role: 'img' }) as HTMLCanvasElement;
+  const sunCanvas = h('canvas', { class: 'sp-sun', role: 'img', 'aria-label': 'Solar panel optimal tilt diagram' }) as HTMLCanvasElement;
   const sunRows = h('div', { class: 'sp-rows' });
 
   // =============================================================== best angle

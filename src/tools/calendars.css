@@ -27,7 +27,7 @@
 .cc-mtitle, .cc-ytitle { margin: 0; font-size: 1.1rem; text-align: center; flex: 1 1 auto; }
 .cc-under { max-width: 22rem; margin: 0.4rem 0 0.6rem; }
 .cc-grid-box { overflow-x: auto; }
-.cc-grid { border-collapse: separate; border-spacing: 3px; width: 100%; table-layout: fixed; }
+.cc-grid { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 328px; table-layout: fixed; }
 .cc-grid th { font-size: 0.8rem; color: var(--hint); font-weight: 600; padding: 0.2rem 0; text-align: center; }
 .cc-grid td { padding: 0; }
 .cc-day { width: 100%; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.05rem;

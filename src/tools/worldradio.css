@@ -50,9 +50,11 @@
 .wr-err:empty { display: none; }
 .wr-about p { margin: 0 0 4px; }
 .wr-about .btn { margin-left: -12px; }
-@media (max-width: 760px) {
+@media (max-width: 840px) {
   .wr-search { grid-template-columns: 1fr 1fr; }
   .wr-search > .field:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
   .wr-big { width: 52px; height: 52px; font-size: 23px; }
   .wr-name { font-size: 18px; }
   .wr-chip { min-height: 44px; }

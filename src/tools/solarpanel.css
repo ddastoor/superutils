@@ -20,7 +20,7 @@
 .sp-adv-row { font-size: 0.95rem; }
 
 .sp-sunwrap { margin: 4px 0 8px; }
-.sp-sun { display: block; margin: 0 auto; }
+.sp-sun { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 
 @media (max-width: 760px) {
   .sp-ba-num { font-size: 1.5rem; }
