@@ -1,16 +1,19 @@
 # RESUME HERE — sync point
 
-> **21 Dec 2026 — All ★ FFmpeg creator sets A–D complete (`v1.2.0`–`v1.5.0`):** SuperUtils is developed on the owner's
+> **21 Dec 2026 — FFmpeg creator sets ★ A–D + E complete (`v1.2.0`–`v1.6.0`):** SuperUtils is developed on the owner's
 > headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8 responsive/a11y fixes (`v1.0.0`), YouTube Clip
-> (`#22–#24`, `v1.1.0`), and all four ★ FFmpeg Creator Sets `★ A–D` (`#25–#28`, `v1.2.0`–`v1.5.0`) are **complete, verified,
-> and released**. **Exact next step:** FFmpeg creator sets **`E–I` (`#29–#33`)** starting with **Set `E` (`#29`)** — punch-in
-> zoom, freeze frame, speed ramp, exact-length parts, seamless Spotify Canvas loop, teaser, and split at scene cuts (`docs/AGENT-HANDOFF.md` §3).
+> (`#22–#24`, `v1.1.0`), and FFmpeg Creator Sets `★ A–D` + `E` (`#25–#29`, `v1.2.0`–`v1.6.0`) are **complete, verified,
+> and released**. **Exact next step:** **Set `F` (Task `#30`)** — audio repair (`adeclip`/`adeclick`/`afftdn`/`dialoguenhance`),
+> OBS multi-track extractor/mixer, split at gaps, karaoke centre removal, and separate-mic FFT auto-sync (`docs/AGENT-HANDOFF.md` §3).
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.6.0`): FFmpeg Creator Set `E` (Task `#29`) — 77 jobs in 10 groups:**
+  - Added **Punch-in zoom** (`punchin`, `scale=eval=frame,crop` smooth/snap), **Freeze frame** (`freezeframe`, `tpad=stop_mode=clone` + synced silence), **Speed ramp** (`speedramp`), **Exact-length parts** (`splitExact` inside `split` with forced keyframes), **Seamless loop / Spotify Canvas** (`canvas`, `xfade` end-into-start loop), **Teaser / highlight reel** (`teaser`, `scdet` or even), and **Split at scene cuts** (`scenesplit`, `scdet` → `-segment_times` clips zipped).
+  - Verified: unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (131), `ffjobs4` (25), `ffscript` (37), `search` (1,580), `searchable` (28) = **2,139/2,139**; Playwright E2E `ffmpeg-creator-e` (**15/15**); 8-viewport responsive audit light & dark (**16/16**).
 - **Done (21 Dec, Release `v1.5.0`): FFmpeg Creator Set `★ D` (Task `#28`) — Recipes, Batch & PC Scripts:**
   - Added `src/lib/ffscript.ts` and wired into `src/tools/ffmpeg.ts` + `src/tools/ffmpeg.css`: **Recipes** (chain single-file jobs with re-probing between steps, 4 one-click creator presets, step reorder/remove/clear), **Batch processing** (multi-file queue with sequential core recycling, per-file error skip isolation, fflate `.zip` export), and **PC scripts** (`Script for Linux / macOS (.sh)` & `Script for Windows (.bat)` reusing `ytcmds.ts`'s `quote` + `%`-doubling, native `-q:v 2` JPEG adaptation, and FFmpeg 5.1 → 6/7 compatibility notes).
   - Verified: unit `ffscript` (37, incl. real `bash` + native FFmpeg 6.1 execution), `ffjobs3` (131), `search` (1,578), `searchable` (28), `css-vars` (6) = **1,780/1,780**; Playwright E2E `ffmpeg-creator-d` (**17/17**); 8-viewport responsive audit `ffmpeg` light & dark (**16/16**).
@@ -24,7 +27,7 @@ already decided.
   - Added 4 creator jobs to `src/lib/ffjobs.ts` and `src/tools/ffmpeg.ts` (with shared helpers `atempoChain`, `parseLoudnorm`, `loudnormPass2`, `keepSegments`, `freezePlan`): **Jump cuts** (`jumpcut`, two-pass `silencedetect` → `trim`/`atrim`+`concat`), **Dead-time speed-up** (`deadtime`, two-pass `freezedetect` → 4×–16× speed-up with `atempo`/mute or cut), **Round webcam bubble** (`bubble`, 1-frame `geq` antialiased circle mask + `alphamerge=eof_action=repeat`, optional ring, delay, sound options, video or photo), and **Polished screen recording** (`screenpolish`, 1080p/720p/keep at 30 fps, `-tune stillimage|animation`, rounded frame + drop shadow on gradient/solid background, optional two-pass voice polish).
   - Updated `src/keywords.ts`, `tests/search-cases.mjs`, `scripts/make-ffmpeg-fixtures.mjs` (+ `tests/fixtures/media/jumpcut.mp4`), `CLAUDE.md`, `docs/BUGHUNT.md`.
   - Verified: `tsc --noEmit` + `vite build`; unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (74), `search` (1,572), `searchable` (28) = **2,012/2,012**; Playwright E2E `ffmpeg` (75), `ffmpeg-sound` (15), `ffmpeg-fixes` (51), `ffmpeg-effects` (55), `ffmpeg-creator-a` (27) = **223/223**; 8-viewport responsive audit `ffmpeg` light & dark = **16/16**.
-- **Next steps:** **Task `#29` — FFmpeg Creator Set `E`** (punch-in zoom, freeze frame, speed ramp, exact-length parts, seamless Canvas loop, teaser, split at scene cuts) → `F` (`#30`) → `G` (`#31`) → `H` (`#32`) → `I` (`#33`).
+- **Next steps:** **Task `#30` — FFmpeg Creator Set `F`** (audio repair, OBS multi-track, split at gaps, karaoke, separate-mic FFT auto-sync) → `G` (`#31`) → `H` (`#32`) → `I` (`#33`).
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 21 Dec 2026 — Headless Server Takeover, Full Baseline Audit, 8 UI/A11y Fixes (`v1.0.0`) & YouTube Clip Complete (`v1.1.0`)
 - **Owner decisions & standing rules recorded (21 Dec 2026):**

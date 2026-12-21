@@ -5,11 +5,11 @@
 
 export type Job =
   | 'convert' | 'remux' | 'platform' | 'intermediate' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
-  | 'trim' | 'cutout' | 'jumpcut' | 'join' | 'transitions' | 'split' | 'loop' | 'reverse'
+  | 'trim' | 'cutout' | 'jumpcut' | 'freezeframe' | 'join' | 'transitions' | 'split' | 'scenesplit' | 'teaser' | 'loop' | 'reverse'
   | 'compress' | 'resize' | 'crop' | 'bars' | 'fit' | 'rotate' | 'fps' | 'v360'
   | 'colours' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'titlecard' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
-  | 'chroma' | 'stack' | 'trails' | 'visualiser' | 'soundpic'
-  | 'speed' | 'slowmo' | 'timelapse' | 'deadtime'
+  | 'chroma' | 'stack' | 'trails' | 'punchin' | 'canvas' | 'visualiser' | 'soundpic'
+  | 'speed' | 'speedramp' | 'slowmo' | 'timelapse' | 'deadtime'
   | 'volume' | 'loudnorm' | 'voicepolish' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
   | 'subBurn' | 'subAdd' | 'subExtract'
   | 'analyse' | 'meta'
@@ -17,11 +17,11 @@ export type Job =
 
 export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
   ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['platform', 'Platform preset (YouTube, Reels/TikTok, WhatsApp, X …)'], ['intermediate', 'Editing intermediate (ProRes / DNxHR .mov)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
-  ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
+  ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['freezeframe', 'Freeze frame (pause on a moment)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['scenesplit', 'Split at every scene cut (clips)'], ['teaser', 'Teaser / highlight reel (N short clips)'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
   ['Size and shape', [['compress', 'Compress video'], ['resize', 'Resize'], ['crop', 'Crop'], ['bars', 'Remove black bars'], ['fit', 'Fit to a shape (blurred background or bars)'], ['rotate', 'Rotate / flip'], ['fps', 'Frame rate'], ['v360', '360° or wide-lens video → a normal view']]],
   ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
-  ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
-  ['Speed', [['speed', 'Speed up / slow down'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
+  ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['punchin', 'Punch-in zoom (zoom in on a moment)'], ['canvas', 'Seamless loop / Spotify Canvas (9:16)'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
+  ['Speed', [['speed', 'Speed up / slow down'], ['speedramp', 'Speed ramp (fast/slow middle section)'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
   ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
   ['Subtitles', [['subBurn', 'Burn in subtitles'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
   ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata']]],
@@ -255,7 +255,59 @@ export const DEFAULTS: Record<string, any> = {
   tcKind: 'lower', tcName: 'Alex Rivera', tcRole: 'Product Designer', tcPos: 'bl', tcAccent: 'indigo', tcAt: '0.5', tcDur: '4', tcCardDur: '3', tcBg: 'indigo',
   plTarget: 'yt1080', plFit: 'pad', plMaxMb: '16',
   edCodec: 'prores_lt', edAudio: 's16le',
+  // creator set E (task #29)
+  splitExact: false,
+  piAt: '0.5', piDur: '1.5', piZoom: '1.5', piStyle: 'smooth', piFocus: 'c',
+  ffAt: '1', ffHold: '2',
+  srFrom: '1', srTo: '2', srSpeed: '2', srOutside: '1',
+  cvStart: '0', cvDur: '4', cvFade: '0.75', cvShape: '9:16', cvFit: 'crop',
+  tsCount: '3', tsClipLen: '1.5', tsMode: 'scenes',
+  ssSens: 'medium', ssMin: '0.5',
 };
+
+/** Parse scene-cut timestamps from FFmpeg's `scdet` stderr log (`lavfi.scd.time: <sec>`). */
+export function parseSceneTimes(log: string): number[] {
+  const out: number[] = [];
+  for (const m of log.matchAll(/lavfi\.scd\.time:\s*([\d.]+)/g)) {
+    const t = +m[1];
+    if (Number.isFinite(t) && t > 0) out.push(+t.toFixed(4));
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+/** Keep scene cuts strictly inside `[minLen, dur - minLen]` spaced at least `minLen` seconds apart. */
+export function filterSceneCuts(scenes: number[], dur: number, minLen: number): number[] {
+  const cuts: number[] = [];
+  let prev = 0;
+  for (const t of scenes) {
+    if (t >= prev + minLen && t <= dur - minLen) { cuts.push(+t.toFixed(4)); prev = t; }
+  }
+  return cuts;
+}
+/** Pick `count` non-overlapping teaser clips of length `len` across `[0, dur]`, preferring detected scene starts. */
+export function pickTeaserClips(scenes: number[], dur: number, count: number, len: number): Array<[number, number]> {
+  const maxStart = Math.max(0, dur - len);
+  const chosen: number[] = [];
+  const fits = (s: number) => s >= 0 && s <= maxStart + 0.001 && chosen.every((c) => Math.abs(c - s) >= len + 0.05);
+  // 1. Pick evenly spaced candidates from detected scene starts
+  const valid = scenes.filter((t) => t <= maxStart);
+  if (valid.length) {
+    const stride = valid.length / count;
+    for (let i = 0; i < count && chosen.length < count; i++) {
+      const cand = valid[Math.min(valid.length - 1, Math.floor(i * stride))];
+      if (fits(cand)) chosen.push(cand);
+    }
+    for (const cand of valid) { if (chosen.length >= count) break; if (fits(cand)) chosen.push(cand); }
+  }
+  // 2. Fill any remaining slots evenly across the video
+  if (chosen.length < count) {
+    const step = count > 1 ? maxStart / (count - 1) : 0;
+    for (let i = 0; i < count && chosen.length < count; i++) {
+      const s = +(i * step).toFixed(4);
+      if (fits(s)) chosen.push(s);
+    }
+  }
+  return chosen.sort((a, b) => a - b).map((s) => [+s.toFixed(4), +Math.min(dur, s + len).toFixed(4)]);
+}
 
 const LUT_EXT = /^(cube|3dl|dat|m3d|csp)$/;
 /** Validate a 3D LUT file's extension and header (checks `LUT_3D_SIZE` for `.cube`, catches 1D LUTs and empty files). */
@@ -748,6 +800,12 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
       let t: number;
       if (o.splitBy === 'parts') { needDur(p); t = p.dur / +o.splitParts; }
       else { t = +o.splitSec; if (p.dur && t >= p.dur) throw new Error(`The file is only ${fmtS(p.dur)} s long — choose shorter parts.`); }
+      if (o.splitExact && p.video) {
+        return {
+          args: [...I, '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0'] : ['-an']), ...X264(20), '-sc_threshold', '0', '-force_key_frames', `expr:gte(t,n_forced*${fmtS(t)})`, ...(p.audio ? aacArgs(160, p.channels, p.layout) : []), '-f', 'segment', '-segment_time', fmtS(t), '-reset_timestamps', '1', 'part-%03d.mp4'],
+          outputs: [], pattern: /^part-\d{3}\.mp4$/, zip: 'parts', note: `Exact ${fmtS(t)} s parts (re-encoded with forced keyframes)`,
+        };
+      }
       return { args: [...I, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-f', 'segment', '-segment_time', fmtS(t), '-reset_timestamps', '1', `part-%03d.${base}`], outputs: [], pattern: new RegExp(`^part-\\d{3}\\.${base}$`), zip: 'parts' };
     }
     case 'loop': {
@@ -1640,6 +1698,165 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
         args: [...I, '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0', '-c:a', pcmCodec] : ['-an']), ...pr.v, 'out.mov'],
         outputs: ['out.mov'],
         note: `${pr.label}${p.audio ? ` + ${o.edAudio === 's24le' ? '24-bit' : '16-bit'} PCM` : ''} in .mov (ready for DaVinci Resolve, Premiere, Final Cut)`,
+      };
+    }
+    // ================================================================ creator set E (task #29)
+    case 'punchin': {
+      needVideo(p);
+      const at = secs(o.piAt), dur = num(o.piDur), z = num(o.piZoom);
+      if (!Number.isFinite(at) || at < 0) throw new Error('Start time must be seconds (1.5) or minutes:seconds (0:05).');
+      if (!(dur >= 0.2 && dur <= 30)) throw new Error('Zoom duration must be between 0.2 and 30 seconds.');
+      if (!(z >= 1.1 && z <= 3)) throw new Error('Zoom factor must be between 1.1× and 3×.');
+      if (p.dur && at >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — start the zoom earlier.`);
+      const W = even(p.w || 1280), H = even(p.h || 720), end = p.dur ? Math.min(p.dur, at + dur) : at + dur;
+      const ramp = Math.min(0.3, (end - at) / 3);
+      const zExpr = o.piStyle === 'snap'
+        ? `if(between(t,${fmtS(at)},${fmtS(end)}),${fmtS(z)},1)`
+        : `if(between(t,${fmtS(at)},${fmtS(end)}),1+${fmtS(z - 1)}*min(1,min((t-${fmtS(at)})/${fmtS(ramp)},(${fmtS(end)}-t)/${fmtS(ramp)})),1)`;
+      const FOCUS: Record<string, [number, number]> = { c: [0.5, 0.5], tl: [0.2, 0.2], tr: [0.8, 0.2], bl: [0.2, 0.8], br: [0.8, 0.8] };
+      const [fx, fy] = FOCUS[o.piFocus] ?? FOCUS.c;
+      const vf = `scale=${W}:${H},scale=w='max(${W},trunc(${W}*(${zExpr})/2)*2)':h='max(${H},trunc(${H}*(${zExpr})/2)*2)':eval=frame,crop=${W}:${H}:(iw-${W})*${fx}:(ih-${H})*${fy},setsar=1,format=yuv420p`;
+      return {
+        args: [...I, '-vf', vf, ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `${o.piStyle === 'snap' ? 'Instant' : 'Smooth'} ${fmtS(z)}× punch-in zoom from ${fmtS(at)} s to ${fmtS(end)} s`,
+      };
+    }
+    case 'freezeframe': {
+      needVideo(p); needDur(p);
+      const at = secs(o.ffAt), hold = num(o.ffHold);
+      if (!Number.isFinite(at) || at < 0) throw new Error('Freeze moment must be seconds (1.5) or minutes:seconds (0:05).');
+      if (at >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — choose an earlier moment.`);
+      if (!(hold >= 0.5 && hold <= 15)) throw new Error('Freeze length must be between 0.5 and 15 seconds.');
+      const fps = Math.min(60, Math.max(10, Math.round(p.fps || 30))), rate = p.rate || 48000;
+      const ch = [1, 2, 6, 8].includes(p.channels) ? p.channels : 2;
+      const ly = ({ 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' } as Record<number, string>)[ch];
+      const f: string[] = [];
+      let segs = 0;
+      const pads: string[] = [];
+      if (at > 0.04) {
+        f.push(`[0:V:0]trim=start=0:end=${fmtS(at)},setpts=PTS-STARTPTS,fps=${fps}[v0]`);
+        if (p.audio) f.push(`[0:a:0]atrim=start=0:end=${fmtS(at)},asetpts=PTS-STARTPTS,${upmix(p.channels, ly)}aresample=${rate},aformat=sample_fmts=fltp:channel_layouts=${ly}[a0]`);
+        pads.push(p.audio ? '[v0][a0]' : '[v0]'); segs++;
+      }
+      f.push(`[0:V:0]trim=start=${fmtS(at)}:end=${fmtS(Math.min(p.dur, at + 0.2))},trim=end_frame=1,tpad=stop_mode=clone:stop_duration=${fmtS(hold)},trim=duration=${fmtS(hold)},setpts=PTS-STARTPTS,fps=${fps}[vf]`);
+      if (p.audio) f.push(`anullsrc=r=${rate}:cl=${ly},atrim=duration=${fmtS(hold)},asetpts=PTS-STARTPTS[af]`);
+      pads.push(p.audio ? '[vf][af]' : '[vf]'); segs++;
+      if (p.dur - at > 0.04) {
+        f.push(`[0:V:0]trim=start=${fmtS(at)}:end=${fmtS(p.dur)},setpts=PTS-STARTPTS,fps=${fps}[v2]`);
+        if (p.audio) f.push(`[0:a:0]atrim=start=${fmtS(at)}:end=${fmtS(p.dur)},asetpts=PTS-STARTPTS,${upmix(p.channels, ly)}aresample=${rate},aformat=sample_fmts=fltp:channel_layouts=${ly}[a2]`);
+        pads.push(p.audio ? '[v2][a2]' : '[v2]'); segs++;
+      }
+      f.push(`${pads.join('')}concat=n=${segs}:v=1:a=${p.audio ? 1 : 0}[vc]${p.audio ? '[a]' : ''}`, '[vc]format=yuv420p[v]');
+      return {
+        args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', ...(p.audio ? ['-map', '[a]', ...aacArgs(160, ch, ly)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Frozen at ${fmtS(at)} s for ${fmtS(hold)} s (${p.dur.toFixed(2)} s → ${(p.dur + hold).toFixed(2)} s)`,
+      };
+    }
+    case 'speedramp': {
+      needVideo(p); needDur(p);
+      const a = secs(o.srFrom), b = secs(o.srTo), sp = num(o.srSpeed), outSp = num(o.srOutside ?? '1');
+      if (!Number.isFinite(a) || !Number.isFinite(b)) throw new Error('Start and end must be times — seconds (1.5) or minutes:seconds (0:05).');
+      if (!(b > a)) throw new Error('End time must be after start time.');
+      if (a >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long.`);
+      if (!(sp >= 0.25 && sp <= 8) || !(outSp >= 0.25 && outSp <= 8)) throw new Error('Speed must be between 0.25× and 8×.');
+      if (sp === outSp) throw new Error('Choose a different speed for the middle section — both speeds are identical.');
+      const end = Math.min(b, p.dur), fps = Math.min(60, Math.max(10, Math.round(p.fps || 30)));
+      const parts: Array<{ s: number; e: number; x: number }> = [];
+      if (a > 0.04) parts.push({ s: 0, e: a, x: outSp });
+      parts.push({ s: a, e: end, x: sp });
+      if (p.dur - end > 0.04) parts.push({ s: end, e: p.dur, x: outSp });
+      const f: string[] = [];
+      parts.forEach((pt, i) => {
+        f.push(`[0:V:0]trim=start=${fmtS(pt.s)}:end=${fmtS(pt.e)},setpts=(PTS-STARTPTS)/${fmtS(pt.x)}[v${i}]`);
+        if (p.audio) f.push(`[0:a:0]atrim=start=${fmtS(pt.s)}:end=${fmtS(pt.e)},asetpts=PTS-STARTPTS,${atempoChain(pt.x)}[a${i}]`);
+      });
+      if (parts.length === 1) {
+        f.push(`[v0]fps=${fps},format=yuv420p[v]`);
+        if (p.audio) f.push('[a0]anull[a]');
+      } else {
+        f.push(`${parts.map((_, i) => `[v${i}]${p.audio ? `[a${i}]` : ''}`).join('')}concat=n=${parts.length}:v=1:a=${p.audio ? 1 : 0}[vc]${p.audio ? '[a]' : ''}`, `[vc]fps=${fps},format=yuv420p[v]`);
+      }
+      const newDur = parts.reduce((sum, pt) => sum + (pt.e - pt.s) / pt.x, 0);
+      return {
+        args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', ...(p.audio ? ['-map', '[a]', ...aacArgs(160, p.channels, p.layout)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Speed ramp: ${fmtS(a)}–${fmtS(end)} s at ${fmtS(sp)}× (rest ${fmtS(outSp)}×) → ${newDur.toFixed(2)} s`,
+      };
+    }
+    case 'canvas': {
+      needVideo(p); needDur(p);
+      const start = String(o.cvStart ?? '').trim() === '' ? 0 : secs(o.cvStart), L = num(o.cvDur), F = num(o.cvFade);
+      if (!Number.isFinite(start) || start < 0) throw new Error('Start time must be seconds (0) or minutes:seconds (0:05).');
+      if (!(L >= 2 && L <= 15)) throw new Error('Loop length must be between 2 and 15 seconds (Spotify Canvas is 3–8 s).');
+      if (!(F >= 0.25 && F <= L / 2)) throw new Error(`Crossfade must be between 0.25 s and half the loop length (${fmtS(L / 2)} s).`);
+      if (start + L + F > p.dur + 0.05) throw new Error(`Need at least ${fmtS(L + F)} s after start (${fmtS(start)} s) for a ${fmtS(L)} s loop with ${fmtS(F)} s crossfade — this video is ${fmtS(p.dur)} s.`);
+      const fps = Math.min(30, Math.max(15, Math.round(p.fps || 30))), vertical = o.cvShape !== 'keep';
+      const W = vertical ? 720 : even(p.w || 1280), H = vertical ? 1280 : even(p.h || 720);
+      const prep = vertical && o.cvFit === 'blur'
+        ? `[0:V:0]trim=start=${fmtS(start)}:end=${fmtS(start + L + F)},setpts=PTS-STARTPTS,fps=${fps},split=2[p1][p2];[p1]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2[bg];[p2]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p`
+        : `[0:V:0]trim=start=${fmtS(start)}:end=${fmtS(start + L + F)},setpts=PTS-STARTPTS,fps=${fps},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=yuv420p`;
+      const fc = [
+        `${prep},split=2[s1][s2]`,
+        `[s1]trim=start=${fmtS(F)}:end=${fmtS(L + F)},setpts=PTS-STARTPTS[a]`,
+        `[s2]trim=start=0:end=${fmtS(F)},setpts=PTS-STARTPTS[b]`,
+        `[a][b]xfade=transition=fade:duration=${fmtS(F)}:offset=${fmtS(L - F)},format=yuv420p[v]`,
+      ].join(';');
+      return {
+        args: [...I, '-filter_complex', fc, '-map', '[v]', '-an', ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Seamless ${fmtS(L)} s loop (${W} × ${H}, ${fmtS(F)} s crossfade seam, silent for Spotify Canvas / social loops)`,
+      };
+    }
+    case 'teaser': {
+      needVideo(p); needDur(p);
+      const count = Math.round(num(o.tsCount)), len = num(o.tsClipLen);
+      if (!(count >= 2 && count <= 10)) throw new Error('Choose between 2 and 10 teaser clips.');
+      if (!(len >= 0.5 && len <= 10)) throw new Error('Each teaser clip must be between 0.5 and 10 seconds.');
+      if (count * len >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — ${count} clips of ${fmtS(len)} s would exceed its length.`);
+      const fps = Math.min(30, Math.max(15, Math.round(p.fps || 30)));
+      const buildTeaser = (clips: Array<[number, number]>, fromScenes: boolean): Built => {
+        const f: string[] = [];
+        clips.forEach(([a, b], i) => {
+          f.push(`[0:V:0]trim=start=${fmtS(a)}:end=${fmtS(b)},setpts=PTS-STARTPTS,fps=${fps}[v${i}]`);
+          if (p.audio) f.push(`[0:a:0]atrim=start=${fmtS(a)}:end=${fmtS(b)},asetpts=PTS-STARTPTS[a${i}]`);
+        });
+        f.push(`${clips.map((_, i) => `[v${i}]${p.audio ? `[a${i}]` : ''}`).join('')}concat=n=${clips.length}:v=1:a=${p.audio ? 1 : 0}[vc]${p.audio ? '[a]' : ''}`, '[vc]format=yuv420p[v]');
+        return {
+          args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', ...(p.audio ? ['-map', '[a]', ...aacArgs(160, p.channels, p.layout)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+          outputs: ['out.mp4'],
+          note: `Teaser of ${clips.length} clips (${fmtS(len)} s each, ${fromScenes ? 'picked at scene changes' : 'evenly spaced'}): ${clips.map(([a]) => clock(a)).join(', ')}`,
+        };
+      };
+      if (o.tsMode === 'even') return buildTeaser(pickTeaserClips([], p.dur, count, len), false);
+      return {
+        args: [...I, '-map', '0:V:0', '-vf', 'scdet=t=10', '-an', '-f', 'null', '-'], outputs: [],
+        preview: buildTeaser(pickTeaserClips([], p.dur, count, len), true).args,
+        then: (log) => {
+          const sc = parseSceneTimes(log);
+          return buildTeaser(pickTeaserClips(sc, p.dur, count, len), sc.length > 0);
+        },
+      };
+    }
+    case 'scenesplit': {
+      needVideo(p); needDur(p);
+      const th = ({ low: 18, medium: 12, high: 8 } as Record<string, number>)[o.ssSens] ?? 12;
+      const minLen = num(o.ssMin ?? '0.5');
+      if (!(minLen >= 0.2 && minLen <= 30)) throw new Error('Minimum clip length must be between 0.2 and 30 seconds.');
+      return {
+        args: [...I, '-map', '0:V:0', '-vf', `scdet=t=${th}`, '-an', '-f', 'null', '-'], outputs: [],
+        preview: [...I, '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0'] : ['-an']), ...X264(20), '-sc_threshold', '0', '-force_key_frames', 'CUT_TIMES', ...(p.audio ? aacArgs(160, p.channels, p.layout) : []), '-f', 'segment', '-segment_times', 'CUT_TIMES', '-reset_timestamps', '1', 'scene-%03d.mp4'],
+        then: (log) => {
+          const cuts = filterSceneCuts(parseSceneTimes(log), p.dur, minLen);
+          if (!cuts.length) throw new Error('No scene cuts were found — try higher sensitivity (or shorter minimum clip length).');
+          const list = cuts.map(fmtS).join(',');
+          return {
+            args: [...I, '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0'] : ['-an']), ...X264(20), '-sc_threshold', '0', '-force_key_frames', list, ...(p.audio ? aacArgs(160, p.channels, p.layout) : []), '-f', 'segment', '-segment_times', list, '-reset_timestamps', '1', 'scene-%03d.mp4'],
+            outputs: [], pattern: /^scene-\d{3}\.mp4$/, zip: 'scene-clips',
+            note: `Split at ${cuts.length} scene cut${cuts.length > 1 ? 's' : ''} (${cuts.map(clock).join(', ')}) into ${cuts.length + 1} clips`,
+          };
+        },
       };
     }
     case 'raw': {

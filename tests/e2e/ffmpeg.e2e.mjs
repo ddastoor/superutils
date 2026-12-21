@@ -172,7 +172,7 @@ export default async ({ base, page: newPage, ok, info, download }) => {
   const changed = (a, b, [x0, y0, x1, y1]) => { let c = 0, n = 0; for (let y = Math.floor(y0 * a.h); y < Math.floor(y1 * a.h); y++) for (let x = Math.floor(x0 * a.w); x < Math.floor(x1 * a.w); x++) { const i = (y * a.w + x) * 4; n++; if (Math.abs(a.d[i] - b.d[i]) > 60 || Math.abs(a.d[i + 1] - b.d[i + 1]) > 60 || Math.abs(a.d[i + 2] - b.d[i + 2]) > 60) c++; } return c / n; };
   const choose = async (path, re) => { await page.locator('input[type=file]').first().setInputFiles(path); await page.locator('.ff-info').getByText(re).first().waitFor({ timeout: 60000 }); };
   const groups = await combo('Task').evaluate((s) => [...s.querySelectorAll('optgroup')].map((g) => `${g.label}: ${g.children.length}`));
-  ok(groups.join(' | ') === 'Convert and extract: 13 | Cut and join: 8 | Size and shape: 8 | Picture: 14 | Effects: 5 | Speed: 4 | Sound: 13 | Subtitles: 3 | Information and privacy: 2 | Expert: 1', `tasks in groups: ${groups.join(' | ')}`);
+  ok(groups.join(' | ') === 'Convert and extract: 13 | Cut and join: 11 | Size and shape: 8 | Picture: 14 | Effects: 7 | Speed: 5 | Sound: 13 | Subtitles: 3 | Information and privacy: 2 | Expert: 1', `tasks in groups: ${groups.join(' | ')}`);
 
   await choose(M('clip.mp4'), /Video: h264/);
   const orig1 = await frame(M('clip.mp4'), 1);

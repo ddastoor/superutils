@@ -9,7 +9,7 @@ export interface RecipeStep { job: Job; opts: Record<string, any> }
 export interface RecipePreset { id: string; label: string; steps: RecipeStep[] }
 
 /** Jobs that cannot be chained in a single-file recipe (multi-clip inputs, reports, multi-file zips, or mandatory 2nd file). */
-const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'raw']);
+const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'raw']);
 export function canChain(job: Job, o: Record<string, any>): string | null {
   if (NO_RECIPE.has(job)) return `“${JOB_TITLE[job]}” cannot be chained inside a recipe — run it on its own.`;
   const sec = secondFor(job, o);
