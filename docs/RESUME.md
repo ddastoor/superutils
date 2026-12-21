@@ -1,17 +1,21 @@
 # RESUME HERE — sync point
 
-> **21 Dec 2026 — YouTube Clip + FFmpeg Creator Upgrade (Tasks `#22–#33`) 100% COMPLETE (`v1.1.0`–`v1.10.0`):**
+> **21 Dec 2026 — YouTube Clip + FFmpeg Creator Upgrade (Tasks `#22–#33`) 100% COMPLETE (`v1.1.0`–`v1.10.0`); `todo.md` clear (`v1.10.1`):**
 > SuperUtils is developed on the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8
 > responsive/a11y fixes (`v1.0.0`), YouTube Clip (`#22–#24`, `v1.1.0`), and **all 9 FFmpeg Creator Sets (`★ A–D` + `E–I`,
 > Tasks `#25–#33`, 100 browser FFmpeg jobs, `v1.2.0`–`v1.10.0`)** are **complete, verified, pushed to `origin/main`, and
-> released**. **Next step (awaiting owner confirmation):** present open `todo.md` (`#42 PDF → EPUB` corpus long tail —
-> never start unasked) and `docs/potentials.md` backlog Group 2 (`#243 Altitude & Trek Helper` → `#161 Auto & Taxi Fare
-> Meter` → `#230 Window Seat` needing CSP approval).
+> released**. On 21 Dec 2026 the owner closed `todo #42` (`"Forget todo #42"`), leaving **zero open items in `todo.md`**.
+> **Next step (awaiting owner confirmation):** pick the next track from `docs/potentials.md` — recommended: finish
+> Group 2's 2 non-CSP apps (`#243 Altitude & Trek Helper` + `#161 Auto & Taxi Fare Meter`) then Group 6 ("Small tools for
+> a PC") or Group 3 ("Sound, light and motion on the phone").
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
+
+- **Done (21 Dec, Release `v1.10.1`): Closed `todo #42` at the owner's word (`"Forget todo #42"`):**
+  - Removed `#42` (PDF → EPUB rare-layout corpus long tail) from `## Open` in `todo.md` and moved its 3–4 Dec summary into `## Done`; updated `docs/AGENT-HANDOFF.md` and `docs/RESUME.md`. `todo.md` now has zero open items. Do not reopen `#42` unasked.
 
 - **Done (21 Dec, Release `v1.10.0`): FFmpeg Creator Set `I` (Task `#33`) — 100 jobs in 10 groups (FFmpeg Creator Upgrade COMPLETE):**
   - Added 10 final jobs + `src/lib/ffexplain.ts` + YouTube → FFmpeg hand-off: **VFR → CFR** (`vfr2cfr`), **Slow audio drift** (`drift`), **Edit metadata & cover art** (`editmeta`), **Chapters** (`chapters`), **Ringtones** (`ringtone`, iPhone `.m4r` ≤ 40 s & Android MP3/OGG), **Audiobook M4B** (`audiobook`), **Photos → timelapse** (`photolapse`, sequential `/seq/img%04d` + `deflicker`), **Web video bundle** (`webbundle`, MP4 + WebM + MozJPEG poster + HTML `<video>` snippet), **Loop to N minutes/hours** (`longloop`, exact finite `-stream_loop N`), **Explain an FFmpeg command** (`explain`, instant plain-English parser without choosing a file), and **YouTube → FFmpeg hand-off** (`#/ffmpeg?job=…` from `src/tools/youtube.ts` + `take('ffmpeg')`).

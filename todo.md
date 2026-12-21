@@ -8,34 +8,12 @@ The owner adds items here in chat ("add … to to do"). Newest instructions win.
 > ones to do** — and do only those. Tick an item off here with the date and the commit.
 
 ## Open
+_None open — `#42` closed 21 Dec 2026 at the owner's word ("Forget todo #42")._
+
 1. _(moved to `docs/potentials.md` #74 by the owner, 21 Nov 2026: "for now move 'JS/TS → WebAssembly sweep' from
    to-do to potentials.md" — the JS/TS → WebAssembly sweep waits there for the owner's pick.)_
 
 3. _(withdrawn by the owner on 20 Nov 2026: the "Export Python utility" for the YouTube Clip tab — do not build it.)_
-
-42. **PDF → EPUB — reopened 3 Dec 2026, in progress.** The owner's seven more papers (one regression set: CLAUDE.md §3 "PDF →
-   EPUB", his regression rule), and his words the same day: **"In the pdf to epub work your doing, don't leave out any material
-   from the pdf.. I want, citations , footnotes, everything!!!"** → the papers' own footnotes as linked notes (the mark in the
-   text to its note and back), author–year citations linked to their references, and nothing the converter drops today (the
-   arXiv stamp up the margin, running heads, the printed page numbers, the PDF's web links). Later the same day: **"Just make
-   each inline expression an image and put it on the next line in it's exact form.."** ("the algorithm becomes foolproof and
-   very simple") — the default now, "text where exact" a setting; the boundaries checked on every paper. Done so far: running
-   heads kept once, printed page numbers in the markers, the margin stamp a note (3 Dec 2026); every inline expression a picture on
-   its own line, its edges fixed on the whole set and held by two test papers (the maths paper's last page; a new Times paper set
-   as the thesis is) — 3 Dec 2026, later; the papers' own footnotes linked both ways, the mark to its note and back, the notes kept
-   where they stand (arvix1 8, WGC 17, the Federal Register 15, the thesis 63 — all linked; a test paper of our own holds the cases)
-   — 3 Dec 2026, later still; citations of every kind linked to their entries — "[n]", "n.", alphabetic "[AS23]", author–year by
-   name and year (natbib, A&A, APA, ACL, abbrvnat) — with test papers of our own, and the corpus's next faults (a keywords line
-   across the gutter, ACM's labels apart from their entries) — 3 Dec 2026, later; what the downloaded corpus showed next — newtx's
-   extension font measured by its ink (an integral in a sentence took the line above), tables no longer read as text columns, two
-   columns under a caption across the page read in their columns, a fraction in a sentence under a display kept in its sentence,
-   LNCS's right-aligned reference labels, a txfonts test paper — 3 Dec 2026, latest; the four that were left ("Finish the four") —
-   drawings in no picture, the PDF's web links as links, drawings under 36 × 36 pt, raised citations the PDF does not link — 4 Dec
-   2026 (nothing worse on the 159 papers); the formula pictures in Okular at the text's size — the owner's report of 4 Dec 2026 ("Why
-   is the 1.22 and the 90 degrees and the 45 degrees and the last math expression so huge? … Can't you make them smaller?"), his reader
-   Okular and his choice "a PC-reader setting": the tab's "For PC readers too (Okular)" gives every picture sized in em its size in
-   pixels too (14 px to the em, at most Okular's 560 × 760) — 4 Dec 2026. **Still open:** the long tail of rare layouts on the corpus.
-   What was built before: #42 under Done.
 
 ## Done
 - **44. Long Screenshot Stitcher ↔ Screenshot: cross-linked** (owner, 10 Dec 2026: by "Long Screenshot" he meant capturing a long
@@ -72,11 +50,13 @@ The owner adds items here in chat ("add … to to do"). Newest instructions win.
     x⃗ ⟶ −x⃗ drawn in its picture too, "Feri" + a picture of "i∗", a "[" and a ","; fixed. A display's number TeX set on the line
     under it ((A1)) is its number, none of its ink in the picture; "gauge, ∇⃗·A⃗" got its space back. Our maths paper has an
     appendix page with these cases.
-  - **Reopened 3 Dec 2026 with three more of the owner's papers** ("use this additional pair also to test out the fixes … And this
-    pair too … These too"; and "feel free to use any other technical PDFs which you can freely download from the internet to test, as
-    this is extremely important"): arvix_latest (lattice QCD, 33 pages), arvix - even more (magnetic WGC, 16 pages), arvix - and this
-    too (Thirring model, 21 pages) — copies in the session's scratchpad (`latest-pdf/`, `more-pdf/`, `too-pdf/`; not committed).
-    In progress: what they show (docs/RESUME.md).
+  - **Reopened 3–4 Dec 2026 & closed 21 Dec 2026 (owner: "Forget todo #42" — do not reopen unasked):** all named asks from the
+    reopened work were built and live by 4 Dec 2026 — running heads kept once, printed page numbers in markers, arXiv margin stamp
+    kept as a note, every inline expression as a picture on its own line (default; "text where exact" as a setting), paper footnotes
+    linked both ways, citations of every kind linked (`[n]`, `n.`, alphabetic `[AS23]`, author–year natbib/A&A/APA/ACL/abbrvnat),
+    drawings/web links/small drawings/raised citations ("Finish the four"), corpus fixes (newtx/txfonts/LNCS/ACM/sideways/tables),
+    and "For PC readers too (Okular)" pixel sizing. The remaining rare-layout corpus long tail was closed on 21 Dec 2026 at the
+    owner's explicit instruction ("Forget todo #42").
   - **His words** (29 Nov 2026, with the pair
     arvix1.pdf / arvix1.epub — uploaded in chat, copies in the session's scratchpad `arvix-pdf/`, `arvix-epub/`; ask again in
     a new session): "the inline equation stuff is being screwed up. So what you could do is, wherever you find inline

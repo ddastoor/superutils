@@ -2,7 +2,7 @@
 
 On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
 **Completed on 21 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full one-time `214`-unit + `301`-e2e baseline audit, new 8-viewport responsive audit (`tests/responsive-audit.mjs`) + **8 real mobile/tablet/a11y fixes** (`v1.0.0`, `f44bb5b`), **Tasks `#23–#24` (YouTube Clip, `v1.1.0`)**, and **ALL 9 FFmpeg Creator Sets `★ A–D` + `E–I` (`#25–#33`, 100 jobs, `v1.2.0`–`v1.10.0`)**.
-**Exact next step (awaiting owner direction):** The entire 20 Dec 2026 `"Build all of it"` YouTube + FFmpeg creator directive (Tasks `#22–#33`) is **100% finished**. Next options for the owner: (a) `docs/potentials.md` Group 2 — **#243 Altitude & Trek Helper** (recommended next app; ≈ 2 MB EGM96 geoid grid, no new host) → **#161 Auto & Taxi Fare Meter** → **#230 Window Seat** (needs Overpass CSP approval), or (b) open `todo.md` **#42 PDF → EPUB** corpus long tail (never start unasked).
+**Exact next step (awaiting owner direction):** The entire 20 Dec 2026 `"Build all of it"` YouTube + FFmpeg creator directive (Tasks `#22–#33`) is **100% finished**, and `todo.md` has **zero open items** (`#42` closed 21 Dec 2026 at the owner's word: `"Forget todo #42"`). Next step awaits the owner's pick from `docs/potentials.md` — recommended: finish Group 2's 2 non-CSP apps (**#243 Altitude & Trek Helper** ≈ 2 MB EGM96 geoid grid + **#161 Auto & Taxi Fare Meter**), then Group 6 ("Small tools for a PC") or Group 3 ("Sound, light and motion on the phone"). Never start any `potentials.md` app until the owner picks it.
 `CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---
@@ -21,7 +21,7 @@ On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu 
 4. **Commits:** end every commit message with the attribution lines your own session's instructions give (a `Co-Authored-By:`
    line and a `Claude-Session:` link). No model identifiers anywhere in the repository. **No pull request unless the owner asks.**
    GitHub only through `gh api` REST where `gh` exists (porcelain and GraphQL are refused in these sessions).
-5. **First action of the next session:** confirm with the owner whether to resume the `docs/potentials.md` Group 2 backlog (**#243 Altitude & Trek Helper**, section 5) or revisit open `todo.md` **#42 PDF → EPUB**. (YouTube `#22–#24` and all FFmpeg Creator Sets `★ A–D` + `E–I` `#25–#33` are finished and released through `v1.10.0`.)
+5. **First action of the next session:** confirm with the owner which `docs/potentials.md` track to build next (recommended: Group 2 non-CSP apps **#243 Altitude & Trek Helper** + **#161 Auto & Taxi Fare Meter**, section 5). (`todo.md` has zero open items — `#42` closed 21 Dec 2026 at the owner's word; YouTube `#22–#24` and all FFmpeg Creator Sets `★ A–D` + `E–I` `#25–#33` are finished and released through `v1.10.0`.)
 6. **Owner decisions confirmed on 21 Dec 2026:**
    - All 12 flagged Dec 17–19 utilities (`colorpick`, `objectcount`, `medicine`, `meter`, `vehicle`, `sudoku`, `stockcount`, `qrhunt`, `lightning`, `wikinear`, `sundial`, `loctest`) are **confirmed `PC + mobile` (`'both'`)**.
    - `#164 Qibla` has been pruned from `docs/potentials.md` Group 2.
@@ -330,12 +330,8 @@ command" (a table of common options and filters turned into words; nothing run),
 
 - **Rule (owner, 17 Nov 2026): never start a todo.md item on your own.** When the work in hand is finished, show the owner the open
   items and ask which to do.
-- **Open:** **#42 PDF → EPUB — reopened 3 Dec 2026, "in progress"; still open: the long tail of rare layouts on the corpus.** All the
-  owner's named asks were built (footnotes linked both ways, citations of every kind linked, nothing left out, every inline expression a
-  picture on its own line, "For PC readers too (Okular)"). What remains is the corpus long tail (CLAUDE.md §3 "PDF → EPUB"; the
-  regression procedure — `scripts/epub-corpus.mjs` with `--baseline`/`--save`, no number may get worse — and the owner's regression rule
-  are in CLAUDE.md; the owner's PDFs are not committed — a new session asks him for them; arXiv papers for the 152-paper corpus are
-  downloaded fresh). Last known small cases are in docs/RESUME.md's PDF → EPUB sections. Ask the owner before resuming it.
+- **Open:** **None.**
+- **Closed (21 Dec 2026):** **#42 PDF → EPUB** — all named asks were built and live by 4 Dec 2026; the remaining rare-layout corpus long tail was closed on 21 Dec 2026 at the owner's word (`"Forget todo #42"` — do not reopen unasked).
 - #1 moved to potentials #74 (on hold); #3 withdrawn (do not build). Everything else is under "Done".
 
 ---
