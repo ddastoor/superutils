@@ -335,13 +335,27 @@ const resultsByViewport = await Promise.all(VIEWPORTS.map(async (vp) => {
         window.scrollTo(0, 0);
       }
 
+      // 5. Crushed narrow text column check (e.g. .kv value squeezed to 1-2 chars wide wrapping across 4+ lines)
+      const crushedText = [];
+      for (const el of document.querySelectorAll('main .kv > *')) {
+        if (!el.offsetParent) continue;
+        const txt = (el.textContent || '').trim();
+        if (txt.length < 6) continue;
+        const r = el.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+        if (r.width > 0 && r.width < 60 && r.height > lh * 3.5) {
+          crushedText.push({ text: txt.slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) });
+          if (crushedText.length >= 5) break;
+        }
+      }
+
       const rendered = !!(
         document.querySelector('.tool-body > :not(.loading)') ||
         document.querySelector('.other-device') ||
         document.querySelector('a.tile') ||
         document.querySelector('.card')
       );
-      return { vw, maxSw, overflowPx, offenders, clippedControls: clippedControls.slice(0, 5), cutInHalf, overlaps, bottomCovered, rendered };
+      return { vw, maxSw, overflowPx, offenders, clippedControls: clippedControls.slice(0, 5), cutInHalf, overlaps, bottomCovered, crushedText, rendered };
     });
 
     let visual = null;
@@ -369,6 +383,7 @@ const resultsByViewport = await Promise.all(VIEWPORTS.map(async (vp) => {
     const errors = [...pageErrs];
     const pass = metrics.rendered && metrics.overflowPx <= 1 && metrics.clippedControls.length === 0
       && metrics.cutInHalf.length === 0 && metrics.overlaps.length === 0 && !metrics.bottomCovered
+      && metrics.crushedText.length === 0
       && errors.length === 0
       && (!visual || (!visual.missingBaseline && visual.pct <= 0.5 && !visual.widthDiff && !visual.heightDiff));
     vpResults.push({
@@ -384,6 +399,7 @@ const resultsByViewport = await Promise.all(VIEWPORTS.map(async (vp) => {
       cutInHalf: metrics.cutInHalf,
       overlaps: metrics.overlaps,
       bottomCovered: metrics.bottomCovered,
+      crushedText: metrics.crushedText,
       errors,
       visual,
     });

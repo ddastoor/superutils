@@ -63,4 +63,33 @@ export default async ({ base, page: newPage, ok, devices }) => {
   ok(await ph.evaluate(() => [...document.querySelectorAll('.el, .legend-item')].every((e) => { const r = e.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; })), 'phone: every element and every legend entry is a 44 px touch target (the cells were 40 px, the legend was not pressable at all)');
   await ph.locator('.legend-item', { hasText: /^noble gas$/ }).tap();
   ok(await ph.locator('.el:not(.dim)').count() === 6 && !ph.errors.length, `phone: the legend filters at a tap; no page errors ${ph.errors.join(' | ')}`);
+  await ph.locator('.legend-item', { hasText: /^noble gas$/ }).tap(); // reset filter
+  // ---- mobile detail card layout: badge stacks above .kv and values are never crushed into 1-char columns ----
+  for (const vp of [{ width: 390, height: 844, name: '390px' }, { width: 360, height: 800, name: '360px' }, { width: 320, height: 640, name: '320px' }]) {
+    const mp = await newPage({ ...devices['iPhone 13'], viewport: { width: vp.width, height: vp.height } });
+    await mp.goto(`${base}#/periodic`);
+    await mp.locator('.el').first().waitFor();
+    for (const sym of ['Be', 'Og']) {
+      await mp.locator('.el').filter({ has: mp.locator('strong', { hasText: new RegExp(`^${sym}$`) }) }).click();
+      const geom = await mp.evaluate(() => {
+        const big = document.querySelector('.el-big').getBoundingClientRect();
+        const kv = document.querySelector('.el-detail .kv').getBoundingClientRect();
+        const vals = [...document.querySelectorAll('.el-detail .kv > :nth-child(even)')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent, w: Math.round(r.width), h: Math.round(r.height) };
+        });
+        return {
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          stacked: kv.top >= big.bottom - 1,
+          minValWidth: Math.min(...vals.map((v) => v.w)),
+          maxValHeight: Math.max(...vals.map((v) => v.h)),
+          vals,
+        };
+      });
+      ok(geom.overflow <= 1, `phone ${vp.name} (${sym}): zero horizontal overflow (${geom.overflow}px)`);
+      ok(geom.stacked, `phone ${vp.name} (${sym}): element header stacks above details instead of squeezing side-by-side`);
+      ok(geom.minValWidth >= 150 && geom.maxValHeight <= 60, `phone ${vp.name} (${sym}): value cells wide and readable (minW=${geom.minValWidth}px, maxH=${geom.maxValHeight}px)`);
+    }
+    await mp.close();
+  }
 };
