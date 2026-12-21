@@ -304,6 +304,7 @@ export const TOOLS: Tool[] = [
   t('unzip', 'Extract Archive', 'Open zip, 7z, rar, tar, gz files.', 'codes', 'PackageOpen', () => files().then((m) => m.unzip)),
 
   // ---------------------------------------------------------------- Everyday
+  t('beam', 'Phone ⇄ PC Beam', 'Send files or text straight between a phone and a PC over local Wi-Fi — no app, account or server: pair by QR code and transfer directly via WebRTC DataChannels.', 'everyday', 'ArrowLeftRight', () => import('./tools/beam').then((m) => m.mount)),
   t('deadlines', 'Paper Deadlines → Calendar', 'Photograph a bill, notice or school circular: its due dates and meetings found, each a reminder for your calendar.', 'everyday', 'CalendarPlus', () => import('./tools/deadlines').then((m) => m.mount)),
   t('worldclock', 'World Clock', 'Live clocks for any city: day or night, sunrise and sunset, the next clock change.', 'everyday', 'Earth', () => import('./tools/worldclock').then((m) => m.mount)),
   t('measure', 'Measure from a Photo', 'Photograph something with an A4 sheet or a bank card lying flat on it: lengths, a window’s width and height, a TV’s size, areas — each with how sure it is.', 'everyday', 'RulerDimensionLine', () => import('./tools/measure').then((m) => m.mount)),

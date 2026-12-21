@@ -319,4 +319,5 @@ export default [
   ['keepass viewer', 'keepass'], ['open kdbx', 'keepass'], ['kdbx reader', 'keepass'], ['keepassxc vault', 'keepass'],
   ['code screenshot', 'codeshot'], ['code to png', 'codeshot'], ['ray.so', 'codeshot'], ['carbon code image', 'codeshot'],
   ['certificate maker', 'certmaker'], ['generate csr', 'certmaker'], ['self signed certificate', 'certmaker'], ['pem to pfx', 'certmaker'],
+  ['phone to pc beam', 'beam'], ['send files over wifi', 'beam'], ['airdrop alternative', 'beam'], ['webrtc file transfer', 'beam'],
 ];

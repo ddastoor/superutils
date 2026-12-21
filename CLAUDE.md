@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **271 tabs in 11 categories — 182 PC + mobile, 73 PC only, 16 Mobile only** (regenerate with
+Current total: **272 tabs in 11 categories — 183 PC + mobile, 73 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -658,7 +658,7 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 (**PC**, **BUILT** 10 Dec 2026, potentials #102 — §3 "Folder Space Map") · `backup` Backup Checker (**PC**, **BUILT** 10 Dec 2026, potentials #112 — §3
 "Backup Checker") · `zip` Create Zip · `unzip` Extract Archive
 
-**Everyday** (all both but `compassdarts`, **Mobile only**): `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
+**Everyday** (all both but `compassdarts`, **Mobile only**): `beam` Phone ⇄ PC Beam (**BUILT** 21 Dec 2026, potentials #79 — §3 "Phone ⇄ PC Beam") · `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
 `worldclock` World Clock (**BUILT** 28 Nov 2026, potentials #73 — §3 "World Clock") · `magnifier` Magnifier (**BUILT** 29 Nov 2026, potentials #100 —
 §3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
 Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `vehicle` Vehicle Number → RTO (**BUILT**
@@ -4440,6 +4440,22 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Phone ⇄ PC Beam — BUILT (potentials #79; group 8 "Between devices" — 21 Dec 2026)
+(`beam` in `src/tools/beam.ts` + `.css`, pure WebRTC DataChannel SDP minifier/reconstructor (`B1O:`/`B1A:` + `fflate`
+deflate + Base64URL → ~200-char QR payload) and 16 KB binary chunk framing + SHA-256 verification in `src/lib/beam.ts`
+(no DOM); QR code generation via lazily loaded `src/lib/qrdraw.ts` (`zxing-cpp`); live camera QR scanning via lazily loaded
+`src/lib/codesread.ts` (`zxing-cpp`); peer-to-peer transport via browser-native compiled WebRTC DataChannels (`iceServers: []`,
+zero external STUN/TURN/signaling servers); unit `tests/unit/beam.test.mjs` 40, e2e `tests/e2e/beam.e2e.mjs` 25.)
+- **PC + mobile** (`platform: 'both'`, in **Everyday**): pairs two devices on the same Wi-Fi/hotspot by scanning compressed
+  Offer (`B1O:…`) and Answer (`B1A:…`) QR codes (or pasting the short code as fallback), then transfers text messages and
+  arbitrary files bidirectionally over a DTLS-encrypted WebRTC DataChannel with SCTP backpressure (`256 KB` high / `64 KB` low)
+  and end-to-end SHA-256 checksum verification (`✓ SHA-256 verified`). Honest upfront notes cover AP client isolation on guest/
+  office Wi-Fi and keeping iPhone Safari awake during large transfers. **≈ 0 MB added** (reuses `zxing-cpp` and `fflate`; zero
+  WASM loaded on open).
+- **Verified:** unit `beam` 40/40 (`3,375/3,375` across 5 suites); e2e `beam` 25/25 (live two-browser PC ↔ Phone WebRTC pairing,
+  text beaming, 80 KB multi-chunk binary file SHA-256 verified byte-for-byte, 0-byte empty file, bad-code error, WCAG 2.2 A/AA
+  light & dark, phone layout) + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### Certificate Maker — BUILT (potentials #26; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`certmaker` in `src/tools/certmaker.ts` + `.css`, pure ASN.1 DER encoder/parser, RFC 5280 X.509 v3 certificate & CA-chain

@@ -156,7 +156,8 @@ before it is built (CLAUDE.md, top).
 7. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
     Effects · 57 Lottie Viewer · 35 DjVu · 37 Hidden Message · U4 JBIG2 in Compress PDF · U5 unpaper in the Doc Scanner · 188 Song ID
     for your own music.
-8. **Between devices** (≈ 2 MB): 79 Phone ⇄ PC Beam · 105 Air-Gap File Transfer (148 Sound Share is group 3's).
+8. **Between devices** (≈ 2 MB): 105 Air-Gap File Transfer (148 Sound Share is group 3's).
+   **Built:** 79 Phone ⇄ PC Beam (21 Dec 2026 — PC + mobile, Everyday; serverless LAN WebRTC DataChannel file & text transfer paired via `fflate`-compressed `B1O:`/`B1A:` QR codes using `zxing-cpp`, 16 KB chunked streaming with SCTP backpressure & SHA-256 receipt verification, zero STUN/TURN servers; ≈ 0 MB; CLAUDE.md §3 "Phone ⇄ PC Beam").
 9. **Science and makers** (≈ 35 – 45 MB): 45 PARI/GP · U6 GMP in Prime / LCM / GCD · U7 PROJ in Coordinates · 23 Circuit Simulator ·
     46 OpenSCAD → STL · 48 ESP32 Flasher · 47 Offline Wikipedia Reader · 86 Your Handwriting as a Font.
 
@@ -421,7 +422,7 @@ Slides, Regex from Examples — works the same on Windows and Linux (Chrome or E
 (CLAUDE.md §1, rule 8); its suite runs on both kinds of system's paths and file dialogs where they differ.
 | # | New tab | Engine | Platform | Status |
 |---|---|---|---|---|
-| 79 | **Phone ⇄ PC Beam**: send files or text between a phone and a PC straight over the Wi-Fi — no app, account or server: the two screens connect by scanning each other's QR codes (the connection offer and answer, compressed), then the browser's own peer-to-peer link carries the files | WebRTC data channels (the browser's, compiled C++) + zxing (on the site) + fflate; to check first: networks that keep devices apart (guest / office Wi-Fi), iPhone Safari | both | waiting |
+| 79 | **Phone ⇄ PC Beam**: send files or text between a phone and a PC straight over the Wi-Fi — no app, account or server: the two screens connect by scanning each other's QR codes (the connection offer and answer, compressed), then the browser's own peer-to-peer link carries the files | WebRTC DataChannels (`iceServers: []`) + `zxing-cpp` + `fflate` + SHA-256 verification | both | **built 21 Dec 2026** — CLAUDE.md §3 "Phone ⇄ PC Beam" (`beam`, ≈ 0 MB) |
 | 85 | **Lecture Video → Slides PDF**: drop a recorded class or webinar → each slide caught once when it changes → a searchable PDF of the slides (and their text as .txt) | WebCodecs + mediabunny or ffmpeg.wasm, imgproc (slide changes), Tesseract, MuPDF — all on the site | PC (long videos) | **built 5 Dec 2026** — CLAUDE.md §3 "Lecture Video → Slides" |
 | 86 | **Your Handwriting as a Font**: print a grid, fill it by hand, photograph it → a .ttf / .otf of your own handwriting to use anywhere | imgproc (the page found and straightened) + tracing (potrace / vtracer — #1's) + a font writer: candidates Google's `write-fonts` (Rust, Apache-2.0 / MIT) as own wasm, fontTools in the Python tab's CPython | both | waiting |
 | 90 | **Family Emergency Card**: a wallet card (85.6 × 54 mm) and a bag sticker with blood group, allergies, medicines and emergency numbers, as text and a QR any phone reads offline → printable PDF; "Save details / Load details" as a file of your own, like the GST Invoice | zxing + MuPDF's HTML layout with Noto Sans (on the site) | both | **built 5 Dec 2026** — CLAUDE.md §3 "Family Emergency Card" (the pages as vectors, `src/lib/vecpage.ts`, not MuPDF's HTML layout; a lock-screen picture beside the card and the stickers) |
