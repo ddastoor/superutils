@@ -151,8 +151,9 @@ before it is built (CLAUDE.md, top).
    174 Bluetooth Health Gadgets · 175 Bluetooth Explorer · 176 NFC Tags · 177 Charger Speed Test · 179 Contact → QR · 180 Phone Health
    Check · 138 AR Tape Measure · 139 Will It Fit? · 185 Depth Camera · 186 Thermal Camera Viewer · 184 TV & AC Remote by the Headphone
    Socket (≈ 1 – 5 MB).
-6. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 9 Shamir Secret Split · 8 age Encrypt · 62 Authenticator Export Reader · 68
+6. **Small tools for a PC** (≈ 7 MB; CyberChef 9 more): 8 age Encrypt · 62 Authenticator Export Reader · 68
    KeePass Vault Viewer · 27 WireGuard Config · 95 Regex from Examples · 41 Favicon & App-Icon Maker · 26 Certificate Maker (Mbed TLS) · 36 Metadata Remover · 60 Code Screenshot · 70 CyberChef.
+   **Built:** 9 Shamir Secret Split (21 Dec 2026 — PC + mobile, Security; constant-time GF(256) Shamir + SHA-256-64 integrity tag in our own `shamir.wasm`, 10.7 KB; split text or ≤ 64 KB files into N shares, any K recover, typo-checking `SU-SHAMIR-1` tokens, printable `.txt` cards & lazy per-share QR SVG; ≈ 0 MB; CLAUDE.md §3 "Shamir Secret Split").
 7. **Media and file formats** (≈ 15 MB): 7 AVIF / JPEG XL · 38 RAW Photo Developer · 19 Music Tag Editor · 11 BPM & Key · 42 Audio
     Effects · 57 Lottie Viewer · 35 DjVu · 37 Hidden Message · U4 JBIG2 in Compress PDF · U5 unpaper in the Doc Scanner · 188 Song ID
     for your own music.
@@ -301,7 +302,7 @@ from the sandbox (GitHub is not reachable there): measure it before building.
 | 6 | **GIF Maker**: video or photos → high-quality GIF | gifski (Rust) | best-quality GIF encoder | **built 5 Dec 2026** — CLAUDE.md §3 "GIF Maker" (gifski-wasm, 0.31 MB on the site) |
 | 7 | **AVIF / JPEG XL Converter** | libavif, libjxl (C/C++) | smaller photos than JPEG/WebP | waiting |
 | 8 | **age Encrypt**: modern file encryption | age / rage format | files open with the standard `age` tool on any computer; can use our libsodium | waiting |
-| 9 | **Shamir Secret Split**: split a password into N parts, any K recover it | ssss-style, in our own C | small; good for family emergency info | waiting |
+| 9 | **Shamir Secret Split**: split a password into N parts, any K recover it | ssss-style, in our own C | small; good for family emergency info | **built 21 Dec 2026** — CLAUDE.md §3 "Shamir Secret Split" (`shamir.wasm`, 10.7 KB) |
 | 11 | **BPM & Key Detector** for songs | aubio (C) | small | waiting |
 | 12 | **CSV/Excel SQL**: query big spreadsheets with SQL | DuckDB-wasm (official) | PC; complements the SQLite tab | waiting |
 

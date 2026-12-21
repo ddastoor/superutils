@@ -446,7 +446,7 @@ Wayland) and **mobile browsers** (Android Chrome, iPhone Safari).
 Platform is PC + mobile unless marked **PC**. Tab ids are the URL hash (`#/<id>`).
 
 **The authoritative, always-current list is `docs/TOOLS.md`, generated from `src/registry.ts` (`npm run docs`).**
-Current total: **262 tabs in 11 categories — 176 PC + mobile, 70 PC only, 16 Mobile only** (regenerate with
+Current total: **263 tabs in 11 categories — 177 PC + mobile, 70 PC only, 16 Mobile only** (regenerate with
 `npm run docs` after every registry change; the owner asked for the registry to always be noted).
 The per-category notes below record decisions; when they disagree with the registry, the registry wins.
 
@@ -604,7 +604,7 @@ warned. Resume: the photo is a JPEG (quality 85); file names are made safe (`saf
 | `sheet` | CSV / Excel Viewer & Converter | **PC** — **BUILT** (sheet.wasm; open xlsx/xlsm/xlsb/xls/ods/csv/tsv/json and the "Excel" files that are web pages or Excel 2003 XML, sheet tabs incl. hidden, separator override, filter, export CSV (BOM) / TSV / JSON / XLSX; as built: §3 "CSV / Excel"; unit `sheet.test.mjs` 120 + `sheetdata.test.mjs` 42, e2e 32) |
 | `markdown` | Markdown Editor | both — **BUILT** (cmark-gfm wasm; live preview, toolbar + Ctrl+B/I/K, .md open/save, standalone .html, print of the preview only; as built: §3 "Markdown Editor"; unit 29 incl. the 744 GFM spec examples, e2e 46) |
 
-**Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `sharelink` Encrypted Share Link (ciphertext in the
+**Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `shamir` Shamir Secret Split (**BUILT** 21 Dec 2026, potentials #9 — §3 "Shamir Secret Split") · `sharelink` Encrypted Share Link (ciphertext in the
 URL `#fragment`, never sent to a server) · `hash` Hash / Checksum · `password` Password Generator ·
 `passphrase` Passphrase Generator · `realcheck` Is This Screenshot Real? (**BUILT** 28 Nov 2026, potentials #82 — §3 "Is This
 Screenshot Real?": a payment screenshot or a photo checked for signs of editing; signs, never a proof) · `scamcheck` Scam & QR Check
@@ -4439,6 +4439,22 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
 
+### Shamir Secret Split — BUILT (potentials #9; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`shamir` in `src/tools/shamir.ts` + `.css`, share formatting/validation in `src/lib/shamir.ts` (no DOM); constant-time GF(256)
+polynomial splitting, Lagrange interpolation, and SHA-256-64 integrity tag in our own `wasm/shamir/shamir.c` → `src/wasm/bin/shamir.wasm`
+(10.7 KB, WASI CSPRNG via `arc4random_buf`); unit `tests/unit/shamir.test.mjs` 42, e2e `tests/e2e/shamir.e2e.mjs` 24.)
+- **PC + mobile** (`platform: 'both'`, in **Security** beside `sharelink`): splits a password, recovery seed, emergency note, or small
+  file (≤ 64 KB) into `N` shares (`2..255`) so any `K` (`2..N`) recover it and `K − 1` reveal zero bits of information. **+10.7 KB**
+  WASM (`shamir.wasm` loaded lazily on first Split or Recover; optional per-share QR SVG via lazily loaded `qrdraw.ts`).
+- **Authenticated self-describing share strings (`SU-SHAMIR-1:<k>:<n>:<idx>:<setId>:<kind>:<b64url>:<chk4>`):** each share carries a
+  4-hex-char SHA-256 check suffix so typos pinpoint the exact share immediately, an 8-char random `setId` so cross-split mixing is
+  caught before recovery, and a 64-bit SHA-256 integrity tag split inside the GF(256) polynomial verified in constant time on recovery.
+  Supports Copy, Save printable `.txt`, lazy QR code display, "Test recovery now", and comment-wrapped share file upload.
+- **Verified:** unit `shamir` 42/42 (FIPS 180-4 SHA-256 vs Node OpenSSL, byte-for-byte GF(256) polynomial check vs independent JS
+  reference, all 10 3-of-5 subsets + all 10 2-of-5 rejections, 64 KB max, N=255, tamper/typo/duplicate/cross-split/file tests) +
+  `registry` 1,592 + `search` 1,608 + `searchable` 28 + `css-vars` 6 (**3,276/3,276**); e2e `shamir` 24/24 + `shell` 72 + `scroll-focus`
+  10; 8-viewport light & dark responsive audit **16/16**.
+
 ### Auto & Taxi Fare Meter — BUILT (potentials #161; group 2 of the suggested order — 21 Dec 2026)
 (`faremeter` in `src/tools/faremeter.ts` + `.css`, pure tariff/waiting/comparison logic in `src/lib/faremeter.ts` (no DOM);
 WGS-84 geodesic leg distance via `geo.wasm` `inverse`; unit `tests/unit/faremeter.test.mjs` 50, e2e `tests/e2e/faremeter.e2e.mjs` 30.)
@@ -8154,6 +8170,7 @@ difference over its detail, the overlap's pixels), **a mosaic that leaves nothin
 | geo: Charles Karney's **geodesic.c 2.2** (GeographicLib's geodesic routines in C, MIT; the two files unmodified from the PROJ 9.9.0 release) + glue (inverse problem on WGS-84, half-way point, the haversine great circle for comparison; the **geodesic polygon area and perimeter** — `g_poly_*` on `geod_polygon_*` — for Field Area by Walking); **Google's Open Location Code in C 1.0.0** (Plus Codes, Apache-2.0, vendored in `wasm/geo/olc` — its `floorl` replaced at build time by our exact floor, `olc_exact.h`), **India Post's DIGIPIN** ported to C (`codes.c`, Apache-2.0), the **World Magnetic Model WMM-2025** ported to C (`wmm.c`, NOAA / BGS; `g_declination` — the magnetic declination for True North), and **GeographicLib's 12-point bicubic EGM96 geoid evaluator** (`geoid.c`, MIT; `g_geoid_*` over the lazily fetched public-domain `egm96-15.pgm`, 2.08 MB — for Altitude & Trek Helper) | C | **us** (`wasm/geo`, 70 KB; no tried-and-tested WebAssembly geodesic module exists — `docs/WASM-AUDIT.md`, tab 82 —, nor one of DIGIPIN or Plus Codes — tab 231, nor land-area measurement — tab 251, nor the WMM — tab 252, nor EGM96 geoid interpolation — tab 264) | coords, digipin, fieldarea, truenorth, altitude, faremeter |
 | sevenseg: a port of **ssocr**'s seven-segment recognition method (Erik Auerswald, GPL-3.0; its horizontal/vertical partitioning, the "1" / decimal / minus by relative size, and the scanline seven-segment sampling with the charset and segment bits of ssocr's defines.h / charset.c) reading a plain greyscale buffer — ssocr itself is written against Imlib2 for every pixel access, which has no WebAssembly build | C | **us** (`wasm/sevenseg`, 4.8 KB; no tried-and-tested WebAssembly seven-segment module exists — `docs/WASM-AUDIT.md`, tab 240) | meter |
 | sudoku: a 9×9 Sudoku solver (backtracking + the minimum-remaining-values heuristic, counting solutions up to two for uniqueness) | C | **us** (`wasm/sudoku`, 1.4 KB; no open-source WebAssembly Sudoku solver module is published to reuse, and solving is an algorithm/loop, so by §1/§7 it is C — `docs/WASM-AUDIT.md`, tab 241) | sudoku |
+| shamir: constant-time GF(256) Shamir's Secret Sharing (AES polynomial 0x11B, Horner evaluation, Fermat $a^{254}$ inversion, Lagrange interpolation) + compact FIPS 180-4 SHA-256 (64-bit authenticated payload tag + per-share check digits) backed by WASI `arc4random_buf` CSPRNG | C | **us** (`wasm/shamir`, 10.7 KB; no tried-and-tested WebAssembly Shamir module exists on npm — `docs/WASM-AUDIT.md`, tab 266) | shamir |
 | gifski (Kornel Lesiński's GIF encoder — pngquant's author: a palette of its own for each frame, carried across frames, temporal dithering) | Rust | jamsinclair (`gifski-wasm` 2.2.0, its single-thread build — GitHub Pages gives a page no shared memory) — in `src/workers/gif.worker.ts`; measured against FFmpeg's palette filters: `docs/WASM-AUDIT.md`, tab 223 | gif |
 | subsync: **Earshot 2.0** (pykeio's voice detector — a 19-KB network in pure Rust, with WebAssembly SIMD), **chardetng 1.0 / encoding_rs** (a subtitle file's legacy encoding), **realfft / rustfft** (the cross-correlation) + ours: the five subtitle formats read and their times written back in place, **ffsubsync 0.5.1's alignment ported** (its FFT over frame-rate ratios, its split for cuts — held to ffsubsync's own aligners), a streaming resampler (audio.wasm's kernel) | Rust | **us** (`wasm/subsync`, 0.63 MB — §5.1x; ffsubsync is Python, and RNNoise — on the site — heard less speech and more music, 11 – 14 × slower: `docs/WASM-AUDIT.md`, tab 222) | subsync |
 | textcore: tool-search ranking, rare-word ranking (tokeniser, lemmatiser, wordfreq hash table), XY-cut reading order (columns numbered only where they are real: `minh`), **the Screenshot Finder's index** (`find.c`: pictures' words, a query's words the same, a prefix or inside, read apart or together, the OCR's slips, one slip of the keyboard, the words that matched), **the tables of a page** (`table.c`, `t_tables`: ruled grids and columns that line up — Tabula's and Camelot's two ways; MuPDF's own `table-hunt` loses columns: docs/WASM-AUDIT.md 191) | C (own code) | **us** (`wasm/textcore`) | search box, emoji (search), photodict, epub, clipper (the order of a story's parts), kindlepdf (a page's regions), pdf-tables, worldclock (the city search), finder (the search of the pictures' words) |

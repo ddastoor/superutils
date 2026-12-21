@@ -14,6 +14,11 @@ pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing r
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.13.0`): Built `#9 Shamir Secret Split` (`shamir`, Security, PC + mobile; 263 tabs, ≈ 0 MB):**
+  - Added standalone constant-time GF(256) `wasm/shamir/shamir.c` → `src/wasm/bin/shamir.wasm` (10.7 KB, compiled with Zig `0.17.1`, WASI `arc4random_buf` CSPRNG, compact FIPS 180-4 SHA-256 for 64-bit integrity tag & per-share check digits, `secure_zero` wiping).
+  - Added `src/lib/shamir.ts`, `src/tools/shamir.ts`, `src/tools/shamir.css`: split UTF-8 text or small files (≤ 64 KB) into `N` (`2..255`) self-describing `SU-SHAMIR-1` shares where any `K` (`2..N`) recover it; typo pinpointing, duplicate warnings, cross-split `setId` detection, printable `.txt` cards, lazy per-share QR SVG (`qrdraw.ts`), and "Test recovery now".
+  - Verified: unit `shamir` **42/42** (`3,276/3,276` across 5 suites); e2e `shamir` **24/24** + `shell` **72/72** + `scroll-focus` **10/10**; 8-viewport responsive audit light & dark (**16/16**).
+  - Next: `#27 WireGuard Config Generator` (`v1.14.0`) → `#62 Authenticator Export Reader` (`v1.15.0`).
 - **Done (21 Dec, Release `v1.12.0`): Built `#161 Auto & Taxi Fare Meter` (`faremeter`, Device, Mobile only; 262 tabs — Group 2 non-CSP apps 100% COMPLETE):**
   - Added `src/lib/faremeter.ts`, `src/tools/faremeter.ts`, `src/tools/faremeter.css`: live GPS ride meter with user-entered city rates (no stale baked tariffs), WGS-84 geodesic distance via lazily loaded `geo.wasm` (`inverse`), anti-jitter accuracy gate & glitch rejection (`> 500 km/h`), traffic waiting-time tracking (`tickWait` without double-counting), Night surcharge toggle, Pause/Resume/End/Reset, live breakdown & receipt copy, driver-meter overcharge comparison, manual ride check, and bookmarkable `#/faremeter?…` tariff link (zero browser storage).
   - Verified: unit `faremeter` 50/50 + `speedo` 65/65 + `geo` 69/69 + `registry` 1,586/1,586 + `search` 1,603/1,603 + `searchable` 28/28 + `css-vars` 6/6 (**3,462/3,462** across 10 suites); e2e `faremeter` **30/30** + `other-device` **51/51** + `shell` **72/72** + `scroll-focus` **10/10** + `lazy` + `touch-targets`; 8-viewport responsive audit light & dark (**16/16**).
