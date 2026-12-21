@@ -3387,3 +3387,12 @@ Looked at first (STANDING RULE #1):
   WCAG 2.2 A / AA both themes, the phone). The place-reading, the geodesic and the trip-meter speed are tested in their own suites (pointto, geo, speedo).
 - **Platform:** **Mobile only** (`'mobile'`) — it needs the phone's GPS carried on the journey; a PC geolocates by Wi-Fi/IP and does not travel with you
   (§2's phone-hardware rule). **No camera** (no picture picker — not in the camera sweep).
+
+
+### 262. `youtube` — YouTube Clip creator upgrade (21 Dec 2026; owner "Build all of it", tasks #22–#24)
+- **Our module?** None. The creator upgrade expands the tab from a single clip command to 15 content-creator jobs (clips, clip lists, clips around a moment, 9:16 vertical Shorts with optional burned-in captions, split into parts by length or count via per-part downloads or `ffmpeg -f segment`, split by chapters, whole video / audio formats, subtitles, thumbnails, still frames, metadata/comments, playlists, channels, batch links, and pre-flight checks) plus `.sh` and `.bat` script writers (`src/lib/ytcmds.ts`, `src/lib/ytclip.ts`).
+- **Candidates looked at:** none applicable — the page writes CLI text only (`yt-dlp` and `ffmpeg` run natively on the user's computer; browsers cannot download YouTube streams directly due to CORS). The in-browser Region Capture recorder keeps its existing `mediabunny` + `@mediabunny/aac-encoder` (WASM) pipeline unchanged.
+- **What stays TS (§7):** `src/lib/ytcmds.ts` and `src/lib/ytclip.ts` are pure string/URL parsing, shell-safe quoting (`quote`, `safeLabel`), option assembly (`plan`, `relevant`), and `.sh`/`.bat` template rendering — zero pixel/audio loops, zero binary codecs, zero bulk search.
+- **Size:** **≈ 0 MB** (~18 KB gzipped for `youtube` lazy chunk; zero new WASM binaries, models, fonts, or external hosts; CSP unchanged).
+- **Tests:** unit `tests/unit/ytcmds.test.mjs` 325 (with `yt-dlp` via `YTDLP_PYTHON` + `tests/lib/ytdlp_check.py`, bash script runs, and native `ffmpeg 6.1`; 196 without `yt-dlp`), `tests/unit/ytclip.test.mjs` 41, `tests/unit/ytdlp.test.mjs` 27; e2e `tests/e2e/youtube.e2e.mjs` 100 (all 15 jobs, 7 presets, edge-case refusals, `.sh`/`.bat`/`links.txt` downloads, clipboard copy, fake-player Region Capture recording + blob cleanup, dynamic UI geometry/scrolling across `1280×1000` and `768×1024`, WCAG 2.2 A/AA light & dark, and phone PC-only notice at `390×844` & `320×640`).
+- **Platform:** **PC only** (`'pc'`) — unchanged.

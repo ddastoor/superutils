@@ -1,11 +1,33 @@
 # RESUME HERE — sync point
 
-> **20 Dec 2026 — hand-off:** the owner's session ended mid-task. Start with **`docs/AGENT-HANDOFF.md`** (where the work stopped,
-> everything still to do, how to work), then the top section below.
+> **21 Dec 2026 — handover complete & YouTube Clip finished (`v1.0.0`–`v1.1.0`):** SuperUtils is now developed on the owner's
+> headless Ubuntu `26.04.1 LTS` server (`GEMINI.md` documents the user-space Playwright/Chromium, `yt-dlp`, `ffmpeg 6.1.1`,
+> `epubcheck`, and 8-viewport responsive audit setup). YouTube Clip creator tasks (`#22–#24`) and 8 real responsive/a11y bugs
+> found during the full baseline audit are **complete, verified, and released**. **Exact next step:** FFmpeg creator upgrade
+> (`#25–#33`, starting with `★ A` in `docs/AGENT-HANDOFF.md` §3).
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
-pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), then this file, then
-continues from "Next steps" without asking the owner anything already decided.
+pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
+environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
+already decided.
+
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 21 Dec 2026 (latest) — Headless Server Takeover, Full Baseline Audit, 8 UI/A11y Fixes (`v1.0.0`) & YouTube Clip Complete (`v1.1.0`)
+- **Owner decisions & standing rules recorded (21 Dec 2026):**
+  1. **Headless Ubuntu Server toolchain:** `playwright@1.66.1` installed in `~/node_modules` (paired with `~/.cache/ms-playwright/chromium-1260`, leaving `package.json` untouched), user-space `yt-dlp 2026.12.12` venv (`YTDLP_PYTHON`), static `ffmpeg`/`ffprobe 6.1.1` in `~/.local/bin`, and `EPUBCHECK=/home/dastoor/.local/epubcheck/epubcheck.jar`. All 12 headless Chromium capabilities verified across 2 isolated runs with zero display server and default sandbox enabled.
+  2. **12 flagged Dec 17–19 utilities confirmed `PC + mobile` (`'both'`):** owner approved keeping `colorpick`, `objectcount`, `medicine`, `meter`, `vehicle`, `sudoku`, `stockcount`, `qrhunt`, `lightning`, `wikinear`, `sundial`, and `loctest` as `'both'` (`#164 Qibla` removed from `docs/potentials.md` Group 2).
+  3. **Exhaustive edge cases & UI geometry/scrolling:** every utility/change must test edge cases and verify in headless browsers that UI controls are not cut in half, clipped, or overlapping, and that dynamic content scrolls cleanly horizontally and vertically.
+  4. **Git `main` + GitHub Releases:** every verified owner-requested change is committed on `main`, pushed to `origin/main`, and published with an incremented GitHub Release tag (`v1.0.0`, `v1.1.0`, …).
+- **Full one-time takeover baseline results (before fixes, `512c99b`):**
+  - **Unit suites:** **`214 / 214` suites, `32,775 / 32,775` assertions (100% pass)** with `ffmpeg 6.1.1`, `yt-dlp 2026.12.12`, and `epubcheck`.
+  - **Playwright E2E baseline:** **`11,985 / 12,017` checks across `301` suites (`99.73%`)**. Aside from the expected stale `youtube.e2e.mjs` and server-font/optional-Python differences (`emoji`, `sqlite` `openpyxl`, `paper`/`labels`/`emergency` canvas font AA, `watermark`), the baseline + new 8-viewport audit (`tests/responsive-audit.mjs`) caught **8 genuine mobile/tablet/a11y defects**.
+- **Done (`f44bb5b`, Release `v1.0.0`): Headless 8-viewport responsive audit & 8 real UI/a11y fixes** (`docs/BUGHUNT.md`):
+  - Added `tests/responsive-audit.mjs` (all 273 routes × 8 viewports `320×640`..`1920×1080` × light & dark, checking horizontal overflow, viewport clipping, cut-in-half ancestor clipping, sibling control overlaps, bottom fixed-bar clearance, and PNG baselines saved outside Git under `~/.cache/superutils-test-artifacts/`).
+  - Fixed: (1) app-wide 4 px mobile shell overhang on `.tab.tab-fold::after` (`src/styles.css`, restoring exact 390 px viewport and fixing 10 mobile layout E2E suites); (2) `#/sudoku` rows 7–9 sliced off vertically on phones (`src/tools/sudoku.css`); (3) `#/stockcount` & (4) `#/qrhunt` stacked fixed bottom `.actions` bars burying controls on phones; (5) `#/worldradio` 5 px overflow at `768×1024`; (6) `#/graph` `.fn-swatch` overlapping `.fn-input` on coarse-pointer screens; (7) `#/calendars` 6 px weekday overlap at `320×640` (horizontal scroll inside `.cc-grid-box`); (8) `#/solarpanel` missing `<canvas role="img">` `aria-label` + 7 px canvas overflow at `320×640`.
+  - Verified: **`4,368 / 4,368`** 8-viewport checks (light + dark), **`748 / 748`** across all 17 affected E2E suites (including `a11y`, `touch-targets`, `scroll-focus`), `css-vars` `6/6`, `repo-paths` `8/8`.
+- **Done (21 Dec, Release `v1.1.0`): YouTube Clip Creator Upgrade completed (Tasks `#23` & `#24`):**
+  - Rewrote `tests/e2e/youtube.e2e.mjs` (**100 / 100 checks passing**): all 15 jobs, all 7 presets, exhaustive edge cases, `.sh`/`.bat`/`links.txt` byte-level download checks, clipboard verification, fake-player Region Capture recording & blob cleanup, dynamic UI geometry/scrolling (`1280×1000` & `768×1024`), WCAG 2.2 A/AA in light & dark with dynamic commands rendered, and phone PC-only view (`390×844` & `320×640`).
+  - Completed Task `#24` & housekeeping: updated `src/registry.ts`, `src/keywords.ts`, `tests/search-cases.mjs`, regenerated `docs/TOOLS.md` (`npm run docs`), updated `CLAUDE.md` (§3 `YouTube Clip (PC)` + §3a glue note + new standing rules), added `docs/WASM-AUDIT.md` `#262`, created concise `GEMINI.md`, updated `README.md` (`173 → 260`), and removed skipped `#164 Qibla` from `docs/potentials.md`.
+- **Next steps:** Wait for owner go-ahead to launch **Tasks `#25–#33` — FFmpeg creator upgrade** (`★ A` jump cuts, dead-time speed-up `mpdecimate`, round webcam bubble, polished screen recording → `★ B` → `★ C` → `★ D` → `E–I`, full spec in `docs/AGENT-HANDOFF.md` §3).
 
 ## How to resume in a NEW session (owner instructions)
 Start a new Claude Code session on the same repository (claude.ai/code or the Claude app → New session → repo
@@ -56,10 +78,7 @@ merged into main (fast-forward, 1d5e8dc) and is no longer pushed to. **The site 
     the job for a playlist or channel, quick choices, each job's fields, Save as showing only what a job takes, numbered commands with Copy
     each / Copy all / .sh / .bat / links.txt, notes, links on to the site's tabs; Record in this browser and Get yt-dlp kept). Builds,
     tsc clean, no console errors.
-  - **STOPPED HERE (owner, 20 Dec 2026: the subscription ended — "make a … handoff … commit, and push … After that, stop").** The
-    hand-off guide is **`docs/AGENT-HANDOFF.md`**. **Next:** (a) rewrite `tests/e2e/youtube.e2e.mjs` — **it still tests the old UI and
-    fails** (the plan and every expected command string are in the guide, §2.3); (b) the docs (CLAUDE.md §3 YouTube Clip, registry
-    description, keywords, search cases, WASM-AUDIT, `npm run docs`) and the sweeps; then (c) the FFmpeg set #25 – #33 (guide §3).
+  - **Done (21 Dec): YouTube Clip E2E rewrite (`tests/e2e/youtube.e2e.mjs`, 100/100 passing) + Task `#24` docs/metadata/sweeps** (see the 21 Dec 2026 section above). **Next:** FFmpeg creator set `#25–#33` (`docs/AGENT-HANDOFF.md` §3).
 
 ## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 17 Dec 2026 — "Build out the rest": the whole potentials.md backlog, minus World-faith (removed) and #74 (on hold)
 - **Owner: "remove 'World-faith calendars & times'.. still keep 'the JS/TS → WebAssembly sweep (#74);' on hold. build out the rest."**

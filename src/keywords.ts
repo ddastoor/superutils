@@ -101,7 +101,7 @@ export const KEYWORDS: Record<string, string> = {
   'ffmpeg': 'mp4 to mp3, wav to mp4, video to audio, mkv to mp4, mov to mp4, webm to mp4, avi to mp4, mp3 to wav, audio converter, video converter, ffmpeg, convert, video, audio, mp4, mp3, wav, extract audio, trim, cut, gif, mkv, webm, mov, flac, ogg, remux',
   'screencast': 'screen record, screencast, capture, record screen, video, mp4, tab, window, area, rectangle',
   'screenshot': 'screenshot, screen capture, snip, snipping tool, print screen, delay, delayed capture, window, tab, region',
-  'youtube': 'youtube, clip, download, cut, video, mp4, yt-dlp, start time, end time',
+  'youtube': 'youtube, clip, download, cut, video, mp4, yt-dlp, start time, end time, split, split youtube video, parts, chunks, 20 minute chunks, chapters, split chapters, shorts, reels, tiktok, vertical, 9:16, mp3, youtube to mp3, audio, podcast, subtitles, captions, srt, vtt, thumbnail, frame, playlist, download youtube playlist, channel, archive, sponsorblock, script, bat, bash, sh, many links, ffmpeg, youtube downloader',
   'calc': 'calculator, scientific, math, sin, cos, log, sqrt, power, factorial',
   'units': 'km to miles, miles to km, celsius to fahrenheit, fahrenheit to celsius, kg to pounds, lbs to kg, feet to meters, cm to inches, inches to cm, liters to gallons, sq ft to sq m, acre, hectare, unit, convert, length, weight, mass, temperature, celsius, fahrenheit, km, miles, kg, pounds, feet, inches, area, volume, litre, gallon, speed, data, bytes',
   'dates': 'date, days between, difference, add days, age, birthday, weekday, duration',

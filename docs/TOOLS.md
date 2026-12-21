@@ -116,7 +116,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `ffmpeg` | FFmpeg | **PC only** | Convert, trim, extract audio, compress — FFmpeg in your browser. | mp4 to mp3, wav to mp4, video to audio, mkv to mp4, mov to mp4, webm to mp4, avi to mp4, mp3 to wav, … |
 | `screencast` | Screencast | **PC only** | Record your screen, a window, a tab or an area to MP4. | screen record, screencast, capture, record screen, video, mp4, tab, window, … |
 | `screenshot` | Screenshot | **PC only** | Delayed screenshots of a screen, window, tab or area. | screenshot, screen capture, snip, snipping tool, print screen, delay, delayed capture, window, … |
-| `youtube` | YouTube Clip | **PC only** | Clip a YouTube video between two times to MP4. | youtube, clip, download, cut, video, mp4, yt-dlp, start time, … |
+| `youtube` | YouTube Clip | **PC only** | Clips, Shorts, parts, chapters, sound, subtitles, playlists and channels — the yt-dlp and ffmpeg commands for your PC. | youtube, clip, download, cut, video, mp4, yt-dlp, start time, … |
 
 ## Calculators (30)
 

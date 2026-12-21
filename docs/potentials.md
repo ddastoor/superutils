@@ -65,7 +65,7 @@ before it is built (CLAUDE.md, top).
 2. **Location on the phone** (mobile only; ≈ 2 MB, the EGM96 geoid — Window Seat's places 3 – 6 more): 161
    Auto & Taxi Fare Meter ·
    243 Altitude & Trek Helper ·
-   164 Qibla · 230 Window Seat.
+   230 Window Seat *(164 Qibla skipped — world-faith scope removed 17 Dec 2026)*.
    **Built:** 162 GPS Speedometer & Trip Meter (18 Dec 2026 — mobile only; the phone's Geolocation API, its doppler speed where it gives one, else
    the ground covered over the time (a per-fix haversine), a trip meter with two jitter gates and a glitch cap, km/h ↔ mph, a mirror flip for a
    windscreen HUD; ≈ 0 MB, no engine; in Device; CLAUDE.md §3 "GPS Speedometer & Trip Meter"). 163 Back to My Spot (18 Dec 2026 — mobile only; mark

@@ -5,10 +5,11 @@ gave, every design decision made on their behalf, and the exact procedures to re
 deploy the app. Read it fully before changing anything. Keep it updated in the same commit as any change
 that affects it.
 
-> ## ▶▶ HAND-OFF (20 Dec 2026): start with `docs/AGENT-HANDOFF.md`
-> The owner's session ended mid-task on 20 Dec 2026. `docs/AGENT-HANDOFF.md` says exactly where the work stopped (the YouTube Clip
-> tab's e2e suite is stale and must be rewritten first), everything still to build (the FFmpeg creator set, the potentials backlog,
-> todo.md) and how to work. Read it right after this file, then `docs/RESUME.md`.
+> ## ▶▶ HAND-OFF (21 Dec 2026): read `docs/AGENT-HANDOFF.md` and `docs/RESUME.md`
+> The repository transitioned cleanly to headless Ubuntu 26.04.1 LTS development on 21 Dec 2026 (see `GEMINI.md` for
+> server paths, headless Playwright/Chromium, `YTDLP_PYTHON`, `EPUBCHECK`, static `ffmpeg 6.1.1`, and the 8-viewport
+> responsive audit). YouTube Clip creator tasks (`#22–#24`) and 8 responsive/a11y fixes are complete (`v1.0.0`–`v1.1.0`).
+> **Exact next step:** FFmpeg creator upgrade (`#25–#33`, starting with `★ A` in `docs/AGENT-HANDOFF.md` §3).
 
 > ## ▶ RESUME POINT: `docs/RESUME.md`
 > Owner rule: `docs/RESUME.md` is the sync point for when a session stops (usage limit, reset). **Read it right after
@@ -216,6 +217,10 @@ that affects it.
 >   test is wrong (a slip in the expectation, a race, a stale selector): fix the test, run again. Repeat until green.
 > - **Never get to green by weakening a check**, skipping a test or deleting a case that shows a real bug.
 > - A bug found any other way (a probe, the owner, a review) gets a test that would have caught it, in the same commit.
+> - **Exhaustive edge cases & UI geometry/scrolling (owner, 21 Dec 2026):** write exhaustive test cases including boundary and
+>   malformed-input edge cases, and verify UI layout in real headless browsers — controls must not be cut in half, clipped,
+>   overlapping, or hidden, and dynamic content added to the screen must support clean automatic horizontal and vertical
+>   scrolling (checked across 8 viewports `320×640` through `1920×1080` via `node tests/responsive-audit.mjs [ids]`).
 > - **Run only the tests a change needs; the full suite only when the owner says so** (owner, 26 Nov 2026: "When you
 >   make a change, don't run the entire test suite. Just run whichever test suites or tests that you think is
 >   necessary. Run the full test suite only when I tell you to run the full test suite."): after a change, the unit
@@ -236,7 +241,10 @@ that affects it.
 >   `docs/RESUME.md`.
 > - The complete suites run only when the owner asks for them (26 Nov 2026, STANDING RULE #2); what they find is fixed
 >   and pushed as its own commit.
-> - Push to the working branch only (see the session's branch rule); never force-push.
+> - Push to `main` directly (owner standing rule since 26 Nov 2026; never force-push).
+> - **Create a new GitHub Release with an incremented version tag (owner, 21 Dec 2026):** for verified changes requested by
+>   the owner, commit on `main`, push to `origin/main`, and publish a new GitHub Release with an incremented SemVer tag
+>   (`v1.0.0`, `v1.1.0`, …) via `gh api repos/ddastoor/superutils/releases`.
 
 > ## 📷 STANDING RULE — a camera wherever a picture is taken in (owner, 20 Nov 2026; repeated 21 Nov 2026)
 > **Owner, 20 Nov 2026:** "In all apps that offer to upload an image, also add the option of taking a photo if it's a
@@ -7972,39 +7980,21 @@ leaving the tab ends it).
 picture" — with a button to `#/stitch`; shown only for the scrolling option. (The Stitcher's intro points back here for a direct capture — §3
 "Long Screenshot Stitcher".) e2e: the note shown with the scrolling option and hidden for a whole-picture shot, the button opens the Stitcher.
 
-### YouTube Clip (PC) — BUILT (`src/tools/youtube.ts`; e2e `tests/e2e/youtube.e2e.mjs` 13)
-Inputs: "Two links" (YouTube's Share → Start at… / right-click → "Copy video URL at current time" at the start and
-at the end) or "One link + times" (1:02, 1:02:03, 62, 1m2s). Links: watch?v=, youtu.be, shorts/, live/, embed/,
-m./music. hosts, `t=` / `start=` / `#t=`; different videos and end ≤ start are refused.
-1. **yt-dlp command** (original quality): `yt-dlp --download-sections "*START-END" -f "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]"
-   --merge-output-format mp4 -o "%(title)s [start-end].%(ext)s" URL`, optional `--force-keyframes-at-cuts` (exact) or
-   `-x --audio-format mp3` (sound only); install hints for Windows (winget), Linux (pipx) and Android (Termux).
-   **"Download latest yt-dlp"** (owner, 20 Nov 2026; `src/lib/ytdlp.ts`): a link to GitHub's
-   `github.com/yt-dlp/yt-dlp/releases/latest/download/<file>` (always the newest release) for this computer —
-   yt-dlp.exe / yt-dlp_arm64.exe / yt-dlp_x86.exe (Chromium's architecture and bitness), yt-dlp_macos, yt-dlp_linux /
-   yt-dlp_linux_aarch64, the Python zipapp elsewhere — the other six under "Other systems", how to run it; a link, not a
-   request: nothing is fetched by the page and the CSP is unchanged. **What else yt-dlp needs is said** (owner, 20 Nov 2026: Ubuntu's apt
-   yt-dlp 2026.03.17 without a JavaScript runtime got "HTTP error 403 Forbidden"): since November 2025 yt-dlp runs
-   YouTube's player code with a JavaScript runtime — Deno by default (2.3+), Node 22+ or QuickJS with `--js-runtimes`
-   (yt-dlp's EJS wiki). `needsHint(file)` under the download button (Windows: winget DenoLand.Deno; macOS: brew; Linux:
-   Deno's installer and why the distribution's yt-dlp will not do; Termux: nodejs + `--js-runtimes node`, pip
-   "yt-dlp[default]") and `TROUBLE_403` beside the command (what the two messages mean; `yt-dlp -U`).
-2. **Record in this browser**: nothing is requested from YouTube until "Load the player"; then the privacy-enhanced
-   `youtube-nocookie.com/embed/ID?enablejsapi=1&start=…` player (owner-approved `frame-src`; `connect-src` stays
-   'self'; no YouTube script in our page). It is driven with the IFrame API's postMessage protocol ("listening"
-   handshake → onReady/infoDelivery with currentTime/playerState; commands mute, seekTo, playVideo, pauseVideo,
-   unMute); embedding errors 101/150/152 are explained. "Record clip": the owner shares THIS tab (preferCurrentTab),
-   Region Capture (`CropTarget.fromElement(player)` + `track.cropTo`) crops to the player, the player seeks to the
-   start (muted), then records until the player reports the end time; remuxed with mediabunny; Download. If
-   something other than this tab is shared, the result says it is NOT cropped.
-Tests: link/time parsing known answers, exact yt-dlp command, sound-only, refusals, nothing loaded before "Load the
-player"; recording with a routed fake player (Playwright serves youtube-nocookie.com): commands received, 2→5 s ≈ 3 s.
-Headless Chromium's display capture is a synthetic monitor, so Region Capture itself cannot run in the tests (the
-reported crop state is checked).
-**As built after the Nov 2026 bug hunt** (tab 155; links and times in `src/lib/ytclip.ts`, unit `ytclip.test.mjs` 41): a
-link to another video unloads the player (it recorded the old video at the new times); a recording keeps its clip and
-cannot be started twice; the MP4's sound is AAC (`finishRecording`); minutes and seconds above 59 are refused; times
-are rounded before they are written (no "0:60").
+### YouTube Clip (PC) — BUILT (`src/tools/youtube.ts` + `.css`, engine `src/lib/ytcmds.ts`, links `src/lib/ytclip.ts`, yt-dlp picker `src/lib/ytdlp.ts`; unit `ytcmds` 325 with yt-dlp / 196 without, `ytclip` 41, `ytdlp` 27; e2e `tests/e2e/youtube.e2e.mjs` 100)
+Upgraded on 20–21 Dec 2026 (owner: *"Build all of it"* — tasks `#22–#24`) into a full content-creator command builder for `yt-dlp` and `ffmpeg`, while keeping the page 100% static (fetches nothing, CSP unchanged) and preserving both the in-browser Region Capture recorder and the OS-aware "Get yt-dlp" release card.
+- **Unified link input (`parseLink` in `src/lib/ytclip.ts`)**: accepts videos (`watch?v=`, `youtu.be`, `shorts/`, `live/`, `embed/`, `m.`/`music.` hosts, `t=`/`start=`/`#t=`), playlists (`list=PL…`, `music.youtube.com`), and channels (`@handle`, `/channel/UC…`, `/c/…`, `/user/…`). Pasting a playlist or channel automatically switches the active job (`switched` notice).
+- **15 creator jobs in 6 groups (`JOB_GROUPS` in `src/lib/ytcmds.ts`) + 7 quick-choice presets**:
+  - *Clips*: `clip` (start → end; time boxes accept either times or timestamped YouTube URLs, refusing different videos / missing `t=` / end ≤ start), `clips` (chapter lists, ranges, or timestamped links; shell/filename-safe `safeLabel`; skipped lines reported), `around` (± seconds around a moment, clamping start at 0), `vertical` (1080×1920 9:16 for Shorts/Reels/TikTok — blurred copy, centre crop, or black bars; optional burned-in captions forcing exact cuts so caption timing aligns).
+  - *Split a long video*: `parts` (by minutes with remainder or by count 2–500; either one download per part or download once + `ffmpeg -f segment -segment_times` to prevent sliver parts), `chapters` (`--split-chapters` into a named folder).
+  - *The whole video*: `whole` (video or audio: MP3 best/320/192, M4A, Opus, WAV).
+  - *Text, pictures and details*: `subs` (SRT/WebVTT, auto-captions), `thumb` (largest or all JPEG), `frame` (1 s exact clip + `ffmpeg -frames:v 1`), `info` (`.description`, `.info.json`, comments none / top 100 / all).
+  - *Many videos*: `playlist` (item ranges, `archive.txt`, YouTube Mix warning), `channel` (Videos / Shorts / Live streams, newest N or 0 for all, `--break-match-filters upload_date>=…`, `archive.txt`), `many` (extracts links from noisy text; >30 links switches to `-a links.txt` with a **Save links.txt** download).
+  - *Check first*: `check` (`-F`, duration/title `--print`, `--list-subs`; or `--flat-playlist` for playlists/channels).
+- **Shared `Save as` card (`relevant()`)**: shows only options valid for the active job — Video / Sound only, Video quality cap, editor-friendly H.264+AAC (≤ 1080p), Sound format, Exact cuts (`--force-keyframes-at-cuts`), SponsorBlock (`off` / `cut` / `more` / `mark`), Embed details (`--no-embed-chapters` on stretches; skips thumbnail on WAV), browser cookies, and File names (title / date / channel folder). Quick-choice presets reset `Save as` to clean defaults while preserving browser sign-in and file naming.
+- **Outputs & scripts**: numbered `<ol class="yt-cmds">` cards with per-command **Copy command N**, **Copy all**, **Script for Linux / macOS (.sh)** (`set -euo pipefail`, finds `yt-dlp` or local `./yt-dlp_*`), **Script for Windows (.bat)** (CRLF, `chcp 65001`, `%` doubled to `%%`, `if errorlevel 1 goto failed`), **Save links.txt** (>30 links), and contextual **"Then"** links to sibling SuperUtils tabs (`#/video`, `#/gif`, `#/faceblur`, `#/bestshot`, `#/lecture`, `#/ffmpeg`, `#/noise`, `#/pitch`, `#/audio`, `#/subsync`, `#/image`, `#/caption`, `#/socialsizer`). Everything stays in module memory (`memo`) across tab switches; nothing is stored.
+- **"Get yt-dlp" card (`src/lib/ytdlp.ts`)**: direct link to `github.com/yt-dlp/yt-dlp/releases/latest/download/<file>` matching OS/architecture (`yt-dlp.exe`, `yt-dlp_arm64.exe`, `yt-dlp_x86.exe`, `yt-dlp_macos`, `yt-dlp_linux`, `yt-dlp_linux_aarch64`, zipapp), 7 other-system links under "Other systems", zero GitHub fetches, `rel="noopener noreferrer" referrerpolicy="no-referrer"`, Deno / Node JS-runtime setup (`needsHint`), and `TROUBLE_403` guidance.
+- **Record in this browser (`clip` job only)**: nothing is requested from YouTube until "Load the player"; then the privacy-enhanced `youtube-nocookie.com/embed/ID?enablejsapi=1&start=…` player (owner-approved `frame-src`; `connect-src` stays `'self'`) is driven via IFrame API `postMessage` (`listening` → `onReady`/`infoDelivery`; `mute`, `seekTo`, `playVideo`, `pauseVideo`, `unMute`). Uses `getDisplayMedia({ preferCurrentTab: true })` + Region Capture (`CropTarget.fromElement(playerBox)`) + `finishRecording` (AAC sound), reports whether the capture was cropped, discards the player when switching to a different video ID while keeping it for new times on the same video, and releases all blob URLs on tab leave.
+- **Verification**: `tests/unit/ytcmds.test.mjs` validates every `yt-dlp` command against real `yt-dlp`'s option parser, format sorter, download ranges, and templates via `tests/lib/ytdlp_check.py` (325 checks with `YTDLP_PYTHON`, 196 without), executes `.sh` scripts with bash stub tools, and executes ffmpeg steps against native `ffmpeg 6.1`. `tests/e2e/youtube.e2e.mjs` runs 100 browser assertions covering all 15 jobs, 7 presets, edge-case refusals, `.sh`/`.bat`/`links.txt` downloads, clipboard copy, fake-player recording, blob cleanup, dynamic UI geometry/scrolling (`1280×1000` & `768×1024`), WCAG 2.2 A/AA in light & dark with dynamic commands, and phone PC-only view (`390×844` & `320×640`).
 
 ### Settings page — BUILT (to-do #39; owner, 27 – 28 Nov 2026)
 (`#/settings`, a page of the shell, not a tab: the store `src/settings.ts` (part of the start page, small), the page `src/settingspage.ts`
@@ -8213,6 +8203,7 @@ Nov 2026 (Line Tools): `src/lib/linetools.ts` — split, trim, a `Set` for dupli
 the shuffle is crypto.wasm's and the line lengths are textkit.wasm's.
 Nov 2026 (Lorem Ipsum): `src/lib/lorem.ts` — reading the count, the `<p>` layout and the line under the text; the
 text is textkit-lorem.wasm's (`docs/WASM-AUDIT.md`, tab 98).
+Dec 2026 (YouTube Clip creator upgrade): `src/lib/ytcmds.ts` + `src/lib/ytclip.ts` — pure TypeScript CLI command and `.sh`/`.bat` script text builders (URL parsing, shell quoting, option assembly); no WebAssembly applies because `yt-dlp` and `ffmpeg` run natively on the user's PC (`docs/WASM-AUDIT.md`, entry 262).
 Dec 2026 (PDF → EPUB, characters beyond U+FFFF): `src/lib/pdfunicode.ts` reads a font's ToUnicode map with a few regular
 expressions to put back what MuPDF cut to 16 bits — glue around MuPDF's own text extraction, a short text a font.
 Nov 2026 (OCR's second reader, PaddleOCR): `src/lib/paddle.ts` — RapidOCR's size rules (a few multiplications and Python's

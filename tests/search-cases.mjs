@@ -93,6 +93,7 @@ export default [
   ['screen record', 'screencast'], ['screencast', 'screencast'], ['record screen', 'screencast'],
   ['screenshot', 'screenshot'], ['screen capture delay', 'screenshot'], ['snip', 'screenshot'],
   ['youtube', 'youtube'], ['youtube clip', 'youtube'], ['yt-dlp', 'youtube'],
+  ['split youtube video into parts', 'youtube'], ['youtube to mp3 command', 'youtube'], ['download youtube playlist', 'youtube'], ['youtube chapters', 'youtube'], ['youtube subtitles', 'youtube'], ['youtube shorts clip', 'youtube'],
 
   // Calculators
   ['calculator', 'calc'], ['scientific calculator', 'calc'], ['calc', 'calc'],

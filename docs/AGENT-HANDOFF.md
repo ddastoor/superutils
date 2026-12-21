@@ -1,9 +1,9 @@
-# SuperUtils — hand-off guide for the next agent (written 20 Dec 2026)
+# SuperUtils — hand-off guide & active queue (updated 21 Dec 2026)
 
-The owner's subscription ended on 20 Dec 2026 and the work was stopped mid-task at the owner's word ("make a detailed,
-comprehensive, and complete handoff guide … everything that's pending … commit, and push … After that, stop"). This file is the
-single place that says **exactly where the work stands and everything that is still to do**. It does not repeat the spec: the
-spec and every standing rule are in `CLAUDE.md`, which wins wherever the two differ.
+On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
+**Completed on 21 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`), full one-time `214`-unit + `301`-e2e baseline audit, new 8-viewport responsive audit (`tests/responsive-audit.mjs`) + **8 real mobile/tablet/a11y fixes** (`v1.0.0`, `f44bb5b`), and **Tasks `#23–#24` (YouTube Clip E2E rewrite `100/100` + docs/registry/keywords/WASM-AUDIT `#262`/sweeps, `v1.1.0`)**.
+**Exact next step:** Section 3 below — **FFmpeg creator upgrade (Tasks `#25–#33`, starting with `★ A`)**, following the owner's standing rule to commit on `main`, push to `origin/main`, and publish an incremented GitHub Release tag after each verified milestone.
+`CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---
 
@@ -21,7 +21,12 @@ spec and every standing rule are in `CLAUDE.md`, which wins wherever the two dif
 4. **Commits:** end every commit message with the attribution lines your own session's instructions give (a `Co-Authored-By:`
    line and a `Claude-Session:` link). No model identifiers anywhere in the repository. **No pull request unless the owner asks.**
    GitHub only through `gh api` REST where `gh` exists (porcelain and GraphQL are refused in these sessions).
-5. **First action of the next session:** section 2 below (the YouTube tab's e2e suite is stale and fails — fix that first).
+5. **First action of the next session:** section 3 below — **Task `#25` (FFmpeg creator set `★ A`)**. (YouTube Clip `#22–#24` is finished and released in `v1.1.0`.)
+6. **Owner decisions confirmed on 21 Dec 2026:**
+   - All 12 flagged Dec 17–19 utilities (`colorpick`, `objectcount`, `medicine`, `meter`, `vehicle`, `sudoku`, `stockcount`, `qrhunt`, `lightning`, `wikinear`, `sundial`, `loctest`) are **confirmed `PC + mobile` (`'both'`)**.
+   - `#164 Qibla` has been pruned from `docs/potentials.md` Group 2.
+   - Every owner-requested change goes directly on `main`, is pushed to `origin/main`, and gets a new incremented GitHub Release tag (`v1.0.0`, `v1.1.0`, …).
+   - Every test suite must cover exhaustive edge cases plus headless UI layout geometry (no cut-in-half/clipped/overlapping controls; clean automatic horizontal and vertical scrolling on dynamic content).
 
 ---
 
@@ -113,7 +118,14 @@ through Region Capture) and the "Get yt-dlp" card are kept as they were.
 - Card "Get yt-dlp — the newest version, from GitHub": unchanged (`src/lib/ytdlp.ts`).
 - Everything typed is kept in module memory while the page is open (`memo`); nothing is stored.
 
-### 2.3 NOT done — do these next, in this order
+### 2.3 Status (21 Dec 2026) — COMPLETE (`v1.1.0`)
+- **(a) `tests/e2e/youtube.e2e.mjs` rewritten (`100/100` checks passing)** covering all 15 jobs, all 7 presets, exhaustive edge cases, `.sh`/`.bat`/`links.txt` downloads, clipboard copy, fake-player Region Capture recording & blob cleanup, dynamic UI geometry/scrolling (`1280×1000` & `768×1024`), WCAG 2.2 A/AA light & dark, and phone PC-only notice (`390×844` & `320×640`).
+- **(b) Docs, metadata & sweeps complete:** `src/registry.ts`, `src/keywords.ts`, `tests/search-cases.mjs`, `docs/TOOLS.md` (`npm run docs`), `CLAUDE.md` (§3 + §3a), `docs/WASM-AUDIT.md` `#262`, `GEMINI.md`, `README.md`, `docs/potentials.md`, and `docs/RESUME.md` updated and verified.
+- **(c) Next:** Task `#25` onwards — the FFmpeg creator set (section 3 below).
+
+*(Original §2.3 rewrite checklist archived in Git commit `512c99b`.)*
+
+<details><summary>Archived §2.3 checklist</summary>
 
 **(a) Rewrite `tests/e2e/youtube.e2e.mjs` — it still tests the OLD UI and FAILS now.** Keep from the old suite: the fake
 youtube-nocookie.com player (`FAKE`, routed with `page.route`), the "Download latest yt-dlp" link checks (Linux `yt-dlp_linux`,
@@ -191,6 +203,8 @@ All exact strings above come from the engine itself (computed 20 Dec 2026) — i
   no-external every-tab shell a11y touch-targets scroll-focus` — commit and push.
 
 **(c) Then task #25 onwards — the FFmpeg set (section 3).**
+
+</details>
 
 ### 2.4 Running the YouTube suites
 - Unit: `node tests/unit.mjs ytcmds ytclip`. To include yt-dlp's own reading of every command: a venv with yt-dlp

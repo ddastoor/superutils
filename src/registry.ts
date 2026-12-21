@@ -163,7 +163,7 @@ export const TOOLS: Tool[] = [
   t('ffmpeg', 'FFmpeg', 'Convert, trim, extract audio, compress — FFmpeg in your browser.', 'media', 'Clapperboard', () => import('./tools/ffmpeg').then((m) => m.mount), 'pc'),
   t('screencast', 'Screencast', 'Record your screen, a window, a tab or an area to MP4.', 'media', 'MonitorPlay', () => import('./tools/screencast').then((m) => m.mount), 'pc'),
   t('screenshot', 'Screenshot', 'Delayed screenshots of a screen, window, tab or area.', 'media', 'Camera', () => import('./tools/screenshot').then((m) => m.mount), 'pc'),
-  t('youtube', 'YouTube Clip', 'Clip a YouTube video between two times to MP4.', 'media', 'Film', () => import('./tools/youtube').then((m) => m.mount), 'pc'),
+  t('youtube', 'YouTube Clip', 'Clips, Shorts, parts, chapters, sound, subtitles, playlists and channels — the yt-dlp and ffmpeg commands for your PC.', 'media', 'Film', () => import('./tools/youtube').then((m) => m.mount), 'pc'),
 
   // ---------------------------------------------------------------- Calculators
   t('calc', 'Scientific Calculator', 'Scientific calculator with history.', 'calculators', 'Calculator', () => import('./tools/calc').then((m) => m.mount)),
