@@ -4,7 +4,7 @@
 // line is shown so it can be copied to a real terminal, or edited in "Your own arguments".
 import { h, card, field, actions, button, select, input, segmented, toggle, slider, stack, note, progress, filePicker, outputBox, toast, errMsg, fmtBytes, fmtTime, baseName, extOf, downloadBlob, copy, clear, type Mount } from '../ui';
 import { onLeave } from '../lifecycle';
-import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
+import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
 import { cropBox } from '../lib/imgtools';
 import { loadImg, encodeImg } from '../lib/imgio';
 import { liveCamera } from '../lib/livecam';
@@ -34,8 +34,8 @@ export const mount: Mount = (root) => {
   let jobsOnCore = 0;
   const RECYCLE = 12;
   let collect: string[] | null = null; // the whole log of a command whose log is read (a measuring pass, a report, names)
-  let main: File | null = null, second: File | null = null, logLines: string[] = [], streams = '';
-  let p1: Probe = EMPTY_PROBE, p2: Probe | undefined, probing: Promise<void> = Promise.resolve(), fontsIn = false, loadedOnce = false;
+  let main: File | null = null, second: File | null = null, secondText: string | undefined, logLines: string[] = [], streams = '';
+  let p1: Probe = EMPTY_PROBE, p2: Probe | undefined, probing: Promise<void> = Promise.resolve(), secondReady: Promise<void> = Promise.resolve(), fontsIn = false, loadedOnce = false;
   /** the clips of "Join clips": the chosen file first; each added clip gets the name in3, in4 … inside FFmpeg */
   let clips: Array<{ file: File; name: string; probe: Probe }> = [], clipSeq = 2;
   let job: Job = 'convert';
@@ -48,11 +48,15 @@ export const mount: Mount = (root) => {
   const outCard = card('Output', outs); outCard.hidden = true;
   const logBox = h('pre', { class: 'ff-log' });
   const work = h('div', { class: 'stack', hidden: true });
-  const takeSecond = async (f: File) => {
-    second = f; p2 = undefined; secondInfo.textContent = `${f.name} · ${fmtBytes(f.size)}`; update();
-    if (f.type.startsWith('image/') || /\.(srt|vtt|ass|ssa)$/i.test(f.name)) return;
-    const pr = await probeFile(f, in2()).catch(() => undefined);
-    if (second === f) { p2 = pr; update(); }
+  const takeSecond = (f: File) => {
+    second = f; p2 = undefined; secondText = undefined; secondInfo.textContent = `${f.name} · ${fmtBytes(f.size)}`; update();
+    secondReady = (async () => {
+      if (/\.(cube|3dl|dat|m3d|csp)$/i.test(f.name)) { if (f.size <= 12e6) secondText = await f.text().catch(() => undefined); if (second === f) update(); return; }
+      if (f.type.startsWith('image/') || /\.(srt|vtt|ass|ssa)$/i.test(f.name)) return;
+      const pr = await probeFile(f, in2()).catch(() => undefined);
+      if (second === f) { p2 = pr; update(); }
+    })();
+    return secondReady;
   };
   const secondPick = filePicker({ accept: 'audio/*,image/*,video/*', label: 'Second file', compact: true, onFiles: ([f]) => { secondCam.stop(); return takeSecond(f); } });
   // a job whose second file is a picture (a logo, the picture for sound, a picture-in-picture) can take it with the webcam
@@ -65,7 +69,7 @@ export const mount: Mount = (root) => {
 
   const extOfName = (n: string) => (extOf(n) || 'bin').toLowerCase();
   const in1 = () => `in1.${extOfName(main?.name || 'x.mp4')}`, in2 = () => `in2.${extOfName(second?.name || 'x.bin')}`;
-  const ctx = (): JobCtx => ({ in1: in1(), in2: second ? in2() : undefined, p: p1, p2, ext: extOfName(main?.name || 'x.mp4'), ext2: second ? extOfName(second.name) : undefined, ins: clips.map((c) => c.name), ps: clips.map((c) => c.probe) });
+  const ctx = (): JobCtx => ({ in1: in1(), in2: second ? in2() : undefined, p: p1, p2, ext: extOfName(main?.name || 'x.mp4'), ext2: second ? extOfName(second.name) : undefined, text2: second ? secondText : undefined, ins: clips.map((c) => c.name), ps: clips.map((c) => c.probe) });
   const build = () => buildJob(job, o, ctx());
   const realName = (n: string) => (n === in1() ? main?.name : second && n === in2() ? second.name : clips.find((c) => c.name === n)?.file.name) || n;
   function update() {
@@ -74,7 +78,7 @@ export const mount: Mount = (root) => {
       const b = build(), { args } = b;
       const show = (a: string) => (/^in\d+\.\w+$/.test(a) ? realName(a) : /^out\./.test(a) ? `${baseName(main!.name)}-out.${extOf(a)}` : a.replace(/\/in\/(in\d+\.\w+)/g, (_, n) => realName(n)).replace(/\/work\//g, ''));
       const line = (a: string[]) => `ffmpeg ${a.map((x) => quote(show(x))).join(' ')}`;
-      cmd.value = b.then ? `${line(args)}\n# then, with what the first command finds:\n${line(b.preview ?? [])}` : `${line(args)}${b.jpeg ? '\n# then PNG → JPEG with MozJPEG (quality 90)' : ''}${b.next ? '\n# made again with fewer pictures a second while it is above 500 KB' : ''}`;
+      cmd.value = b.then ? `${line(args)}\n# then, with what the first command finds:\n${line(b.preview ?? [])}` : `${line(args)}${b.jpeg ? '\n# then PNG → JPEG with MozJPEG (quality 90)' : ''}${b.next ? (job === 'sticker' ? '\n# made again with fewer pictures a second while it is above 500 KB' : '\n# made again at a lower bitrate if it exceeds the size cap') : ''}`;
     } catch (e) { cmd.value = errMsg(e); }
   }
   const sel = (label: string, key: string, options: Array<[string, string]>, after?: () => void) => field(label, select<string>(options, o[key], (v) => { o[key] = v; after?.(); update(); }));
@@ -96,6 +100,19 @@ export const mount: Mount = (root) => {
     if (clipJob) renderClips();
     const parts: Record<Job, () => Array<Node | null>> = {
       convert: () => [sel('To', 'fmt', FORMATS)],
+      platform: () => [h('div', { class: 'row' },
+        sel('Platform', 'plTarget', [['yt1080', 'YouTube 1080p (CRF 18, High, AAC 320k)'], ['yt4k', 'YouTube 4K (3840 × 2160, slow in browser)'], ['reels', 'Instagram Reel / TikTok / Shorts (1080 × 1920)'], ['whatsapp', 'WhatsApp (fit under size limit)'], ['x', 'X / Twitter (720p, ≤ 40 fps)'], ['linkedin', 'LinkedIn (1080p, 30 fps)'], ['facebook', 'Facebook (720p, 30 fps)']], () => renderOpts()),
+        sel('Fit shape', 'plFit', [['pad', 'Keep whole picture (black bars)'], ['crop', 'Fill frame (centre crop)'], ['blur', 'Blurred background behind picture']]),
+        o.plTarget === 'whatsapp' ? sel('Size limit', 'plMaxMb', [['16', '16 MB (fast send)'], ['64', '64 MB'], ['100', '100 MB (max video)']]) : null),
+      info2(o.plTarget === 'yt4k' ? '4K encoding takes several minutes in single-threaded WebAssembly — consider copying the command for native FFmpeg on long videos.' : o.plTarget === 'whatsapp' ? 'Computes the video bitrate from the video’s length and re-encodes tighter if it still lands above the MB limit.' : 'Scales and formats the video with +faststart and platform-recommended codec settings.')],
+      intermediate: () => {
+        const est = main && p1.video ? estimateIntermediateMB(p1, o.edCodec) : 0;
+        return [h('div', { class: 'row' },
+          sel('Editing codec', 'edCodec', [['prores_proxy', 'ProRes 422 Proxy (10-bit, smallest)'], ['prores_lt', 'ProRes 422 LT (10-bit, balanced)'], ['prores_hq', 'ProRes 422 HQ (10-bit, mastering)'], ['dnxhr_sq', 'DNxHR SQ (8-bit 4:2:2)'], ['dnxhr_hq', 'DNxHR HQ (8-bit 4:2:2)']], () => renderOpts()),
+          sel('Sound (uncompressed PCM)', 'edAudio', [['s16le', '16-bit PCM'], ['s24le', '24-bit PCM']])),
+        est > 250 ? note(`Estimated output size: ~${est} MB — ProRes/DNxHR files are large and held in browser memory (limit ~450 MB here).`, 'warn') : null,
+        info2(`Exports a .mov editing intermediate with uncompressed PCM audio — ideal for DaVinci Resolve on Linux (which refuses H.264/AAC).${est ? ` Estimated size: ~${est} MB.` : ''}`)];
+      },
       // to-do #22 (owner: "the extracted audio is by default in the .m4a format. Add an MP3 audio formats also"): the
       // formats in plain sight (they were a list whose first entry was already chosen), MP3 with its quality
       audio: () => [field('Save the sound as', segmented<string>([['copy', p1.audio ? `As it is (.${keptAudioExt(p1)})` : 'As it is'], ['mp3', 'MP3'], ['wav', 'WAV'], ['flac', 'FLAC'], ['ogg', 'OGG (Opus)']], o.aud, (v) => { o.aud = keptAudio.aud = v; renderOpts(); })),
@@ -133,6 +150,7 @@ export const mount: Mount = (root) => {
       rotate: () => [sel('Turn', 'rot', [['cw', '90° clockwise'], ['ccw', '90° anticlockwise'], ['180', '180°'], ['h', 'Mirror (left ↔ right)'], ['v', 'Flip (upside down)']])],
       fps: () => [sel('Frames per second', 'fps', [['60', '60'], ['30', '30'], ['25', '25'], ['24', '24'], ['15', '15']])],
       colours: () => [range('Brightness', 'bright', -30, 30, ' %'), range('Contrast', 'contrast', 50, 200, ' %'), range('Saturation', 'sat', 0, 300, ' %'), sw('Black and white', 'bw')],
+      lut: () => [range('LUT intensity', 'lutStrength', 0, 100, ' %'), info2('Applies a 3D colour look-up table (.cube, .3dl, .dat, .m3d, .csp) using tetrahedral interpolation. Lower the intensity to blend it subtly with the original picture.')],
       stabilise: () => [info2('Smooths a shaky hand-held video (FFmpeg\'s deshake): the picture is moved against the shake.')],
       denoise: () => [sel('Strength', 'denoise', [['light', 'Light'], ['medium', 'Medium'], ['strong', 'Strong (softer picture)']]), info2('Removes the grain of videos taken in low light (FFmpeg\'s hqdn3d).')],
       deinterlace: () => [info2('Removes the comb-like lines of interlaced video from old camcorders and TV recordings (FFmpeg\'s bwdif).')],
@@ -140,6 +158,12 @@ export const mount: Mount = (root) => {
       text: () => [field('Text', h('textarea', { class: 'input', rows: 2, 'aria-label': 'Text', value: o.text, oninput: (e: Event) => { o.text = (e.target as HTMLTextAreaElement).value; update(); } })),
         h('div', { class: 'row' }, sel('Where', 'textPos', [['bottom', 'Bottom'], ['middle', 'Middle'], ['top', 'Top']]), sel('Size', 'textSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]), sel('Colour', 'textColour', [['white', 'White'], ['yellow', 'Yellow'], ['black', 'Black']])),
         sw('Dark box behind the text', 'textBox'), info2('For the whole video, in Noto Sans (Latin, Greek, Cyrillic, Devanagari).')],
+      titlecard: () => [field('Make', segmented<string>([['lower', 'Animated lower third'], ['card', 'Prepended title card']], o.tcKind, (v) => { o.tcKind = v; renderOpts(); })),
+        h('div', { class: 'row' }, inp(o.tcKind === 'card' ? 'Title' : 'Name', 'tcName'), inp(o.tcKind === 'card' ? 'Subtitle (optional)' : 'Role / handle (optional)', 'tcRole')),
+        o.tcKind === 'lower'
+          ? h('div', { class: 'row' }, sel('Corner', 'tcPos', [['bl', 'Bottom left'], ['br', 'Bottom right']]), sel('Accent colour', 'tcAccent', [['indigo', 'Indigo'], ['teal', 'Teal'], ['amber', 'Amber'], ['red', 'Red'], ['white', 'White']]), inp('Show at (s or mm:ss)', 'tcAt'), sel('Duration', 'tcDur', [['2', '2 s'], ['3', '3 s'], ['4', '4 s'], ['5', '5 s'], ['8', '8 s']]))
+          : h('div', { class: 'row' }, sel('Background', 'tcBg', [['indigo', 'Deep indigo'], ['slate', 'Dark slate'], ['black', 'Black'], ['white', 'Clean white']]), sel('Accent bar', 'tcAccent', [['indigo', 'Indigo'], ['teal', 'Teal'], ['amber', 'Amber'], ['red', 'Red'], ['white', 'White']]), sel('Length', 'tcCardDur', [['2', '2 s'], ['3', '3 s'], ['4', '4 s'], ['5', '5 s']])),
+        info2(o.tcKind === 'lower' ? 'Slides in an animated name + role bar over the video (libass, Noto Sans) with smooth fade-in and fade-out.' : 'Prepends an animated full-screen title card before the start of your video, matching its resolution, frame rate and audio channels.')],
       logo: () => [h('div', { class: 'row' }, sel('Where', 'logoPos', CORNERS), sel('Width', 'logoSize', [['10', '10 % of the video'], ['15', '15 %'], ['20', '20 %'], ['30', '30 %']]), sel('Opacity', 'logoOpacity', [['100', '100 %'], ['80', '80 %'], ['60', '60 %'], ['40', '40 %']])), info2('A PNG with a transparent background looks best.')],
       pip: () => [h('div', { class: 'row' }, sel('Where', 'pipPos', CORNERS), sel('Width', 'pipSize', [['25', '25 % of the video'], ['33', '33 %'], ['40', '40 %']])), info2('The small video plays in the corner from the start; the sound is the big video\'s.')],
       bubble: () => [h('div', { class: 'row' },
@@ -412,7 +436,7 @@ export const mount: Mount = (root) => {
     const alive = () => { if (my !== jobSeq) throw new Error('stopped'); };
     let ran = false;
     try {
-      await probing; alive();
+      await probing; await secondReady; alive();
       let b: Built = build(); // refusals before FFmpeg starts
       if (jobsOnCore >= RECYCLE && !execing) fresh(); // between jobs, never during one
       const f = await engine(); alive();
@@ -556,7 +580,7 @@ export const mount: Mount = (root) => {
   const info = h('pre', { class: 'ff-info muted small' });
   const takeMain = (f: File) => {
     stopJob(`Stopped: a new file was chosen (${f.name}).`); // the running job was of the file before
-    main = f; second = null; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderOpts(); probe();
+    main = f; second = null; secondText = undefined; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderOpts(); probe();
   };
   const picker = filePicker({ accept: 'video/*,audio/*,image/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', label: 'Choose a video or audio file', hint: 'Any format FFmpeg reads — up to about 2 GB', onFiles: ([f]) => { mainCam.stop(); takeMain(f); } });
   // a picture from the webcam as the file to work on (owner, 21 Nov 2026: the camera wherever a picture can be chosen)

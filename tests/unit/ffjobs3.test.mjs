@@ -2,7 +2,7 @@
 // parseLoudnorm, loudnormPass2, keepSegments, freezePlan), exhaustive edge cases and refusals, and every job's built
 // commands run by the native FFmpeg (6.1) with decoded pixel, frequency, loudness, stream and duration verification.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -94,15 +94,16 @@ export default async (t, { load, root }) => {
   // ================================================================ native FFmpeg 6.1 execution & measurement
   if (!haveNative()) { t.ok(true, 'native ffmpeg / ffprobe not installed — run checks skipped'); return; }
   const tmp = mkdtempSync(join(tmpdir(), 'ffjobs3-'));
+  mkdirSync(join(tmp, 'fonts')); for (const f of ['NotoSans_400Regular.ttf', 'NotoSans_700Bold.ttf']) copyFileSync(`${root}/public/vendor/fonts/${f}`, join(tmp, 'fonts', f));
   let n = 0;
   const run = (job, o, files, extra = {}) => {
     const dir = join(tmp, `j${++n}-${job}`); mkdirSync(join(dir, 'in'), { recursive: true }); mkdirSync(join(dir, 'work'));
     const names = files.map((f, i) => { const k = i === 0 ? 1 : i === 1 && extra.second ? 2 : i + 2; const nm = `in${k}.${f.split('.').pop().toLowerCase()}`; copyFileSync(f, join(dir, 'in', nm)); return nm; });
-    const probes = files.map((f) => J.parseProbe(probeLog(f)));
-    const c = { in1: names[0], p: probes[0], ext: names[0].split('.').pop(), ...(extra.second ? { in2: names[1], p2: probes[1], ext2: names[1].split('.').pop() } : {}) };
+    const probes = files.map((f) => (/\.(cube|3dl|dat|m3d|csp)$/i.test(f) ? J.EMPTY_PROBE : J.parseProbe(probeLog(f))));
+    const c = { in1: names[0], p: probes[0], ext: names[0].split('.').pop(), ...(extra.second ? { in2: names[1], p2: probes[1], ext2: names[1].split('.').pop(), ...(extra.text2 !== undefined ? { text2: extra.text2 } : {}) } : {}) };
     const ex = (b) => {
       for (const [pth, text] of b.writes || []) writeFileSync(join(dir, pth.replace(/^\/work\//, 'work/')), text.replaceAll('/in/', `${dir}/in/`));
-      const args = b.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/in/', `${dir}/in/`).replaceAll('/work/', `${dir}/work/`)));
+      const args = b.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/in/', `${dir}/in/`).replaceAll('/work/', `${dir}/work/`).replaceAll('/fonts', `${tmp}/fonts`)));
       const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-y', ...args], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28 });
       return { code: r.status, log: r.stderr };
     };
@@ -110,10 +111,14 @@ export default async (t, { load, root }) => {
     try {
       b = J.buildJob(job, { ...J.DEFAULTS, ...o }, c);
       if (b.then) { const r = ex(b); if (r.code) return { error: `measuring: ${r.log.slice(-300)}` }; b = b.then(r.log); }
-      const r = ex(b);
-      if (r.code) return { error: r.log.split('\n').filter((l) => /rror|nvalid|fail/i.test(l)).slice(0, 3).join(' | ') || r.log.slice(-300) };
-      const outs = b.outputs.filter((x) => existsSync(join(dir, x)));
-      return { dir, b, outs, out: outs[0] && join(dir, outs[0]), note: b.note || '', probe: probes[0] };
+      for (;;) {
+        const r = ex(b);
+        if (r.code) return { error: r.log.split('\n').filter((l) => /rror|nvalid|fail/i.test(l)).slice(0, 3).join(' | ') || r.log.slice(-300) };
+        const outs = b.outputs.filter((x) => existsSync(join(dir, x)));
+        const nx = b.next ? b.next(outs.reduce((s, x) => s + statSync(join(dir, x)).size, 0)) : null;
+        if (nx && typeof nx === 'object') { b = nx; continue; }
+        return { dir, b, outs, out: outs[0] && join(dir, outs[0]), note: [b.note, typeof nx === 'string' ? nx : ''].filter(Boolean).join(' | '), probe: probes[0] };
+      }
     } catch (e) { return { refused: e.message }; }
   };
   const ok = (r, what) => { if (r.error || r.refused) { t.ok(false, `${what}: ${r.error || r.refused}`); return false; } return true; };
@@ -272,4 +277,88 @@ export default async (t, { load, root }) => {
   }
   r = run('duck', { dkMusic: '45', dkDepth: 'medium', dkRelease: '400' }, [M('pauses.wav'), M('tone.mp3')], { second: true });
   if (ok(r, 'duck audio-only WAV + MP3')) t.ok(r.outs[0] === 'out.wav' && near(info(r.out).dur, 5.5, 0.15), `duck audio-only stays WAV (${r.outs[0]}, ${info(r.out).dur} s)`);
+
+  // ================================================================ creator set C (task #27): lut, titlecard, platform, intermediate
+  const warmCube = readFileSync(M('warm.cube'), 'utf8');
+  t.eq(J.validateLut(warmCube, 'cube'), { size: 2 }, 'validateLut parses 2x2x2 .cube');
+  for (const [txt, ext, re, what] of [
+    ['', 'cube', /empty/, 'empty cube'],
+    ['TITLE "x"\n0 0 0\n', 'cube', /no LUT_3D_SIZE/, 'missing LUT_3D_SIZE'],
+    ['LUT_1D_SIZE 4\n0 0 0\n1 1 1\n', 'cube', /1D LUT/, '1D cube refused'],
+    ['LUT_3D_SIZE 256\n0 0 0\n', 'cube', /Unsupported LUT_3D_SIZE/, 'size > 128'],
+    ['LUT_3D_SIZE 2\n0 0 0\n1 1 1\n', 'cube', /only 2 colour entries/, 'truncated cube'],
+    ['abc', 'txt', /must be \.cube/, 'bad extension'],
+  ]) {
+    let m = ''; try { J.validateLut(txt, ext); } catch (e) { m = e.message; }
+    t.ok(re.test(m), `validateLut ${what}: "${m}"`);
+  }
+  const ltAss = J.lowerThirdAss('A {test}\\x', 'Role', { pos: 'bl', accent: 'indigo', at: 0.5, dur: 3 }, 1280, 720);
+  t.ok(/\\move\(/.test(ltAss) && /\\fad\(/.test(ltAss) && /A ｛test｝＼x/.test(ltAss) && /0:00:00\.50,0:00:03\.50/.test(ltAss), 'lowerThirdAss builds escaped sliding + fading ASS');
+  const tcAss = J.titleCardAss('Intro', 'Episode 1', { dur: 2, light: false, accent: 'teal' }, 1280, 720);
+  t.ok(/\\move\(/.test(tcAss) && /Episode 1/.test(tcAss) && /0:00:00\.00,0:00:02\.00/.test(tcAss), 'titleCardAss builds animated title card ASS');
+  t.ok(J.estimateIntermediateMB(P({ ...vid, w: 1920, h: 1080, fps: 30, dur: 60 }), 'prores_hq') > 1500, 'estimateIntermediateMB warns on huge 1080p ProRes HQ');
+
+  // Set C refusals
+  refuse('lut', {}, C(aud, { in1: 'in1.wav', ext: 'wav' }), /needs a video/, 'lut on audio-only');
+  refuse('lut', {}, C(vid), /Choose a 3D LUT/, 'lut without second file');
+  refuse('lut', { lutStrength: 0 }, C(vid, { in2: 'in2.cube', ext2: 'cube', text2: warmCube }), /above 0 %/, 'lut 0% intensity');
+  refuse('titlecard', { tcName: '  ' }, C(vid), /Type the name/, 'lower third empty name');
+  refuse('titlecard', { tcKind: 'card', tcName: '' }, C(vid), /Type the title/, 'title card empty title');
+  refuse('titlecard', { tcAt: '10' }, C(vid), /only 5 s long/, 'lower third start >= dur');
+  refuse('titlecard', { tcKind: 'card', tcCardDur: '20' }, C(vid), /between 0\.5 and 15/, 'title card duration > 15s');
+  refuse('platform', {}, C(aud, { in1: 'in1.wav', ext: 'wav' }), /needs a video/, 'platform on audio-only');
+  refuse('platform', { plTarget: 'whatsapp', plMaxMb: '200' }, C(vid), /between 1 and 100 MB/, 'whatsapp cap > 100 MB');
+  refuse('intermediate', {}, C(aud, { in1: 'in1.wav', ext: 'wav' }), /needs a video/, 'intermediate on audio-only');
+  refuse('intermediate', { edCodec: 'dnxhr_hq' }, C(P({ ...vid, w: 160, h: 90 })), /at least 256 × 120/, 'dnxhr too small');
+  refuse('intermediate', { edCodec: 'prores_hq' }, C(P({ ...vid, w: 1920, h: 1080, fps: 30, dur: 30 })), /too large for browser memory/, 'intermediate > 450 MB refused');
+  t.ok(J.secondFor('lut', J.DEFAULTS)?.accept.includes('.cube'), 'secondFor(lut) accepts .cube');
+
+  // ---------------------------------------------------------------- 1. LUT 100% & 50% blend
+  r = run('lut', { lutStrength: 100 }, [M('clip.mp4'), M('warm.cube')], { second: true, text2: warmCube });
+  const r50 = run('lut', { lutStrength: 50 }, [M('clip.mp4'), M('warm.cube')], { second: true, text2: warmCube });
+  if (ok(r, 'lut 100%') && ok(r50, 'lut 50%')) {
+    const f0 = mean(frame(M('clip.mp4'), 1), [0.1, 0.1, 0.9, 0.9]), f100 = mean(frame(r.out, 1), [0.1, 0.1, 0.9, 0.9]), f50 = mean(frame(r50.out, 1), [0.1, 0.1, 0.9, 0.9]);
+    // warm.cube pushes red up and blue strongly down; 50% blend sits halfway between original and 100%
+    t.ok(f100[0] > f0[0] + 15 && f100[2] < f0[2] - 20 && f50[0] > f0[0] + 5 && f50[0] < f100[0] - 5 && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'),
+      `LUT 100% & 50% blend: orig=${f0.map(Math.round)} → 50%=${f50.map(Math.round)} → 100%=${f100.map(Math.round)}, audio bit-exact`);
+  }
+
+  // ---------------------------------------------------------------- 2. Lower third & Title card
+  r = run('titlecard', { tcKind: 'lower', tcName: 'Ada Lovelace', tcRole: 'Mathematician', tcAt: '0.5', tcDur: '2', tcPos: 'bl' }, [M('clip.mp4')]);
+  if (ok(r, 'lower third')) {
+    const b0 = frame(r.out, 0.1), o0 = frame(M('clip.mp4'), 0.1), mid = frame(r.out, 1.5), oMid = frame(M('clip.mp4'), 1.5);
+    t.ok(mad(b0, o0, [0.04, 0.65, 0.55, 0.9]) < 8 && mad(mid, oMid, [0.04, 0.65, 0.55, 0.9]) > 20 && mad(mid, oMid, [0.1, 0.05, 0.9, 0.35]) < 8,
+      `lower third hidden at 0.1s (${mad(b0, o0, [0.04, 0.65, 0.55, 0.9]).toFixed(1)}), visible bottom-left at 1.5s (${mad(mid, oMid, [0.04, 0.65, 0.55, 0.9]).toFixed(1)}), top untouched`);
+  }
+  r = run('titlecard', { tcKind: 'card', tcName: 'Chapter One', tcRole: 'Getting Started', tcCardDur: '2', tcBg: 'indigo' }, [M('clip.mp4')]);
+  if (ok(r, 'title card prepended')) {
+    const i = info(r.out), fCard = mean(frame(r.out, 1.0), [0.02, 0.02, 0.15, 0.15]);
+    t.ok(near(i.dur, 5.0, 0.15) && i.v.width === 640 && i.v.height === 360 && i.a.length === 1 && fCard[2] > fCard[0] + 20,
+      `title card prepended: 2s + 3s = ${i.dur} s, indigo card (${fCard.map(Math.round)}), audio synced`);
+  }
+
+  // ---------------------------------------------------------------- 3. Platform presets
+  for (const [plTarget, plFit, w, h, maxFps] of [['yt1080', 'pad', 1920, 1080, 60], ['reels', 'blur', 1080, 1920, 30], ['x', 'crop', 1280, 720, 40], ['whatsapp', 'pad', 1280, 720, 30]]) {
+    r = run('platform', { plTarget, plFit, plMaxMb: '2' }, [M('clip.mp4')]);
+    if (ok(r, `platform ${plTarget}`)) {
+      const i = info(r.out), sz = statSync(r.out).size;
+      const fps = eval(i.v.r_frame_rate);
+      t.ok(i.v.width === w && i.v.height === h && fps <= maxFps + 0.1 && (plTarget !== 'whatsapp' || sz <= 2_000_000),
+        `platform ${plTarget} (${plFit}): ${i.v.width}×${i.v.height} @ ${fps} fps, ${(sz / 1000).toFixed(0)} KB · ${r.note}`);
+    }
+  }
+
+  // ---------------------------------------------------------------- 4. Editing intermediates (ProRes & DNxHR)
+  r = run('intermediate', { edCodec: 'prores_lt', edAudio: 's16le' }, [M('clip.mp4')]);
+  if (ok(r, 'prores_lt')) {
+    const i = info(r.out);
+    t.ok(r.outs[0] === 'out.mov' && i.v.codec_name === 'prores' && i.v.pix_fmt === 'yuv422p10le' && i.a[0].codec_name === 'pcm_s16le',
+      `ProRes 422 LT: ${i.v.codec_name} ${i.v.pix_fmt} + ${i.a[0].codec_name} in ${r.outs[0]}`);
+  }
+  r = run('intermediate', { edCodec: 'dnxhr_hq', edAudio: 's24le' }, [M('clip.mp4')]);
+  if (ok(r, 'dnxhr_hq')) {
+    const i = info(r.out);
+    t.ok(r.outs[0] === 'out.mov' && i.v.codec_name === 'dnxhd' && i.v.pix_fmt === 'yuv422p' && i.a[0].codec_name === 'pcm_s24le',
+      `DNxHR HQ: ${i.v.codec_name} ${i.v.pix_fmt} + ${i.a[0].codec_name} in ${r.outs[0]}`);
+  }
 };

@@ -4,10 +4,10 @@
 // file itself writes the /in/ path. Text files a job needs (a concat list, a subtitle script) are in `writes`.
 
 export type Job =
-  | 'convert' | 'remux' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
+  | 'convert' | 'remux' | 'platform' | 'intermediate' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
   | 'trim' | 'cutout' | 'jumpcut' | 'join' | 'transitions' | 'split' | 'loop' | 'reverse'
   | 'compress' | 'resize' | 'crop' | 'bars' | 'fit' | 'rotate' | 'fps' | 'v360'
-  | 'colours' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
+  | 'colours' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'titlecard' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'visualiser' | 'soundpic'
   | 'speed' | 'slowmo' | 'timelapse' | 'deadtime'
   | 'volume' | 'loudnorm' | 'voicepolish' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
@@ -16,10 +16,10 @@ export type Job =
   | 'raw';
 
 export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
-  ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
+  ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['platform', 'Platform preset (YouTube, Reels/TikTok, WhatsApp, X …)'], ['intermediate', 'Editing intermediate (ProRes / DNxHR .mov)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
   ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
   ['Size and shape', [['compress', 'Compress video'], ['resize', 'Resize'], ['crop', 'Crop'], ['bars', 'Remove black bars'], ['fit', 'Fit to a shape (blurred background or bars)'], ['rotate', 'Rotate / flip'], ['fps', 'Frame rate'], ['v360', '360° or wide-lens video → a normal view']]],
-  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
+  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
   ['Speed', [['speed', 'Speed up / slow down'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
   ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
@@ -122,6 +122,7 @@ export interface JobCtx {
   in1: string; in2?: string; ins?: string[];  // file names inside FFmpeg (ins: the clips of a join, in order)
   p: Probe; p2?: Probe; ps?: Probe[];           // what FFmpeg said about them
   ext: string; ext2?: string;                    // extensions of the two files (lower case)
+  text2?: string;                                // text of a small second file (.cube LUT, .srt captions, etc.)
 }
 /** jpeg: the PNG outputs are to be made JPEG by MozJPEG (this core's own JPEG encoder overflows a buffer at high
  *  quality — `-q:v 3` and below on a 640 × 360 frame crash the page — so FFmpeg writes PNG here). */
@@ -249,7 +250,93 @@ export const DEFAULTS: Record<string, any> = {
   lnTarget: '-16', lnPeak: '-1.5',
   dkMusic: '45', dkDepth: 'medium', dkRelease: '400',
   vpDenoise: 'medium', vpDeess: true, vpComp: 'medium', vpTarget: '-16',
+  // creator set C (task #27)
+  lutStrength: 100,
+  tcKind: 'lower', tcName: 'Alex Rivera', tcRole: 'Product Designer', tcPos: 'bl', tcAccent: 'indigo', tcAt: '0.5', tcDur: '4', tcCardDur: '3', tcBg: 'indigo',
+  plTarget: 'yt1080', plFit: 'pad', plMaxMb: '16',
+  edCodec: 'prores_lt', edAudio: 's16le',
 };
+
+const LUT_EXT = /^(cube|3dl|dat|m3d|csp)$/;
+/** Validate a 3D LUT file's extension and header (checks `LUT_3D_SIZE` for `.cube`, catches 1D LUTs and empty files). */
+export function validateLut(text: string | undefined, ext: string): { size?: number } {
+  if (!LUT_EXT.test(ext)) throw new Error('The LUT file must be .cube, .3dl, .dat, .m3d or .csp.');
+  if (text === undefined) return {};
+  if (!text.trim()) throw new Error('The LUT file is empty.');
+  if (ext === 'cube') {
+    const m3 = /^\s*LUT_3D_SIZE\s+(\d+)/m.exec(text);
+    const m1 = /^\s*LUT_1D_SIZE\s+(\d+)/m.exec(text);
+    if (!m3) {
+      if (m1) throw new Error('This .cube file is a 1D LUT (LUT_1D_SIZE), not a 3D colour cube — choose a 3D .cube file with LUT_3D_SIZE.');
+      throw new Error('This .cube file has no LUT_3D_SIZE header — check that it is a valid 3D .cube LUT.');
+    }
+    const sz = +m3[1];
+    if (!(sz >= 2 && sz <= 128)) throw new Error(`Unsupported LUT_3D_SIZE (${sz}) — expected 2 to 128.`);
+    const rows = text.split('\n').filter((l) => /^\s*-?\d+(?:\.\d+)?(?:e[+-]?\d+)?\s+-?\d+(?:\.\d+)?(?:e[+-]?\d+)?\s+-?\d+(?:\.\d+)?(?:e[+-]?\d+)?\s*$/i.test(l)).length;
+    if (rows < 8) throw new Error(`This .cube file has only ${rows} colour entries — expected ${sz * sz * sz} for a ${sz}³ LUT.`);
+    return { size: sz };
+  }
+  return {};
+}
+const assEsc = (s: string) => s.replace(/\r\n?/g, '\n').trim().replace(/\\/g, '＼').replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\n/g, '\\N');
+const assTs = (t: number) => {
+  const cs = Math.max(0, Math.round(t * 100)), h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), s = Math.floor((cs % 6000) / 100), c = cs % 100;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`;
+};
+const ASS_ACCENT: Record<string, string> = { indigo: '&H00F16663', teal: '&H00A6B814', amber: '&H000B9EF5', red: '&H004444EF', white: '&H00FFFFFF' };
+/** Animated lower-third ASS script (name + optional role on a sliding dark bar with an accent stripe, in Noto Sans). */
+export function lowerThirdAss(name: string, role: string, o: { pos: string; accent: string; at: number; dur: number }, w: number, h: number): string {
+  const W = w || 1280, H = h || 720, t0 = assTs(o.at), t1 = assTs(o.at + o.dur);
+  const fs1 = Math.max(18, Math.round(H * 0.052)), fs2 = Math.max(13, Math.round(H * 0.032));
+  const barW = Math.max(4, Math.round(W * 0.006)), padX = Math.round(fs1 * 0.55), padY = Math.round(fs1 * 0.32);
+  const ph = Math.round(padY * 2 + fs1 * 1.15 + (role.trim() ? fs2 * 1.25 : 0));
+  const estW = Math.max(name.trim().length * fs1 * 0.58, role.trim().length * fs2 * 0.56);
+  const pw = Math.min(Math.round(W * 0.75), Math.max(Math.round(W * 0.28), Math.round(estW + barW + padX * 2.4)));
+  const right = o.pos === 'br', mx = Math.round(W * 0.045), y = Math.round(H * 0.88 - ph);
+  const xEnd = right ? W - mx - pw : mx, xStart = right ? W + 20 : -pw - 20;
+  const acc = ASS_ACCENT[o.accent] ?? ASS_ACCENT.indigo;
+  const barX0 = right ? xStart + pw - barW : xStart, barX1 = right ? xEnd + pw - barW : xEnd;
+  const txOff = right ? padX : barW + padX;
+  const n1 = assEsc(name), n2 = assEsc(role);
+  return ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${W}`, `PlayResY: ${H}`, 'WrapStyle: 2', 'ScaledBorderAndShadow: yes', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Shape,Noto Sans,20,&H201C1210,&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+    `Style: Name,Noto Sans,${fs1},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+    `Style: Role,Noto Sans,${fs2},&H00DCDCE0,&H00DCDCE0,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+    '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    `Dialogue: 0,${t0},${t1},Shape,,0,0,0,,{\\an7\\move(${xStart},${y},${xEnd},${y},0,350)\\fad(250,300)\\p1}m 0 0 l ${pw} 0 l ${pw} ${ph} l 0 ${ph}{\\p0}`,
+    `Dialogue: 1,${t0},${t1},Shape,,0,0,0,,{\\an7\\1c${acc}\\1a&H00&\\move(${barX0},${y},${barX1},${y},0,350)\\fad(250,300)\\p1}m 0 0 l ${barW} 0 l ${barW} ${ph} l 0 ${ph}{\\p0}`,
+    `Dialogue: 2,${t0},${t1},Name,,0,0,0,,{\\an7\\move(${xStart + txOff},${y + padY},${xEnd + txOff},${y + padY},0,350)\\fad(250,300)}${n1}`,
+    ...(n2 ? [`Dialogue: 2,${t0},${t1},Role,,0,0,0,,{\\an7\\move(${xStart + txOff},${y + padY + Math.round(fs1 * 1.15)},${xEnd + txOff},${y + padY + Math.round(fs1 * 1.15)},0,350)\\fad(250,300)}${n2}`] : []),
+    ''].join('\n');
+}
+/** Animated full-screen title card ASS script (title + accent bar + optional subtitle, sliding gently up & fading). */
+export function titleCardAss(title: string, subtitle: string, o: { dur: number; light: boolean; accent: string }, w: number, h: number): string {
+  const W = w || 1280, H = h || 720, t1 = assTs(o.dur), cx = Math.round(W / 2), cy = Math.round(H * 0.46);
+  const fs1 = Math.max(22, Math.round(H * 0.085)), fs2 = Math.max(14, Math.round(H * 0.042));
+  const fg = o.light ? '&H002A170F' : '&H00FFFFFF', subFg = o.light ? '&H00645547' : '&H00DCDCE0';
+  const acc = ASS_ACCENT[o.accent] ?? ASS_ACCENT.indigo, ruleW = Math.round(W * 0.14), ruleH = Math.max(3, Math.round(H * 0.007));
+  const n1 = assEsc(title), n2 = assEsc(subtitle);
+  return ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${W}`, `PlayResY: ${H}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Title,Noto Sans,${fs1},${fg},${fg},&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,40,40,0,1`,
+    `Style: Sub,Noto Sans,${fs2},${subFg},${subFg},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,60,60,0,1`,
+    `Style: Rule,Noto Sans,20,${acc},${acc},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+    '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    `Dialogue: 1,0:00:00.00,${t1},Title,,0,0,0,,{\\an5\\move(${cx},${cy + 22},${cx},${cy},0,450)\\fad(350,350)}${n1}`,
+    `Dialogue: 1,0:00:00.00,${t1},Rule,,0,0,0,,{\\an7\\move(${Math.round(cx - ruleW / 2)},${cy + Math.round(fs1 * 0.72)},${Math.round(cx - ruleW / 2)},${cy + Math.round(fs1 * 0.65)},0,450)\\fad(350,350)\\p1}m 0 0 l ${ruleW} 0 l ${ruleW} ${ruleH} l 0 ${ruleH}{\\p0}`,
+    ...(n2 ? [`Dialogue: 1,0:00:00.00,${t1},Sub,,0,0,0,,{\\an5\\move(${cx},${cy + Math.round(fs1 * 1.15) + 18},${cx},${cy + Math.round(fs1 * 1.15)},100,550)\\fad(400,350)}${n2}`] : []),
+    ''].join('\n');
+}
+/** Estimated size in MB of a ProRes or DNxHR editing intermediate (scaled from 1080p30 reference bitrates). */
+export function estimateIntermediateMB(p: Probe, codec: string): number {
+  const mbps1080: Record<string, number> = { prores_proxy: 45, prores_lt: 102, prores_hq: 220, dnxhr_sq: 145, dnxhr_hq: 220 };
+  const area = ((p.w || 1920) * (p.h || 1080)) / (1920 * 1080), fpsRatio = (p.fps || 30) / 30;
+  const vMbps = (mbps1080[codec] ?? 102) * Math.max(0.15, area * fpsRatio), aMbps = p.audio ? 2.3 : 0;
+  return Math.round(((vMbps + aMbps) * (p.dur || 10)) / 8);
+}
 
 /** Chained atempo filters for any positive speed factor (FFmpeg's atempo takes 0.5 – 2.0 per stage). */
 export function atempoChain(x: number): string {
@@ -1421,6 +1508,140 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
         },
       };
     }
+    // ================================================================ creator set C (task #27)
+    case 'lut': {
+      needVideo(p);
+      if (!c.in2) throw new Error('Choose a 3D LUT file (.cube, .3dl, .dat, .m3d, .csp).');
+      const ext2 = (c.ext2 || '').toLowerCase();
+      const { size } = validateLut(c.text2, ext2);
+      const strength = Math.max(0, Math.min(100, Math.round(num(o.lutStrength))));
+      if (!(strength > 0)) throw new Error('Move the LUT intensity above 0 % — at 0 % nothing changes.');
+      const lutPath = c.text2 !== undefined ? `/work/grade.${ext2}` : `/in/${c.in2}`;
+      const writes: Array<[string, string]> | undefined = c.text2 !== undefined ? [[lutPath, c.text2]] : undefined;
+      if (strength >= 100) {
+        return {
+          args: [...I, '-vf', `lut3d=file='${lutPath}':interp=tetrahedral,format=yuv420p`, ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+          outputs: ['out.mp4'], writes, note: `LUT applied at 100 %${size ? ` (${size}³ cube)` : ''}`,
+        };
+      }
+      const alpha = (strength / 100).toFixed(2);
+      const fc = `[0:V:0]format=rgb24,split=2[orig][g];[g]lut3d=file='${lutPath}':interp=tetrahedral[lut];[orig][lut]blend=all_mode=normal:all_opacity=${alpha},format=yuv420p[v]`;
+      return {
+        args: [...I, '-filter_complex', fc, '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...ACOPY(p)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'], writes, note: `LUT blended at ${strength} %${size ? ` (${size}³ cube)` : ''}`,
+      };
+    }
+    case 'titlecard': {
+      needVideo(p);
+      const name = String(o.tcName ?? '').trim(), role = String(o.tcRole ?? '').trim();
+      if (!name) throw new Error(o.tcKind === 'card' ? 'Type the title for the title card.' : 'Type the name to show on the lower third.');
+      const W = even(p.w || 1280), H = even(p.h || 720), fps = Math.min(60, Math.max(15, Math.round(p.fps || 30)));
+      if (o.tcKind === 'card') {
+        const dur = num(o.tcCardDur);
+        if (!(dur >= 0.5 && dur <= 15)) throw new Error('Title card length must be between 0.5 and 15 seconds.');
+        const BGS: Record<string, string> = { indigo: '0x1e1b4b', slate: '0x0f172a', black: '0x09090b', white: '0xf8fafc' };
+        const bgHex = BGS[o.tcBg] ?? BGS.indigo;
+        const ass = titleCardAss(name, role, { dur, light: o.tcBg === 'white', accent: o.tcAccent || 'indigo' }, W, H);
+        const f = [
+          `color=c=${bgHex}:s=${W}x${H}:r=${fps}:d=${fmtS(dur)},ass=filename=/work/title.ass:fontsdir=/fonts,setsar=1,format=yuv420p[tc]`,
+          `[0:V:0]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p[mv]`,
+        ];
+        if (p.audio) {
+          const rate = p.rate || 48000, ch = [1, 2, 6, 8].includes(p.channels) ? p.channels : 2;
+          const ly = ({ 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' } as Record<number, string>)[ch];
+          f.push(`anullsrc=r=${rate}:cl=${ly},atrim=duration=${fmtS(dur)},asetpts=PTS-STARTPTS[ta]`);
+          f.push(`[0:a:0]${upmix(p.channels, ly)}aresample=${rate},aformat=sample_fmts=fltp:channel_layouts=${ly},asetpts=PTS-STARTPTS[ma]`);
+          f.push('[tc][ta][mv][ma]concat=n=2:v=1:a=1[v][a]');
+          return {
+            args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', ...X264(20), ...aacArgs(160, ch, ly), '-movflags', '+faststart', 'out.mp4'],
+            outputs: ['out.mp4'], writes: [['/work/title.ass', ass]], fonts: true,
+            note: `${fmtS(dur)} s animated title card prepended (${W} × ${H})`,
+          };
+        }
+        f.push('[tc][mv]concat=n=2:v=1:a=0[v]');
+        return {
+          args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', '-an', ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+          outputs: ['out.mp4'], writes: [['/work/title.ass', ass]], fonts: true,
+          note: `${fmtS(dur)} s animated title card prepended (${W} × ${H})`,
+        };
+      }
+      const at = String(o.tcAt ?? '').trim() === '' ? 0 : secs(o.tcAt), dur = num(o.tcDur);
+      if (!Number.isFinite(at) || at < 0) throw new Error('Start time must be seconds (0.5) or minutes:seconds (0:05).');
+      if (!(dur >= 0.5 && dur <= 30)) throw new Error('Lower third duration must be between 0.5 and 30 seconds.');
+      if (p.dur && at >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — start the lower third earlier.`);
+      const effDur = p.dur ? Math.min(dur, Math.max(0.5, p.dur - at)) : dur;
+      const ass = lowerThirdAss(name, role, { pos: o.tcPos || 'bl', accent: o.tcAccent || 'indigo', at, dur: effDur }, W, H);
+      return {
+        args: [...I, '-vf', 'ass=filename=/work/lower.ass:fontsdir=/fonts,format=yuv420p', ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'], writes: [['/work/lower.ass', ass]], fonts: true,
+        note: `Animated lower third shown from ${fmtS(at)} s for ${fmtS(effDur)} s`,
+      };
+    }
+    case 'platform': {
+      needVideo(p);
+      const PRESETS: Record<string, { name: string; w: number; h: number; maxFps: number; crf: number; akbps: number; high?: boolean; gop2s?: boolean; wa?: boolean }> = {
+        yt1080: { name: 'YouTube 1080p', w: 1920, h: 1080, maxFps: 60, crf: 18, akbps: 320, high: true, gop2s: true },
+        yt4k: { name: 'YouTube 4K', w: 3840, h: 2160, maxFps: 60, crf: 18, akbps: 320, high: true, gop2s: true },
+        reels: { name: 'Instagram Reel / TikTok (9:16)', w: 1080, h: 1920, maxFps: 30, crf: 20, akbps: 192 },
+        whatsapp: { name: 'WhatsApp', w: 1280, h: 720, maxFps: 30, crf: 24, akbps: 96, wa: true },
+        x: { name: 'X / Twitter', w: 1280, h: 720, maxFps: 40, crf: 21, akbps: 128 },
+        linkedin: { name: 'LinkedIn', w: 1920, h: 1080, maxFps: 30, crf: 20, akbps: 192 },
+        facebook: { name: 'Facebook', w: 1280, h: 720, maxFps: 30, crf: 20, akbps: 192 },
+      };
+      const pr = PRESETS[o.plTarget] ?? PRESETS.yt1080;
+      const fps = Math.min(pr.maxFps, Math.max(15, Math.round(p.fps || 30)));
+      const fit = o.plFit || 'pad';
+      const shapeFc = fit === 'crop'
+        ? `[0:V:0]scale=${pr.w}:${pr.h}:force_original_aspect_ratio=increase,crop=${pr.w}:${pr.h},setsar=1,fps=${fps},format=yuv420p[v]`
+        : fit === 'blur'
+          ? `[0:V:0]split=2[a][b];[a]scale=${pr.w}:${pr.h}:force_original_aspect_ratio=increase,crop=${pr.w}:${pr.h},boxblur=20:2[bg];[b]scale=${pr.w}:${pr.h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=${fps},format=yuv420p[v]`
+          : `[0:V:0]scale=${pr.w}:${pr.h}:force_original_aspect_ratio=decrease,pad=${pr.w}:${pr.h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p[v]`;
+      if (pr.wa) {
+        const maxMb = num(o.plMaxMb ?? '16');
+        if (!(maxMb >= 1 && maxMb <= 100)) throw new Error('WhatsApp size limit must be between 1 and 100 MB.');
+        const capBytes = Math.round(maxMb * 1_000_000), dur = p.dur || 10;
+        const aKbps = dur > 600 ? 64 : 96;
+        const baseKbps = Math.max(180, Math.min(3500, Math.floor((capBytes * 8 * 0.9) / dur / 1000 - (p.audio ? aKbps : 0))));
+        const tryBitrate = (kbps: number, attempt: number): Built => ({
+          args: [...I, '-filter_complex', shapeFc, '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...aacArgs(aKbps, p.channels, p.layout)] : ['-an']),
+            '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${kbps}k`, '-maxrate', `${Math.round(kbps * 1.25)}k`, '-bufsize', `${kbps * 2}k`, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'out.mp4'],
+          outputs: ['out.mp4'],
+          note: `WhatsApp ${pr.w} × ${pr.h} (≤ ${fmtS(maxMb)} MB target, ${kbps} kb/s video)`,
+          next: (bytes) => {
+            if (bytes <= capBytes) return null;
+            if (attempt >= 3 || kbps <= 160) return `Result is ${(bytes / 1e6).toFixed(1)} MB (above ${fmtS(maxMb)} MB) — trim the video shorter or raise the limit.`;
+            return tryBitrate(Math.max(150, Math.floor(kbps * (capBytes / bytes) * 0.88)), attempt + 1);
+          },
+        });
+        return tryBitrate(baseKbps, 1);
+      }
+      const vEnc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(pr.crf), ...(pr.high ? ['-profile:v', 'high'] : []), ...(pr.gop2s ? ['-g', String(fps * 2)] : []), '-pix_fmt', 'yuv420p'];
+      return {
+        args: [...I, '-filter_complex', shapeFc, '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...aacArgs(pr.akbps, p.channels, p.layout)] : ['-an']), ...vEnc, '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `${pr.name}: ${pr.w} × ${pr.h} at ${fps} fps, CRF ${pr.crf}${p.audio ? `, AAC ${pr.akbps} kb/s` : ''}`,
+      };
+    }
+    case 'intermediate': {
+      needVideo(p);
+      const codec = String(o.edCodec || 'prores_lt'), isDnx = codec.startsWith('dnxhr');
+      if (isDnx && p.w && p.h && (p.w < 256 || p.h < 120)) throw new Error(`DNxHR requires at least 256 × 120 pixels — this video is ${p.w} × ${p.h}. Choose ProRes instead.`);
+      const est = estimateIntermediateMB(p, codec);
+      if (est > 450) throw new Error(`This editing intermediate would be about ${est} MB — too large for browser memory. Trim the clip shorter, choose ProRes Proxy, or copy the command for your computer.`);
+      const prof: Record<string, { v: string[]; label: string }> = {
+        prores_proxy: { label: 'ProRes 422 Proxy (10-bit)', v: ['-c:v', 'prores_ks', '-profile:v', '0', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0'] },
+        prores_lt: { label: 'ProRes 422 LT (10-bit)', v: ['-c:v', 'prores_ks', '-profile:v', '1', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0'] },
+        prores_hq: { label: 'ProRes 422 HQ (10-bit)', v: ['-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0'] },
+        dnxhr_sq: { label: 'DNxHR SQ (8-bit 4:2:2)', v: ['-c:v', 'dnxhd', '-profile:v', 'dnxhr_sq', '-pix_fmt', 'yuv422p'] },
+        dnxhr_hq: { label: 'DNxHR HQ (8-bit 4:2:2)', v: ['-c:v', 'dnxhd', '-profile:v', 'dnxhr_hq', '-pix_fmt', 'yuv422p'] },
+      };
+      const pr = prof[codec] ?? prof.prores_lt, pcmCodec = o.edAudio === 's24le' ? 'pcm_s24le' : 'pcm_s16le';
+      return {
+        args: [...I, '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0', '-c:a', pcmCodec] : ['-an']), ...pr.v, 'out.mov'],
+        outputs: ['out.mov'],
+        note: `${pr.label}${p.audio ? ` + ${o.edAudio === 's24le' ? '24-bit' : '16-bit'} PCM` : ''} in .mov (ready for DaVinci Resolve, Premiere, Final Cut)`,
+      };
+    }
     case 'raw': {
       const args = (String(o.raw).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, ''));
       if (args[0] === 'ffmpeg') args.shift();
@@ -1452,6 +1673,7 @@ export function secondFor(job: Job, o: Record<string, any>): { label: string; ac
   if (job === 'subBurn') return { label: 'Choose the subtitle file (.srt, .vtt, .ass) — or none to use the video\'s own', accept: '.srt,.vtt,.ass,.ssa', optional: true };
   if (job === 'subAdd') return { label: 'Choose the subtitle file (.srt, .vtt, .ass)', accept: '.srt,.vtt,.ass,.ssa' };
   if (job === 'chroma') return { label: 'Choose the background (a photo or a video)', accept: 'image/*,video/*' };
+  if (job === 'lut') return { label: 'Choose the 3D LUT file (.cube, .3dl, .dat, .m3d, .csp)', accept: '.cube,.3dl,.dat,.m3d,.csp' };
   if (job === 'visualiser') return { label: 'Choose a picture to show behind it (optional)', accept: 'image/*', optional: true };
   return null;
 }
