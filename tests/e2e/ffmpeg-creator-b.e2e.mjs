@@ -46,6 +46,7 @@ export default async ({ base: site, page: newPage, ok, info, download }) => {
     const g = await page.evaluate(() => {
       const vw = window.innerWidth, overflow = document.documentElement.scrollWidth - vw;
       const els = [...document.querySelectorAll('main button, main input, main select, main textarea, main [role=radio]')].filter((el) => {
+        if (el.closest('details:not([open])') && !el.closest('summary')) return false;
         const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false;
         const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1;
       });

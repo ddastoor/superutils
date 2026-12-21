@@ -9,7 +9,7 @@ export interface RecipeStep { job: Job; opts: Record<string, any> }
 export interface RecipePreset { id: string; label: string; steps: RecipeStep[] }
 
 /** Jobs that cannot be chained in a single-file recipe (multi-clip inputs, reports, multi-file zips, or mandatory 2nd file). */
-const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'obstracks', 'gapsplit', 'micsync', 'countdown', 'tiktokcaps', 'raw']);
+const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'obstracks', 'gapsplit', 'micsync', 'countdown', 'tiktokcaps', 'audiobook', 'photolapse', 'webbundle', 'explain', 'raw']);
 export function canChain(job: Job, o: Record<string, any>): string | null {
   if (NO_RECIPE.has(job)) return `“${JOB_TITLE[job]}” cannot be chained inside a recipe — run it on its own.`;
   const sec = secondFor(job, o);
@@ -47,6 +47,10 @@ export function describeStep(s: RecipeStep): string {
     case 'timecode': return `Timecode (${o.tcMode})`;
     case 'blurbox': return `Blur box (${o.blW || '?'}×${o.blH || '?'})`;
     case 'endscreen': return `YouTube end screen (${o.esMode}, ${o.esDur} s)`;
+    case 'vfr2cfr': return `VFR → CFR (${o.cfrFps} fps)`;
+    case 'drift': return `Fix audio drift (${o.drMode === 'async' ? 'async' : `${o.drErr} ms/${o.drSpan}s`})`;
+    case 'ringtone': return `Ringtone (${o.rtKind}, ${o.rtLen} s)`;
+    case 'longloop': return `Loop to ${o.llAmt} ${o.llUnit}`;
     default: return t;
   }
 }

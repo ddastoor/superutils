@@ -1,8 +1,8 @@
 # SuperUtils — hand-off guide & active queue (updated 21 Dec 2026)
 
 On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
-**Completed on 21 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full one-time `214`-unit + `301`-e2e baseline audit, new 8-viewport responsive audit (`tests/responsive-audit.mjs`) + **8 real mobile/tablet/a11y fixes** (`v1.0.0`, `f44bb5b`), **Tasks `#23–#24` (YouTube Clip, `v1.1.0`)**, and **FFmpeg Creator Sets `★ A–D` + `E–H` (`#25–#32`, 90 jobs, `v1.2.0`–`v1.9.0`)**.
-**Exact next step:** Section 3 below — **Final Task `#33` (FFmpeg Creator Set `I`)**, following the owner's standing rule to commit on `main`, push to `origin/main`, and publish an incremented GitHub Release tag after each verified milestone.
+**Completed on 21 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full one-time `214`-unit + `301`-e2e baseline audit, new 8-viewport responsive audit (`tests/responsive-audit.mjs`) + **8 real mobile/tablet/a11y fixes** (`v1.0.0`, `f44bb5b`), **Tasks `#23–#24` (YouTube Clip, `v1.1.0`)**, and **ALL 9 FFmpeg Creator Sets `★ A–D` + `E–I` (`#25–#33`, 100 jobs, `v1.2.0`–`v1.10.0`)**.
+**Exact next step (awaiting owner direction):** The entire 20 Dec 2026 `"Build all of it"` YouTube + FFmpeg creator directive (Tasks `#22–#33`) is **100% finished**. Next options for the owner: (a) `docs/potentials.md` Group 2 — **#243 Altitude & Trek Helper** (recommended next app; ≈ 2 MB EGM96 geoid grid, no new host) → **#161 Auto & Taxi Fare Meter** → **#230 Window Seat** (needs Overpass CSP approval), or (b) open `todo.md` **#42 PDF → EPUB** corpus long tail (never start unasked).
 `CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---
@@ -21,7 +21,7 @@ On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu 
 4. **Commits:** end every commit message with the attribution lines your own session's instructions give (a `Co-Authored-By:`
    line and a `Claude-Session:` link). No model identifiers anywhere in the repository. **No pull request unless the owner asks.**
    GitHub only through `gh api` REST where `gh` exists (porcelain and GraphQL are refused in these sessions).
-5. **First action of the next session:** section 3 below — **Task `#33` (FFmpeg creator set `I`)**. (Sets `★ A–D` + `E–H` `#25–#32` are finished and released through `v1.9.0`.)
+5. **First action of the next session:** confirm with the owner whether to resume the `docs/potentials.md` Group 2 backlog (**#243 Altitude & Trek Helper**, section 5) or revisit open `todo.md` **#42 PDF → EPUB**. (YouTube `#22–#24` and all FFmpeg Creator Sets `★ A–D` + `E–I` `#25–#33` are finished and released through `v1.10.0`.)
 6. **Owner decisions confirmed on 21 Dec 2026:**
    - All 12 flagged Dec 17–19 utilities (`colorpick`, `objectcount`, `medicine`, `meter`, `vehicle`, `sudoku`, `stockcount`, `qrhunt`, `lightning`, `wikinear`, `sundial`, `loctest`) are **confirmed `PC + mobile` (`'both'`)**.
    - `#164 Qibla` has been pruned from `docs/potentials.md` Group 2.

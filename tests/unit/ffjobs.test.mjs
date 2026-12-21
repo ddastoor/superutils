@@ -16,8 +16,8 @@ export default async (t, { load, root }) => {
   // ---------------------------------------------------------------- pure checks
   t.eq([J.secs('90'), J.secs('1:30'), J.secs('00:01:30.5'), J.secs('1.5'), J.secs(' 2 ')], [90, 90, 90.5, 1.5, 2], 'times: seconds, mm:ss, hh:mm:ss.s');
   t.ok([J.secs('abc'), J.secs('1:'), J.secs('-1'), J.secs('1:2:3:4'), J.secs('')].every(Number.isNaN), 'not times: NaN');
-  t.eq(J.JOBS.length, 90, '90 jobs: 39 original, 22 of to-do #32, 4 set A, 2 set B, 4 set C, 6 set E, 5 set F, 2 set G, and 6 set H');
-  t.eq(new Set(J.JOBS.map(([j]) => j)).size, 90, 'each job once');
+  t.eq(J.JOBS.length, 100, '100 jobs: 39 original, 22 of to-do #32, 4 set A, 2 set B, 4 set C, 6 set E, 5 set F, 2 set G, 6 set H, and 10 set I');
+  t.eq(new Set(J.JOBS.map(([j]) => j)).size, 100, 'each job once');
   t.ok(J.JOBS.every(([j]) => j === 'raw' || Object.keys(J.DEFAULTS).length > 0), 'defaults exist');
   const P = (x) => ({ ...J.EMPTY_PROBE, ...x });
   const vid = P({ dur: 3, w: 640, h: 360, fps: 25, video: true, vcodec: 'h264', audio: true, acodec: 'aac', rate: 48000, channels: 1 });

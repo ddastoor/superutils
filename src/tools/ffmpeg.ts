@@ -4,8 +4,10 @@
 // line is shown so it can be copied to a real terminal, or edited in "Your own arguments".
 import { h, card, field, actions, button, select, input, segmented, toggle, slider, stack, note, progress, filePicker, outputBox, toast, errMsg, fmtBytes, fmtTime, baseName, extOf, downloadBlob, copy, clear, type Mount } from '../ui';
 import { onLeave } from '../lifecycle';
-import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, autofixFilter, looksFilter, stillPreviewArgs, creationEpochOf, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
-import { RECIPE_PRESETS, canChain, describeStep, adaptNative, ffShScript, ffBatScript, type RecipeStep, type NativeCmd } from '../lib/ffscript';
+import { JOB_GROUPS, JOBS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, autofixFilter, looksFilter, stillPreviewArgs, creationEpochOf, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
+import { RECIPE_PRESETS, JOB_TITLE, canChain, describeStep, adaptNative, ffShScript, ffBatScript, type RecipeStep, type NativeCmd } from '../lib/ffscript';
+import { explainCommand } from '../lib/ffexplain';
+import { take } from '../lib/handoff';
 import { cropBox } from '../lib/imgtools';
 import { loadImg, encodeImg } from '../lib/imgio';
 import { liveCamera } from '../lib/livecam';
@@ -156,10 +158,15 @@ export const mount: Mount = (root) => {
 
   const extOfName = (n: string) => (extOf(n) || 'bin').toLowerCase();
   const in1 = () => `in1.${extOfName(main?.name || 'x.mp4')}`, in2 = () => `in2.${extOfName(second?.name || 'x.bin')}`;
-  const ctx = (): JobCtx => ({ in1: in1(), in2: second ? in2() : undefined, p: p1, p2, ext: extOfName(main?.name || 'x.mp4'), ext2: second ? extOfName(second.name) : undefined, text2: second ? secondText : undefined, ins: clips.map((c) => c.name), ps: clips.map((c) => c.probe) });
+  const seqExtFor = (fs: File[]) => {
+    const exts = fs.map((f) => extOfName(f.name).replace(/^jpeg$/, 'jpg'));
+    return exts.length && exts.every((e) => e === 'jpg') ? 'jpg' : 'png';
+  };
+  const ctx = (): JobCtx => ({ in1: in1(), in2: second ? in2() : undefined, p: p1, p2, ext: extOfName(main?.name || 'x.mp4'), ext2: second ? extOfName(second.name) : undefined, text2: second ? secondText : undefined, ins: clips.map((c) => c.name), ps: clips.map((c) => c.probe), clipNames: clips.map((c) => c.file.name), seqExt: seqExtFor(clips.map((c) => c.file)) });
   const build = () => buildJob(job, o, ctx());
   const realName = (n: string) => (n === in1() ? main?.name : second && n === in2() ? second.name : clips.find((c) => c.name === n)?.file.name) || n;
   function update() {
+    if (job === 'explain') { cmd.value = o.exCmd || ''; return; }
     if (!main) return;
     try {
       if (recipe.length) {
@@ -186,10 +193,24 @@ export const mount: Mount = (root) => {
     secondBox.hidden = !sec;
     if (sec) { secondPick.querySelector('strong')!.textContent = sec.label; secondPick.querySelector('input')!.setAttribute('accept', sec.accept); }
     secondCam.el.hidden = !sec || !/image\//.test(sec.accept); // hidden, its camera closes
-    const clipJob = job === 'join' || job === 'transitions' || job === 'stack';
+    const clipJob = job === 'join' || job === 'transitions' || job === 'stack' || job === 'audiobook' || job === 'photolapse';
     joinBox.hidden = !clipJob;
-    clipPick.querySelector('strong')!.textContent = job === 'stack' ? 'Add the other videos (2 to 4 in all)' : 'Add clips to join';
-    if (clipJob) renderClips();
+    clipPick.querySelector('strong')!.textContent = job === 'stack' ? 'Add the other videos (2 to 4 in all)'
+      : job === 'audiobook' ? 'Add chapter audio files in order'
+        : job === 'photolapse' ? 'Add photos in order (2 or more)'
+          : 'Add clips to join';
+    clipPick.querySelector('input')!.setAttribute('accept', job === 'photolapse' ? 'image/*' : job === 'audiobook' ? 'audio/*,.m4a,.mp3,.wav,.flac,.ogg,.opus' : 'video/*,audio/*,.mkv,.avi,.ts,.m2ts,.wmv');
+    if (clipJob) {
+      if (clips.length <= 1 && batch.length > 1 && (job === 'photolapse' || job === 'audiobook')) {
+        const rest = batch.slice(1); batch = main ? [main] : []; renderBatch(); syncRunLabel();
+        void addClips(rest);
+      }
+      renderClips();
+    }
+    const isExplain = job === 'explain';
+    if (!running) runBtn.hidden = isExplain;
+    cmdField.hidden = isExplain;
+    cmdActions.hidden = isExplain;
     const parts: Record<Job, () => Array<Node | null>> = {
       convert: () => [sel('To', 'fmt', FORMATS)],
       platform: () => [h('div', { class: 'row' },
@@ -500,6 +521,46 @@ export const mount: Mount = (root) => {
       analyse: () => [field('Analyse', segmented<string>([['all', 'Picture and sound'], ['sound', 'The sound only (quicker)']], o.anWhat, (v) => { o.anWhat = v; update(); })),
         info2('Its loudness (LUFS, true peak, loudness range) and the times of black and frozen pictures and of silences — a report to read, copy and save. The file is not changed.')],
       meta: () => metaPart(),
+      editmeta: () => [h('div', { class: 'row' }, inp('Title', 'emTitle'), inp('Artist / author', 'emArtist')),
+        h('div', { class: 'row' }, inp('Album / series', 'emAlbum'), inp('Year / date', 'emYear'), inp('Comment', 'emComment')),
+        info2('Updates container metadata tags and optionally embeds a cover image (attached_pic) in MP4, M4A, MP3 or MKV — video and audio streams are copied untouched.')],
+      chapters: () => [field('Chapters (one per line: timestamp + title)', h('textarea', { class: 'input', rows: 5, 'aria-label': 'Chapters', value: o.chList, oninput: (e: Event) => { o.chList = (e.target as HTMLTextAreaElement).value; update(); } })),
+        info2('Embeds clickable chapter markers into MP4, M4A, M4B, MOV or MKV using an FFmpeg ffmetadata file — streams are copied untouched.')],
+      ringtone: () => [field('Phone format', segmented<string>([['iphone', 'iPhone (.m4r, ≤ 40 s)'], ['android_mp3', 'Android (.mp3)'], ['android_ogg', 'Android (.ogg)']], o.rtKind, (v) => { o.rtKind = v; renderOpts(); })),
+        h('div', { class: 'row' }, inp('Start at (s or mm:ss)', 'rtStart'), sel('Length', 'rtLen', o.rtKind === 'iphone' ? [['15', '15 s'], ['20', '20 s'], ['30', '30 s (default)'], ['38', '38 s'], ['40', '40 s (iPhone max)']] : [['15', '15 s'], ['20', '20 s'], ['30', '30 s'], ['45', '45 s'], ['60', '60 s']])),
+        sw('Smooth fade-in and fade-out', 'rtFade'),
+        info2(o.rtKind === 'iphone' ? 'Creates an AAC ringtone in an MP4 container named .m4r (Apple’s 40-second maximum). Drop it into Finder / iTunes or GarageBand on iPhone.' : 'Trims and encodes a clean ringtone ready to drop into your Android phone’s Ringtones folder.')],
+      audiobook: () => [h('div', { class: 'row' }, inp('Book title (optional)', 'abTitle'), inp('Author (optional)', 'abAuthor'), sel('AAC bitrate', 'abBitrate', [['48', '48 kb/s (compact voice)'], ['64', '64 kb/s (standard audiobook)'], ['96', '96 kb/s (crisp)'], ['128', '128 kb/s (high)']])),
+        info2('Joins the chapter audio files in order into one .m4b audiobook with one chapter marker per file (named from each file’s name) and optional cover art.')],
+      photolapse: () => [h('div', { class: 'row' },
+        sel('Frame rate', 'ptFps', [['12', '12 fps'], ['15', '15 fps'], ['24', '24 fps (cinema)'], ['30', '30 fps (smooth)']]),
+        sel('Frame shape', 'ptShape', [['16:9', '16:9 HD (1280 × 720)'], ['1080p', '16:9 Full HD (1920 × 1080)'], ['9:16', '9:16 vertical (720 × 1280)'], ['keep', 'Keep photo size']])),
+      sw('Smooth exposure flicker between shots (deflicker)', 'ptDeflicker'),
+      info2('Mounts your photos sequentially as img0001… inside FFmpeg (no glob needed), optionally smooths brightness flicker, and encodes an MP4 timelapse.')],
+      webbundle: () => [h('div', { class: 'row' },
+        sel('Max height', 'wbHeight', [['1080', '1080p'], ['720', '720p (recommended)'], ['480', '480p (lightweight)'], ['keep', 'Keep original']]),
+        inp('Poster frame at (s or mm:ss)', 'wbPosterAt')),
+      info2('Exports a complete web-ready bundle in one click: H.264 MP4 (+faststart), VP8 WebM, MozJPEG poster image, and a copyable HTML <video> snippet.')],
+      longloop: () => {
+        const amt = Number(o.llAmt) || 10, targetSec = o.llUnit === 'hr' ? amt * 3600 : amt * 60;
+        const estMb = main && p1.dur > 0 ? Math.round((main.size * Math.ceil(targetSec / p1.dur)) / 1e6) : 0;
+        return [h('div', { class: 'row' },
+          inp('Target length', 'llAmt', 'number', { min: 1, max: o.llUnit === 'hr' ? 12 : 720 }),
+          field('Unit', segmented<string>([['min', 'Minutes'], ['hr', 'Hours']], o.llUnit, (v) => { o.llUnit = v; renderOpts(); }))),
+        estMb > 120 ? note(`Estimated output size: ~${estMb} MB — looping long video files can exceed browser memory. Best for ambient audio tracks, or download the PC script (.sh / .bat) below.`, 'warn') : null,
+        info2('Repeats the clip seamlessly with -stream_loop -1 -c copy (zero re-encoding, instant) up to the chosen duration — ideal for rain, study or ambient sound loops.')];
+      },
+      vfr2cfr: () => [h('div', { class: 'row' },
+        sel('Target constant frame rate', 'cfrFps', [['24', '24 fps'], ['25', '25 fps (PAL)'], ['29.97', '29.97 fps (NTSC)'], ['30', '30 fps (recommended)'], ['60', '60 fps']]),
+        sel('Video quality', 'cfrCrf', [['18', 'Editing quality (CRF 18)'], ['20', 'Balanced (CRF 20)'], ['23', 'Smaller file (CRF 23)']])),
+      info2('Converts variable-frame-rate phone or screen recordings (VFR) into strict constant frame rate (CFR) with -fps_mode cfr so audio never drifts inside Premiere, Resolve or Final Cut.')],
+      drift: () => [field('Method', segmented<string>([['points', 'Measured drift (two sync points)'], ['async', 'Automatic timestamp stretch (aresample async)']], o.drMode, (v) => { o.drMode = v; renderOpts(); })),
+        ...(o.drMode === 'points' ? [h('div', { class: 'row' },
+          inp('Time span between sync points (s or mm:ss)', 'drSpan'),
+          inp('Drift at end of span (ms)', 'drErr', 'number', { min: 1 }),
+          sel('Direction', 'drDir', [['late', 'Audio gets gradually LATE (too slow)'], ['early', 'Audio gets gradually EARLY (too fast)']]))] : []),
+        info2(o.drMode === 'points' ? 'Enter how far apart in time two check points are and how many milliseconds the audio drifted — FFmpeg adjusts audio speed subtly with atempo while copying the video bit-for-bit.' : 'Stretches or squeezes audio timestamps automatically (aresample=async=1000) to follow the video clock, copying the video stream untouched.')],
+      explain: () => explainPart(),
       raw: () => [field('Arguments (inputs are in1.<ext>, in2.<ext>; the last name is the output)', input({ value: o.raw, onInput: (v: string) => { o.raw = v; update(); }, attrs: { class: 'input mono', spellcheck: 'false', 'aria-label': 'FFmpeg arguments' } })),
         note('This single-threaded build cannot use libvpx-vp9 or libx265 (they wait for threads): use libvpx (VP8) or libx264. Its Opus encoder crashes on stereo at the default complexity, so a command that makes Opus without "-compression_level" gets "-compression_level:a 4". Press Stop if a command hangs.', 'warn')],
     };
@@ -519,8 +580,10 @@ export const mount: Mount = (root) => {
       const name = `in${++clipSeq}.${extOfName(f.name)}`;
       const entry = { file: f, name, probe: EMPTY_PROBE };
       clips.push(entry); renderClips(); update();
-      entry.probe = await probeFile(f, name).catch(() => EMPTY_PROBE);
-      renderClips(); update();
+      if (job !== 'photolapse') {
+        entry.probe = await probeFile(f, name).catch(() => EMPTY_PROBE);
+        renderClips(); update();
+      }
     }
   }
   async function engine() {
@@ -665,6 +728,29 @@ export const mount: Mount = (root) => {
     }, { icon: 'Eye', small: true, variant: 'secondary' });
     return [h('div', { class: 'row' }, inp('Preview still at (seconds)', 'lkAt', 'text', { attrs: { inputmode: 'decimal' } }), btn), say, box];
   }
+  /** "Explain an FFmpeg command": instant plain-English breakdown (runs nothing, needs no file). */
+  function explainPart(): Array<Node | null> {
+    const out = h('div', { class: 'stack' });
+    const renderExplain = () => {
+      clear(out);
+      try {
+        const ex = explainCommand(String(o.exCmd ?? ''));
+        out.append(note(ex.summary, 'info'));
+        for (const w of ex.warnings) out.append(note(w, 'warn'));
+        if (ex.items.length) {
+          out.append(field('Command options (step by step)', h('ul', { class: 'ff-explain-list small' },
+            ...ex.items.map((it) => h('li', null, h('code', null, it.token), ' — ', it.meaning)))));
+        }
+        if (ex.filters.length) {
+          out.append(field('Filters inside the graph', h('ul', { class: 'ff-explain-list small' },
+            ...ex.filters.map((fl) => h('li', null, h('code', null, fl.name), fl.args ? h('span', { class: 'muted' }, ` (${fl.args})`) : null, ' — ', fl.meaning)))));
+        }
+      } catch (e) { out.append(note(errMsg(e), 'info')); }
+    };
+    const ta = h('textarea', { class: 'input', rows: 4, 'aria-label': 'FFmpeg command to explain', value: o.exCmd, oninput: (e: Event) => { o.exCmd = (e.target as HTMLTextAreaElement).value; renderExplain(); } }) as HTMLTextAreaElement;
+    renderExplain();
+    return [field('Paste any FFmpeg command', ta), out];
+  }
   /** "Remove location and metadata": what the file says, before the copy is made. */
   function metaPart(): Array<Node | null> {
     if (!main) return [info2('Choose a video or a sound file: what it says about where, when and with what it was made is listed here.')];
@@ -707,6 +793,23 @@ export const mount: Mount = (root) => {
         if (jobsOnCore >= RECYCLE && !execing) fresh();
         const f = await engine(); alive();
         await mountInputs(f, primary, pIn, useExtra); alive();
+        if (j === 'photolapse') {
+          try { await f.unmount('/seq'); } catch { /* */ }
+          try {
+            const old = (await f.listDir('/seq')).filter((x: any) => !x.isDir).map((x: any) => x.name);
+            for (const nm of old) await f.deleteFile(`/seq/${nm}`).catch(() => {});
+          } catch { try { await f.createDir('/seq'); } catch { /* exists */ } }
+          const seqFiles = clips.length ? clips.map((cl) => cl.file) : [primary];
+          const sExt = seqExtFor(seqFiles);
+          prog.set(null, `Preparing ${seqFiles.length} photos for timelapse…`);
+          for (let k = 0; k < seqFiles.length; k++) {
+            const sf = seqFiles[k], nm = `/seq/img${String(k + 1).padStart(4, '0')}.${sExt}`;
+            const curE = extOfName(sf.name).replace(/^jpeg$/, 'jpg');
+            const bytes = curE === sExt ? new Uint8Array(await sf.arrayBuffer()) : new Uint8Array(await (await encodeImg(await loadImg(sf), 'png')).arrayBuffer());
+            await f.writeFile(nm, bytes);
+          }
+          alive();
+        }
         const exec = async (bb: Built, what: string, keep: boolean) => {
           if (bb.fonts) { await fonts(f); alive(); }
           if (bb.writes) { try { await f.createDir('/work'); } catch { /* exists */ } for (const [path, text] of bb.writes) await f.writeFile(path, new TextEncoder().encode(text)); alive(); }
@@ -839,7 +942,7 @@ export const mount: Mount = (root) => {
    *  crashes and the later "function signature mismatch" of Nov 2026 were the core's JPEG encoder overflowing a buffer
    *  at -q:v 2 (memory damaged for the jobs after it) — JPEG now comes from MozJPEG (`jpeg` in src/lib/ffjobs.ts). */
   function fresh() { try { ff?.terminate(); } catch { /* gone */ } ff = null; loading = null; fontsIn = false; }
-  const mimeOf = (n: string) => ({ mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', gif: 'image/gif', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mka: 'audio/x-matroska', '3gp': 'video/3gpp', srt: 'application/x-subrip', vtt: 'text/vtt', ass: 'text/x-ssa' } as Record<string, string>)[extOf(n).toLowerCase()] || 'application/octet-stream';
+  const mimeOf = (n: string) => ({ mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', gif: 'image/gif', mp3: 'audio/mpeg', m4a: 'audio/mp4', m4r: 'audio/mp4', m4b: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mka: 'audio/x-matroska', '3gp': 'video/3gpp', srt: 'application/x-subrip', vtt: 'text/vtt', ass: 'text/x-ssa' } as Record<string, string>)[extOf(n).toLowerCase()] || 'application/octet-stream';
   let urls: string[] = [];
   async function showOutputs(files: Array<{ name: string; blob: Blob }>, ms: number, zip = 'files', m: File = main!, of: Job = job, notes: string[] = [], report = '') {
     urls.forEach(URL.revokeObjectURL); urls = [];
@@ -848,9 +951,10 @@ export const mount: Mount = (root) => {
     outs.append(h('div', { class: 'muted small' }, files.length ? `${files.length} file${files.length > 1 ? 's' : ''} · ${fmtBytes(total)} · ${(ms / 1000).toFixed(1)} s` : `${(ms / 1000).toFixed(1)} s`));
     for (const n of notes) outs.append(note(n, /^(Even at|Still in|Skipped )/.test(n) ? 'warn' : 'info'));
     if (report) {
-      const name = `${baseName(m.name)}-analysis.txt`;
-      outs.append(h('pre', { class: 'ff-report', tabindex: '0', 'aria-label': 'The report' }, report),
-        h('div', { class: 'row' }, button('Copy the report', () => copy(report), { icon: 'Copy', small: true, variant: 'secondary' }), button(`Download ${name}`, () => downloadBlob(new Blob([report + '\n'], { type: 'text/plain' }), name), { icon: 'Download', small: true, variant: 'primary' })));
+      const isWeb = of === 'webbundle';
+      const name = isWeb ? `${baseName(m.name)}-video.html` : `${baseName(m.name)}-analysis.txt`;
+      outs.append(h('pre', { class: 'ff-report', tabindex: '0', 'aria-label': isWeb ? 'HTML video snippet' : 'The report' }, report),
+        h('div', { class: 'row' }, button(isWeb ? 'Copy HTML snippet' : 'Copy the report', () => copy(report), { icon: 'Copy', small: true, variant: 'secondary' }), button(`Download ${name}`, () => downloadBlob(new Blob([report + '\n'], { type: isWeb ? 'text/html' : 'text/plain' }), name), { icon: 'Download', small: true, variant: 'primary' })));
     }
     if (files.length > 1) {
       outs.append(h('div', { class: 'row' }, button(`Download all as .zip (${files.length})`, async () => { const { zipFiles } = await import('../lib/zip'); downloadBlob(await zipFiles(files), `${baseName(m.name)}-${zip}.zip`); }, { icon: 'Download', variant: 'primary' })));
@@ -906,15 +1010,28 @@ export const mount: Mount = (root) => {
   }
 
   const info = h('pre', { class: 'ff-info muted small' });
+  const inputCard = card('Input', info, secondBox);
+  const handoffNote = h('div', { hidden: true });
   const takeMain = (f: File, allFiles: File[] = [f]) => {
     stopJob(`Stopped: a new file was chosen (${f.name}).`); // the running job was of the file before
+    handoffNote.hidden = true; inputCard.hidden = false;
     main = f; batch = allFiles.length > 1 ? [...allFiles] : []; second = null; secondText = undefined; p2 = undefined; p1 = EMPTY_PROBE; clips = []; clipSeq = 2; o.obsTracks = ''; secondInfo.textContent = ''; work.hidden = false; picker.classList.add('drop-compact'); info.textContent = f.name; renderBatch(); syncRunLabel(); renderOpts(); probe();
   };
-  const picker = filePicker({ accept: 'video/*,audio/*,image/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', multiple: true, label: 'Choose a video or audio file', hint: 'Any format FFmpeg reads — choose multiple files for batch mode', onFiles: (fs) => { if (!fs.length) return; mainCam.stop(); takeMain(fs[0], fs); } });
+  const picker = filePicker({ accept: 'video/*,audio/*,image/*,.mkv,.flv,.avi,.ts,.m2ts,.wmv,.wma,.opus,.flac', multiple: true, label: 'Choose a video or audio file', hint: 'Any format FFmpeg reads — choose multiple files for batch, audiobook or timelapse', onFiles: (fs) => { if (!fs.length) return; mainCam.stop(); takeMain(fs[0], fs); } });
   // a picture from the webcam as the file to work on (owner, 21 Nov 2026: the camera wherever a picture can be chosen)
   const mainCam = liveCamera({ instead: 'choose a file instead', onSnap: async (_img, file) => takeMain(await file()) });
+  const openExplainBtn = button('Explain an FFmpeg command (no file needed)', () => {
+    job = 'explain'; jobSel.value = 'explain'; work.hidden = false; inputCard.hidden = !main; renderOpts();
+  }, { icon: 'HelpCircle', small: true, variant: 'ghost' });
   // the task list, in groups (a native select: keyboard, type-ahead and screen readers as everywhere)
   const jobSel = h('select', { class: 'input select', 'aria-label': 'Task' }, ...JOB_GROUPS.map(([g, list]) => h('optgroup', { label: g }, ...list.map(([v, l]) => h('option', { value: v }, l)))));
+  // YouTube → FFmpeg hand-off: #/ffmpeg?job=<id> or give('ffmpeg', '<id>')
+  const wantedJob = new URLSearchParams(location.hash.split('?')[1] || '').get('job') || take<string>('ffmpeg') || '';
+  if (JOBS.some(([id]) => id === wantedJob)) {
+    job = wantedJob as Job;
+    clear(handoffNote).append(note(`Task pre-selected: “${JOB_TITLE[job]}” — choose your file above to start.`, 'info'));
+    handoffNote.hidden = job === 'explain';
+  }
   jobSel.value = job;
   jobSel.addEventListener('change', () => { job = jobSel.value as Job; renderOpts(); });
   const runBtn = button('Run FFmpeg', () => run(), { icon: 'Play', variant: 'primary' });
@@ -947,12 +1064,15 @@ export const mount: Mount = (root) => {
     recipeDetails.open = true; renderRecipe(); syncRunLabel(); update();
     toast(`Added step ${recipe.length}: ${describeStep(recipe[recipe.length - 1])}`, 'ok');
   }, { icon: 'Plus', small: true, variant: 'secondary' });
+  const cmdField = field('Command (copy it to run FFmpeg on your computer)', cmd);
+  const cmdActions = h('div', { class: 'ff-cmd-actions' }, editRaw, dlSh, dlBat, addRecipeBtn);
   work.append(
-    card('Input', info, secondBox),
-    card('What to do', stack(field('Task', jobSel), joinBox, opts, field('Command (copy it to run FFmpeg on your computer)', cmd), h('div', { class: 'ff-cmd-actions' }, editRaw, dlSh, dlBat, addRecipeBtn))),
+    inputCard,
+    card('What to do', stack(field('Task', jobSel), joinBox, opts, cmdField, cmdActions)),
     batchBox, recipeDetails, prog, status, outCard,
     h('details', { class: 'rec-opts' }, h('summary', null, 'FFmpeg log'), logBox));
-  root.append(card(null, stack(picker, mainCam.el)), work, actions(runBtn, stopBtn),
+  root.append(card(null, stack(picker, mainCam.el, handoffNote, h('div', { class: 'row' }, openExplainBtn))), work, actions(runBtn, stopBtn),
     note('FFmpeg 5.1 runs here as WebAssembly on one CPU core: re-encoding is ~10–20× slower than native FFmpeg. Fast tasks (trim without re-encoding, extract audio, remove audio) take seconds.', 'info'));
+  if (job === 'explain') { work.hidden = false; inputCard.hidden = true; renderOpts(); }
   return () => { live = false; stopNote = 'left'; urls.forEach(URL.revokeObjectURL); previewUrls.forEach(URL.revokeObjectURL); };
 };

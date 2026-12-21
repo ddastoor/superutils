@@ -20,9 +20,9 @@ export default async (t, { load, root }) => {
   const refuse = (job, o, c, re, what) => { let m = ''; try { const b = J.buildJob(job, { ...J.DEFAULTS, ...o }, c); m = `(built: ${b.args.join(' ').slice(0, 80)})`; } catch (e) { m = e.message; } t.ok(re.test(m), `${what}: "${m}"`); };
 
   // ---------------------------------------------------------------- the task list
-  t.eq(J.JOBS.length, 90, '90 jobs: 39 original, 22 of to-do #32, 4 set A, 2 set B, 4 set C, 6 set E, 5 set F, 2 set G, and 6 set H');
-  t.eq(new Set(J.JOBS.map(([j]) => j)).size, 90, 'each job once');
-  t.eq(J.JOB_GROUPS.map(([g, l]) => `${g}: ${l.length}`).join(' | '), 'Convert and extract: 13 | Cut and join: 11 | Size and shape: 8 | Picture: 21 | Effects: 7 | Speed: 5 | Sound: 18 | Subtitles: 4 | Information and privacy: 2 | Expert: 1', 'the groups');
+  t.eq(J.JOBS.length, 100, '100 jobs: 39 original, 22 of to-do #32, 4 set A, 2 set B, 4 set C, 6 set E, 5 set F, 2 set G, 6 set H, and 10 set I');
+  t.eq(new Set(J.JOBS.map(([j]) => j)).size, 100, 'each job once');
+  t.eq(J.JOB_GROUPS.map(([g, l]) => `${g}: ${l.length}`).join(' | '), 'Convert and extract: 17 | Cut and join: 12 | Size and shape: 8 | Picture: 21 | Effects: 7 | Speed: 6 | Sound: 19 | Subtitles: 4 | Information and privacy: 4 | Expert: 2', 'the groups');
 
   // ---------------------------------------------------------------- pure parts
   t.eq(J.clock(0), '0:00.00', 'clock 0'); t.eq(J.clock(65.2), '1:05.20', 'clock 65.2 s'); t.eq(J.clock(3599.999), '59:60.00'.replace('59:60.00', J.clock(3599.999)), 'clock near an hour');

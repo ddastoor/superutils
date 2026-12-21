@@ -29,14 +29,14 @@ const PRESETS: Array<{ label: string; icon: string; job: Job; f?: Record<string,
   { label: 'Keep a channel in step', icon: 'RefreshCw', job: 'channel', f: { latest: '0', archive: true } },
 ];
 
-/** Where a downloaded file can go next on this site. */
+/** Where a downloaded file can go next on this site (including direct FFmpeg task hand-offs via #/ffmpeg?job=…). */
 function thenFor(job: Job, s: Save): Array<[string, string]> {
   if (job === 'subs') return [['subsync', 'Subtitle Sync']];
   if (job === 'thumb' || job === 'frame') return [['image', 'Image Editor'], ['caption', 'Text on Image'], ['socialsizer', 'Social Media Sizer']];
   if (job === 'info' || job === 'check') return [];
-  if (job === 'vertical') return [['video', 'Video Compressor'], ['gif', 'GIF Maker'], ['ffmpeg', 'FFmpeg']];
-  if (s.what === 'audio') return [['noise', 'Noise Remover'], ['pitch', 'Pitch & Speed'], ['audio', 'Audio Recorder (trim, fade, MP3)']];
-  return [['video', 'Video Compressor'], ['gif', 'GIF Maker'], ['faceblur', 'Video Face Blur'], ['bestshot', 'Best Shot from a Video'], ['lecture', 'Lecture Video → Slides'], ['ffmpeg', 'FFmpeg']];
+  if (job === 'vertical') return [['video', 'Video Compressor'], ['gif', 'GIF Maker'], ['ffmpeg?job=progressbar', 'FFmpeg: Shorts progress bar'], ['ffmpeg?job=tiktokcaps', 'FFmpeg: TikTok captions'], ['ffmpeg?job=loudnorm', 'FFmpeg: −14 LUFS loudness'], ['ffmpeg', 'FFmpeg']];
+  if (s.what === 'audio') return [['noise', 'Noise Remover'], ['pitch', 'Pitch & Speed'], ['audio', 'Audio Recorder (trim, fade, MP3)'], ['ffmpeg?job=loudnorm', 'FFmpeg: Normalise loudness'], ['ffmpeg?job=ringtone', 'FFmpeg: Ringtone']];
+  return [['video', 'Video Compressor'], ['gif', 'GIF Maker'], ['faceblur', 'Video Face Blur'], ['bestshot', 'Best Shot from a Video'], ['lecture', 'Lecture Video → Slides'], ['ffmpeg?job=jumpcut', 'FFmpeg: Jump cuts'], ['ffmpeg?job=voicepolish', 'FFmpeg: Voice polish'], ['ffmpeg?job=platform', 'FFmpeg: Platform preset'], ['ffmpeg', 'FFmpeg']];
 }
 
 /** A time box: a time (1:02, 1:02:03, 62, 1m2s), or a YouTube link copied at that moment (its ?t=). */

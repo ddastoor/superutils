@@ -1,17 +1,22 @@
 # RESUME HERE — sync point
 
-> **21 Dec 2026 — FFmpeg creator sets ★ A–D + E–H complete (`v1.2.0`–`v1.9.0`):** SuperUtils is developed on the owner's
-> headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8 responsive/a11y fixes (`v1.0.0`), YouTube Clip
-> (`#22–#24`, `v1.1.0`), and FFmpeg Creator Sets `★ A–D` + `E–H` (`#25–#32`, `v1.2.0`–`v1.9.0`) are **complete, verified,
-> and released**. **Exact next step:** **Final Set `I` (Task `#33`)** — VFR→CFR, slow audio drift, metadata + cover art,
-> chapters, ringtones, audiobook M4B, photos→timelapse, web bundle, loop to N hours, explain this command, and YouTube→FFmpeg
-> hand-off (`docs/AGENT-HANDOFF.md` §3).
+> **21 Dec 2026 — YouTube Clip + FFmpeg Creator Upgrade (Tasks `#22–#33`) 100% COMPLETE (`v1.1.0`–`v1.10.0`):**
+> SuperUtils is developed on the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8
+> responsive/a11y fixes (`v1.0.0`), YouTube Clip (`#22–#24`, `v1.1.0`), and **all 9 FFmpeg Creator Sets (`★ A–D` + `E–I`,
+> Tasks `#25–#33`, 100 browser FFmpeg jobs, `v1.2.0`–`v1.10.0`)** are **complete, verified, pushed to `origin/main`, and
+> released**. **Next step (awaiting owner confirmation):** present open `todo.md` (`#42 PDF → EPUB` corpus long tail —
+> never start unasked) and `docs/potentials.md` backlog Group 2 (`#243 Altitude & Trek Helper` → `#161 Auto & Taxi Fare
+> Meter` → `#230 Window Seat` needing CSP approval).
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (21 Dec, Release `v1.10.0`): FFmpeg Creator Set `I` (Task `#33`) — 100 jobs in 10 groups (FFmpeg Creator Upgrade COMPLETE):**
+  - Added 10 final jobs + `src/lib/ffexplain.ts` + YouTube → FFmpeg hand-off: **VFR → CFR** (`vfr2cfr`), **Slow audio drift** (`drift`), **Edit metadata & cover art** (`editmeta`), **Chapters** (`chapters`), **Ringtones** (`ringtone`, iPhone `.m4r` ≤ 40 s & Android MP3/OGG), **Audiobook M4B** (`audiobook`), **Photos → timelapse** (`photolapse`, sequential `/seq/img%04d` + `deflicker`), **Web video bundle** (`webbundle`, MP4 + WebM + MozJPEG poster + HTML `<video>` snippet), **Loop to N minutes/hours** (`longloop`, exact finite `-stream_loop N`), **Explain an FFmpeg command** (`explain`, instant plain-English parser without choosing a file), and **YouTube → FFmpeg hand-off** (`#/ffmpeg?job=…` from `src/tools/youtube.ts` + `take('ffmpeg')`).
+  - Updated `src/registry.ts`, `src/keywords.ts`, `tests/search-cases.mjs`, regenerated `docs/TOOLS.md` (`npm run docs`) and `src/icons-tabs.gen.ts`.
+  - Verified: all 11 unit suites (`ffjobs` 202, `ffjobs2` 136, `ffjobs3` 131, `ffjobs4` 122, `ffscript` 37, `audio` 61, `audiobook` 61, `search` 1,592, `searchable` 28, `registry` 1,574, `css-vars` 6) = **3,950/3,950**; ALL 13 FFmpeg Playwright E2E suites = **356/356** (`ffmpeg` 75, `ffmpeg-sound` 15, `ffmpeg-fixes` 51, `ffmpeg-effects` 55, `ffmpeg-creator-a..i` 160); site-wide E2E `youtube` (**100/100**), `lazy` (**1,270/1,270**), `every-tab` (**7/7**); 8-viewport responsive audit `ffmpeg` + `youtube` light & dark (**32/32**).
 - **Done (21 Dec, Release `v1.9.0`): FFmpeg Creator Set `H` (Task `#32`) — 90 jobs in 10 groups:**
   - Added 6 jobs: **Shorts progress bar** (`progressbar`), **Countdown / Starting soon / BRB screen** (`countdown`, `drawtext` `%{eif:...}` + optional looped music), **Burned-in timecode / dashcam clock** (`timecode`, elapsed / SMPTE / `creation_time` UTC), **TikTok word-by-word captions** (`tiktokcaps`, `parseSrt` → `\k` karaoke ASS), **Timed blur box** (`blurbox`, reusing interactive `cropBox` canvas picker), and **YouTube end screen** (`endscreen`, corner shrink or appended card).
   - Verified: unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (131), `ffjobs4` (88), `ffscript` (37), `search` (1,588), `searchable` (28) = **2,210/2,210**; Playwright E2E `ffmpeg-creator-h` (**13/13**) & `ffmpeg-fixes` (**51/51**); 8-viewport responsive audit light & dark (**16/16**).

@@ -8,9 +8,10 @@ import { pathToFileURL } from 'node:url';
 
 export default async (t, { load, root, wasm }) => {
   const J = await load('/src/lib/ffjobs.ts');
+  const EX = await load('/src/lib/ffexplain.ts');
   const { bindAudio } = await load('/src/wasm/audio.ts');
-  const { haveNative, probeLog, info, near, frame, mean, mad, pcm, rms, goertzel, md5, onset } = await import(pathToFileURL(`${root}/tests/lib/ffread.mjs`).href);
-  const M = (n) => `${root}/tests/fixtures/media/${n}`;
+  const { haveNative, probeLog, ffprobe, info, near, frame, mean, mad, pcm, rms, goertzel, md5, onset } = await import(pathToFileURL(`${root}/tests/lib/ffread.mjs`).href);
+  const M = (n) => `${root}/tests/fixtures/media/${n}`, IMG = (n) => `${root}/tests/fixtures/images/${n}`;
   const P = (x) => ({ ...J.EMPTY_PROBE, streams: [], meta: [], ...x });
   const vid = P({ dur: 6, w: 640, h: 360, fps: 25, video: true, vcodec: 'h264', audio: true, acodec: 'aac', rate: 48000, channels: 1, layout: 'mono' });
   const aud = P({ dur: 6, audio: true, acodec: 'pcm_s16le', rate: 48000, channels: 1, layout: 'mono' });
@@ -375,5 +376,127 @@ export default async (t, { load, root, wasm }) => {
   if (ok(r, 'endscreen append 2s')) {
     const i = info(r.out);
     t.ok(near(i.dur, 5, 0.15) && i.a.length === 1, `endscreen append: 3s+2s=${i.dur}s · ${r.note}`);
+  }
+
+  // ================================================================ Set I: pure helpers, ffexplain, refusals & native runs
+  // ffexplain.ts
+  t.eq(EX.tokenizeCommand('ffmpeg -i "my clip.mp4" \\\n -vf \'scale=1280:-2,eq=contrast=1.1\' out.mp4'),
+    ['ffmpeg', '-i', 'my clip.mp4', '-vf', 'scale=1280:-2,eq=contrast=1.1', 'out.mp4'], 'tokenizeCommand handles quotes & line continuations');
+  const exp = EX.explainCommand('ffmpeg -hide_banner -y -i clip.mp4 -vf "scale=1280:-2,grayworld" -af "loudnorm=I=-16" -c:v libx264 -crf 18 -movflags +faststart out.mp4');
+  t.ok(/Reads clip\.mp4.*writes out\.mp4/.test(exp.summary) && exp.filters.map((x) => x.name).join(',') === 'scale,grayworld,loudnorm' && exp.warnings.length === 0,
+    `explainCommand parses flags & 3 filters: ${exp.summary}`);
+  t.ok(EX.explainCommand('-c:v copy').warnings.length === 2, 'explainCommand warns when input & output missing');
+  t.throws(() => EX.explainCommand('   '), 'explainCommand refuses empty input');
+
+  // Set I pure helpers
+  t.near(J.driftRatio(100, 500, 'late'), 1.005, 1e-6, 'driftRatio late (+500 ms over 100 s -> 1.005× speedup)');
+  t.near(J.driftRatio(100, 500, 'early'), 0.995, 1e-6, 'driftRatio early (-500 ms over 100 s -> 0.995× slowdown)');
+  t.throws(() => J.driftRatio(10, 5000, 'late'), 'driftRatio refuses extreme 50% speed change');
+  const chParsed = J.parseChapterLines('0:00 Intro\n0:01.5 - Middle\n0:02: Outro', 3);
+  t.eq(chParsed, [{ start: 0, end: 1.5, title: 'Intro' }, { start: 1.5, end: 2, title: 'Middle' }, { start: 2, end: 3, title: 'Outro' }], 'parseChapterLines');
+  const ffmeta = J.buildFfmetadata(chParsed, { title: 'My=Book;1' });
+  t.ok(ffmeta.startsWith(';FFMETADATA1\n') && /title=My\\=Book\\;1/.test(ffmeta) && (ffmeta.match(/\[CHAPTER\]/g) || []).length === 3, 'buildFfmetadata escapes special chars & writes 3 chapters');
+  t.eq(J.audiobookChapters(['01_Intro.wav', '02_Part_Two.wav'], [2, 3.5]), [{ start: 0, end: 2, title: '01 Intro' }, { start: 2, end: 5.5, title: '02 Part Two' }], 'audiobookChapters');
+
+  // Set I refusals
+  refuse('vfr2cfr', {}, C(aud, { in1: 'in1.wav', ext: 'wav' }), /needs a video/, 'vfr2cfr on audio');
+  refuse('drift', { drMode: 'points', drSpan: '10', drErr: '0' }, C(vid), /greater than 0/, 'drift 0 ms');
+  refuse('editmeta', {}, C(vid), /at least one metadata field/, 'editmeta empty');
+  refuse('editmeta', {}, C(aud, { in1: 'in1.wav', ext: 'wav', in2: 'in2.png', ext2: 'png' }), /WAV does not support embedded cover art/, 'editmeta cover on WAV');
+  refuse('chapters', { chList: 'not a chapter' }, C(vid), /Could not read chapter line/, 'chapters malformed line');
+  refuse('chapters', { chList: '0:00 Intro\n0:10 Too late' }, C(vid), /past the file’s end/, 'chapters past end');
+  refuse('ringtone', { rtKind: 'iphone', rtLen: '45' }, C(aud, { in1: 'in1.wav', ext: 'wav' }), /between 1 and 40 seconds/, 'iPhone ringtone > 40 s');
+  refuse('photolapse', {}, C(vid, { ins: ['in1.png'] }), /at least 2 photos/, 'photolapse 1 photo');
+  refuse('longloop', { llUnit: 'hr', llAmt: '20' }, C(vid), /between 1 minute and 12 hours/, 'longloop > 12 hours');
+  refuse('longloop', { llUnit: 'min', llAmt: '1' }, C(P({ ...vid, dur: 120 })), /already 120 s long/, 'longloop shorter than input');
+
+  // 24. VFR -> CFR
+  r = run('vfr2cfr', { cfrFps: '30', cfrCrf: '20' }, [M('clip.mp4')]);
+  if (ok(r, 'vfr2cfr 30fps')) {
+    const i = info(r.out);
+    t.ok(i.v.r_frame_rate === '30/1' && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'), `vfr2cfr: ${i.v.r_frame_rate}, audio bit-exact`);
+  }
+
+  // 25. Slow audio drift (measured points & async)
+  r = run('drift', { drMode: 'points', drSpan: '10', drErr: '200', drDir: 'late' }, [M('clip.mp4')]);
+  if (ok(r, 'drift points')) {
+    t.ok(md5(r.out, '0:v') === md5(M('clip.mp4'), '0:v') && /1\.020000×/.test(r.note), `drift points: video bit-exact · ${r.note}`);
+  }
+  r = run('drift', { drMode: 'async' }, [M('clip.mp4')]);
+  if (ok(r, 'drift async')) t.ok(md5(r.out, '0:v') === md5(M('clip.mp4'), '0:v'), 'drift async: video bit-exact');
+
+  // 26. Metadata + cover art (MP4 & MP3)
+  r = run('editmeta', { emTitle: 'My Video', emArtist: 'SuperUtils', emYear: '2026' }, [M('clip.mp4'), IMG('chelsea.png')]);
+  if (ok(r, 'editmeta MP4 + cover')) {
+    const fp = ffprobe(r.out);
+    const hasPic = fp.streams.some((s) => s.disposition?.attached_pic === 1);
+    t.ok(fp.format.tags?.title === 'My Video' && fp.format.tags?.artist === 'SuperUtils' && hasPic, `editmeta MP4: title=${fp.format.tags?.title}, attached_pic=${hasPic}`);
+  }
+  r = run('editmeta', { emTitle: 'My Track', emAlbum: 'Album 1' }, [M('tone.mp3'), IMG('chelsea.png')]);
+  if (ok(r, 'editmeta MP3 + cover')) {
+    const fp = ffprobe(r.out);
+    t.ok(fp.format.tags?.title === 'My Track' && fp.streams.some((s) => s.disposition?.attached_pic === 1), 'editmeta MP3: ID3 title + attached cover');
+  }
+
+  // 27. Chapters (embedded in MP4, verified via ffprobe.chapters!)
+  r = run('chapters', { chList: '0:00 Intro\n0:01 Middle\n0:02 Outro' }, [M('clip.mp4')]);
+  if (ok(r, 'chapters MP4')) {
+    const fp = ffprobe(r.out);
+    t.eq(fp.chapters.map((x) => x.tags?.title), ['Intro', 'Middle', 'Outro'], `chapters embedded: ${fp.chapters.length} chapters`);
+  }
+
+  // 28. Ringtone (iPhone .m4r & Android .mp3)
+  r = run('ringtone', { rtKind: 'iphone', rtStart: '0', rtLen: '2', rtFade: true }, [M('tone.wav')]);
+  if (ok(r, 'ringtone iphone .m4r')) {
+    const i = info(r.out);
+    t.ok(r.outs[0] === 'ringtone.m4r' && i.a[0].codec_name === 'aac' && near(i.dur, 2, 0.15), `ringtone .m4r: AAC, ${i.dur} s`);
+  }
+  r = run('ringtone', { rtKind: 'android_mp3', rtStart: '0', rtLen: '1.5', rtFade: true }, [M('tone.wav')]);
+  if (ok(r, 'ringtone android .mp3')) t.ok(r.outs[0] === 'ringtone.mp3' && info(r.out).a[0].codec_name === 'mp3', 'ringtone .mp3 valid');
+
+  // 29. Audiobook M4B (2 chapters + cover art)
+  {
+    const dir = join(tmp, 'j-audiobook'); mkdirSync(join(dir, 'in'), { recursive: true }); mkdirSync(join(dir, 'work'));
+    copyFileSync(M('tone.wav'), join(dir, 'in/in1.wav'));
+    copyFileSync(M('tone.mp3'), join(dir, 'in/in3.mp3'));
+    copyFileSync(IMG('chelsea.png'), join(dir, 'in/in2.png'));
+    const p1 = J.parseProbe(probeLog(M('tone.wav'))), p3 = J.parseProbe(probeLog(M('tone.mp3')));
+    const b = J.buildJob('audiobook', { ...J.DEFAULTS, abTitle: 'My Book', abAuthor: 'Author', abBitrate: '64' },
+      { in1: 'in1.wav', in2: 'in2.png', ins: ['in1.wav', 'in3.mp3'], ps: [p1, p3], p: p1, ext: 'wav', ext2: 'png', clipNames: ['01_Opening.wav', '02_Second.mp3'] });
+    for (const [pth, text] of b.writes || []) writeFileSync(join(dir, pth.replace(/^\/work\//, 'work/')), text);
+    const args = b.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/work/', `${dir}/work/`)));
+    const res = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-y', ...args], { cwd: dir, encoding: 'utf8' });
+    t.eq(res.status, 0, 'audiobook .m4b built clean');
+    const fp = ffprobe(join(dir, 'audiobook.m4b'));
+    t.ok(fp.chapters.length === 2 && fp.chapters[0].tags?.title === '01 Opening' && fp.chapters[1].tags?.title === '02 Second' && fp.streams.some((s) => s.disposition?.attached_pic === 1),
+      `audiobook .m4b: 2 named chapters + cover art`);
+  }
+
+  // 30. Photos -> timelapse (seq /seq/img%04d.png + deflicker)
+  {
+    const dir = join(tmp, 'j-photolapse'); mkdirSync(join(dir, 'seq'), { recursive: true });
+    for (let k = 1; k <= 4; k++) copyFileSync(IMG('chelsea.png'), join(dir, `seq/img${String(k).padStart(4, '0')}.png`));
+    const b = J.buildJob('photolapse', { ...J.DEFAULTS, ptFps: '2', ptDeflicker: true, ptShape: '16:9' },
+      { in1: 'in1.png', ins: ['in1.png', 'in3.png', 'in4.png', 'in5.png'], p: J.EMPTY_PROBE, ext: 'png', seqExt: 'png' });
+    const args = b.args.map((x) => x.replaceAll('/seq/', `${dir}/seq/`));
+    const res = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-y', ...args], { cwd: dir, encoding: 'utf8' });
+    t.eq(res.status, 0, 'photolapse ran clean');
+    const i = info(join(dir, 'timelapse.mp4'));
+    t.ok(i.v.width === 1280 && i.v.height === 720 && near(i.dur, 2, 0.2), `photolapse: ${i.v.width}×${i.v.height}, ${i.dur} s`);
+  }
+
+  // 31. Web video bundle (MP4 + WebM + poster.png + HTML snippet)
+  r = run('webbundle', { wbHeight: '480', wbPosterAt: '1' }, [M('clip.mp4')]);
+  if (ok(r, 'webbundle')) {
+    const html = r.b.report('');
+    t.ok(r.outs.includes('video.mp4') && r.outs.includes('video.webm') && r.outs.includes('poster.png') && r.b.jpeg && /<video[^>]+poster="poster\.jpg"/.test(html),
+      `webbundle: ${r.outs.join(', ')} + HTML snippet`);
+  }
+
+  // 32. Loop to N minutes (1 min stream copy of 2 s MP3)
+  r = run('longloop', { llUnit: 'min', llAmt: '1' }, [M('tone.mp3')]);
+  if (ok(r, 'longloop 1 min mp3')) {
+    const i = info(r.out);
+    t.ok(near(i.dur, 60, 1.5) && i.a[0].codec_name === 'mp3', `longloop 1 min: ${i.dur.toFixed(1)} s stream-copied mp3`);
   }
 };

@@ -4,28 +4,28 @@
 // file itself writes the /in/ path. Text files a job needs (a concat list, a subtitle script) are in `writes`.
 
 export type Job =
-  | 'convert' | 'remux' | 'platform' | 'intermediate' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
-  | 'trim' | 'cutout' | 'jumpcut' | 'freezeframe' | 'join' | 'transitions' | 'split' | 'scenesplit' | 'teaser' | 'loop' | 'reverse'
+  | 'convert' | 'remux' | 'platform' | 'intermediate' | 'ringtone' | 'audiobook' | 'photolapse' | 'webbundle' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
+  | 'trim' | 'cutout' | 'jumpcut' | 'freezeframe' | 'join' | 'transitions' | 'split' | 'scenesplit' | 'teaser' | 'loop' | 'longloop' | 'reverse'
   | 'compress' | 'resize' | 'crop' | 'bars' | 'fit' | 'rotate' | 'fps' | 'v360'
   | 'colours' | 'autofix' | 'looks' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'blurbox' | 'fade' | 'text' | 'titlecard' | 'progressbar' | 'countdown' | 'timecode' | 'endscreen' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'punchin' | 'canvas' | 'visualiser' | 'soundpic'
-  | 'speed' | 'speedramp' | 'slowmo' | 'timelapse' | 'deadtime'
-  | 'volume' | 'loudnorm' | 'voicepolish' | 'repair' | 'obstracks' | 'gapsplit' | 'karaoke' | 'micsync' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
+  | 'speed' | 'speedramp' | 'slowmo' | 'timelapse' | 'deadtime' | 'vfr2cfr'
+  | 'volume' | 'loudnorm' | 'voicepolish' | 'repair' | 'obstracks' | 'gapsplit' | 'karaoke' | 'micsync' | 'drift' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
   | 'subBurn' | 'tiktokcaps' | 'subAdd' | 'subExtract'
-  | 'analyse' | 'meta'
-  | 'raw';
+  | 'analyse' | 'meta' | 'editmeta' | 'chapters'
+  | 'raw' | 'explain';
 
 export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
-  ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['platform', 'Platform preset (YouTube, Reels/TikTok, WhatsApp, X …)'], ['intermediate', 'Editing intermediate (ProRes / DNxHR .mov)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
-  ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['freezeframe', 'Freeze frame (pause on a moment)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['scenesplit', 'Split at every scene cut (clips)'], ['teaser', 'Teaser / highlight reel (N short clips)'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
+  ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['platform', 'Platform preset (YouTube, Reels/TikTok, WhatsApp, X …)'], ['intermediate', 'Editing intermediate (ProRes / DNxHR .mov)'], ['ringtone', 'Ringtone (iPhone .m4r ≤ 40 s or Android MP3/OGG)'], ['audiobook', 'Audiobook M4B (audio files → .m4b chapters + cover)'], ['photolapse', 'Photos → timelapse (image sequence, deflicker, 16:9)'], ['webbundle', 'Web video bundle (MP4 + WebM + poster + HTML)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
+  ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['freezeframe', 'Freeze frame (pause on a moment)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['scenesplit', 'Split at every scene cut (clips)'], ['teaser', 'Teaser / highlight reel (N short clips)'], ['loop', 'Loop / boomerang'], ['longloop', 'Loop to N minutes / hours (ambient / rain)'], ['reverse', 'Reverse']]],
   ['Size and shape', [['compress', 'Compress video'], ['resize', 'Resize'], ['crop', 'Crop'], ['bars', 'Remove black bars'], ['fit', 'Fit to a shape (blurred background or bars)'], ['rotate', 'Rotate / flip'], ['fps', 'Frame rate'], ['v360', '360° or wide-lens video → a normal view']]],
   ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['autofix', 'Auto picture clean-up (white balance, levels, sharpen, NLMeans)'], ['looks', 'Film looks & colour presets (vintage, B&W film, colour pop, VHS, bars)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['blurbox', 'Blur a box for a time range (privacy / censor)'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['progressbar', 'Shorts / Reel progress bar'], ['countdown', 'Countdown / Starting soon / BRB screen'], ['timecode', 'Burned-in timecode or dashcam date/clock'], ['endscreen', 'YouTube end screen (shrunk corner or appended card)'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['punchin', 'Punch-in zoom (zoom in on a moment)'], ['canvas', 'Seamless loop / Spotify Canvas (9:16)'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
-  ['Speed', [['speed', 'Speed up / slow down'], ['speedramp', 'Speed ramp (fast/slow middle section)'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
-  ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['repair', 'Audio repair (de-clip, de-click, denoise, dialogue boost)'], ['obstracks', 'OBS multi-track audio (extract or mix tracks)'], ['gapsplit', 'Split at silent gaps (songs / talks)'], ['karaoke', 'Karaoke (remove centred vocals — phase cancel)'], ['micsync', 'Auto-sync separate microphone (FFT match)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
+  ['Speed', [['speed', 'Speed up / slow down'], ['speedramp', 'Speed ramp (fast/slow middle section)'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)'], ['vfr2cfr', 'Fix variable frame rate (VFR → CFR for editors)']]],
+  ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['repair', 'Audio repair (de-clip, de-click, denoise, dialogue boost)'], ['obstracks', 'OBS multi-track audio (extract or mix tracks)'], ['gapsplit', 'Split at silent gaps (songs / talks)'], ['karaoke', 'Karaoke (remove centred vocals — phase cancel)'], ['micsync', 'Auto-sync separate microphone (FFT match)'], ['drift', 'Fix slow audio drift (sync points or async)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
   ['Subtitles', [['subBurn', 'Burn in subtitles'], ['tiktokcaps', 'TikTok / Shorts word-by-word captions (.srt → animated)'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
-  ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata']]],
-  ['Expert', [['raw', 'Your own arguments']]],
+  ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata'], ['editmeta', 'Edit metadata & embed cover art'], ['chapters', 'Add chapters (timestamps → MP4 / M4A / MKV)']]],
+  ['Expert', [['raw', 'Your own arguments'], ['explain', 'Explain an FFmpeg command (plain English)']]],
 ];
 export const JOBS: Array<[Job, string]> = JOB_GROUPS.flatMap(([, j]) => j);
 
@@ -123,6 +123,8 @@ export interface JobCtx {
   p: Probe; p2?: Probe; ps?: Probe[];           // what FFmpeg said about them
   ext: string; ext2?: string;                    // extensions of the two files (lower case)
   text2?: string;                                // text of a small second file (.cube LUT, .srt captions, etc.)
+  clipNames?: string[];                          // original display names of multi-clip inputs (audiobook chapters)
+  seqExt?: string;                               // mounted image sequence extension for photolapse (png/jpg)
 }
 /** jpeg: the PNG outputs are to be made JPEG by MozJPEG (this core's own JPEG encoder overflows a buffer at high
  *  quality — `-q:v 3` and below on a 640 × 360 frame crash the page — so FFmpeg writes PNG here). */
@@ -279,7 +281,73 @@ export const DEFAULTS: Record<string, any> = {
   ttPos: 'middle', ttSize: 'large', ttHighlight: 'yellow', ttWords: '4',
   blX: '', blY: '', blW: '', blH: '', blAt: '1', blFrom: '0', blTo: '', blStrength: '14',
   esMode: 'corner', esDur: '10', esPos: 'tl', esBg: 'blur', esText: 'Thanks for watching!',
+  // creator set I (task #33)
+  cfrFps: '30', cfrCrf: '18',
+  drMode: 'points', drSpan: '600', drErr: '250', drDir: 'late',
+  emTitle: '', emArtist: '', emAlbum: '', emYear: '', emComment: '',
+  chList: '0:00 Intro\n0:01 Main part\n0:02 Outro',
+  rtKind: 'iphone', rtStart: '0', rtLen: '30', rtFade: true,
+  abTitle: '', abAuthor: '', abBitrate: '64',
+  ptFps: '24', ptDeflicker: true, ptShape: '16:9',
+  wbHeight: '720', wbPosterAt: '1',
+  llUnit: 'min', llAmt: '10',
+  exCmd: 'ffmpeg -i input.mp4 -vf "scale=1280:-2,eq=contrast=1.1" -c:v libx264 -crf 20 -c:a aac -b:a 192k -movflags +faststart out.mp4',
 };
+
+/** Compute the atempo correction ratio for gradual audio drift measured over `spanSec` seconds. */
+export function driftRatio(spanSec: number, errMs: number, dir: 'late' | 'early'): number {
+  if (!(spanSec > 0)) throw new Error('The span between sync points must be greater than 0 seconds.');
+  if (!(errMs > 0)) throw new Error('Enter the measured drift in milliseconds (greater than 0).');
+  const ratio = dir === 'late' ? (spanSec + errMs / 1000) / spanSec : (spanSec - errMs / 1000) / spanSec;
+  if (!(ratio >= 0.8 && ratio <= 1.25)) throw new Error(`A ${errMs} ms drift over ${fmtS(spanSec)} s implies a ${ratio.toFixed(3)}× speed change — check the span and drift units.`);
+  return +ratio.toFixed(6);
+}
+
+export interface ChapterItem { start: number; end: number; title: string }
+/** Parse human chapter lines (`0:00 Intro`, `1:30 - Main topic`) into sorted non-overlapping chapters. */
+export function parseChapterLines(text: string, dur: number): ChapterItem[] {
+  const rows: Array<{ start: number; title: string }> = [];
+  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = /^(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)\s*(?:[-–—:|]\s*|\s+)(.+)$/.exec(line);
+    if (!m) throw new Error(`Could not read chapter line “${line}” — write a timestamp followed by a title, e.g. “1:30 Setup”.`);
+    const t = secs(m[1]);
+    if (!Number.isFinite(t) || t < 0) throw new Error(`Invalid timestamp “${m[1]}” in chapter line “${line}”.`);
+    if (dur > 0 && t >= dur) throw new Error(`Chapter “${m[2].trim()}” starts at ${m[1]}, past the file’s end (${fmtS(dur)} s).`);
+    rows.push({ start: t, title: m[2].trim() });
+  }
+  if (!rows.length) throw new Error('Enter at least one chapter line, e.g. “0:00 Intro”.');
+  rows.sort((a, b) => a.start - b.start);
+  return rows.map((r, i) => ({
+    start: r.start,
+    end: i + 1 < rows.length ? Math.max(r.start + 0.01, rows[i + 1].start) : Math.max(r.start + 0.01, dur || r.start + 1),
+    title: r.title,
+  }));
+}
+
+const ffmetaEsc = (s: string) => s.replace(/([=;#\\])/g, '\\$1').replace(/\r?\n/g, '\\\n');
+/** Build an FFmpeg `;FFMETADATA1` text file holding optional global tags and `[CHAPTER]` blocks (1/1000 s timebase). */
+export function buildFfmetadata(chapters: ChapterItem[], tags: Record<string, string> = {}): string {
+  const out = [';FFMETADATA1'];
+  for (const [k, v] of Object.entries(tags)) if (v.trim()) out.push(`${k}=${ffmetaEsc(v.trim())}`);
+  for (const ch of chapters) {
+    out.push('[CHAPTER]', 'TIMEBASE=1/1000', `START=${Math.round(ch.start * 1000)}`, `END=${Math.round(ch.end * 1000)}`, `title=${ffmetaEsc(ch.title)}`);
+  }
+  out.push('');
+  return out.join('\n');
+}
+
+/** Build chapter markers for an M4B audiobook from ordered input filenames and probed durations. */
+export function audiobookChapters(names: string[], durs: number[]): ChapterItem[] {
+  let t = 0;
+  return names.map((nm, i) => {
+    const start = t, len = Math.max(0.1, durs[i] || 1);
+    t += len;
+    const title = nm.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || `Chapter ${i + 1}`;
+    return { start, end: t, title };
+  });
+}
 
 /** Extract Unix epoch seconds from a video's `creation_time` / QuickTime `creationdate` metadata, or null. */
 export function creationEpochOf(p: Probe): number | null {
@@ -2414,6 +2482,195 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
         note: `Last ${fmtS(dur)} s shrunk into corner for YouTube end-screen cards (audio copied untouched)`,
       };
     }
+    // ================================================================ creator set I (task #33)
+    case 'vfr2cfr': {
+      needVideo(p);
+      const fps = String(o.cfrFps || '30');
+      if (!/^\d+(?:\.\d+)?$/.test(fps) || !(+fps >= 10 && +fps <= 120)) throw new Error('Choose a frame rate between 10 and 120 fps.');
+      const crf = Math.max(14, Math.min(28, Math.round(num(o.cfrCrf ?? '18'))));
+      return {
+        args: [...I, '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0'] : ['-an']), '-fps_mode', 'cfr', '-r', fps, ...X264(crf), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Converted to constant ${fps} fps (CFR, CRF ${crf}, audio copied untouched) — ready for video editors`,
+      };
+    }
+    case 'drift': {
+      needAudio(p);
+      if (o.drMode === 'async') {
+        return soundJob(c, base, 'aresample=async=1000:first_pts=0', p.channels, p.layout, `Resampled audio timestamps (aresample=async=1000)${p.video ? ' — video copied untouched' : ''}`);
+      }
+      const span = secs(String(o.drSpan ?? ''));
+      const errMs = num(o.drErr);
+      const dir = o.drDir === 'early' ? 'early' : 'late';
+      const ratio = driftRatio(span, errMs, dir);
+      const ppm = Math.round((ratio - 1) * 1e6);
+      return soundJob(c, base, atempoChain(ratio), p.channels, p.layout,
+        `Audio speed adjusted by ${ratio.toFixed(6)}× (${ppm >= 0 ? '+' : ''}${ppm} ppm to fix ${fmtS(errMs)} ms ${dir} drift over ${fmtS(span)} s)${p.video ? ' — video copied untouched' : ''}`);
+    }
+    case 'editmeta': {
+      const tags: Array<[string, string]> = [
+        ['title', String(o.emTitle ?? '').trim()],
+        ['artist', String(o.emArtist ?? '').trim()],
+        ['album', String(o.emAlbum ?? '').trim()],
+        ['date', String(o.emYear ?? '').trim()],
+        ['comment', String(o.emComment ?? '').trim()],
+      ].filter(([, v]) => !!v) as Array<[string, string]>;
+      if (!tags.length && !c.in2) throw new Error('Type at least one metadata field (title, artist, album…) or choose a cover picture.');
+      const metaArgs = tags.flatMap(([k, v]) => ['-metadata', `${k}=${v}`]);
+      if (c.in2) {
+        if (/^(wav|ogg|opus|webm)$/i.test(base)) throw new Error(`${base.toUpperCase()} does not support embedded cover art here — convert to MP4, M4A, MP3 or MKV first, or edit text tags only.`);
+        if (base === 'mp3') {
+          return {
+            args: [...I, '-i', c.in2, '-map', '0:a:0', '-map', '1:v:0', '-c:a', 'copy', '-c:v', 'png', '-id3v2_version', '3', '-metadata:s:v', 'title=Album cover', '-metadata:s:v', 'comment=Cover (front)', ...metaArgs, 'out.mp3'],
+            outputs: ['out.mp3'], note: `Updated ID3 tags & embedded cover art (audio stream copied)`,
+          };
+        }
+        if (isAudio) {
+          const outExt = /^(m4a|m4b|flac|mka)$/.test(base) ? base : 'm4a';
+          const enc = outExt === 'm4a' || outExt === 'm4b' ? (p.acodec === 'aac' ? ['-c:a', 'copy'] : aacArgs(192, p.channels, p.layout)) : ['-c:a', 'copy'];
+          return {
+            args: [...I, '-i', c.in2, '-map', '0:a:0', '-map', '1:v:0', ...enc, '-c:v', 'png', '-disposition:v:0', 'attached_pic', ...metaArgs, ...(outExt === 'm4b' ? ['-f', 'mp4'] : []), `out.${outExt}`],
+            outputs: [`out.${outExt}`], note: `Updated metadata & embedded cover picture`,
+          };
+        }
+        const outExt = videoOutExt(base);
+        return {
+          args: [...I, '-i', c.in2, '-map', '0:V:0', '-map', '0:a?', '-map', '1:v:0', '-c:v:0', 'copy', '-c:a', 'copy', '-c:v:1', 'png', '-disposition:v:1', 'attached_pic', ...metaArgs, ...(outExt === 'mp4' ? ['-movflags', '+faststart'] : []), `out.${outExt}`],
+          outputs: [`out.${outExt}`], note: `Updated metadata & embedded cover art (video & audio copied untouched)`,
+        };
+      }
+      const outExt = isAudio ? (AUDIO_EXT[p.acodec] || base || 'm4a') : videoOutExt(base);
+      return {
+        args: [...I, '-map', '0', '-c', 'copy', ...metaArgs, ...(outExt === 'mp4' ? ['-movflags', '+faststart'] : []), `out.${outExt}`],
+        outputs: [`out.${outExt}`], note: `Updated ${tags.length} metadata tag${tags.length > 1 ? 's' : ''} (streams copied untouched)`,
+      };
+    }
+    case 'chapters': {
+      const chs = parseChapterLines(String(o.chList ?? ''), p.dur);
+      const ffmeta = buildFfmetadata(chs);
+      if (/^(wav|mp3|gif)$/i.test(base)) throw new Error(`Chapter markers work best in MP4, M4A, M4B, MOV or MKV — convert this .${base} file first.`);
+      const outExt = isAudio ? (base === 'm4b' ? 'm4b' : 'm4a') : videoOutExt(base);
+      const canCopy = !isAudio || p.acodec === 'aac' || p.acodec === 'alac';
+      return {
+        args: [...I, '-i', '/work/chapters.txt', '-map', '0', '-map_metadata', '0', '-map_chapters', '1', ...(canCopy ? ['-c', 'copy'] : aacArgs(192, p.channels, p.layout)), ...(outExt === 'm4b' ? ['-f', 'mp4'] : []), ...(outExt === 'mp4' ? ['-movflags', '+faststart'] : []), `out.${outExt}`],
+        outputs: [`out.${outExt}`], writes: [['/work/chapters.txt', ffmeta]],
+        note: `Embedded ${chs.length} chapter${chs.length > 1 ? 's' : ''} (${chs.map((x) => x.title).slice(0, 4).join(', ')}${chs.length > 4 ? ' …' : ''})`,
+      };
+    }
+    case 'ringtone': {
+      needAudio(p);
+      const kind = o.rtKind === 'android_mp3' ? 'android_mp3' : o.rtKind === 'android_ogg' ? 'android_ogg' : 'iphone';
+      const start = String(o.rtStart ?? '').trim() === '' ? 0 : secs(o.rtStart);
+      const reqLen = num(o.rtLen ?? '30');
+      const maxLen = kind === 'iphone' ? 40 : 60;
+      if (!Number.isFinite(start) || start < 0) throw new Error('Start time must be seconds (12) or minutes:seconds (0:12).');
+      if (p.dur && start >= p.dur) throw new Error(`The file is only ${fmtS(p.dur)} s long.`);
+      if (!(reqLen >= 1 && reqLen <= maxLen)) throw new Error(kind === 'iphone' ? 'iPhone .m4r ringtones must be between 1 and 40 seconds.' : 'Ringtone length must be between 1 and 60 seconds.');
+      const len = p.dur ? Math.min(reqLen, Math.max(0.5, p.dur - start)) : reqLen;
+      const fin = Math.min(0.3, len / 4), fout = Math.min(0.8, len / 3);
+      const af = o.rtFade ? ['-af', `afade=t=in:st=0:d=${fmtS(fin)},afade=t=out:st=${fmtS(Math.max(0, len - fout))}:d=${fmtS(fout)}`] : [];
+      if (kind === 'iphone') {
+        return {
+          args: ['-ss', fmtS(start), '-t', fmtS(len), ...I, '-vn', ...af, ...aacArgs(192, Math.min(2, p.channels || 2)), '-f', 'mp4', '-movflags', '+faststart', 'ringtone.m4r'],
+          outputs: ['ringtone.m4r'], note: `iPhone ringtone (.m4r, ${fmtS(len)} s AAC${o.rtFade ? ' with fade-in/out' : ''})`,
+        };
+      }
+      if (kind === 'android_ogg') {
+        return {
+          args: ['-ss', fmtS(start), '-t', fmtS(len), ...I, '-vn', ...af, ...opusArgs(128, Math.min(2, p.channels || 2)), 'ringtone.ogg'],
+          outputs: ['ringtone.ogg'], note: `Android ringtone (.ogg Opus, ${fmtS(len)} s${o.rtFade ? ' with fade-in/out' : ''})`,
+        };
+      }
+      return {
+        args: ['-ss', fmtS(start), '-t', fmtS(len), ...I, '-vn', ...af, ...mp3Args('192'), 'ringtone.mp3'],
+        outputs: ['ringtone.mp3'], note: `Android ringtone (.mp3, ${fmtS(len)} s${o.rtFade ? ' with fade-in/out' : ''})`,
+      };
+    }
+    case 'audiobook': {
+      const ins = c.ins || [c.in1], ps = c.ps || [p];
+      if (ps.some((x) => !x.audio)) throw new Error('Every chapter file in an audiobook must contain audio.');
+      if (ps.some((x) => !(x.dur > 0))) throw new Error('FFmpeg could not read the duration of one of the audio files.');
+      const kbps = Math.max(32, Math.min(192, Math.round(num(o.abBitrate ?? '64'))));
+      const names = c.clipNames?.length === ins.length ? c.clipNames : ins;
+      const chs = audiobookChapters(names, ps.map((x) => x.dur));
+      const ffmeta = buildFfmetadata(chs, { title: String(o.abTitle ?? ''), artist: String(o.abAuthor ?? ''), album: String(o.abTitle ?? '') });
+      const outCh = ps.every((x) => x.channels === 1) ? 1 : 2, ly = outCh === 1 ? 'mono' : 'stereo';
+      const args: string[] = ins.flatMap((n) => ['-i', n]);
+      const metaIdx = ins.length;
+      args.push('-i', '/work/ab-chapters.txt');
+      const covIdx = c.in2 ? metaIdx + 1 : -1;
+      if (c.in2) args.push('-i', c.in2);
+      const f = ps.map((x, i) => `[${i}:a:0]${upmix(x.channels || 2, ly)}aresample=44100,aformat=sample_fmts=fltp:channel_layouts=${ly}[a${i}]`);
+      if (ins.length === 1) f.push('[a0]anull[a]');
+      else f.push(`${ins.map((_, i) => `[a${i}]`).join('')}concat=n=${ins.length}:v=0:a=1[a]`);
+      args.push('-filter_complex', f.join(';'), '-map', '[a]', ...(covIdx >= 0 ? ['-map', `${covIdx}:v:0`, '-c:v', 'png', '-disposition:v:0', 'attached_pic'] : ['-vn']),
+        '-map_metadata', String(metaIdx), '-map_chapters', String(metaIdx), ...aacArgs(kbps, outCh, ly), '-f', 'mp4', '-movflags', '+faststart', 'audiobook.m4b');
+      return {
+        args, outputs: ['audiobook.m4b'], writes: [['/work/ab-chapters.txt', ffmeta]],
+        note: `Audiobook .m4b: ${chs.length} chapter${chs.length > 1 ? 's' : ''} (${fmtS(chs[chs.length - 1].end)} s, ${kbps} kb/s AAC${c.in2 ? ' + cover art' : ''})`,
+      };
+    }
+    case 'photolapse': {
+      const ins = c.ins || [c.in1];
+      if (ins.length < 2) throw new Error('Add at least 2 photos in order to make a timelapse.');
+      const fps = Math.round(num(o.ptFps ?? '24'));
+      if (!(fps >= 1 && fps <= 60)) throw new Error('Timelapse frame rate must be between 1 and 60 fps.');
+      const seqExt = c.seqExt || (/^(jpe?g)$/i.test(c.ext) ? 'jpg' : 'png');
+      const SHAPES: Record<string, [number, number]> = { '16:9': [1280, 720], '1080p': [1920, 1080], '9:16': [720, 1280] };
+      const dim = SHAPES[o.ptShape];
+      const vfParts: string[] = [];
+      if (dim) vfParts.push(`scale=${dim[0]}:${dim[1]}:force_original_aspect_ratio=increase,crop=${dim[0]}:${dim[1]},setsar=1`);
+      else vfParts.push('scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1');
+      if (o.ptDeflicker && ins.length >= 3) vfParts.push(`deflicker=size=${Math.min(5, ins.length)}:mode=am`);
+      vfParts.push('format=yuv420p');
+      return {
+        args: ['-framerate', String(fps), '-i', `/seq/img%04d.${seqExt}`, '-vf', vfParts.join(','), '-an', ...X264(20), '-movflags', '+faststart', 'timelapse.mp4'],
+        outputs: ['timelapse.mp4'],
+        note: `Timelapse from ${ins.length} photos at ${fps} fps (${(ins.length / fps).toFixed(2)} s${o.ptDeflicker && ins.length >= 3 ? ', deflickered' : ''})`,
+      };
+    }
+    case 'webbundle': {
+      needVideo(p);
+      const at = String(o.wbPosterAt ?? '').trim() === '' ? 0 : secs(o.wbPosterAt);
+      if (!Number.isFinite(at) || at < 0) throw new Error('Poster time must be seconds (1) or minutes:seconds (0:05).');
+      const posterAt = p.dur ? Math.min(at, Math.max(0, p.dur - 0.05)) : at;
+      const th = o.wbHeight === 'keep' ? 0 : Math.round(num(o.wbHeight ?? '720'));
+      const sc = th > 0 ? ['-vf', `scale=-2:'min(${th},ih)':flags=lanczos,setsar=1`] : [];
+      const outH = th > 0 && p.h ? Math.min(th, p.h) : (p.h || 720);
+      const outW = p.w && p.h ? even((p.w * outH) / p.h) : 1280;
+      return {
+        args: [...I,
+          '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0'] : ['-an']), ...sc, ...X264(23), ...(p.audio ? aacArgs(128, p.channels, p.layout) : []), '-movflags', '+faststart', 'video.mp4',
+          '-map', '0:V:0', ...(p.audio ? ['-map', '0:a:0'] : ['-an']), ...sc, '-c:v', 'libvpx', '-b:v', '1M', '-crf', '30', '-deadline', 'realtime', '-cpu-used', '4', ...(p.audio ? opusArgs(96, p.channels, p.layout) : []), 'video.webm',
+          '-ss', fmtS(posterAt), '-map', '0:V:0', ...sc, '-frames:v', '1', '-update', '1', 'poster.png'],
+        outputs: ['video.mp4', 'video.webm', 'poster.png'],
+        jpeg: true, zip: 'web-bundle',
+        note: `Web bundle: H.264 MP4 (+faststart) + VP8 WebM + MozJPEG poster (${outW} × ${outH})`,
+        report: () => [
+          `<video controls playsinline preload="metadata" poster="poster.jpg" width="${outW}" height="${outH}">`,
+          '  <source src="video.webm" type="video/webm">',
+          '  <source src="video.mp4" type="video/mp4">',
+          '</video>',
+        ].join('\n'),
+      };
+    }
+    case 'longloop': {
+      needDur(p);
+      const amt = num(o.llAmt ?? '10');
+      const targetSec = o.llUnit === 'hr' ? amt * 3600 : amt * 60;
+      if (!(amt > 0) || !(targetSec <= 12 * 3600)) throw new Error('Choose a target length between 1 minute and 12 hours.');
+      if (targetSec <= p.dur) throw new Error(`The file is already ${fmtS(p.dur)} s long — choose a longer target length.`);
+      const loops = Math.max(1, Math.ceil(targetSec / p.dur) - 1);
+      const out = `out.${base}`;
+      return {
+        args: ['-stream_loop', String(loops), ...I, '-t', fmtS(targetSec), '-c', 'copy', ...(base === 'mp4' ? ['-movflags', '+faststart'] : []), out],
+        outputs: [out],
+        note: `Looped to ${o.llUnit === 'hr' ? `${fmtS(amt)} hour${amt === 1 ? '' : 's'}` : `${fmtS(amt)} min`} (${loops + 1}×, stream copied)`,
+      };
+    }
+    case 'explain': {
+      return { args: [], outputs: [] };
+    }
     case 'raw': {
       const args = (String(o.raw).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, ''));
       if (args[0] === 'ffmpeg') args.shift();
@@ -2447,6 +2704,7 @@ export function secondFor(job: Job, o: Record<string, any>): { label: string; ac
   if (job === 'subAdd') return { label: 'Choose the subtitle file (.srt, .vtt, .ass)', accept: '.srt,.vtt,.ass,.ssa' };
   if (job === 'tiktokcaps') return { label: 'Choose the subtitle file (.srt or .vtt)', accept: '.srt,.vtt' };
   if (job === 'countdown') return { label: 'Choose background music (optional — loops automatically)', accept: 'audio/*,video/*', optional: true };
+  if (job === 'editmeta' || job === 'audiobook') return { label: 'Choose cover picture (optional — PNG or JPEG)', accept: 'image/*', optional: true };
   if (job === 'chroma') return { label: 'Choose the background (a photo or a video)', accept: 'image/*,video/*' };
   if (job === 'lut') return { label: 'Choose the 3D LUT file (.cube, .3dl, .dat, .m3d, .csp)', accept: '.cube,.3dl,.dat,.m3d,.csp' };
   if (job === 'visualiser') return { label: 'Choose a picture to show behind it (optional)', accept: 'image/*', optional: true };
