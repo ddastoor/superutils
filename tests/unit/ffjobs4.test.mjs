@@ -50,11 +50,14 @@ export default async (t, { load, root, wasm }) => {
   const run = (job, o, files) => {
     const dir = join(tmp, `j${++n}-${job}`); mkdirSync(join(dir, 'in'), { recursive: true }); mkdirSync(join(dir, 'work'));
     const names = files.map((f, i) => { const nm = `in${i + 1}.${f.split('.').pop().toLowerCase()}`; copyFileSync(f, join(dir, 'in', nm)); return nm; });
-    const probes = files.map((f) => J.parseProbe(probeLog(f)));
-    const c = { in1: names[0], p: probes[0], ext: names[0].split('.').pop() };
+    const probes = files.map((f) => (/\.srt$|\.vtt$|\.cube$/i.test(f) ? J.EMPTY_PROBE : J.parseProbe(probeLog(f))));
+    const ext2 = names[1]?.split('.').pop();
+    const text2 = files[1] && /\.(srt|vtt|cube)$/i.test(files[1]) ? readFileSync(files[1], 'utf8') : undefined;
+    const c = { in1: names[0], in2: names[1], p: probes[0], p2: probes[1], ext: names[0].split('.').pop(), ext2, text2 };
+    const fontDir = `${root}/public/vendor/fonts`;
     const ex = (b) => {
       for (const [pth, text] of b.writes || []) writeFileSync(join(dir, pth.replace(/^\/work\//, 'work/')), text.replaceAll('/in/', `${dir}/in/`));
-      const args = b.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/in/', `${dir}/in/`).replaceAll('/work/', `${dir}/work/`)));
+      const args = b.args.map((x) => (/^in\d+\.\w+$/.test(x) ? join(dir, 'in', x) : x.replaceAll('/in/', `${dir}/in/`).replaceAll('/work/', `${dir}/work/`).replaceAll('/fonts', fontDir)));
       const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-y', ...args], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28 });
       return { code: r.status, log: r.stderr };
     };
@@ -285,5 +288,92 @@ export default async (t, { load, root, wasm }) => {
   if (ok(r, 'looks vhs')) {
     const i = info(r.out);
     t.ok(i.v.width === 640 && i.v.height === 360 && mad(frame(r.out, 1), frame(M('clip.mp4'), 1)) > 10, `looks VHS: ${i.v.width}×${i.v.height} · ${r.note}`);
+  }
+
+  // ================================================================ Set H: pure helpers, refusals & native runs
+  const cues = J.parseSrt('\uFEFF1\r\n00:00:00,200 --> 00:00:02,200\r\n<i>Hello</i> world from <b>SuperUtils</b> today!\r\n\r\n2\r\n00:00:02,500 --> 00:00:03,000\r\nNice.\r\n');
+  t.eq(cues, [{ start: 0.2, end: 2.2, text: 'Hello world from SuperUtils today!' }, { start: 2.5, end: 3.0, text: 'Nice.' }], 'parseSrt strips BOM, CRLF, HTML tags');
+  const assTt = J.tiktokAss(cues, { pos: 'middle', size: 'large', highlight: 'yellow', wordsPerLine: 3 }, 1080, 1920);
+  t.ok(/\\k\d+\}Hello/.test(assTt) && /\\k\d+\}SuperUtils/.test(assTt) && (assTt.match(/^Dialogue:/gm) || []).length === 3, 'tiktokAss splits into 3 chunks with \\k karaoke tags');
+  t.eq(J.creationEpochOf(P({ meta: [['', 'creation_time', '2026-12-21T14:30:00.000000Z']] })), 1797863400, 'creationEpochOf reads creation_time');
+  t.eq(J.creationEpochOf(vid), null, 'creationEpochOf returns null when absent');
+
+  // Set H refusals
+  refuse('progressbar', { pbColour: 'nope' }, C(vid), /hex colour/, 'progressbar bad colour');
+  refuse('progressbar', { pbHeight: '200' }, C(vid), /between 2 and 80/, 'progressbar huge height');
+  refuse('countdown', { cdSec: '1' }, C(vid), /between 2 and 600/, 'countdown < 2s');
+  refuse('countdown', { cdPreset: 'custom', cdText: '   ' }, C(vid), /Type a heading/, 'countdown blank custom heading');
+  refuse('timecode', { tcMode: 'dashcam', tcDate: '' }, C(vid), /no creation_time metadata/, 'dashcam without metadata or typed date');
+  refuse('tiktokcaps', {}, C(vid), /Choose a subtitle file/, 'tiktokcaps missing srt');
+  refuse('tiktokcaps', {}, C(vid, { in2: 'in2.srt', ext2: 'srt', text2: 'not an srt' }), /No timed subtitle cues/, 'tiktokcaps malformed srt');
+  refuse('blurbox', { blX: '', blY: '', blW: '', blH: '' }, C(vid), /Draw a box/, 'blurbox missing coords');
+  refuse('blurbox', { blX: '10', blY: '10', blW: '50', blH: '50', blFrom: '2', blTo: '1' }, C(vid), /End time must be after/, 'blurbox end <= start');
+  refuse('endscreen', { esMode: 'corner', esDur: '10' }, C(vid), /shorter end screen/, 'endscreen corner >= dur');
+
+  // 18. Shorts progress bar (red bar grows across bottom edge)
+  r = run('progressbar', { pbPos: 'bottom', pbHeight: '16', pbColour: '#ff0000', pbTrack: false }, [M('clip.mp4')]);
+  if (ok(r, 'progressbar bottom red')) {
+    const fHalf = frame(r.out, 1.5);
+    const leftBar = mean(fHalf, [0.05, 0.96, 0.35, 0.995]), rightBar = mean(fHalf, [0.65, 0.96, 0.95, 0.995]);
+    t.ok(leftBar[0] > 180 && leftBar[2] < 60 && leftBar[0] - rightBar[0] > 60 && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'),
+      `progressbar at 50%: left red=${leftBar.map(Math.round)} vs right=${rightBar.map(Math.round)}, audio bit-exact`);
+  }
+
+  // 19. Countdown screen & 20. Burned-in timecode (run natively when native ffmpeg has drawtext; always verified on ffmpeg.wasm 5.1.4 in ffmpeg-creator-h.e2e.mjs)
+  const hasDrawtext = /\bdrawtext\b/.test(spawnSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' }).stdout || '');
+  if (hasDrawtext) {
+    r = run('countdown', { cdPreset: 'starting', cdSub: 'Live soon', cdSec: '3', cdBg: 'indigo', cdRes: '1280x720' }, [M('tone.wav')]);
+    if (ok(r, 'countdown 3s with music')) {
+      const i = info(r.out), f0 = frame(r.out, 0.2), f2 = frame(r.out, 2.2), d = mad(f0, f2, [0.35, 0.42, 0.65, 0.66]);
+      t.ok(i.v.width === 1280 && i.v.height === 720 && near(i.dur, 3, 0.15) && i.a.length === 1 && d > 5,
+        `countdown 3s + music: ${i.v.width}×${i.v.height}, ${i.dur}s, clock MAD=${d.toFixed(1)}`);
+    }
+    r = run('timecode', { tcMode: 'hms', tcPos2: 'bl', tcSize: 'medium' }, [M('clip.mp4')]);
+    if (ok(r, 'timecode hms')) {
+      const dBox = mad(frame(r.out, 1), frame(M('clip.mp4'), 1), [0, 0.8, 0.45, 1]);
+      t.ok(dBox > 10 && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'), `timecode hms stamped bottom-left (MAD=${dBox.toFixed(1)}), audio bit-exact`);
+    }
+    r = run('timecode', { tcMode: 'dashcam', tcDate: '', tcPos2: 'tl', tcSize: 'medium' }, [M('phone.mov')]);
+    if (ok(r, 'timecode dashcam creation_time')) {
+      t.ok(/from 2026-11-20/.test(r.note) && near(info(r.out).dur, info(M('phone.mov')).dur, 0.15), `dashcam used phone.mov creation_time: ${r.note}`);
+    }
+  } else {
+    const cdB = J.buildJob('countdown', { ...J.DEFAULTS, cdPreset: 'starting', cdSub: 'Live soon', cdSec: '10' }, C(aud, { in1: 'in1.wav', ext: 'wav' }));
+    t.ok(cdB.fonts && cdB.writes?.some(([p, txt]) => p === '/work/cd-head.txt' && txt === 'Starting soon') && cdB.args.includes('-stream_loop') && cdB.args.some((a) => /eif\\:trunc/.test(a)), 'countdown command builds drawtext + writes + looped audio');
+    const tcB = J.buildJob('timecode', { ...J.DEFAULTS, tcMode: 'hms' }, C(vid));
+    t.ok(tcB.fonts && tcB.args.some((a) => /pts\\:hms/.test(a)), 'timecode hms command builds drawtext pts:hms');
+    const ph = J.parseProbe(probeLog(M('phone.mov')));
+    const dcB = J.buildJob('timecode', { ...J.DEFAULTS, tcMode: 'dashcam', tcDate: '' }, C(ph, { in1: 'in1.mov', ext: 'mov' }));
+    t.ok(dcB.fonts && /from 2026-11-20/.test(dcB.note || '') && dcB.args.some((a) => /pts\\:gmtime\\:\d+/.test(a)), `dashcam command uses phone.mov creation_time: ${dcB.note}`);
+  }
+
+  // 21. TikTok word-by-word captions (.srt → animated \k ASS)
+  r = run('tiktokcaps', { ttPos: 'middle', ttSize: 'large', ttHighlight: 'yellow', ttWords: '3' }, [M('clip.mp4'), M('subs.srt')]);
+  if (ok(r, 'tiktokcaps')) {
+    const dMid = mad(frame(r.out, 1.0), frame(M('clip.mp4'), 1.0), [0.1, 0.35, 0.9, 0.65]);
+    t.ok(dMid > 5 && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'), `tiktokcaps rendered in middle (MAD=${dMid.toFixed(1)}), audio bit-exact · ${r.note}`);
+  }
+
+  // 22. Timed blur box (blurred inside [1.0, 2.0], sharp at 0.2 s)
+  r = run('blurbox', { blX: '100', blY: '60', blW: '200', blH: '140', blFrom: '1', blTo: '2', blStrength: '20' }, [M('clip.mp4')]);
+  if (ok(r, 'blurbox timed 1..2s')) {
+    const box = [100 / 640, 60 / 360, 300 / 640, 200 / 360];
+    const dBefore = mad(frame(r.out, 0.2), frame(M('clip.mp4'), 0.2), box);
+    const dDuring = mad(frame(r.out, 1.5), frame(M('clip.mp4'), 1.5), box);
+    t.ok(dBefore < 8 && dDuring > 15 && md5(r.out, '0:a') === md5(M('clip.mp4'), '0:a'),
+      `blurbox timed: sharp at 0.2s (MAD=${dBefore.toFixed(1)}), blurred at 1.5s (MAD=${dDuring.toFixed(1)}), audio bit-exact`);
+  }
+
+  // 23. YouTube end screen (corner shrink & append card)
+  r = run('endscreen', { esMode: 'corner', esDur: '2', esPos: 'tl', esBg: 'blur', esText: 'Subscribe!' }, [M('kf6.mp4')]);
+  if (ok(r, 'endscreen corner 2s')) {
+    const i = info(r.out);
+    t.ok(near(i.dur, 6, 0.15) && md5(r.out, '0:a') === md5(M('kf6.mp4'), '0:a') && mad(frame(r.out, 5.0), frame(M('kf6.mp4'), 5.0)) > 15,
+      `endscreen corner: 6s kept, audio bit-exact, final 2s shrunk · ${r.note}`);
+  }
+  r = run('endscreen', { esMode: 'append', esDur: '2', esBg: 'indigo', esText: 'Thanks!' }, [M('clip.mp4')]);
+  if (ok(r, 'endscreen append 2s')) {
+    const i = info(r.out);
+    t.ok(near(i.dur, 5, 0.15) && i.a.length === 1, `endscreen append: 3s+2s=${i.dur}s · ${r.note}`);
   }
 };

@@ -7,11 +7,11 @@ export type Job =
   | 'convert' | 'remux' | 'platform' | 'intermediate' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
   | 'trim' | 'cutout' | 'jumpcut' | 'freezeframe' | 'join' | 'transitions' | 'split' | 'scenesplit' | 'teaser' | 'loop' | 'reverse'
   | 'compress' | 'resize' | 'crop' | 'bars' | 'fit' | 'rotate' | 'fps' | 'v360'
-  | 'colours' | 'autofix' | 'looks' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'titlecard' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
+  | 'colours' | 'autofix' | 'looks' | 'lut' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'blurbox' | 'fade' | 'text' | 'titlecard' | 'progressbar' | 'countdown' | 'timecode' | 'endscreen' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'punchin' | 'canvas' | 'visualiser' | 'soundpic'
   | 'speed' | 'speedramp' | 'slowmo' | 'timelapse' | 'deadtime'
   | 'volume' | 'loudnorm' | 'voicepolish' | 'repair' | 'obstracks' | 'gapsplit' | 'karaoke' | 'micsync' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'duck' | 'sound'
-  | 'subBurn' | 'subAdd' | 'subExtract'
+  | 'subBurn' | 'tiktokcaps' | 'subAdd' | 'subExtract'
   | 'analyse' | 'meta'
   | 'raw';
 
@@ -19,11 +19,11 @@ export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
   ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['platform', 'Platform preset (YouTube, Reels/TikTok, WhatsApp, X …)'], ['intermediate', 'Editing intermediate (ProRes / DNxHR .mov)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
   ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['freezeframe', 'Freeze frame (pause on a moment)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['scenesplit', 'Split at every scene cut (clips)'], ['teaser', 'Teaser / highlight reel (N short clips)'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
   ['Size and shape', [['compress', 'Compress video'], ['resize', 'Resize'], ['crop', 'Crop'], ['bars', 'Remove black bars'], ['fit', 'Fit to a shape (blurred background or bars)'], ['rotate', 'Rotate / flip'], ['fps', 'Frame rate'], ['v360', '360° or wide-lens video → a normal view']]],
-  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['autofix', 'Auto picture clean-up (white balance, levels, sharpen, NLMeans)'], ['looks', 'Film looks & colour presets (vintage, B&W film, colour pop, VHS, bars)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
+  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['autofix', 'Auto picture clean-up (white balance, levels, sharpen, NLMeans)'], ['looks', 'Film looks & colour presets (vintage, B&W film, colour pop, VHS, bars)'], ['lut', 'Apply a colour LUT (.cube, .3dl, .csp)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['blurbox', 'Blur a box for a time range (privacy / censor)'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['titlecard', 'Lower third / animated title card'], ['progressbar', 'Shorts / Reel progress bar'], ['countdown', 'Countdown / Starting soon / BRB screen'], ['timecode', 'Burned-in timecode or dashcam date/clock'], ['endscreen', 'YouTube end screen (shrunk corner or appended card)'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['punchin', 'Punch-in zoom (zoom in on a moment)'], ['canvas', 'Seamless loop / Spotify Canvas (9:16)'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
   ['Speed', [['speed', 'Speed up / slow down'], ['speedramp', 'Speed ramp (fast/slow middle section)'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
   ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['voicepolish', 'Voice polish (clean speech, video copied)'], ['repair', 'Audio repair (de-clip, de-click, denoise, dialogue boost)'], ['obstracks', 'OBS multi-track audio (extract or mix tracks)'], ['gapsplit', 'Split at silent gaps (songs / talks)'], ['karaoke', 'Karaoke (remove centred vocals — phase cancel)'], ['micsync', 'Auto-sync separate microphone (FFT match)'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['duck', 'Auto-ducking (music lowers under voice)'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
-  ['Subtitles', [['subBurn', 'Burn in subtitles'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
+  ['Subtitles', [['subBurn', 'Burn in subtitles'], ['tiktokcaps', 'TikTok / Shorts word-by-word captions (.srt → animated)'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
   ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata']]],
   ['Expert', [['raw', 'Your own arguments']]],
 ];
@@ -272,7 +272,84 @@ export const DEFAULTS: Record<string, any> = {
   // creator set G (task #31)
   afWb: true, afLevels: false, afSharpen: 'light', afNlmeans: 'off',
   lkPreset: 'vintage', lkGrain: 'light', lkVignette: 'off', lkBars: false, lkPopColour: '#e53935', lkPopSim: 18, lkAt: '1',
+  // creator set H (task #32)
+  pbPos: 'bottom', pbHeight: '10', pbColour: '#ef4444', pbTrack: true,
+  cdPreset: 'starting', cdText: 'Starting soon', cdSub: 'Stream begins shortly', cdSec: '10', cdBg: 'indigo', cdRes: '1280x720',
+  tcMode: 'hms', tcDate: '', tcPos2: 'bl', tcSize: 'medium',
+  ttPos: 'middle', ttSize: 'large', ttHighlight: 'yellow', ttWords: '4',
+  blX: '', blY: '', blW: '', blH: '', blAt: '1', blFrom: '0', blTo: '', blStrength: '14',
+  esMode: 'corner', esDur: '10', esPos: 'tl', esBg: 'blur', esText: 'Thanks for watching!',
 };
+
+/** Extract Unix epoch seconds from a video's `creation_time` / QuickTime `creationdate` metadata, or null. */
+export function creationEpochOf(p: Probe): number | null {
+  for (const [, k, v] of p.meta) {
+    if (/^(creation_time|com\.apple\.quicktime\.creationdate)$/i.test(k)) {
+      const ms = Date.parse(v.trim());
+      if (Number.isFinite(ms)) return Math.floor(ms / 1000);
+    }
+  }
+  return null;
+}
+
+export interface SrtCue { start: number; end: number; text: string }
+/** Parse SRT or WebVTT subtitle text into timed cues (handles BOM, CRLF, inline HTML tags). */
+export function parseSrt(raw: string): SrtCue[] {
+  const clean = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const cues: SrtCue[] = [];
+  const toS = (h: string, m: string, s: string, ms: string) => (+h || 0) * 3600 + +m * 60 + +s + +ms.padEnd(3, '0').slice(0, 3) / 1000;
+  for (const block of clean.split(/\n{2,}/)) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    const ti = lines.findIndex((l) => /-->/.test(l));
+    if (ti < 0) continue;
+    const m = /(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{1,3})/.exec(lines[ti]);
+    if (!m) continue;
+    const start = toS(m[1], m[2], m[3], m[4]), end = toS(m[5], m[6], m[7], m[8]);
+    const text = lines.slice(ti + 1).join(' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    if (text && end > start) cues.push({ start, end, text });
+  }
+  return cues;
+}
+
+/** Generate TikTok / Shorts word-by-word animated ASS script using `\k` karaoke tags (words timed evenly per cue). */
+export function tiktokAss(cues: SrtCue[], o: { pos: string; size: string; highlight: string; wordsPerLine: number }, w: number, h: number): string {
+  const W = w || 1080, H = h || 1920;
+  const fs = Math.max(22, Math.round(H * ({ medium: 0.055, large: 0.072, xlarge: 0.09 }[o.size] ?? 0.072)));
+  const align = { bottom: 2, middle: 5, top: 8 }[o.pos] ?? 5;
+  const HI: Record<string, string> = { yellow: '&H0000FFFF', cyan: '&H00FFFF00', green: '&H0055FF55', pink: '&H00B469FF' };
+  const pri = HI[o.highlight] ?? HI.yellow;
+  const outline = Math.max(3, Math.round(fs * 0.095));
+  const wpl = Math.max(1, Math.min(10, Math.round(o.wordsPerLine) || 4));
+  const dialogues: string[] = [];
+  for (const cue of cues) {
+    const words = cue.text.split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    const chunks: string[][] = [];
+    for (let i = 0; i < words.length; i += wpl) chunks.push(words.slice(i, i + wpl));
+    const totalWords = words.length, totalDur = Math.max(0.2, cue.end - cue.start);
+    let t = cue.start;
+    for (const ch of chunks) {
+      const chDur = Math.max(0.15, (totalDur * ch.length) / totalWords);
+      const tEnd = Math.min(cue.end, t + chDur);
+      const totalCs = Math.max(ch.length, Math.round((tEnd - t) * 100));
+      let used = 0;
+      const tagged = ch.map((wd, idx) => {
+        const cs = idx === ch.length - 1 ? Math.max(1, totalCs - used) : Math.max(1, Math.round(totalCs / ch.length));
+        used += cs;
+        return `{\\k${cs}}${assEsc(wd)}`;
+      }).join(' ');
+      dialogues.push(`Dialogue: 0,${assTs(t)},${assTs(Math.max(t + 0.1, tEnd))},TikTok,,0,0,0,,${tagged}`);
+      t = tEnd;
+    }
+  }
+  // PrimaryColour = highlighted colour after \k fires; SecondaryColour = crisp white before \k fires
+  return ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${W}`, `PlayResY: ${H}`, 'WrapStyle: 2', 'ScaledBorderAndShadow: yes', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: TikTok,Noto Sans,${fs},${pri},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${outline},2,${align},${Math.round(W * 0.06)},${Math.round(W * 0.06)},${Math.round(H * 0.12)},1`,
+    '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    ...dialogues, ''].join('\n');
+}
 
 /** Pure filter chain for Auto picture clean-up (`grayworld`, `normalize`, `cas`, `nlmeans`). */
 export function autofixFilter(o: Record<string, any>): { vf: string; labels: string[] } {
@@ -2164,6 +2241,179 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
         note: `Look applied: ${labels.join(', ')}`,
       };
     }
+    // ================================================================ creator set H (task #32)
+    case 'progressbar': {
+      needVideo(p); needDur(p);
+      const rawCol = String(o.pbColour || '#ef4444').trim();
+      if (!/^#?[0-9a-f]{6}$/i.test(rawCol)) throw new Error('Progress bar colour must be a hex colour like #ef4444.');
+      const hex = rawCol.replace('#', '').toUpperCase();
+      const bh = Math.round(num(o.pbHeight ?? '10'));
+      if (!(bh >= 2 && bh <= 80)) throw new Error('Bar height must be between 2 and 80 pixels.');
+      const W = even(p.w || 1280), H = even(p.h || 720), fps = Math.min(60, Math.max(15, Math.round(p.fps || 30)));
+      const clampedH = Math.min(Math.floor(H / 4), bh), y = o.pbPos === 'top' ? '0' : 'H-h';
+      const f = [
+        ...(o.pbTrack ? [`color=c=black@0.35:s=${W}x${clampedH}:r=${fps},format=rgba[trk]`, `[0:V:0][trk]overlay=x=0:y=${y}:shortest=1[v0]`] : []),
+        `color=c=0x${hex}:s=${W}x${clampedH}:r=${fps}[bar]`,
+        `[${o.pbTrack ? 'v0' : '0:V:0'}][bar]overlay=x='-W+W*t/${fmtS(p.dur)}':y=${y}:shortest=1,format=yuv420p[v]`,
+      ];
+      return {
+        args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...ACOPY(p)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Progress bar along ${o.pbPos === 'top' ? 'top' : 'bottom'} (${clampedH} px, #${hex})`,
+      };
+    }
+    case 'countdown': {
+      const dur = Math.round(num(o.cdSec ?? '10'));
+      if (!(dur >= 2 && dur <= 600)) throw new Error('Countdown duration must be between 2 and 600 seconds.');
+      const PRESET_HEAD: Record<string, string> = { starting: 'Starting soon', brb: 'Be right back', countdown: 'Starting in' };
+      const head = (o.cdPreset === 'custom' ? String(o.cdText ?? '') : PRESET_HEAD[o.cdPreset] ?? String(o.cdText ?? '')).trim();
+      if (!head) throw new Error('Type a heading for the countdown screen.');
+      const sub = String(o.cdSub ?? '').trim();
+      const [W, H] = ({ '1920x1080': [1920, 1080], '1080x1920': [1080, 1920] } as Record<string, number[]>)[o.cdRes] ?? [1280, 720];
+      const BG: Record<string, string> = { indigo: '0x1e1b4b', slate: '0x0f172a', black: '0x09090b', ocean: '0x0c4a6e' };
+      const bgHex = BG[o.cdBg] ?? BG.indigo;
+      const fsHead = Math.round(H * 0.075), fsClock = Math.round(H * 0.16), fsSub = Math.round(H * 0.042);
+      const writes: Array<[string, string]> = [['/work/cd-head.txt', head]];
+      const vfParts = [
+        `drawtext=fontfile=/fonts/NotoSans_700Bold.ttf:textfile=/work/cd-head.txt:fontcolor=white:fontsize=${fsHead}:x=(w-text_w)/2:y=h*0.28`,
+        `drawtext=fontfile=/fonts/NotoSans_700Bold.ttf:text='%{eif\\:trunc(max(0,${dur}-t)/60)\\:d\\:2}\\:%{eif\\:mod(trunc(max(0,${dur}-t)),60)\\:d\\:2}':fontcolor=white:fontsize=${fsClock}:x=(w-text_w)/2:y=h*0.46`,
+      ];
+      if (sub) {
+        writes.push(['/work/cd-sub.txt', sub]);
+        vfParts.push(`drawtext=fontfile=/fonts/NotoSans_400Regular.ttf:textfile=/work/cd-sub.txt:fontcolor=0xcbd5e1:fontsize=${fsSub}:x=(w-text_w)/2:y=h*0.72`);
+      }
+      vfParts.push('format=yuv420p');
+      // Music: optional 2nd file if provided, else the main file when the user picked an audio file
+      const musicIn = c.in2 && (!c.p2 || c.p2.audio) ? c.in2 : (isAudio ? c.in1 : '');
+      const musicProbe = c.in2 ? c.p2 : p;
+      const args: string[] = ['-f', 'lavfi', '-i', `color=c=${bgHex}:s=${W}x${H}:r=25:d=${dur}`];
+      if (musicIn) {
+        const fadeOut = Math.min(1, dur / 3);
+        args.push('-stream_loop', '-1', '-i', musicIn, '-map', '0:v:0', '-map', '1:a:0', '-vf', vfParts.join(','), '-af', `atrim=end=${dur},afade=t=out:st=${fmtS(Math.max(0, dur - fadeOut))}:d=${fmtS(fadeOut)}`, ...X264(20), ...aacArgs(160, musicProbe?.channels || 2, musicProbe?.layout || ''), '-t', String(dur), '-movflags', '+faststart', 'out.mp4');
+      } else {
+        args.push('-vf', vfParts.join(','), '-an', ...X264(20), '-t', String(dur), '-movflags', '+faststart', 'out.mp4');
+      }
+      return { args, outputs: ['out.mp4'], writes, fonts: true, note: `${dur} s countdown screen (${W} × ${H}, “${head}”${musicIn ? ', with looped music' : ''})` };
+    }
+    case 'timecode': {
+      needVideo(p);
+      const H = even(p.h || 720), fps = Math.min(60, Math.max(10, Math.round(p.fps || 25)));
+      const fs = Math.max(16, Math.round(H * ({ small: 0.036, medium: 0.052, large: 0.072 }[o.tcSize] ?? 0.052)));
+      const pad = Math.max(8, Math.round(H * 0.03));
+      const POS: Record<string, string> = { tl: `x=${pad}:y=${pad}`, tr: `x=w-tw-${pad}:y=${pad}`, bl: `x=${pad}:y=h-th-${pad}`, br: `x=w-tw-${pad}:y=h-th-${pad}` };
+      const pos = POS[o.tcPos2] ?? POS.bl;
+      let dt: string, note: string;
+      if (o.tcMode === 'smpte') {
+        dt = `drawtext=fontfile=/fonts/NotoSans_700Bold.ttf:timecode='00\\:00\\:00\\:00':r=${fps}:fontcolor=white:fontsize=${fs}:box=1:boxcolor=black@0.55:boxborderw=6:${pos},format=yuv420p`;
+        note = `Burned-in SMPTE timecode (${fps} fps)`;
+      } else if (o.tcMode === 'dashcam') {
+        const typed = String(o.tcDate ?? '').trim();
+        const epoch = typed ? (Number.isFinite(Date.parse(typed.replace(' ', 'T') + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(typed) ? '' : 'Z'))) ? Math.floor(Date.parse(typed.replace(' ', 'T') + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(typed) ? '' : 'Z')) / 1000) : NaN) : (creationEpochOf(p) ?? NaN);
+        if (!Number.isFinite(epoch)) throw new Error('This file has no creation_time metadata — type a start date and time (e.g. 2026-12-21 14:30:00) for the dashcam clock.');
+        dt = `drawtext=fontfile=/fonts/NotoSans_700Bold.ttf:text='%{pts\\:gmtime\\:${epoch}}':fontcolor=white:fontsize=${fs}:box=1:boxcolor=black@0.55:boxborderw=6:${pos},format=yuv420p`;
+        note = `Burned-in dashcam date/clock (from ${new Date(epoch * 1000).toISOString().replace('T', ' ').slice(0, 19)} UTC)`;
+      } else {
+        dt = `drawtext=fontfile=/fonts/NotoSans_700Bold.ttf:text='%{pts\\:hms}':fontcolor=white:fontsize=${fs}:box=1:boxcolor=black@0.55:boxborderw=6:${pos},format=yuv420p`;
+        note = 'Burned-in elapsed timecode (HH:MM:SS.mmm)';
+      }
+      return { args: [...I, '-vf', dt, ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'], outputs: ['out.mp4'], fonts: true, note };
+    }
+    case 'tiktokcaps': {
+      needVideo(p);
+      if (!c.in2) throw new Error('Choose a subtitle file (.srt or .vtt) for the captions.');
+      if (!/^(srt|vtt)$/i.test(c.ext2 || '')) throw new Error('TikTok captions read .srt or .vtt subtitle files.');
+      const cues = parseSrt(c.text2 || '');
+      if (!cues.length) throw new Error('No timed subtitle cues were found in this file — check that it is a valid .srt or .vtt file.');
+      const W = even(p.w || 1080), H = even(p.h || 1920);
+      const ass = tiktokAss(cues, { pos: o.ttPos || 'middle', size: o.ttSize || 'large', highlight: o.ttHighlight || 'yellow', wordsPerLine: Number(o.ttWords) || 4 }, W, H);
+      return {
+        args: [...I, '-vf', 'ass=filename=/work/tiktok.ass:fontsdir=/fonts,format=yuv420p', ...X264(20), ...ACOPY(p), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'], writes: [['/work/tiktok.ass', ass]], fonts: true,
+        note: `Word-by-word captions burned in (${cues.length} cues, ${o.ttHighlight} highlight)`,
+      };
+    }
+    case 'blurbox': {
+      needVideo(p);
+      let [x, y, w, hh] = [o.blX, o.blY, o.blW, o.blH].map((v) => Math.round(num(v)));
+      if (![x, y, w, hh].every(Number.isFinite) || w < 4 || hh < 4) throw new Error('Draw a box over the area to blur on the picture (or type its pixels).');
+      const W = p.w || 1e9, H = p.h || 1e9;
+      if (x >= W - 2 || y >= H - 2 || x + w <= 2 || y + hh <= 2) throw new Error('The blur box is outside the picture.');
+      if (x < 0) { w += x; x = 0; } if (y < 0) { hh += y; y = 0; }
+      w = even(Math.min(w, W - x)); hh = even(Math.min(hh, H - y));
+      const from = String(o.blFrom ?? '').trim() === '' ? 0 : secs(o.blFrom);
+      const toRaw = String(o.blTo ?? '').trim();
+      const to = toRaw === '' ? (p.dur || Infinity) : secs(toRaw);
+      if (!Number.isFinite(from) || from < 0) throw new Error('Start time must be seconds (0.5) or minutes:seconds (0:05).');
+      if (!Number.isFinite(to) || to <= from) throw new Error('End time must be after start time.');
+      if (p.dur && from >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — start the blur earlier.`);
+      const req = Math.max(2, Math.min(40, Math.round(num(o.blStrength ?? '14'))));
+      // boxblur chroma plane radius must be <= min(w,h)/4 in yuv420p
+      const r = Math.max(1, Math.min(req, Math.floor(Math.min(w, hh) / 4)));
+      const whole = from <= 0.001 && (!Number.isFinite(to) || (p.dur > 0 && to >= p.dur - 0.01));
+      const en = whole ? '' : `:enable='between(t,${fmtS(from)},${fmtS(Math.min(to, p.dur || to))})'`;
+      const fc = `[0:V:0]split=2[bg][fg];[fg]crop=${w}:${hh}:${x}:${y},boxblur=${r}:2[bl];[bg][bl]overlay=${x}:${y}${en},format=yuv420p[v]`;
+      return {
+        args: [...I, '-filter_complex', fc, '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...ACOPY(p)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Blurred ${w} × ${hh} box at (${x}, ${y})${whole ? ' for the whole video' : ` from ${fmtS(from)} s to ${fmtS(Math.min(to, p.dur || to))} s`}`,
+      };
+    }
+    case 'endscreen': {
+      needVideo(p); needDur(p);
+      const dur = num(o.esDur ?? '10');
+      if (!(dur >= 2 && dur <= 20)) throw new Error('End screen length must be between 2 and 20 seconds (YouTube allows 5–20 s).');
+      const W = even(p.w || 1280), H = even(p.h || 720), fps = Math.min(60, Math.max(15, Math.round(p.fps || 30)));
+      const cta = String(o.esText ?? 'Thanks for watching!').trim() || 'Thanks for watching!';
+      const BG: Record<string, string> = { indigo: '0x1e1b4b', black: '0x09090b' };
+      if (o.esMode === 'append') {
+        const bgHex = BG[o.esBg] ?? '0x1e1b4b';
+        const ass = titleCardAss(cta, 'Subscribe & watch next', { dur, light: false, accent: 'indigo' }, W, H);
+        const f = [
+          `[0:V:0]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p[mv]`,
+          `color=c=${bgHex}:s=${W}x${H}:r=${fps}:d=${fmtS(dur)},ass=filename=/work/endcard.ass:fontsdir=/fonts,setsar=1,format=yuv420p[ec]`,
+        ];
+        if (p.audio) {
+          const rate = p.rate || 48000, ch = [1, 2, 6, 8].includes(p.channels) ? p.channels : 2;
+          const ly = ({ 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' } as Record<number, string>)[ch];
+          f.push(`[0:a:0]${upmix(p.channels, ly)}aresample=${rate},aformat=sample_fmts=fltp:channel_layouts=${ly},asetpts=PTS-STARTPTS[ma]`);
+          f.push(`anullsrc=r=${rate}:cl=${ly},atrim=duration=${fmtS(dur)},asetpts=PTS-STARTPTS[ea]`);
+          f.push('[mv][ma][ec][ea]concat=n=2:v=1:a=1[v][a]');
+          return {
+            args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', ...X264(20), ...aacArgs(160, ch, ly), '-movflags', '+faststart', 'out.mp4'],
+            outputs: ['out.mp4'], writes: [['/work/endcard.ass', ass]], fonts: true,
+            note: `Appended ${fmtS(dur)} s YouTube end card (${p.dur.toFixed(1)} s → ${(p.dur + dur).toFixed(1)} s)`,
+          };
+        }
+        f.push('[mv][ec]concat=n=2:v=1:a=0[v]');
+        return {
+          args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', '-an', ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+          outputs: ['out.mp4'], writes: [['/work/endcard.ass', ass]], fonts: true,
+          note: `Appended ${fmtS(dur)} s YouTube end card (${p.dur.toFixed(1)} s → ${(p.dur + dur).toFixed(1)} s)`,
+        };
+      }
+      // Corner mode: last `dur` seconds shrunk into a corner leaving room for YouTube end-screen cards
+      if (dur >= p.dur - 0.1) throw new Error(`The video is only ${fmtS(p.dur)} s long — choose a shorter end screen, or switch to “Append an end card”.`);
+      const cut = p.dur - dur, sw = even(W * 0.44), sh = even(H * 0.44), m = Math.round(W * 0.045);
+      const pos = (CORNER[o.esPos] ?? CORNER.tl)(m);
+      const ass = assFor(cta, { pos: o.esPos?.startsWith('b') ? 'top' : 'bottom', size: 'small', colour: 'white', box: true }, W, H);
+      const tailBg = o.esBg === 'blur'
+        ? `[t1]boxblur=20:2,eq=brightness=-0.18[ebg]`
+        : `color=c=${BG[o.esBg] ?? '0x1e1b4b'}:s=${W}x${H}:r=${fps}:d=${fmtS(dur)}[ebg]`;
+      const f = [
+        `[0:V:0]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p,split=2[s0][s1]`,
+        `[s0]trim=start=0:end=${fmtS(cut)},setpts=PTS-STARTPTS[pre]`,
+        `[s1]trim=start=${fmtS(cut)}:end=${fmtS(p.dur)},setpts=PTS-STARTPTS${o.esBg === 'blur' ? ',split=2[t1][t2]' : '[t2]'}`,
+        tailBg,
+        `[t2]scale=${sw}:${sh}[small]`,
+        `[ebg][small]overlay=${pos}:shortest=1,ass=filename=/work/endcta.ass:fontsdir=/fonts,format=yuv420p[end]`,
+        '[pre][end]concat=n=2:v=1:a=0,format=yuv420p[v]',
+      ];
+      return {
+        args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...ACOPY(p)] : ['-an']), ...X264(20), '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'], writes: [['/work/endcta.ass', ass]], fonts: true,
+        note: `Last ${fmtS(dur)} s shrunk into corner for YouTube end-screen cards (audio copied untouched)`,
+      };
+    }
     case 'raw': {
       const args = (String(o.raw).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, ''));
       if (args[0] === 'ffmpeg') args.shift();
@@ -2195,6 +2445,8 @@ export function secondFor(job: Job, o: Record<string, any>): { label: string; ac
   if (job === 'bubble') return { label: 'Choose the webcam video (or a photo)', accept: 'video/*,image/*' };
   if (job === 'subBurn') return { label: 'Choose the subtitle file (.srt, .vtt, .ass) — or none to use the video\'s own', accept: '.srt,.vtt,.ass,.ssa', optional: true };
   if (job === 'subAdd') return { label: 'Choose the subtitle file (.srt, .vtt, .ass)', accept: '.srt,.vtt,.ass,.ssa' };
+  if (job === 'tiktokcaps') return { label: 'Choose the subtitle file (.srt or .vtt)', accept: '.srt,.vtt' };
+  if (job === 'countdown') return { label: 'Choose background music (optional — loops automatically)', accept: 'audio/*,video/*', optional: true };
   if (job === 'chroma') return { label: 'Choose the background (a photo or a video)', accept: 'image/*,video/*' };
   if (job === 'lut') return { label: 'Choose the 3D LUT file (.cube, .3dl, .dat, .m3d, .csp)', accept: '.cube,.3dl,.dat,.m3d,.csp' };
   if (job === 'visualiser') return { label: 'Choose a picture to show behind it (optional)', accept: 'image/*', optional: true };

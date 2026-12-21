@@ -9,7 +9,7 @@ export interface RecipeStep { job: Job; opts: Record<string, any> }
 export interface RecipePreset { id: string; label: string; steps: RecipeStep[] }
 
 /** Jobs that cannot be chained in a single-file recipe (multi-clip inputs, reports, multi-file zips, or mandatory 2nd file). */
-const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'obstracks', 'gapsplit', 'micsync', 'raw']);
+const NO_RECIPE = new Set<Job>(['join', 'transitions', 'stack', 'analyse', 'frames', 'scenes', 'split', 'scenesplit', 'obstracks', 'gapsplit', 'micsync', 'countdown', 'tiktokcaps', 'raw']);
 export function canChain(job: Job, o: Record<string, any>): string | null {
   if (NO_RECIPE.has(job)) return `“${JOB_TITLE[job]}” cannot be chained inside a recipe — run it on its own.`;
   const sec = secondFor(job, o);
@@ -43,6 +43,10 @@ export function describeStep(s: RecipeStep): string {
     case 'titlecard': return o.tcKind === 'card' ? `Title card (${o.tcCardDur} s: ${o.tcName})` : `Lower third (${o.tcName})`;
     case 'autofix': return `Auto clean-up (${[o.afWb && 'WB', o.afLevels && 'levels', o.afSharpen !== 'off' && `sharpen ${o.afSharpen}`, o.afNlmeans !== 'off' && `NLMeans ${o.afNlmeans}`].filter(Boolean).join(', ')})`;
     case 'looks': return `Film look (${[o.lkPreset !== 'none' && o.lkPreset, o.lkGrain !== 'off' && `${o.lkGrain} grain`, o.lkVignette !== 'off' && `${o.lkVignette} vignette`, o.lkBars && '2.39:1 bars'].filter(Boolean).join(', ')})`;
+    case 'progressbar': return `Progress bar (${o.pbPos}, ${o.pbHeight} px)`;
+    case 'timecode': return `Timecode (${o.tcMode})`;
+    case 'blurbox': return `Blur box (${o.blW || '?'}×${o.blH || '?'})`;
+    case 'endscreen': return `YouTube end screen (${o.esMode}, ${o.esDur} s)`;
     default: return t;
   }
 }
@@ -99,7 +103,7 @@ export function adaptNative(b: Built, opts: { job: Job; realName: (n: string) =>
       let a = raw[i];
       if (/^in\d+\.\w+$/.test(a)) a = opts.realName(a);
       else if (i === raw.length - 1 && !a.startsWith('-') && a !== '-') a = opts.outName(a);
-      else a = a.replace(/\/in\/(in\d+\.\w+)/g, (_, n) => opts.realName(n)).replace(/\/work\//g, '').replace(/:fontsdir=\/fonts/g, '');
+      else a = a.replace(/\/in\/(in\d+\.\w+)/g, (_, n) => opts.realName(n)).replace(/\/work\//g, '').replace(/:fontsdir=\/fonts/g, '').replace(/fontfile=\/fonts\/[^:]+:/g, '');
       out.push(a);
     }
     // Native FFmpeg writes JPEG directly with -q:v 2 (browser FFmpeg 5.1 writes PNG + MozJPEG to avoid 5.1 mjpeg crash)

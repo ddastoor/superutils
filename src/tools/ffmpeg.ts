@@ -4,7 +4,7 @@
 // line is shown so it can be copied to a real terminal, or edited in "Your own arguments".
 import { h, card, field, actions, button, select, input, segmented, toggle, slider, stack, note, progress, filePicker, outputBox, toast, errMsg, fmtBytes, fmtTime, baseName, extOf, downloadBlob, copy, clear, type Mount } from '../ui';
 import { onLeave } from '../lifecycle';
-import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, autofixFilter, looksFilter, stillPreviewArgs, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
+import { JOB_GROUPS, DEFAULTS, EMPTY_PROBE, buildJob, parseProbe, secondFor, asJpegName, keptAudioExt, mp3Of, remuxPlan, personalMeta, otherTracks, slowmoSeconds, estimateIntermediateMB, audioTracksOf, MICSYNC_SR, buildMicSyncExtract, buildMicSyncApply, autofixFilter, looksFilter, stillPreviewArgs, creationEpochOf, type Job, type Probe, type JobCtx, type Built } from '../lib/ffjobs';
 import { RECIPE_PRESETS, canChain, describeStep, adaptNative, ffShScript, ffBatScript, type RecipeStep, type NativeCmd } from '../lib/ffscript';
 import { cropBox } from '../lib/imgtools';
 import { loadImg, encodeImg } from '../lib/imgio';
@@ -56,8 +56,8 @@ export const mount: Mount = (root) => {
   const takeSecond = (f: File) => {
     second = f; p2 = undefined; secondText = undefined; secondInfo.textContent = `${f.name} · ${fmtBytes(f.size)}`; update();
     secondReady = (async () => {
-      if (/\.(cube|3dl|dat|m3d|csp)$/i.test(f.name)) { if (f.size <= 12e6) secondText = await f.text().catch(() => undefined); if (second === f) update(); return; }
-      if (f.type.startsWith('image/') || /\.(srt|vtt|ass|ssa)$/i.test(f.name)) return;
+      if (/\.(cube|3dl|dat|m3d|csp|srt|vtt)$/i.test(f.name)) { if (f.size <= 12e6) secondText = await f.text().catch(() => undefined); if (second === f) update(); return; }
+      if (f.type.startsWith('image/') || /\.(ass|ssa)$/i.test(f.name)) return;
       const pr = await probeFile(f, in2()).catch(() => undefined);
       if (second === f) { p2 = pr; update(); }
     })();
@@ -374,6 +374,12 @@ export const mount: Mount = (root) => {
       sound: () => [h('div', { class: 'row' }, sel('Channels', 'channels', [['keep', 'As they are'], ['1', 'Mono'], ['2', 'Stereo']]), sel('Sample rate', 'rate', [['keep', 'As it is'], ['44100', '44.1 kHz'], ['48000', '48 kHz']])),
         info2('Stereo puts a mono sound on both sides at its full level; 5.1 is mixed down as players do. Mono is the average of the two sides (as Audacity mixes them): a voice that is the same on both sides keeps its loudness, sound that differs between the sides comes out up to 3 dB quieter.')],
       subBurn: () => [info2('The subtitles become part of the picture (they show in every player). Text in Noto Sans.')],
+      tiktokcaps: () => [h('div', { class: 'row' },
+        sel('Position', 'ttPos', [['middle', 'Middle (Reels / TikTok)'], ['bottom', 'Lower third'], ['top', 'Top']]),
+        sel('Text size', 'ttSize', [['medium', 'Medium'], ['large', 'Large (recommended)'], ['xlarge', 'Extra large']]),
+        sel('Highlight colour', 'ttHighlight', [['yellow', 'Yellow'], ['cyan', 'Cyan'], ['green', 'Bright green'], ['pink', 'Pink']]),
+        sel('Words per chunk', 'ttWords', [['3', '3 words'], ['4', '4 words (punchy)'], ['6', '6 words']])),
+      info2('Turns an .srt or .vtt subtitle file into bold Noto Sans ASS captions with thick outline and word-by-word karaoke highlight (words timed evenly across each cue).')],
       subAdd: () => [sel('Language', 'subLang', [['eng', 'English'], ['hin', 'Hindi'], ['mar', 'Marathi'], ['tam', 'Tamil'], ['tel', 'Telugu'], ['ben', 'Bengali'], ['fra', 'French'], ['spa', 'Spanish'], ['deu', 'German'], ['und', 'Not given']]), info2('A track the viewer can switch on and off. MP4 keeps text subtitles as "mov_text"; MKV keeps them as they are.')],
       subExtract: () => [sel('Save as', 'subFmt', [['srt', 'SRT'], ['vtt', 'WebVTT'], ['ass', 'ASS']])],
       // ================================================================ to-do #32
@@ -402,7 +408,40 @@ export const mount: Mount = (root) => {
         return [main && p1.video ? note(kind ? `This video is HDR: ${kind}.` : `This video is not HDR${p1.trc ? ` (its colours are ${p1.trc})` : ''} — nothing to convert.`, kind ? 'info' : 'warn') : null,
           info2('HDR looks washed out on most PCs, in WhatsApp and in many editors. This makes a normal (SDR) copy: the picture\'s white stays white, brighter highlights (up to 1000 cd/m²) are softly rounded off instead of cut, the colours made BT.709.')];
       },
-      delogo: () => delogoPart(),
+      delogo: () => boxPickerPart('delogo'),
+      blurbox: () => boxPickerPart('blurbox'),
+      progressbar: () => [h('div', { class: 'row' },
+        sel('Position', 'pbPos', [['bottom', 'Bottom edge'], ['top', 'Top edge']]),
+        sel('Bar height', 'pbHeight', [['6', '6 px (thin)'], ['10', '10 px (default)'], ['14', '14 px'], ['20', '20 px (bold)']]),
+        field('Bar colour', input({ type: 'color', value: o.pbColour, onInput: (v: string) => { o.pbColour = v; update(); }, attrs: { 'aria-label': 'Bar colour' } }))),
+      sw('Subtle dark background track behind the bar', 'pbTrack'),
+      info2('Adds an animated progress bar that fills smoothly from left to right over the full length of the video (Shorts / Reels style).')],
+      countdown: () => [h('div', { class: 'row' },
+        sel('Screen type', 'cdPreset', [['starting', 'Starting soon'], ['brb', 'Be right back'], ['countdown', 'Countdown'], ['custom', 'Custom heading']], () => renderOpts()),
+        sel('Duration', 'cdSec', [['5', '5 seconds'], ['10', '10 seconds'], ['30', '30 seconds'], ['60', '1 minute'], ['180', '3 minutes'], ['300', '5 minutes']]),
+        sel('Background', 'cdBg', [['indigo', 'Deep indigo'], ['slate', 'Dark slate'], ['ocean', 'Ocean blue'], ['black', 'Black']]),
+        sel('Resolution', 'cdRes', [['1280x720', '720p (1280 × 720)'], ['1920x1080', '1080p (1920 × 1080)'], ['1080x1920', 'Vertical (1080 × 1920)']])),
+      h('div', { class: 'row' },
+        o.cdPreset === 'custom' ? inp('Heading', 'cdText') : null,
+        inp('Subtitle (optional)', 'cdSub')),
+      info2('Generates a clean live countdown screen with Noto Sans typography. Add optional background music (or load an audio file as your main file) and it will loop with a smooth fade-out.')],
+      timecode: () => {
+        const ep = creationEpochOf(p1);
+        const foundStr = ep ? new Date(ep * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : '';
+        return [h('div', { class: 'row' },
+          sel('Format', 'tcMode', [['hms', 'Elapsed clock (HH:MM:SS.mmm)'], ['smpte', 'SMPTE timecode (HH:MM:SS:FF)'], ['dashcam', 'Dashcam date & clock (UTC)']], () => renderOpts()),
+          sel('Corner', 'tcPos2', [['bl', 'Bottom left'], ['br', 'Bottom right'], ['tl', 'Top left'], ['tr', 'Top right']]),
+          sel('Size', 'tcSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']])),
+        o.tcMode === 'dashcam' ? inp(`Start date/time UTC${foundStr ? ` (empty = ${foundStr})` : ' (e.g. 2026-12-21 14:30:00)'}`, 'tcDate') : null,
+        info2(o.tcMode === 'dashcam' ? (foundStr ? `Found creation_time in this file: ${foundStr}. Leave the date box empty to use it, or type a custom start time.` : 'No creation_time found in this file — type a start date and time (YYYY-MM-DD HH:MM:SS) to stamp a running dashcam clock.') : 'Burns a crisp, semi-transparent boxed timecode into every frame in Noto Sans.')];
+      },
+      endscreen: () => [field('Style', segmented<string>([['corner', 'Shrink last seconds into corner'], ['append', 'Append a separate end card']], o.esMode, (v) => { o.esMode = v; renderOpts(); })),
+        h('div', { class: 'row' },
+          sel('Length', 'esDur', [['2', '2 s (short test)'], ['5', '5 s'], ['10', '10 s (recommended)'], ['15', '15 s'], ['20', '20 s (YouTube max)']]),
+          o.esMode === 'corner' ? sel('Video corner', 'esPos', [['tl', 'Top left'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['br', 'Bottom right']]) : null,
+          sel('Background', 'esBg', o.esMode === 'corner' ? [['blur', 'Dark blurred video'], ['indigo', 'Deep indigo'], ['black', 'Solid black']] : [['indigo', 'Deep indigo'], ['black', 'Solid black']])),
+        inp('Call-to-action text', 'esText'),
+        info2(o.esMode === 'corner' ? 'Shrinks the final seconds of your video into one corner so YouTube’s subscribe and next-video cards never cover your face or content (audio copied untouched).' : 'Appends a clean end card after your video finishes so YouTube end-screen elements have dedicated space.')],
       chroma: () => [field('The screen\'s colour', segmented<string>([['green', 'Green'], ['blue', 'Blue'], ['custom', 'Another colour']], o.keyColour, (v) => { o.keyColour = v; renderOpts(); })),
         o.keyColour === 'custom' ? field('Colour', input({ type: 'color', value: o.keyCustom, onInput: (v: string) => { o.keyCustom = v; update(); }, attrs: { 'aria-label': 'The screen\'s colour' } })) : null,
         range('How much of the colour goes', 'keySim', 1, 60, ' %'), range('Softness of the edge', 'keyBlend', 0, 40, ' %'),
@@ -560,18 +599,21 @@ export const mount: Mount = (root) => {
     })().catch((e) => { frames.delete(key); throw e; }));
     return frames.get(key)!;
   }
-  /** "Remove a logo": a picture of the video with a box to put over the logo — dragged, or typed in pixels. */
-  function delogoPart(): Array<Node | null> {
-    if (!main || !p1.video) return [info2('Choose a video: a picture of it appears here, with a box to put over the logo or the date stamp.')];
+  /** Interactive frame + draggable rectangle picker shared by "Remove a logo" (delogo) and "Blur a box" (blurbox). */
+  function boxPickerPart(kind: 'delogo' | 'blurbox'): Array<Node | null> {
+    const isBlur = kind === 'blurbox';
+    const keys = isBlur ? ['blX', 'blY', 'blW', 'blH'] : ['lgX', 'lgY', 'lgW', 'lgH'];
+    const atKey = isBlur ? 'blAt' : 'lgAt';
+    if (!main || !p1.video) return [info2(isBlur ? 'Choose a video: a picture appears here so you can draw the box to blur.' : 'Choose a video: a picture of it appears here, with a box to put over the logo or the date stamp.')];
     const W = p1.w || 640, H = p1.h || 360;
-    const canvas = h('canvas', { width: W, height: H, 'aria-label': 'A picture of the video: drag the box over the logo' }) as HTMLCanvasElement;
+    const canvas = h('canvas', { width: W, height: H, 'aria-label': isBlur ? 'A picture of the video: drag the box over the area to blur' : 'A picture of the video: drag the box over the logo' }) as HTMLCanvasElement;
     const boxes: HTMLInputElement[] = [];
-    const sync = () => { const r = box.rect(W, H); ['lgX', 'lgY', 'lgW', 'lgH'].forEach((k, i) => { o[k] = String(Math.round([r.x, r.y, r.w, r.h][i])); boxes[i].value = o[k]; }); update(); };
+    const sync = () => { const r = box.rect(W, H); keys.forEach((k, i) => { o[k] = String(Math.round([r.x, r.y, r.w, r.h][i])); boxes[i].value = o[k]; }); update(); };
     const box = cropBox(canvas, sync);
-    const place = () => { const v = ['lgX', 'lgY', 'lgW', 'lgH'].map((k) => +o[k]); if (v.every(Number.isFinite) && v[2] > 0 && v[3] > 0) box.setRect({ x: v[0] / W, y: v[1] / H, w: v[2] / W, h: v[3] / H }); };
-    ['From the left', 'From the top', 'Width', 'Height'].forEach((label, i) => boxes.push(input({ type: 'number', value: o[['lgX', 'lgY', 'lgW', 'lgH'][i]], min: 0, max: i % 2 ? H : W, onInput: (v: string) => { o[['lgX', 'lgY', 'lgW', 'lgH'][i]] = v; place(); update(); }, attrs: { 'aria-label': `${label} (pixels)` } })));
-    if (o.lgW === '' || +o.lgX + +o.lgW > W || +o.lgY + +o.lgH > H) box.setRect({ x: 0.74, y: 0.04, w: 0.22, h: 0.12 }); else place(); // logos usually sit at the top right
-    const at = Math.max(0, Math.min(+o.lgAt || 0, p1.dur ? p1.dur - 0.05 : 1)), say = h('div', { class: 'muted small', 'aria-live': 'polite' }, 'Taking a picture of the video…');
+    const place = () => { const v = keys.map((k) => +o[k]); if (v.every(Number.isFinite) && v[2] > 0 && v[3] > 0) box.setRect({ x: v[0] / W, y: v[1] / H, w: v[2] / W, h: v[3] / H }); };
+    ['From the left', 'From the top', 'Width', 'Height'].forEach((label, i) => boxes.push(input({ type: 'number', value: o[keys[i]], min: 0, max: i % 2 ? H : W, onInput: (v: string) => { o[keys[i]] = v; place(); update(); }, attrs: { 'aria-label': `${label} (pixels)` } })));
+    if (o[keys[2]] === '' || +o[keys[0]] + +o[keys[2]] > W || +o[keys[1]] + +o[keys[3]] > H) box.setRect(isBlur ? { x: 0.35, y: 0.3, w: 0.3, h: 0.25 } : { x: 0.74, y: 0.04, w: 0.22, h: 0.12 }); else place();
+    const at = Math.max(0, Math.min(+o[atKey] || 0, p1.dur ? p1.dur - 0.05 : 1)), say = h('div', { class: 'muted small', 'aria-live': 'polite' }, 'Taking a picture of the video…');
     const my = main;
     frameOf(my, at).then(async (blob) => {
       if (my !== main) return;
@@ -579,8 +621,9 @@ export const mount: Mount = (root) => {
     }).catch((e) => { say.textContent = errMsg(e); });
     return [h('div', { class: 'ff-frame' }, box.el), say,
       h('div', { class: 'row' }, ...boxes.map((b, i) => field(['From the left (px)', 'From the top (px)', 'Width (px)', 'Height (px)'][i], b))),
-      h('div', { class: 'row' }, inp('Picture at (seconds)', 'lgAt', 'text', { attrs: { inputmode: 'decimal' } }), button('Show it', () => renderOpts(), { small: true, variant: 'secondary' })),
-      info2('The box is filled from the pixels around it (FFmpeg\'s delogo): a logo on a calm background disappears best. Drag the box or its corners, or type where it is.')];
+      ...(isBlur ? [h('div', { class: 'row' }, inp('Blur from (s or mm:ss)', 'blFrom'), inp('Blur to (empty = end)', 'blTo'), sel('Blur strength', 'blStrength', [['8', 'Light'], ['14', 'Medium (recommended)'], ['24', 'Strong']]))] : []),
+      h('div', { class: 'row' }, inp('Picture at (seconds)', atKey, 'text', { attrs: { inputmode: 'decimal' } }), button('Show it', () => renderOpts(), { small: true, variant: 'secondary' })),
+      info2(isBlur ? 'Crops and blurs the chosen box during the time range (boxblur + overlay enable=between), leaving everything outside the box and outside the time range sharp.' : 'The box is filled from the pixels around it (FFmpeg\'s delogo): a logo on a calm background disappears best. Drag the box or its corners, or type where it is.')];
   }
   /** Before / After single-frame PNG preview for Picture looks & auto clean-up (fast: 1 frame in < 0.3 s). */
   let previewUrls: string[] = [];
