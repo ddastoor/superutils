@@ -1,17 +1,22 @@
 # RESUME HERE — sync point
 
-> **21 Dec 2026 — handover complete & YouTube Clip finished (`v1.0.0`–`v1.1.0`):** SuperUtils is now developed on the owner's
-> headless Ubuntu `26.04.1 LTS` server (`GEMINI.md` documents the user-space Playwright/Chromium, `yt-dlp`, `ffmpeg 6.1.1`,
-> `epubcheck`, and 8-viewport responsive audit setup). YouTube Clip creator tasks (`#22–#24`) and 8 real responsive/a11y bugs
-> found during the full baseline audit are **complete, verified, and released**. **Exact next step:** FFmpeg creator upgrade
-> (`#25–#33`, starting with `★ A` in `docs/AGENT-HANDOFF.md` §3).
+> **21 Dec 2026 — FFmpeg creator set ★ A complete (`v1.2.0`):** SuperUtils is developed on the owner's headless Ubuntu
+> `26.04.1 LTS` server (`GEMINI.md`). Handover baseline + 8 responsive/a11y fixes (`v1.0.0`), YouTube Clip (`#22–#24`,
+> `v1.1.0`), and FFmpeg Creator Set `★ A` (`#25`, `v1.2.0`) are **complete, verified, and released**. **Exact next step:**
+> FFmpeg creator set **`★ B` (Task `#26`)** — auto-ducking, voice polish keeping video, and two-pass loudness targets (`docs/AGENT-HANDOFF.md` §3).
 
 Owner rule: this file is the hand-off point if a session stops (usage limit, container reset). It is updated and
 pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing rules), `GEMINI.md` (headless Ubuntu Server
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
-## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 21 Dec 2026 (latest) — Headless Server Takeover, Full Baseline Audit, 8 UI/A11y Fixes (`v1.0.0`) & YouTube Clip Complete (`v1.1.0`)
+- **Done (21 Dec, Release `v1.2.0`): FFmpeg Creator Set `★ A` (Task `#25`) — 65 jobs in 10 groups:**
+  - Added 4 creator jobs to `src/lib/ffjobs.ts` and `src/tools/ffmpeg.ts` (with shared helpers `atempoChain`, `parseLoudnorm`, `loudnormPass2`, `keepSegments`, `freezePlan`): **Jump cuts** (`jumpcut`, two-pass `silencedetect` → `trim`/`atrim`+`concat`), **Dead-time speed-up** (`deadtime`, two-pass `freezedetect` → 4×–16× speed-up with `atempo`/mute or cut), **Round webcam bubble** (`bubble`, 1-frame `geq` antialiased circle mask + `alphamerge=eof_action=repeat`, optional ring, delay, sound options, video or photo), and **Polished screen recording** (`screenpolish`, 1080p/720p/keep at 30 fps, `-tune stillimage|animation`, rounded frame + drop shadow on gradient/solid background, optional two-pass voice polish).
+  - Updated `src/keywords.ts`, `tests/search-cases.mjs`, `scripts/make-ffmpeg-fixtures.mjs` (+ `tests/fixtures/media/jumpcut.mp4`), `CLAUDE.md`, `docs/BUGHUNT.md`.
+  - Verified: `tsc --noEmit` + `vite build`; unit `ffjobs` (202), `ffjobs2` (136), `ffjobs3` (74), `search` (1,572), `searchable` (28) = **2,012/2,012**; Playwright E2E `ffmpeg` (75), `ffmpeg-sound` (15), `ffmpeg-fixes` (51), `ffmpeg-effects` (55), `ffmpeg-creator-a` (27) = **223/223**; 8-viewport responsive audit `ffmpeg` light & dark = **16/16**.
+- **Next steps:** **Task `#26` — FFmpeg Creator Set `★ B`** (auto-ducking, voice polish keeping video, two-pass loudness targets) → `★ C` (`#27`) → `★ D` (`#28`) → `E–I` (`#29–#33`).
+
+## ▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶▶ 21 Dec 2026 — Headless Server Takeover, Full Baseline Audit, 8 UI/A11y Fixes (`v1.0.0`) & YouTube Clip Complete (`v1.1.0`)
 - **Owner decisions & standing rules recorded (21 Dec 2026):**
   1. **Headless Ubuntu Server toolchain:** `playwright@1.66.1` installed in `~/node_modules` (paired with `~/.cache/ms-playwright/chromium-1260`, leaving `package.json` untouched), user-space `yt-dlp 2026.12.12` venv (`YTDLP_PYTHON`), static `ffmpeg`/`ffprobe 6.1.1` in `~/.local/bin`, and `EPUBCHECK=/home/dastoor/.local/epubcheck/epubcheck.jar`. All 12 headless Chromium capabilities verified across 2 isolated runs with zero display server and default sandbox enabled.
   2. **12 flagged Dec 17–19 utilities confirmed `PC + mobile` (`'both'`):** owner approved keeping `colorpick`, `objectcount`, `medicine`, `meter`, `vehicle`, `sudoku`, `stockcount`, `qrhunt`, `lightning`, `wikinear`, `sundial`, and `loctest` as `'both'` (`#164 Qibla` removed from `docs/potentials.md` Group 2).

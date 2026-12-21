@@ -5,11 +5,11 @@
 
 export type Job =
   | 'convert' | 'remux' | 'audio' | 'mute' | 'thumb' | 'frames' | 'sheet' | 'scenes' | 'gif' | 'sticker' | 'audio2mp4'
-  | 'trim' | 'cutout' | 'join' | 'transitions' | 'split' | 'loop' | 'reverse'
+  | 'trim' | 'cutout' | 'jumpcut' | 'join' | 'transitions' | 'split' | 'loop' | 'reverse'
   | 'compress' | 'resize' | 'crop' | 'bars' | 'fit' | 'rotate' | 'fps' | 'v360'
-  | 'colours' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'logo' | 'pip'
+  | 'colours' | 'hdr' | 'stabilise' | 'denoise' | 'deinterlace' | 'delogo' | 'fade' | 'text' | 'logo' | 'pip' | 'bubble' | 'screenpolish'
   | 'chroma' | 'stack' | 'trails' | 'visualiser' | 'soundpic'
-  | 'speed' | 'slowmo' | 'timelapse'
+  | 'speed' | 'slowmo' | 'timelapse' | 'deadtime'
   | 'volume' | 'loudnorm' | 'evenout' | 'silence' | 'sync' | 'side' | 'hum' | 'bleep' | 'sfx' | 'merge' | 'sound'
   | 'subBurn' | 'subAdd' | 'subExtract'
   | 'analyse' | 'meta'
@@ -17,11 +17,11 @@ export type Job =
 
 export const JOB_GROUPS: Array<[string, Array<[Job, string]>]> = [
   ['Convert and extract', [['convert', 'Convert format'], ['remux', 'MKV → MP4 at once (no re-encoding)'], ['audio', 'Extract audio'], ['mute', 'Remove audio'], ['thumb', 'Picture at a moment (thumbnail)'], ['frames', 'Extract frames'], ['sheet', 'Contact sheet (grid of frames)'], ['scenes', 'Scene finder (a picture per scene)'], ['gif', 'Video → GIF'], ['sticker', 'Animated WhatsApp sticker'], ['audio2mp4', 'Audio → MP4 video']]],
-  ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
+  ['Cut and join', [['trim', 'Trim / cut'], ['cutout', 'Cut a part out'], ['jumpcut', 'Jump cuts (cut silent pauses from video)'], ['join', 'Join clips'], ['transitions', 'Join clips with transitions'], ['split', 'Split into equal parts'], ['loop', 'Loop / boomerang'], ['reverse', 'Reverse']]],
   ['Size and shape', [['compress', 'Compress video'], ['resize', 'Resize'], ['crop', 'Crop'], ['bars', 'Remove black bars'], ['fit', 'Fit to a shape (blurred background or bars)'], ['rotate', 'Rotate / flip'], ['fps', 'Frame rate'], ['v360', '360° or wide-lens video → a normal view']]],
-  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture']]],
+  ['Picture', [['colours', 'Colours (brightness, contrast, black and white)'], ['hdr', 'HDR (iPhone, Android) → normal colours'], ['stabilise', 'Stabilise a shaky video'], ['denoise', 'Clean up a grainy video'], ['deinterlace', 'Deinterlace (old camcorder / TV)'], ['delogo', 'Remove a logo or date stamp'], ['fade', 'Fade in / fade out'], ['text', 'Text on the video'], ['logo', 'Logo on the video'], ['pip', 'Picture-in-picture'], ['bubble', 'Round webcam bubble (circle in a corner)'], ['screenpolish', 'Polished screen recording (1080p, frame, clean voice)']]],
   ['Effects', [['chroma', 'Green screen'], ['stack', 'Split screen, grid, before / after'], ['trails', 'Light trails / motion blur'], ['visualiser', 'Music visualiser video'], ['soundpic', 'The sound as a picture (waveform, spectrogram)']]],
-  ['Speed', [['speed', 'Speed up / slow down'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)']]],
+  ['Speed', [['speed', 'Speed up / slow down'], ['slowmo', 'Smooth slow motion'], ['timelapse', 'Timelapse (8× – 60×)'], ['deadtime', 'Dead-time speed-up (speed up or cut frozen parts)']]],
   ['Sound', [['volume', 'Volume'], ['loudnorm', 'Normalise loudness'], ['evenout', 'Even out a lecture or meeting'], ['silence', 'Remove silence'], ['sync', 'Sound out of step with the picture'], ['side', 'Voice on one side only (left / right)'], ['hum', 'Remove mains hum (50 / 60 Hz)'], ['bleep', 'Bleep a word'], ['sfx', 'Sound effects (8D, slowed + reverb, bass, phone …)'], ['merge', 'Add audio / background music'], ['sound', 'Sound settings (mono, stereo, sample rate)']]],
   ['Subtitles', [['subBurn', 'Burn in subtitles'], ['subAdd', 'Add subtitles as a track'], ['subExtract', 'Extract subtitles']]],
   ['Information and privacy', [['analyse', 'Analyse a file (loudness, black, silence, frozen)'], ['meta', 'Remove location and metadata']]],
@@ -240,7 +240,105 @@ export const DEFAULTS: Record<string, any> = {
   lens: 'medium', lgX: '', lgY: '', lgW: '', lgH: '', lgAt: '1', keyColour: 'green', keyCustom: '#00ff00', keySim: 15, keyBlend: 8, stackLayout: 'side', stackSound: '1',
   trailKind: 'trails', trailLen: 'medium', visStyle: 'bars', picKind: 'wave', smX: '2', smSound: 'slow', evenHow: 'moment', syncDir: 'earlier', syncAmt: '200',
   syncUnit: 'ms', sideWhich: 'auto', humHz: '50', bleepAt: '', bleepKind: 'beep', sfx: '8d', anWhat: 'all',
+  // creator set A (task #25)
+  jcLevel: '-40', jcMin: '0.6', jcPad: '0.15',
+  dtMin: '2', dtNoise: '-60', dtMode: 'speed', dtSpeed: '8', dtSound: 'speed',
+  bbSize: '24', bbPos: 'bl', bbOffset: '4', bbDelay: '0', bbRing: 'white', bbSound: 'main',
+  spFrame: 'rounded', spBg: 'indigo', spPad: '6', spRes: '1080', spTune: 'stillimage', spVoice: true,
 };
+
+/** Chained atempo filters for any positive speed factor (FFmpeg's atempo takes 0.5 – 2.0 per stage). */
+export function atempoChain(x: number): string {
+  const at: string[] = []; let r = x;
+  while (r > 2) { at.push('atempo=2'); r /= 2; }
+  while (r < 0.5) { at.push('atempo=0.5'); r /= 0.5; }
+  at.push(`atempo=${+r.toFixed(4)}`);
+  return at.join(',');
+}
+/** Two-pass loudnorm measurement parsed from FFmpeg's `print_format=json` stderr block (last block wins). */
+export interface LoudnormMeas { i: number; tp: number; lra: number; thresh: number; offset: number }
+export function parseLoudnorm(log: string): LoudnormMeas | null {
+  const blocks = [...log.matchAll(/\{[^{}]*"input_i"\s*:[^{}]*\}/g)];
+  if (!blocks.length) return null;
+  try {
+    const j = JSON.parse(blocks[blocks.length - 1][0]);
+    const v = (k: string) => { const s = String(j[k] ?? '').trim(); return /^-inf$/i.test(s) ? -Infinity : /^inf$/i.test(s) ? Infinity : +s; };
+    return { i: v('input_i'), tp: v('input_tp'), lra: v('input_lra'), thresh: v('input_thresh'), offset: v('target_offset') };
+  } catch { return null; }
+}
+export function loudnormPass2(m: LoudnormMeas, targetI: number, targetTP: number, lra = 11): string {
+  const cl = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)).toFixed(2);
+  return `loudnorm=I=${targetI}:TP=${targetTP}:LRA=${lra}:measured_I=${cl(m.i, -99, 0)}:measured_TP=${cl(m.tp, -99, 99)}:measured_LRA=${cl(m.lra, 0, 99)}:measured_thresh=${cl(m.thresh, -99, 0)}:offset=${cl(m.offset, -99, 99)}:linear=true`;
+}
+/** Jump-cut keep-list from silencedetect stretches: leaves `pad` seconds around speech, merges overlapping cuts, and caps
+ *  filtergraph branch count at `maxSegs` by dropping the shortest cuts first so single-threaded wasm stays safe. */
+export function keepSegments(silences: Array<[number, number]>, dur: number, pad: number, maxSegs = 80) {
+  let cuts: Array<[number, number]> = [];
+  for (const [raw0, raw1] of silences) {
+    const s0 = Math.max(0, Math.min(dur, raw0)), s1 = Math.max(0, Math.min(dur, raw1));
+    const c0 = s0 <= 0.05 ? 0 : s0 + pad;
+    const c1 = s1 >= dur - 0.05 ? dur : s1 - pad;
+    if (c1 - c0 >= 0.05) cuts.push([c0, c1]);
+  }
+  cuts.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const c of cuts) {
+    const last = merged[merged.length - 1];
+    if (last && c[0] <= last[1] + 0.04) last[1] = Math.max(last[1], c[1]);
+    else merged.push([c[0], c[1]]);
+  }
+  let capped = false;
+  if (merged.length > maxSegs - 1) {
+    capped = true;
+    const keepIdx = new Set(merged.map((c, i) => [c[1] - c[0], i] as const).sort((a, b) => b[0] - a[0]).slice(0, maxSegs - 1).map(([, i]) => i));
+    cuts = merged.filter((_, i) => keepIdx.has(i));
+  } else cuts = merged;
+  const r4 = (x: number) => +x.toFixed(4);
+  const keeps: Array<[number, number]> = [];
+  let cur = 0;
+  for (const [c0, c1] of cuts) {
+    if (c0 - cur >= 0.02) keeps.push([r4(cur), r4(c0)]);
+    cur = Math.max(cur, c1);
+  }
+  if (dur - cur >= 0.02) keeps.push([r4(cur), r4(dur)]);
+  const keptSec = keeps.reduce((s, [a, b]) => s + (b - a), 0);
+  return { keeps, cutCount: cuts.length, cutSec: r4(Math.max(0, dur - keptSec)), capped };
+}
+/** Dead-time segment plan from freezedetect stretches: alternating normal and frozen segments covering `[0, dur]`, or
+ *  normal segments only when `mode === 'cut'`. */
+export function freezePlan(freezes: Array<[number, number]>, dur: number, mode: 'speed' | 'cut', maxSegs = 80) {
+  const r4 = (x: number) => +x.toFixed(4);
+  const clean: Array<[number, number]> = [];
+  for (const [raw0, raw1] of freezes) {
+    const a = Math.max(0, Math.min(dur, raw0)), b = Math.max(0, Math.min(dur, raw1));
+    if (b - a >= 0.05) clean.push([a, b]);
+  }
+  clean.sort((a, b) => a[0] - b[0]);
+  let merged: Array<[number, number]> = [];
+  for (const f of clean) {
+    const last = merged[merged.length - 1];
+    if (last && f[0] <= last[1] + 0.05) last[1] = Math.max(last[1], f[1]);
+    else merged.push([f[0], f[1]]);
+  }
+  let capped = false;
+  const maxFreezes = Math.floor(maxSegs / 2);
+  if (merged.length > maxFreezes) {
+    capped = true;
+    const keepIdx = new Set(merged.map((f, i) => [f[1] - f[0], i] as const).sort((a, b) => b[0] - a[0]).slice(0, maxFreezes).map(([, i]) => i));
+    merged = merged.filter((_, i) => keepIdx.has(i));
+  }
+  const all: Array<{ start: number; end: number; fast: boolean }> = [];
+  let cur = 0;
+  for (const [a, b] of merged) {
+    if (a - cur >= 0.04) all.push({ start: r4(cur), end: r4(a), fast: false });
+    if (b - Math.max(cur, a) >= 0.04) all.push({ start: r4(Math.max(cur, a)), end: r4(b), fast: true });
+    cur = Math.max(cur, b);
+  }
+  if (dur - cur >= 0.04) all.push({ start: r4(cur), end: r4(dur), fast: false });
+  const freezeSec = r4(merged.reduce((s, [a, b]) => s + (b - a), 0));
+  const segs = mode === 'cut' ? all.filter((s) => !s.fast) : all;
+  return { segs, freezeCount: merged.length, freezeSec, capped };
+}
 
 const needVideo = (p: Probe) => { if (!p.video) throw new Error('This task needs a video — this file has no picture.'); };
 const needAudio = (p: Probe) => { if (!p.audio) throw new Error('This task needs sound — this file has none.'); };
@@ -1079,6 +1177,191 @@ export function buildJob(job: Job, o: Record<string, any>, c: JobCtx): Built {
       // cover picture are not mapped; bitexact: FFmpeg writes no "encoder" of its own
       return { args: [...I, '-map', '0:V?', '-map', '0:a?', '-map', '0:s?', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-c', 'copy', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-flags:a', '+bitexact', `out.${ext}`], outputs: [`out.${ext}`] };
     }
+    // ================================================================ creator set A (task #25)
+    case 'jumpcut': {
+      if (!p.video) throw new Error('Jump cuts are for videos — for a sound file, use “Remove silence”.');
+      needAudio(p); needDur(p);
+      const level = num(o.jcLevel), min = num(o.jcMin), pad = num(o.jcPad);
+      if (!(level >= -80 && level <= -5)) throw new Error('Silence level must be between −80 dB and −5 dB.');
+      if (!(min >= 0.1)) throw new Error('Minimum pause length must be at least 0.1 seconds.');
+      if (min >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — choose a shorter minimum pause.`);
+      if (!(pad >= 0 && pad <= 2)) throw new Error('Padding around speech must be between 0 and 2 seconds.');
+      return {
+        args: [...I, '-map', '0:a:0', '-af', `silencedetect=n=${fmtS(level)}dB:d=${fmtS(min)}`, '-f', 'null', '-'], outputs: [],
+        preview: [...I, '-filter_complex', '[0:V:0]trim=start=A:end=B,setpts=PTS-STARTPTS[v0];[0:a:0]atrim=start=A:end=B,asetpts=PTS-STARTPTS[a0];…concat=n=N:v=1:a=1[vc][a];[vc]format=yuv420p[v]', '-map', '[v]', '-map', '[a]', ...X264(20), ...aacArgs(160, p.channels, p.layout), '-movflags', '+faststart', 'out.mp4'],
+        then: (log) => {
+          const { keeps, cutCount, cutSec, capped } = keepSegments(stretchesOf(log).silence, p.dur, pad);
+          if (!cutCount) throw new Error(`No silent pauses longer than ${fmtS(min)} s below ${fmtS(level)} dB were found (nothing to cut) — try a higher level (e.g. −35 dB) or shorter pauses.`);
+          if (!keeps.length) throw new Error(`The whole video is silent below ${fmtS(level)} dB — nothing would be left. Lower the silence level.`);
+          const f: string[] = [];
+          if (keeps.length === 1) {
+            const [a, b] = keeps[0];
+            f.push(`[0:V:0]trim=start=${fmtS(a)}:end=${fmtS(b)},setpts=PTS-STARTPTS,format=yuv420p[v]`, `[0:a:0]atrim=start=${fmtS(a)}:end=${fmtS(b)},asetpts=PTS-STARTPTS[a]`);
+          } else {
+            keeps.forEach(([a, b], i) => {
+              f.push(`[0:V:0]trim=start=${fmtS(a)}:end=${fmtS(b)},setpts=PTS-STARTPTS[v${i}]`, `[0:a:0]atrim=start=${fmtS(a)}:end=${fmtS(b)},asetpts=PTS-STARTPTS[a${i}]`);
+            });
+            f.push(`${keeps.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${keeps.length}:v=1:a=1[vc][a]`, '[vc]format=yuv420p[v]');
+          }
+          const kept = Math.max(0, p.dur - cutSec), pct = Math.round((cutSec / p.dur) * 100);
+          return {
+            args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', '-map', '[a]', ...X264(20), ...aacArgs(160, p.channels, p.layout), '-movflags', '+faststart', 'out.mp4'],
+            outputs: ['out.mp4'],
+            note: `Cut ${cutCount} silent pause${cutCount > 1 ? 's' : ''}: ${cutSec.toFixed(2)} s removed of ${p.dur.toFixed(2)} s (${pct} % shorter; ${kept.toFixed(2)} s kept)${capped ? ' — longest 79 pauses cut' : ''}`,
+          };
+        },
+      };
+    }
+    case 'deadtime': {
+      needVideo(p); needDur(p);
+      const min = num(o.dtMin), noise = num(o.dtNoise), mode = o.dtMode === 'cut' ? 'cut' : 'speed', speed = num(o.dtSpeed);
+      if (!(min >= 0.2)) throw new Error('Minimum frozen length must be at least 0.2 seconds.');
+      if (min >= p.dur) throw new Error(`The video is only ${fmtS(p.dur)} s long — choose a shorter minimum frozen length.`);
+      if (!(noise >= -80 && noise <= -20)) throw new Error('Freeze sensitivity must be between −80 dB and −20 dB.');
+      if (mode === 'speed' && !(speed >= 2 && speed <= 16)) throw new Error('Speed-up must be between 2× and 16×.');
+      const fps = Math.min(60, Math.max(10, Math.round(p.fps || 30)));
+      return {
+        args: [...I, '-map', '0:V:0', '-vf', `freezedetect=n=${fmtS(noise)}dB:d=${fmtS(min)}`, '-an', '-f', 'null', '-'], outputs: [],
+        preview: [...I, '-filter_complex', mode === 'cut' ? '[0:V:0]trim=start=A:end=B,setpts=PTS-STARTPTS[v0];…concat=n=N:v=1:a=A[vc][a]' : `[0:V:0]trim=start=A:end=B,setpts=(PTS-STARTPTS)/${fmtS(speed)}[v1];…concat=n=N:v=1:a=A[vc][a]`, '-map', '[v]', ...(p.audio ? ['-map', '[a]'] : []), ...X264(20), ...(p.audio ? aacArgs(160, p.channels, p.layout) : []), '-movflags', '+faststart', 'out.mp4'],
+        then: (log) => {
+          const { segs, freezeCount, freezeSec, capped } = freezePlan(stretchesOf(log).freeze, p.dur, mode);
+          if (!freezeCount) throw new Error(`No frozen stretches of ${fmtS(min)} s or longer were found — nothing to ${mode === 'cut' ? 'cut' : 'speed up'}.`);
+          if (!segs.length) throw new Error('The whole video is frozen — cutting frozen parts would leave nothing. Choose “Speed up frozen parts” instead.');
+          const at = atempoChain(speed), muteFast = o.dtSound === 'mute';
+          const f: string[] = [];
+          segs.forEach((s, i) => {
+            f.push(`[0:V:0]trim=start=${fmtS(s.start)}:end=${fmtS(s.end)},setpts=${s.fast ? `(PTS-STARTPTS)/${fmtS(speed)}` : 'PTS-STARTPTS'}[v${i}]`);
+            if (p.audio) {
+              const af = s.fast ? (muteFast ? `asetpts=PTS-STARTPTS,volume=0,${at}` : `asetpts=PTS-STARTPTS,${at}`) : 'asetpts=PTS-STARTPTS';
+              f.push(`[0:a:0]atrim=start=${fmtS(s.start)}:end=${fmtS(s.end)},${af}[a${i}]`);
+            }
+          });
+          if (segs.length === 1) {
+            f.push(`[v0]fps=${fps},format=yuv420p[v]`);
+            if (p.audio) f.push('[a0]anull[a]');
+          } else {
+            f.push(`${segs.map((_, i) => `[v${i}]${p.audio ? `[a${i}]` : ''}`).join('')}concat=n=${segs.length}:v=1:a=${p.audio ? 1 : 0}[vc]${p.audio ? '[a]' : ''}`, `[vc]fps=${fps},format=yuv420p[v]`);
+          }
+          const saved = mode === 'cut' ? freezeSec : freezeSec * (1 - 1 / speed), outDur = Math.max(0, p.dur - saved);
+          return {
+            args: [...I, '-filter_complex', f.join(';'), '-map', '[v]', ...(p.audio ? ['-map', '[a]'] : ['-an']), ...X264(20), ...(p.audio ? aacArgs(160, p.channels, p.layout) : []), '-movflags', '+faststart', 'out.mp4'],
+            outputs: ['out.mp4'],
+            note: `${freezeCount} frozen stretch${freezeCount > 1 ? 'es' : ''} (${freezeSec.toFixed(2)} s) ${mode === 'cut' ? 'cut' : `sped up ${fmtS(speed)}×${p.audio && muteFast ? ' (muted)' : ''}`}: ${p.dur.toFixed(2)} s → ${outDur.toFixed(2)} s (${saved.toFixed(2)} s saved)${capped ? ' — longest 40 stretches handled' : ''}`,
+          };
+        },
+      };
+    }
+    case 'bubble': {
+      needVideo(p);
+      if (!c.in2) throw new Error('Choose the webcam video (or a photo) for the circle.');
+      const delay = String(o.bbDelay ?? '').trim() === '' ? 0 : secs(o.bbDelay);
+      if (!Number.isFinite(delay) || delay < 0) throw new Error('The start delay is a time — seconds (5) or minutes:seconds (0:05).');
+      if (p.dur && delay >= p.dur) throw new Error(`The start delay (${fmtS(delay)} s) must be shorter than the video (${fmtS(p.dur)} s).`);
+      const pct = Math.max(10, Math.min(50, num(o.bbSize) || 24)), offPct = Math.max(0, Math.min(20, num(o.bbOffset) || 4));
+      const W = even(p.w || 1280), H = even(p.h || 720), fps = Math.min(60, Math.max(10, Math.round(p.fps || 30)));
+      const D = even(Math.max(32, Math.min(Math.floor(Math.min(W, H) * 0.8), Math.round((W * pct) / 100)))), R = D / 2;
+      const m = Math.round((W * offPct) / 100);
+      const photo = /^(png|jpe?g|webp|bmp|gif|tiff?|heic)$/.test(c.ext2 || '') || (c.p2 ? !c.p2.video || c.p2.dur === 0 : false);
+      const ringCol = ({ white: '0xffffff', accent: '0x6366f1', dark: '0x0f172a' } as Record<string, string>)[o.bbRing] ?? '';
+      const f: string[] = [];
+      // 1-frame antialiased circular alpha mask computed once via geq, reused for every frame via alphamerge=eof_action=repeat
+      f.push(`[1:v:0]scale=${D}:${D}:force_original_aspect_ratio=increase,crop=${D}:${D},setsar=1,fps=${fps},format=rgba[cam]`);
+      f.push(`color=c=black:s=${D}x${D}:r=${fps},trim=end_frame=1,format=gray,geq=lum='255*clip(${fmtS(R)}-hypot(X-${fmtS(R - 0.5)},Y-${fmtS(R - 0.5)})+0.5,0,1)'[cm]`);
+      f.push(`[cam][cm]alphamerge=eof_action=repeat${!ringCol && delay > 0 ? `,setpts=PTS-STARTPTS+${fmtS(delay)}/TB` : ''}[${ringCol ? 'circ' : 'bub'}]`);
+      if (ringCol) {
+        const rw = Math.max(2, Math.round(D * 0.025)), OD = even(D + 2 * rw), OR = OD / 2, pad = Math.round((OD - D) / 2);
+        f.push(`color=c=${ringCol}:s=${OD}x${OD}:r=${fps},trim=end_frame=1,format=rgba[rc]`);
+        f.push(`color=c=black:s=${OD}x${OD}:r=${fps},trim=end_frame=1,format=gray,geq=lum='255*clip(${fmtS(OR)}-hypot(X-${fmtS(OR - 0.5)},Y-${fmtS(OR - 0.5)})+0.5,0,1)'[rm]`);
+        f.push('[rc][rm]alphamerge,loop=-1:size=1:start=0[ring]');
+        f.push(`[ring][circ]overlay=${pad}:${pad}:shortest=1:format=auto${delay > 0 ? `,setpts=PTS-STARTPTS+${fmtS(delay)}/TB` : ''}[bub]`);
+      }
+      const pos = (CORNER[o.bbPos] ?? CORNER.bl)(m);
+      f.push(`[0:V:0][bub]overlay=${pos}:${delay > 0 ? `enable='gte(t,${fmtS(delay)})':` : ''}eof_action=pass:format=auto,format=yuv420p[v]`);
+      const sound = o.bbSound || 'main', a2 = !photo && (c.p2 ? c.p2.audio : true);
+      let amap: string[] = [], aenc: string[] = [];
+      if (sound === 'bubble') {
+        if (!a2) throw new Error('The webcam file has no sound — choose “Main video’s sound”.');
+        const ch = c.p2?.channels || 2, ly = c.p2?.layout || '';
+        const dms = Math.round(delay * 1000);
+        f.push(`[1:a:0]${dms > 0 ? `adelay=${dms}:all=1,` : ''}${p.dur ? `atrim=end=${fmtS(p.dur)},` : ''}asetpts=PTS-STARTPTS[a]`);
+        amap = ['-map', '[a]']; aenc = aacArgs(160, ch, ly);
+      } else if (sound === 'mix') {
+        if (p.audio && a2) {
+          const ch2 = c.p2?.channels || 2, outCh = p.channels === 1 && ch2 === 1 ? 1 : 2, ly = outCh === 1 ? 'mono' : 'stereo', dms = Math.round(delay * 1000);
+          f.push(`[0:a:0]${upmix(p.channels, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly}[a0]`);
+          f.push(`[1:a:0]${upmix(ch2, ly)}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=${ly}${dms > 0 ? `,adelay=${dms}:all=1` : ''}[a1]`);
+          f.push('[a0][a1]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.97:level=false:latency=true[a]');
+          amap = ['-map', '[a]']; aenc = aacArgs(160, outCh);
+        } else if (p.audio) { amap = ['-map', '0:a:0']; aenc = ACOPY(p); }
+        else if (a2) {
+          const ch = c.p2?.channels || 2, ly = c.p2?.layout || '', dms = Math.round(delay * 1000);
+          f.push(`[1:a:0]${dms > 0 ? `adelay=${dms}:all=1,` : ''}${p.dur ? `atrim=end=${fmtS(p.dur)},` : ''}asetpts=PTS-STARTPTS[a]`);
+          amap = ['-map', '[a]']; aenc = aacArgs(160, ch, ly);
+        }
+      } else if (p.audio) { amap = ['-map', '0:a:0']; aenc = ACOPY(p); }
+      const posName = ({ tl: 'top left', tr: 'top right', bl: 'bottom left', br: 'bottom right', c: 'centre' } as Record<string, string>)[o.bbPos] ?? 'bottom left';
+      return {
+        args: [...I, ...(photo ? ['-loop', '1', '-framerate', String(fps)] : []), '-i', c.in2, '-filter_complex', f.join(';'), '-map', '[v]', ...amap, ...X264(20), ...aenc, '-movflags', '+faststart', 'out.mp4'],
+        outputs: ['out.mp4'],
+        note: `Round bubble (${D} px, ${posName}${ringCol ? `, ${o.bbRing} ring` : ''}${delay > 0 ? `, starts at ${fmtS(delay)} s` : ''})`,
+      };
+    }
+    case 'screenpolish': {
+      needVideo(p);
+      const res = o.spRes === '720' ? [1280, 720] : o.spRes === 'keep' ? [even(Math.max(160, p.w || 1280)), even(Math.max(120, p.h || 720))] : [1920, 1080];
+      const [CW, CH] = res, tune = o.spTune === 'animation' ? 'animation' : 'stillimage', rounded = o.spFrame !== 'none';
+      const vEnc = ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', tune, '-crf', '20', '-pix_fmt', 'yuv420p'];
+      let vfc: string;
+      if (!rounded) {
+        vfc = `[0:V:0]scale=${CW}:${CH}:force_original_aspect_ratio=decrease,pad=${CW}:${CH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p[v]`;
+      } else {
+        const padPct = Math.max(2, Math.min(15, num(o.spPad) || 6));
+        const padX = Math.max(8, Math.round((CW * padPct) / 100)), padY = Math.max(8, Math.round((CH * padPct) / 100));
+        const srcW = p.w || CW, srcH = p.h || CH, sc = Math.min((CW - 2 * padX) / srcW, (CH - 2 * padY) / srcH);
+        const SW = even(Math.max(32, Math.floor(srcW * sc))), SH = even(Math.max(32, Math.floor(srcH * sc)));
+        const OX = Math.round((CW - SW) / 2), OY = Math.round((CH - SH) / 2);
+        const RR = Math.max(4, Math.min(36, Math.round(Math.min(SW, SH) * 0.035)));
+        const SY = Math.max(2, Math.min(CH - OY - SH, Math.round(RR * 0.5)));
+        const blur = Math.max(2, Math.min(20, Math.round(Math.min(OX, OY) * 0.35)));
+        const GRADS: Record<string, [number[], number[]]> = { indigo: [[30, 27, 75], [49, 46, 129]], slate: [[15, 23, 42], [51, 65, 85]], ocean: [[12, 74, 110], [30, 58, 138]] };
+        const SOLID: Record<string, string> = { light: '0xf1f5f9', black: '0x09090b' };
+        const bgSrc = GRADS[o.spBg]
+          ? (() => { const [[r0, g0, b0], [r1, g1, b1]] = GRADS[o.spBg]; return `color=c=black:s=64x36:r=30,trim=end_frame=1,format=rgb24,geq=r='${r0}+(${r1 - r0})*(X/W+Y/H)/2':g='${g0}+(${g1 - g0})*(X/W+Y/H)/2':b='${b0}+(${b1 - b0})*(X/W+Y/H)/2',scale=${CW}:${CH}:flags=bilinear,format=rgba[bg0]`; })()
+          : `color=c=${SOLID[o.spBg] ?? '0x09090b'}:s=${CW}x${CH}:r=30,trim=end_frame=1,format=rgba[bg0]`;
+        vfc = [
+          bgSrc,
+          `color=c=black:s=${SW}x${SH}:r=30,trim=end_frame=1,format=gray,geq=lum='255*clip(${RR}-hypot(max(0,max(${RR}-X,X-${SW - 1 - RR})),max(0,max(${RR}-Y,Y-${SH - 1 - RR})))+0.5,0,1)',split=2[rm1][rm2]`,
+          `color=c=black:s=${SW}x${SH}:r=30,trim=end_frame=1,format=rgba[sh0]`,
+          `[sh0][rm1]alphamerge,pad=${CW}:${CH}:${OX}:${OY + SY}:color=0x00000000,boxblur=${blur}:2,colorchannelmixer=aa=0.45[sh]`,
+          '[bg0][sh]overlay=0:0:format=auto,loop=-1:size=1:start=0[bg]',
+          `[0:V:0]scale=${SW}:${SH}:flags=lanczos,setsar=1,fps=30,format=rgba[sc]`,
+          '[sc][rm2]alphamerge=eof_action=repeat[rc]',
+          `[bg][rc]overlay=${OX}:${OY}:shortest=1:format=auto,format=yuv420p[v]`,
+        ].join(';');
+      }
+      const label = `${CW} × ${CH} at 30 fps (${rounded ? `rounded frame on ${o.spBg}` : 'full screen'}, -tune ${tune})`;
+      if (!o.spVoice || !p.audio) {
+        return {
+          args: [...I, '-filter_complex', vfc, '-map', '[v]', ...(p.audio ? ['-map', '0:a:0', ...ACOPY(p)] : ['-an']), ...vEnc, '-movflags', '+faststart', 'out.mp4'],
+          outputs: ['out.mp4'], note: label,
+        };
+      }
+      const preVoice = 'highpass=f=80,afftdn=nf=-25';
+      return {
+        args: [...I, '-map', '0:a:0', '-af', `${preVoice},loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json`, '-f', 'null', '-'], outputs: [],
+        preview: [...I, '-filter_complex', `${vfc};[0:a:0]${preVoice},loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=MEASURED:linear=true[a]`, '-map', '[v]', '-map', '[a]', ...vEnc, ...aacArgs(160, p.channels, p.layout), '-ar', '48000', '-movflags', '+faststart', 'out.mp4'],
+        then: (log) => {
+          const m = parseLoudnorm(log), okM = !!(m && Number.isFinite(m.i) && m.i > -70 && Number.isFinite(m.tp) && Number.isFinite(m.thresh) && Number.isFinite(m.offset));
+          // FFmpeg 5.1 loudnorm clears channel layout when piped into aresample inside filter_complex; use output -ar 48000
+          const af = okM ? `${preVoice},${loudnormPass2(m!, -16, -1.5, 11)}` : preVoice;
+          return {
+            args: [...I, '-filter_complex', `${vfc};[0:a:0]${af}[a]`, '-map', '[v]', '-map', '[a]', ...vEnc, ...aacArgs(160, p.channels, p.layout), '-ar', '48000', '-movflags', '+faststart', 'out.mp4'],
+            outputs: ['out.mp4'],
+            note: `${label}; ${okM ? `voice cleaned and normalised to −16 LUFS (was ${minus(m!.i)} LUFS)` : 'sound was silent — loudness left unchanged'}`,
+          };
+        },
+      };
+    }
     case 'raw': {
       const args = (String(o.raw).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, ''));
       if (args[0] === 'ffmpeg') args.shift();
@@ -1105,6 +1388,7 @@ export function secondFor(job: Job, o: Record<string, any>): { label: string; ac
   if (job === 'audio2mp4' && o.a2m === 'still') return { label: 'Choose a picture (optional)', accept: 'image/*', optional: true };
   if (job === 'logo') return { label: 'Choose the logo picture', accept: 'image/*' };
   if (job === 'pip') return { label: 'Choose the small video (or a picture)', accept: 'video/*,image/*' };
+  if (job === 'bubble') return { label: 'Choose the webcam video (or a photo)', accept: 'video/*,image/*' };
   if (job === 'subBurn') return { label: 'Choose the subtitle file (.srt, .vtt, .ass) — or none to use the video\'s own', accept: '.srt,.vtt,.ass,.ssa', optional: true };
   if (job === 'subAdd') return { label: 'Choose the subtitle file (.srt, .vtt, .ass)', accept: '.srt,.vtt,.ass,.ssa' };
   if (job === 'chroma') return { label: 'Choose the background (a photo or a video)', accept: 'image/*,video/*' };

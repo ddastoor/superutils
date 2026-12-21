@@ -149,5 +149,12 @@ ff(['-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=1', '-f', 'lavfi', '-i', 
   '-filter_complex', '[2:v]trim=end_frame=1,loop=loop=62:size=1:start=0,setpts=N/25/TB[f];[0:v][1:v][f][3:v]concat=n=4:v=1:a=0,format=yuv420p[v]',
   '-map', '[v]', '-map', '4:a', ...x264(28), '-c:a', 'aac', '-b:a', '64k', '-t', '6.5', '-movflags', '+faststart', F('media/analyse.mp4')]);
 
-for (const f of ['sync.mp4', 'left-voice.mp4', 'hum.wav', 'lecture.wav', 'hdr.mp4', 'hdr-pq.mp4', 'hdr-sdr.png', 'bars.mp4', 'obs.mkv', 'logo.mp4', 'phone.mov', 'green.mp4', 'equirect.mp4', 'fisheye.mp4', 'dot.mp4', 'scenes.mp4', 'analyse.mp4'])
+// ---------------------------------------------------------------- jumpcut: red+440Hz (0-1.2s), silence (1.2-2.6s), green+660Hz (2.6-3.8s), silence (3.8-5.0s)
+ff(['-f', 'lavfi', '-i', 'color=red:s=320x180:r=25:d=1.2', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=1.4',
+  '-f', 'lavfi', '-i', 'color=green:s=320x180:r=25:d=1.2', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=1.2',
+  '-f', 'lavfi', '-i', "aevalsrc='0.25*sin(2*PI*440*t)*between(t\\,0\\,1.2)+0.25*sin(2*PI*660*t)*between(t\\,2.6\\,3.8)':s=48000:d=5",
+  '-filter_complex', '[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,format=yuv420p[v]',
+  '-map', '[v]', '-map', '4:a', ...x264(28), '-c:a', 'aac', '-b:a', '96k', '-t', '5', '-movflags', '+faststart', F('media/jumpcut.mp4')]);
+
+for (const f of ['sync.mp4', 'left-voice.mp4', 'hum.wav', 'lecture.wav', 'hdr.mp4', 'hdr-pq.mp4', 'hdr-sdr.png', 'bars.mp4', 'obs.mkv', 'logo.mp4', 'phone.mov', 'green.mp4', 'equirect.mp4', 'fisheye.mp4', 'dot.mp4', 'scenes.mp4', 'analyse.mp4', 'jumpcut.mp4'])
   console.log(f, execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=size,duration', '-of', 'csv=p=0', F(`media/${f}`)]).toString().trim());
