@@ -221,6 +221,7 @@ export const TOOLS: Tool[] = [
   t('diff', 'Text Diff', 'Compare two texts side by side.', 'text', 'Diff', () => text().then((m) => m.diff)),
   t('json', 'JSON Formatter', 'Format, minify and validate JSON.', 'software', 'Braces', () => text().then((m) => m.json), 'pc'),
   t('regex', 'Regex Tester', 'Test regular expressions with live highlighting.', 'software', 'Regex', () => text().then((m) => m.regex), 'pc'),
+  t('regexgen', 'Regex from Examples', 'Type strings that should match (and optionally some that should not) → a minimal regular expression built in WebAssembly (grex), with live verification and “Try it in the Regex Tester”.', 'software', 'WandSparkles', () => import('./tools/regexgen').then((m) => m.mount), 'pc'),
   t('base64', 'Base64', 'Encode/decode Base64 text or files.', 'software', 'FileDigit', () => swDev1().then((m) => m.base64), 'pc'),
   t('urlenc', 'URL Encoder', 'Percent-encode or decode URLs; inspect query strings.', 'software', 'Link2', () => swDev1().then((m) => m.urlenc), 'pc'),
   t('epoch', 'Epoch Converter', 'Unix timestamp ⇄ date.', 'software', 'Clock', () => swDev1().then((m) => m.epoch), 'pc'),

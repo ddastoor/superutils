@@ -682,9 +682,13 @@ const ENGINE_SIZE: Partial<Record<FlavourId, string>> = { pcre2: 'PCRE2, 0.5 MB'
 export const regex: Mount = (root) => {
   let fl = FLAVOURS[0];
   const loaded = new Set<FlavourId>(['js']);
-  const pat = input({ value: '(\\d{3})-(\\d{4})', attrs: { spellcheck: 'false', class: 'input mono', 'aria-label': 'Pattern' } });
-  const flags = input({ value: 'g', attrs: { spellcheck: 'false', class: 'input mono', 'aria-label': 'Flags' } });
-  const text = textarea({ rows: 6, value: 'Call 555-1234 or 555-9876 today.' });
+  const qs = new URLSearchParams(location.hash.includes('?') ? location.hash.slice(location.hash.indexOf('?') + 1) : '');
+  const initPat = qs.has('pattern') ? (qs.get('pattern') ?? '') : '(\\d{3})-(\\d{4})';
+  const initFlags = qs.has('flags') ? (qs.get('flags') ?? '') : 'g';
+  const initText = qs.has('text') ? (qs.get('text') ?? '') : 'Call 555-1234 or 555-9876 today.';
+  const pat = input({ value: initPat, attrs: { spellcheck: 'false', class: 'input mono', 'aria-label': 'Pattern' } });
+  const flags = input({ value: initFlags, attrs: { spellcheck: 'false', class: 'input mono', 'aria-label': 'Flags' } });
+  const text = textarea({ rows: 6, value: initText });
   const rep = input({ placeholder: 'Replacement (optional, $1 for groups)', attrs: { spellcheck: 'false', 'aria-label': 'Replacement' } });
   const every = toggle('Replace every match', true, () => runD());
   const flagHint = h('div', { class: 'small muted regex-flags' }), repHint = h('div', { class: 'small muted' });

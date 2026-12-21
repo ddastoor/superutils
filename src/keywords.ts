@@ -153,6 +153,7 @@ export const KEYWORDS: Record<string, string> = {
   'diff': 'diff, compare, difference, changes, text compare, compare two texts, what changed, side by side, side by side diff, split view, two columns, next change, previous change, hunk, hunks, meld, winmerge, beyond compare, line diff, word diff, unified diff, patch file, make a patch, diff checker, compare documents, find differences',
   'json': 'json, format, pretty, beautify, minify, validate, lint',
   'regex': 'regex, regular expression, pattern, match, test, groups',
+  'regexgen': 'regex from examples, generate regex, regex generator, regex builder, build regex from examples, strings to regex, examples to regex, infer regex, grex, auto generate regex, pattern from examples, create regex from samples',
   'base64': 'base64, encode, decode, data url',
   'urlenc': 'percent encoding, urlencode, urldecode, url, encode, decode, percent, query string, uri',
   'epoch': 'timestamp to date, date to timestamp, unix time, epoch, unix, timestamp, time, date, milliseconds, iso',

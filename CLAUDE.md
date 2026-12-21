@@ -637,7 +637,7 @@ Replace · `diff` Text Diff · `fancy` Fancy Text · `emoji` Emoji & Symbols · 
 4 Dec 2026, potentials #103 — §3 "Handwriting Analysis": the measurements real, what graphology reads into them for fun, said so)
 
 **Software** — owner rule: **every Software tool is PC only.** Moved here from the old "Text & Dev": `json` JSON
-Formatter · `regex` Regex Tester · `base64` Base64 · `urlenc` URL Encoder · `epoch` Epoch Converter · `uuid` UUID
+Formatter · `regex` Regex Tester · `regexgen` Regex from Examples (**BUILT** 21 Dec 2026, potentials #95 — §3 "Regex from Examples") · `base64` Base64 · `urlenc` URL Encoder · `epoch` Epoch Converter · `uuid` UUID
 Generator · `color` Color Converter · `jwt` JWT Decoder. New: `sqlite` SQLite Playground (official SQLite wasm) ·
 `jq` jq Playground (jq C source → wasm) · `yaml` YAML ⇄ JSON ⇄ TOML (our Rust formats-yaml.wasm) · `xml` XML Formatter /
 XPath · `json2types` JSON → Types (TS/Go/Rust/Java/Python) · `jsondiff` JSON Diff · `sqlfmt` SQL Formatter
@@ -4441,6 +4441,30 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Regex from Examples — BUILT (potentials #95; group 6 "Small tools for a PC" — 21 Dec 2026)
+(`regexgen` in `src/tools/regexgen.ts` + `.css`, official Peter M. Stahl `@pemistahl/grex@1.0.2` Rust → WebAssembly engine
+vendored via `scripts/vendor.mjs` → `public/vendor/grex/grex_bg.wasm` (1.36 MB, Apache-2.0) and wrapped in environment-neutral
+`src/wasm/grex.ts` (`initGrex` + `lazyEngine` `getGrex`, zero WASM loaded on open, freed on leave); multi-dialect formatter,
+word-boundary wrapping, automatic anti-overgeneralization tightening for negative examples, live verification, scratchpad
+highlighting & `#/regex?pattern=…&flags=…&text=…` handoff builder in `src/lib/regexgen.ts` (no DOM); existing `#/regex`
+Regex Tester in `src/tools/text.ts` extended cleanly to accept optional `?pattern=`, `?flags=`, `?text=` URL query params;
+unit `tests/unit/regexgen.test.mjs` 76, e2e `tests/e2e/regexgen.e2e.mjs` 22.)
+- **PC only** (`platform: 'pc'`, in **Software** beside `regex` — owner rule: all Software tabs are PC only): enter lines that
+  must match and optional lines that must NOT match (or pick from 6 presets: Invoice IDs, ISO Dates, SemVer tags, Hex Colours,
+  Log Levels, PIN/Postal Codes) → synthesizes a minimal DFA-reduced regex in `grex` WASM with toggles for `\d`/`\D`, `\w`/`\W`,
+  `\s`/`\S`, repetition folding `{m,n}` (configurable repeat threshold), case-insensitivity (`(?i)` in PCRE/Rust/Python, `/i`
+  in JS), capturing groups, non-ASCII Unicode escaping (automatically enabling JS `/u` mode), verbose mode (`(?x)`), and 5
+  anchor modes (`^…$`, `\b…\b`, `^…`, `…$`, unanchored). Automatically tightens overly broad generalizations when negative
+  examples leak (with transparent notice or actionable conflict advice), shows per-line `✓ Match`/`✓ Rejected` verification,
+  highlights live matches in a quick test scratchpad, copies Raw / JS literal / Python literal, and opens directly in
+  **Try it in the Regex Tester →**. **+1.4 MB added** (`dist/` 680.9 MB / 662 MiB of 1 GB; zero WASM loaded on open).
+- **Verified:** unit `regexgen` 76/76 + `regex-flavours` 559/559 + `registry` 1,658 + `search` 1,665 + `searchable` 28 +
+  `css-vars` 6 (**3,992/3,992**); e2e `regexgen` 22/22 (zero WASM on open, lazy `grex_bg.wasm`, auto-tightening, live
+  scratchpad, real `#/regex` navigation handoff, WCAG 2.2 A/AA light & dark = 0 violations, desktop/tablet geometry, phone
+  PC-only notice) + `regex` 32 + `regex-flavours` 84 + `other-device` 51 + `shell` 72 + `scroll-focus` 10 + **full 274-tab
+  site sweeps** (`lazy` **1,339/1,339**, `camera` **66/66**, `touch-targets` **4/4**); 8-viewport light & dark responsive
+  audit **16/16**.
 
 ### Music Tag Editor — BUILT (potentials #19; group 7 "Media and file formats" — 21 Dec 2026)
 (`musictag` in `src/tools/musictag.ts` + `.css`, lazy TagLib 2.3.2 WebAssembly loader in `src/wasm/taglib.ts` (`taglib-wasm`,

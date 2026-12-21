@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**273 tabs** in 11 categories — 184 PC + mobile, 73 PC only, 16 mobile only.
+**274 tabs** in 11 categories — 184 PC + mobile, 74 PC only, 16 mobile only.
 
 ## Images (29)
 
@@ -190,12 +190,13 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `handwriting` | Handwriting Analysis | PC + mobile | Photograph a handwritten page: its slant, size, spacing, lines, margins and pen measured — and, for fun, what graphology reads into them. | handwriting analysis, handwriting analyser, handwriting analyzer, graphology, graphologist, analyse my handwriting, analyze my handwriting, what does my handwriting say, … |
 | `photodict` | Photo Dictionary | PC + mobile | Photograph a page; get the hardest words with their dictionary meanings. | photo dictionary, dictionary, meaning, meanings, define, definition, vocabulary, vocab, … |
 
-## Software (59)
+## Software (60)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
 | `json` | JSON Formatter | **PC only** | Format, minify and validate JSON. | json, format, pretty, beautify, minify, validate, lint |
 | `regex` | Regex Tester | **PC only** | Test regular expressions with live highlighting. | regex, regular expression, pattern, match, test, groups |
+| `regexgen` | Regex from Examples | **PC only** | Type strings that should match (and optionally some that should not) → a minimal regular expression built in WebAssembly (grex), with live verification and “Try it in the Regex Tester”. | regex from examples, generate regex, regex generator, regex builder, build regex from examples, strings to regex, examples to regex, infer regex, … |
 | `base64` | Base64 | **PC only** | Encode/decode Base64 text or files. | base64, encode, decode, data url |
 | `urlenc` | URL Encoder | **PC only** | Percent-encode or decode URLs; inspect query strings. | percent encoding, urlencode, urldecode, url, encode, decode, percent, query string, … |
 | `epoch` | Epoch Converter | **PC only** | Unix timestamp ⇄ date. | timestamp to date, date to timestamp, unix time, epoch, unix, timestamp, time, date, … |

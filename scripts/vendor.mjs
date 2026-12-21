@@ -37,6 +37,8 @@ const copies = [
   ...[['dictionary-en', 'en-US'], ['dictionary-en-gb', 'en-GB']].flatMap(([pkg, l]) => ['aff', 'dic'].map((x) => [[pkg, `index.${x}`], ['spell', `${l}.${x}`]])),
   // ExifTool 13.42 on zeroperl (Perl 5 compiled to WebAssembly, ExifTool's library inside): the EXIF / Photo Info tab
   [['@6over3', 'zeroperl-ts', 'dist', 'esm', 'zeroperl.wasm'], ['exiftool', 'zeroperl.wasm']],
+  // grex 1.0.2 (Peter M. Stahl, Rust → WebAssembly, Apache-2.0): the Regex from Examples tab (#95)
+  [['@pemistahl', 'grex', 'browser', 'grex_bg.wasm'], ['grex', 'grex_bg.wasm']],
 ];
 
 rmSync(out(), { recursive: true, force: true });
