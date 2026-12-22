@@ -30,16 +30,16 @@ export default async (t, { load }) => {
   t.eq(dec(between(sh, 'SUPERUTILS_DRIVER')), driver, 'Linux: driver.py decodes to exactly driver.py');
   t.ok(!sh.includes('touch /tmp/pwned') && !sh.includes('नमस्ते'), 'Linux: the text appears only as Base64');
   t.ok(sh.includes(S.UV.linux.x86_64.sha256) && sh.includes(S.UV.linux.aarch64.sha256) && sh.includes(`'${S.UV.member.linux}'`), 'Linux: uv for x86-64 and ARM64, checked by SHA-256, taken out of its wheel');
-  t.ok(sh.includes(`envfor piper 'piper-tts==1.8.0' 'huggingface-hub==2.4.0' 'lameenc==1.9.0' 'numpy==2.3.5' && "$DIR/envs/piper/bin/python" "$DIR/driver.py" "$RUN/job.json" piper "$RUN"`), 'Linux: the engine runs in its own environment, made with its pinned packages');
+  t.ok(sh.includes(`if envfor piper 'piper-tts==1.8.0' 'huggingface-hub==2.4.0' 'lameenc==1.9.0' 'numpy==2.3.5'; then FINAL_PY="$DIR/envs/piper/bin/python"; "$DIR/envs/piper/bin/python" "$DIR/driver.py" "$RUN/job.json" piper "$RUN"`), 'Linux: the engine runs in its own environment, made with its pinned packages');
   // PyTorch's build for the computer: uv pip install takes UV_TORCH_BACKEND (auto: CUDA for an NVIDIA card, else the
   // processor's); uv run has no such choice and gave every Linux computer the 4 GB CUDA build (21 Nov 2026)
   t.ok(/"\$DIR\/bin\/uv" pip install --python "\$e\/bin\/python" "\$@"/.test(sh) && !/uv" run[^\n]*driver\.py" "\$RUN\/job\.json" [a-z]+ "\$RUN"/.test(sh), 'Linux: the engines are installed with uv pip (which takes the PyTorch backend), not run through uv run');
-  t.ok(/& \$uv pip install --python \$py @pins \| Out-Host/.test(cmd0) && cmd0.includes(`$py = EnvFor 'piper' @('piper-tts==1.8.0', 'huggingface-hub==2.4.0', 'lameenc==1.9.0', 'numpy==2.3.5')`) && /if \(\$py\) \{ & \$py "\$Dir\\driver\.py" "\$Run\\job\.json" piper "\$Run" \}/.test(cmd0), 'Windows: the same, each engine in envs\\<engine> (uv\'s lines go to the screen, not into the function\'s answer)');
+  t.ok(/& \$uv pip install --python \$py @pins \| Out-Host/.test(cmd0) && cmd0.includes(`$py = EnvFor 'piper' @('piper-tts==1.8.0', 'huggingface-hub==2.4.0', 'lameenc==1.9.0', 'numpy==2.3.5')`) && /if \(\$py\) \{ \$finalPy = \$py; & \$py "\$Dir\\driver\.py" "\$Run\\job\.json" piper "\$Run" \}/.test(cmd0), 'Windows: the same, each engine in envs\\<engine> (uv\'s lines go to the screen, not into the function\'s answer)');
   // a pin with extras is not a file pattern to bash: with a file that "misaki[en]==0.9.4" would match, the argument stays
   const ex = S.linuxScript({ ...input, runs: [{ ...runs[0], packages: ['misaki[en]==0.9.4'] }] });
   const line = ex.split('\n').find((l) => l.includes('misaki'));
   writeFileSync(join(tmp, 'misakie==0.9.4'), '');
-  const argv = execFileSync('bash', ['-c', `set -- ${line.split('envfor piper ')[1].split(' && ')[0]}; printf '%s\\n' "$@"`], { cwd: tmp, encoding: 'utf8' });
+  const argv = execFileSync('bash', ['-c', `set -- ${line.split('envfor piper ')[1].split('; then')[0]}; printf '%s\\n' "$@"`], { cwd: tmp, encoding: 'utf8' });
   t.eq(argv.trim().split('\n'), ['misaki[en]==0.9.4'], 'Linux: a pin with extras reaches uv as written, though a file matches it as a pattern');
   t.ok(S.windowsScript({ ...input, runs: [{ ...runs[0], packages: ['misaki[en]==0.9.4'] }] }).includes("@('misaki[en]==0.9.4')"), 'Windows: the pin quoted too');
   t.throws(() => S.linuxScript({ ...input, runs: [{ ...runs[0], engine: '../x' }] }), 'an engine name that is no folder name is refused');
@@ -60,7 +60,9 @@ export default async (t, { load }) => {
   t.ok(cmd.includes(S.UV.windows.AMD64.sha256) && cmd.includes(S.UV.windows.ARM64.sha256) && cmd.includes(S.UV.member.windows), 'Windows: uv for x64 and ARM64, checked by SHA-256');
   t.ok(/\$LASTEXITCODE -ne 0/.test(cmd) && /catch \{/.test(cmd) && /\r\npause\r\n/.test(cmd), 'Windows: a failed engine is said, and the window waits for a key');
   t.ok(/\r\n  exit 1\r\n\}\r\n$/.test(cmd) && /\r\nset "SUPERUTILS_RC=%errorlevel%"\r\necho\.\r\npause\r\nexit \/b %SUPERUTILS_RC%\r\n/.test(cmd), 'Windows: a run that stopped ends with exit code 1 — after the pause (it was 0 whatever happened)');
-  t.ok(cmd.includes('  try { Invoke-Item -LiteralPath $Run } catch { }\r\n'), 'Windows: opening the output folder cannot fail the run (Linux: xdg-open … || true)');
+  t.ok(cmd.includes("try { if (Test-Path -LiteralPath $player) { Invoke-Item -LiteralPath $player } else { Invoke-Item -LiteralPath $Run } } catch { }\r\n"), 'Windows: opening listen.html (or output folder fallback) cannot fail the run');
+  t.ok(cmd.includes('set "SUPERUTILS_ARG1=%~1"') && cmd.includes("Join-Path $Dir 'speak-again.cmd'") && cmd.includes('--finalize'), 'Windows: supports drag-and-drop/CLI args, saves speak-again.cmd, and runs --finalize for listen.html');
+  t.ok(sh.includes('speak-again.sh') && sh.includes('SUPERUTILS_INPUT_FILE') && sh.includes('--finalize') && sh.includes('listen.html'), 'Linux: saves speak-again.sh, supports CLI file/--text overrides, and builds/opens listen.html');
   // every PowerShell single-quoted string is closed on its line
   t.ok(cmd.split('\r\n').filter((l) => !/^\s*#/.test(l) && !/^@|^setlocal|^set |^powershell|^echo|^pause|^exit|^<#/.test(l)).every((l) => (l.replace(/''/g, '').match(/'/g) || []).length % 2 === 0), 'Windows: quotes balanced on every PowerShell line');
 
@@ -91,11 +93,15 @@ export default async (t, { load }) => {
   const three = [{ engine: 'piper', name: 'Piper', packages: ['piper-tts==1.8.0'], voices: 1 }, { engine: 'kokoro', name: 'Kokoro', packages: ['kokoro==0.9.4'], voices: 1 }, { engine: 'pocket', name: 'Pocket TTS', packages: ['pocket-tts==4.0.1'], voices: 1 }];
   const ff = join(fake, 'run.sh'); writeFileSync(ff, S.linuxScript({ ...input, runs: three }));
   const fr = spawnSync('bash', [ff], { encoding: 'utf8', env: { ...process.env, SUPERUTILS_TTS_DIR: fake, PATH: '/usr/bin:/bin' } });
-  t.eq(readFileSync(join(fake, 'ran'), 'utf8').trim().split('\n'), ['piper', 'kokoro', 'pocket'], 'Linux: every engine runs although Kokoro failed');
+  t.eq(readFileSync(join(fake, 'ran'), 'utf8').trim().split('\n'), ['piper', 'kokoro', 'pocket', '--finalize'], 'Linux: every engine runs although Kokoro failed, followed by --finalize');
+  t.ok(existsSync(join(fake, 'speak-again.sh')), 'Linux: running the script creates reusable speak-again.sh in SuperUtils-TTS');
   t.ok(fr.status === 1 && /Stopped with an error: Kokoro \(the messages above say why\)/.test(fr.stderr), `Linux: the end names the engine that failed and exits 1 (${fr.status}: ${fr.stderr.trim().slice(-120)})`);
   writeFileSync(join(fake, 'ran'), '');
   const ok2 = spawnSync('bash', [ff], { encoding: 'utf8', env: { ...process.env, SUPERUTILS_TTS_DIR: fake, PATH: '/usr/bin:/bin' } });
-  t.ok(ok2.status === 1 && readFileSync(join(fake, 'ran'), 'utf8').trim().split('\n').length === 3, 'Linux: a second run runs again');
+  t.ok(ok2.status === 1 && readFileSync(join(fake, 'ran'), 'utf8').trim().split('\n').length === 4, 'Linux: a second run runs again');
+  // CLI --help and --text / file override flags work cleanly
+  const hlp = spawnSync('bash', [ff, '--help'], { encoding: 'utf8', env: { ...process.env, SUPERUTILS_TTS_DIR: fake, PATH: '/usr/bin:/bin' } });
+  t.ok(hlp.status === 0 && /Usage:/.test(hlp.stdout), 'Linux: --help prints usage and exits 0');
   const uvLog = readFileSync(join(fake, 'uv.log'), 'utf8').trim().split('\n');
   t.eq(uvLog.filter((l) => l.startsWith('venv ')).length, 3, `Linux: each environment is made once and kept for the next run (${uvLog.filter((l) => l.startsWith('venv ')).length} made in two runs)`);
   t.ok(uvLog.includes(`pip install --python ${fake}/envs/kokoro/bin/python kokoro==0.9.4`), 'Linux: the packages go into the engine\'s own environment');
@@ -125,7 +131,7 @@ export default async (t, { load }) => {
     t.throws(() => S.linuxScript({ ...input, runs: [{ ...three[0], lock: ['numpy==2.3.5 ; $(rm -rf ~)'] }] }), 'a lock line that is no requirement is refused'); }
   const good = join(fake, 'good.sh'); writeFileSync(good, S.linuxScript({ ...input, runs: [three[0], three[2]] }));
   const g = spawnSync('bash', [good], { encoding: 'utf8', env: { ...process.env, SUPERUTILS_TTS_DIR: fake, PATH: '/usr/bin:/bin' } });
-  t.ok(g.status === 0 && /== Done\. The speech is in /.test(g.stdout), 'Linux: all engines well — "Done", exit 0');
+  t.ok(g.status === 0 && /== Done\. Open /.test(g.stdout) && /speak-again\.sh/.test(g.stdout), 'Linux: all engines well — "Done", points to listen.html & speak-again.sh, exit 0');
   const noted = join(fake, 'noted.sh'); writeFileSync(noted, S.linuxScript({ ...input, runs: [{ ...three[0], first: { programs: 170, cuda: 170, models: 63.2 } }] }));
   const n = spawnSync('bash', [noted], { encoding: 'utf8', env: { ...process.env, SUPERUTILS_TTS_DIR: fake, PATH: '/usr/bin:/bin' } });
   t.ok(n.status === 0 && n.stdout.includes('== Piper: 1 voice\n' + note2 + '\n'), `Linux: the first-run line is printed under the heading, before uv starts (${n.stdout.slice(0, 200)})`);
@@ -151,6 +157,6 @@ export default async (t, { load }) => {
   const refused = runG({ FAKE_REFUSE: '1' }), ranR = readFileSync(join(gf, 'ran'), 'utf8').trim().split('\n');
   t.ok(refused.status === 1 && ranR.join() === '--check-access' && /Nothing else was downloaded\. Fix that, then run this again\./.test(refused.stderr), `Linux: a refused token stops the script before any engine (${refused.status}; ran ${ranR.join(', ')})`);
   const passed = runG({}), ranP = readFileSync(join(gf, 'ran'), 'utf8').trim().split('\n');
-  t.ok(passed.status === 0 && ranP.join() === '--check-access,piper' && passed.stdout.includes('== Checking that Hugging Face lets this computer download ai4bharat/indic-parler-tts'), `Linux: an accepted token goes on to the engines (${ranP.join(', ')})`);
+  t.ok(passed.status === 0 && ranP.join() === '--check-access,piper,--finalize' && passed.stdout.includes('== Checking that Hugging Face lets this computer download ai4bharat/indic-parler-tts'), `Linux: an accepted token goes on to the engines and --finalize (${ranP.join(', ')})`);
 
 };

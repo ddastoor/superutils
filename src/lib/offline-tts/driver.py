@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# SuperUtils — offline speech (written by the Text-to-Speech tab of https://ddastoor.github.io/utils/).
-# Runs on your own computer: reads job.json, makes one WAV and one MP3 per chosen voice in the output folder.
-# Every model comes from where its makers publish it (Hugging Face), pinned to one revision, into ./models.
+# SuperUtils — offline speech (written by the Text-to-Speech tab of https://ddastoor.github.io/superutils/#/tts).
+# Runs on your own computer: reads job.json, makes WAV and/or MP3 per chosen voice in the output folder, and builds
+# a local listen.html A/B comparison player. Every model comes from Hugging Face at a pinned revision into ./models.
 # Usage (the .cmd / .sh script does this for you):  envs/<engine>/bin/python driver.py job.json <engine> <out>
+import html as _html
 import json
 import os
 import re
@@ -24,26 +25,308 @@ def log(*a):
     print(*a, flush=True)
 
 
-def write_audio(base, samples, sr, mp3=True):
-    """float samples (-1 … 1) → base.wav (16-bit mono) and base.mp3 (128 kbps, LAME via lameenc)."""
+def md_to_text(s):
+    """Strip Markdown syntax into clean spoken prose (mirrors src/tools/tts.ts mdToText)."""
+    s = re.sub(r'```[\s\S]*?```', ' ', s)
+    s = re.sub(r'`([^`]*)`', r'\1', s)
+    s = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', s)
+    s = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', s)
+    s = re.sub(r'(?m)^\s{0,3}#{1,6}\s+(.*)$', r'\1.', s)
+    s = re.sub(r'(?m)^\s*[-*+]\s+', '', s)
+    s = re.sub(r'(?m)^\s*\d+[.)]\s+', '', s)
+    s = re.sub(r'(?m)^\s*>\s?', '', s)
+    s = re.sub(r'(\*\*|__|\*|_|~~)(.*?)\1', r'\2', s)
+    s = re.sub(r'(?m)^\s*[-*_]{3,}\s*$', '', s)
+    return s.replace('|', ' ').strip()
+
+
+def read_text_file(path):
+    """Read UTF-8, UTF-16 (with BOM) or Windows-1252 text files safely; strip Markdown for .md/.markdown."""
+    raw = open(path, 'rb').read()
+    text = None
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        text = raw.decode('utf-16', errors='replace')
+    elif raw.startswith(b'\xef\xbb\xbf'):
+        text = raw[3:].decode('utf-8', errors='replace')
+    else:
+        for enc in ('utf-8', 'cp1252'):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+    if text is None:
+        text = raw.decode('utf-8', errors='replace')
+    if re.search(r'\.(md|markdown)$', path, re.I):
+        text = md_to_text(text)
+    return text.strip()
+
+
+def resolve_input_override(job, job_path):
+    """Apply SUPERUTILS_INPUT_FILE or SUPERUTILS_INPUT_TEXT overrides once per run so scripts work completely offline."""
+    if job.get('_inputResolved'):
+        return job
+    in_file = (os.environ.get('SUPERUTILS_INPUT_FILE') or '').strip()
+    in_text = os.environ.get('SUPERUTILS_INPUT_TEXT')
+    changed = False
+    if in_file:
+        if not os.path.isfile(in_file):
+            sys.exit(f'Input file not found: {in_file}')
+        txt = read_text_file(in_file)
+        if not txt:
+            sys.exit(f'Input file is empty: {in_file}')
+        job['text'] = txt
+        job['source'] = os.path.basename(in_file)
+        changed = True
+        log(f'  Reading text from file: {in_file} ({len(txt.split())} words)')
+    elif in_text is not None and in_text.strip():
+        job['text'] = in_text.strip()
+        job['source'] = 'command line'
+        changed = True
+        log(f'  Reading text from command line ({len(job["text"].split())} words)')
+    if changed:
+        job['_inputResolved'] = True
+        try:
+            with open(job_path, 'w', encoding='utf-8') as f:
+                json.dump(job, f, ensure_ascii=False)
+        except OSError:
+            pass
+    return job
+
+
+def fmt_eta(seconds):
+    s = max(0, int(round(seconds)))
+    if s < 60:
+        return f'{s}s'
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f'{m}m {s:02d}s'
+    h, m = divmod(m, 60)
+    return f'{h}h {m:02d}m'
+
+
+def log_chunk_progress(idx, total, audio_secs, t0):
+    """Print live per-chunk progress and ETA when synthesizing multi-chunk text."""
+    if total <= 1:
+        return
+    elapsed = max(0.01, time.time() - t0)
+    rem = (elapsed / idx) * (total - idx)
+    eta = f'~{fmt_eta(rem)} left' if idx < total else 'encoding…'
+    log(f'    [{idx}/{total}] {audio_secs:.1f} s audio so far ({fmt_eta(elapsed)} elapsed, {eta})')
+
+
+def record_result(out_dir, entry):
+    """Append one voice result (ok or error) to results.jsonl for listen.html generation."""
+    if not out_dir:
+        return
+    try:
+        with open(os.path.join(out_dir, 'results.jsonl'), 'a', encoding='utf-8') as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+    except OSError:
+        pass
+
+
+def write_audio(base, samples, sr, mp3=True, wav=True, bitrate=128, normalize=False):
+    """float samples (-1 … 1) → optional peak normalization (-1 dBFS), base.wav (16-bit mono) and/or base.mp3."""
     import numpy as np
-    x = np.clip(np.asarray(samples, dtype=np.float32).reshape(-1), -1.0, 1.0)
+    x = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if normalize and x.size:
+        peak = float(np.max(np.abs(x)))
+        if peak > 1e-4:
+            x = x * (0.89125 / peak)  # -1.0 dBFS peak for consistent volume across engines
+    x = np.clip(x, -1.0, 1.0)
     pcm = (x * 32767.0).round().astype('<i2').tobytes()
-    with wave.open(base + '.wav', 'wb') as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(int(sr))
-        w.writeframes(pcm)
+    if not wav and not mp3:
+        mp3 = True
+    if wav:
+        with wave.open(base + '.wav', 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(int(sr))
+            w.writeframes(pcm)
     if mp3:
         import lameenc
+        br = int(bitrate) if int(bitrate) in (64, 96, 128, 160, 192, 256, 320) else 128
         e = lameenc.Encoder()
-        e.set_bit_rate(128)
+        e.set_bit_rate(br)
         e.set_in_sample_rate(int(sr))
         e.set_channels(1)
         e.set_quality(2)
         with open(base + '.mp3', 'wb') as f:
             f.write(e.encode(pcm) + e.flush())
     return len(x) / float(sr)
+
+
+def save_voice(job, v, samples, sr, t0):
+    """Write voice audio using the job's format/bitrate/normalize settings, log stats, and record for listen.html."""
+    mp3 = bool(job.get('mp3', True))
+    wav = bool(job.get('wav', True))
+    bitrate = int(job.get('bitrate', 128))
+    normalize = bool(job.get('normalize', False))
+    base = os.path.join(job['out'], v['id'])
+    secs = write_audio(base, samples, sr, mp3=mp3, wav=wav, bitrate=bitrate, normalize=normalize)
+    elapsed = max(0.01, time.time() - t0)
+    rt = secs / elapsed
+    files = []
+    for ext in ('mp3', 'wav'):
+        p = base + '.' + ext
+        if os.path.isfile(p):
+            files.append({'ext': ext, 'name': v['id'] + '.' + ext, 'bytes': os.path.getsize(p)})
+    log(f'  {v["label"]}: {secs:.1f} s of speech in {elapsed:.1f} s ({rt:.1f}x real time)')
+    record_result(job['out'], {
+        'status': 'ok', 'id': v['id'], 'label': v['label'], 'engine': v.get('engine', ''),
+        'secs': round(secs, 2), 'elapsed': round(elapsed, 2), 'sr': int(sr), 'files': files,
+    })
+    return secs
+
+
+def run_each_voice(job, voices, fn):
+    """Run fn(v) for each voice with per-voice error isolation so one failure never aborts remaining voices."""
+    failed = []
+    for v in voices:
+        try:
+            fn(v)
+        except SystemExit:
+            raise
+        except Exception as e:
+            msg = str(e) or type(e).__name__
+            log(f'  ERROR ({v["label"]}): {msg}')
+            record_result(job.get('out'), {
+                'status': 'error', 'id': v['id'], 'label': v['label'],
+                'engine': v.get('engine', ''), 'error': msg,
+            })
+            failed.append(v['label'])
+    if failed:
+        log(f'  ({len(failed)} voice{"s" if len(failed) != 1 else ""} failed in this engine: {", ".join(failed)})')
+        sys.exit(1)
+
+
+def _fmt_bytes(n):
+    if n >= 1024 * 1024:
+        return f'{n / (1024 * 1024):.1f} MB'
+    if n >= 1024:
+        return f'{round(n / 1024)} KB'
+    return f'{n} B'
+
+
+def build_listen_html(job, results):
+    """Build a self-contained, zero-dependency local A/B audition page (listen.html) for the output folder."""
+    esc = _html.escape
+    ok_rows = [r for r in results if r.get('status') == 'ok']
+    err_rows = [r for r in results if r.get('status') == 'error']
+    text = job.get('text', '')
+    words = len(text.split())
+    fmt_bits = []
+    if job.get('mp3', True):
+        fmt_bits.append(f'MP3 ({job.get("bitrate", 128)} kbps)')
+    if job.get('wav', True):
+        fmt_bits.append('WAV')
+    if job.get('normalize'):
+        fmt_bits.append('Peak-normalized')
+    meta_line = f'{len(ok_rows)} voice{"s" if len(ok_rows) != 1 else ""} ready · {words} words · {job.get("speed", 1)}× speed · {" + ".join(fmt_bits) or "Audio"}'
+    if job.get('source'):
+        meta_line += f' · source: {job["source"]}'
+
+    cards = []
+    for i, r in enumerate(ok_rows):
+        files = r.get('files') or []
+        pref = next((f for f in files if f['ext'] == 'mp3'), files[0] if files else None)
+        src = esc(pref['name']) if pref else ''
+        rt = r['secs'] / max(0.01, r['elapsed'])
+        parts = r['label'].split(' — ', 1)
+        title = esc(parts[0])
+        sub = esc(parts[1]) if len(parts) > 1 else ''
+        links = ' '.join(
+            f'<a class="dl" href="{esc(f["name"])}" download>{f["ext"].upper()} ({_fmt_bytes(f["bytes"])})</a>'
+            for f in files
+        )
+        cards.append(
+            f'<article class="card" data-idx="{i}">'
+            f'<div class="head"><div><div class="name">{title}</div>'
+            f'{f"<div class=sub>{sub}</div>" if sub else ""}</div>'
+            f'<span class="eng">{esc(r.get("engine", ""))}</span></div>'
+            f'<div class="meta">{r["secs"]:.1f} s audio · made in {r["elapsed"]:.1f} s ({rt:.1f}× RT)</div>'
+            f'<audio controls preload="metadata" src="{src}"></audio>'
+            f'<div class="links">{links}</div></article>'
+        )
+
+    err_html = ''
+    if err_rows:
+        items = ''.join(
+            f'<li><strong>{esc(r["label"])}</strong> ({esc(r.get("engine", ""))}): {esc(r.get("error", "Unknown error"))}</li>'
+            for r in err_rows
+        )
+        err_html = f'<section class="errs"><h2>Voices that could not be generated ({len(err_rows)})</h2><ul>{items}</ul></section>'
+
+    return f'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SuperUtils Offline Speech — Audition ({len(ok_rows)} voices)</title>
+<style>
+:root{{--bg:#f8fafc;--card:#ffffff;--fg:#0f172a;--muted:#475569;--bd:#e2e8f0;--acc:#2563eb;--err:#b91c1c;--errbg:#fef2f2}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0f172a;--card:#1e293b;--fg:#f1f5f9;--muted:#94a3b8;--bd:#334155;--acc:#60a5fa;--err:#fca5a5;--errbg:#3b1219}}}}
+*{{box-sizing:border-box}}body{{margin:0;padding:24px;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}}
+main{{max-width:960px;margin:0 auto;display:grid;gap:16px}}
+h1{{margin:0;font-size:1.4rem}}.muted{{color:var(--muted);font-size:0.9rem}}
+.bar{{display:flex;flex-wrap:wrap;gap:10px;align-items:center}}
+button{{padding:8px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font:inherit;font-weight:600;cursor:pointer}}
+button.pri{{background:var(--acc);border-color:var(--acc);color:#fff}}
+details.txt{{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px 14px}}
+details.txt summary{{cursor:pointer;font-weight:600}}
+details.txt pre{{white-space:pre-wrap;font:inherit;margin:10px 0 0;color:var(--muted);max-height:240px;overflow:auto}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}}
+.card{{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;display:grid;gap:8px}}
+.card.playing{{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 30%,transparent)}}
+.head{{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}}
+.name{{font-weight:700;font-size:1rem}}.sub{{font-size:0.84rem;color:var(--muted)}}
+.eng{{font-size:0.75rem;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--bd);color:var(--muted);flex:none}}
+.meta{{font-size:0.82rem;color:var(--muted);font-variant-numeric:tabular-nums}}
+audio{{width:100%;height:38px}}
+.links{{display:flex;flex-wrap:wrap;gap:8px}}.dl{{font-size:0.82rem;color:var(--acc);text-decoration:none;font-weight:600}}.dl:hover{{text-decoration:underline}}
+.errs{{background:var(--errbg);border:1px solid var(--err);color:var(--err);border-radius:10px;padding:12px 16px}}
+.errs h2{{margin:0 0 6px;font-size:1rem}}.errs ul{{margin:0;padding-left:20px}}
+</style></head><body><main>
+<div><h1>SuperUtils Offline Speech</h1><div class="muted">{esc(meta_line)}</div></div>
+<div class="bar"><button type="button" class="pri" id="playAll">Play all in order</button><button type="button" id="stopAll">Stop</button><span class="muted">Shortcuts: J / K next or previous voice</span></div>
+<details class="txt"><summary>Text read ({words} words)</summary><pre>{esc(text)}</pre></details>
+<section class="grid">{''.join(cards) if cards else '<p class="muted">No audio files were produced in this run.</p>'}</section>
+{err_html}
+</main><script>
+const players=[...document.querySelectorAll('audio')];
+let seq=false,cur=-1;
+function mark(i){{document.querySelectorAll('.card').forEach((c,k)=>c.classList.toggle('playing',k===i));}}
+players.forEach((a,i)=>{{
+  a.addEventListener('play',()=>{{cur=i;mark(i);players.forEach((b,k)=>{{if(k!==i&&!b.paused)b.pause();}});}});
+  a.addEventListener('ended',()=>{{if(seq&&i+1<players.length){{players[i+1].currentTime=0;players[i+1].play();}}else{{seq=false;mark(-1);}}}});
+}});
+document.getElementById('playAll').onclick=()=>{{if(!players.length)return;seq=true;players[0].currentTime=0;players[0].play();}};
+document.getElementById('stopAll').onclick=()=>{{seq=false;players.forEach(a=>{{a.pause();a.currentTime=0;}});mark(-1);}};
+document.addEventListener('keydown',e=>{{
+  if(e.target.matches('input,textarea,button,a'))return;
+  if((e.key==='j'||e.key==='J')&&players.length){{const n=Math.min(players.length-1,cur+1);players[n].currentTime=0;players[n].play();}}
+  if((e.key==='k'||e.key==='K')&&players.length){{const n=Math.max(0,cur-1);players[n].currentTime=0;players[n].play();}}
+}});
+</script></body></html>
+'''
+
+
+def finalize_run(job_path, out_dir):
+    """Write listen.html into out_dir from job.json + results.jsonl (pure stdlib, runs on any Python)."""
+    job = json.load(open(job_path, encoding='utf-8')) if os.path.isfile(job_path) else {}
+    res_path = os.path.join(out_dir, 'results.jsonl')
+    results = []
+    if os.path.isfile(res_path):
+        for line in open(res_path, encoding='utf-8'):
+            line = line.strip()
+            if line:
+                try:
+                    results.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    html_text = build_listen_html(job, results)
+    out_html = os.path.join(out_dir, 'listen.html')
+    with open(out_html, 'w', encoding='utf-8') as f:
+        f.write(html_text)
+    return out_html
 
 
 def chunks(text, limit):
@@ -203,7 +486,8 @@ def piper(job, voices):
     import numpy as np
     from piper import PiperVoice, SynthesisConfig
     loaded = {}
-    for i, v in enumerate(voices):
+
+    def one(v):
         d = fetch(v['repo'], v['rev'], [v['file'], v['file'] + '.json'])
         model = loaded.get(v['file']) or PiperVoice.load(os.path.join(d, v['file']))
         loaded[v['file']] = model
@@ -213,8 +497,9 @@ def piper(job, voices):
         for c in model.synthesize(job['text'], syn_config=cfg):
             parts.append(c.audio_float_array)
             parts.append(silence(c.sample_rate, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(22050, 0.1), model.config.sample_rate, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+        save_voice(job, v, np.concatenate(parts) if parts else silence(22050, 0.1), model.config.sample_rate, t0)
+
+    run_each_voice(job, voices, one)
 
 
 SPACY_SM = ('spacy/en_core_web_sm', '8fb6f8155286360bf5486fe399e2738d1df7ded2')  # spaCy's small English pipeline 3.7.1
@@ -245,7 +530,8 @@ def kokoro(job, voices):
         d = fetch(repo, rev, ['config.json', weights] + sorted({f'voices/{v["voice"]}.pt' for v in group}))
         model = KModel(repo_id='hexgrad/Kokoro-82M', config=os.path.join(d, 'config.json'), model=os.path.join(d, weights)).to(device).eval()
         pipes = {}
-        for v in group:
+
+        def one(v):
             lang = v.get('lang') or ('a' if v['voice'][0] not in 'abh' else v['voice'][0])
             if lang not in pipes:
                 pipes[lang] = KPipeline(lang_code=lang, repo_id='hexgrad/Kokoro-82M', model=model, device=device)
@@ -255,8 +541,9 @@ def kokoro(job, voices):
                 if audio is not None:
                     parts.append(audio.detach().cpu().numpy())
                     parts.append(silence(24000, 0.15))
-            secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(24000, 0.1), 24000, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            save_voice(job, v, np.concatenate(parts) if parts else silence(24000, 0.1), 24000, t0)
+
+        run_each_voice(job, group, one)
         del model
 
 
@@ -289,21 +576,27 @@ def parler(job, voices):
         dt = group[0].get('descTokenizer')  # [repo, revision] when the descriptions have a tokenizer of their own
         desc_tok = AutoTokenizer.from_pretrained(fetch(dt[0], dt[1], ['tokenizer*', 'spiece.model', 'special_tokens_map.json', 'config.json'])) if dt else prompt_tok
         sr = model.config.sampling_rate
-        for v in group:
+
+        def one(v):
             description = v['describe'].replace('{pace}', pace(job['speed']))
             desc = desc_tok(description, return_tensors='pt').to(device)
             t0 = time.time()
-            parts = []
-            for c in chunks(job['text'], 240):
+            parts, got_s = [], 0.0
+            pcs = chunks(job['text'], 240)
+            for idx, c in enumerate(pcs, 1):
                 torch.manual_seed(v.get('seed', 0))
                 p = prompt_tok(c, return_tensors='pt').to(device)
                 with torch.inference_mode():
                     g = model.generate(input_ids=desc.input_ids, attention_mask=desc.attention_mask,
                                        prompt_input_ids=p.input_ids, prompt_attention_mask=p.attention_mask)
-                parts.append(g.to(torch.float32).cpu().numpy().reshape(-1))
+                arr = g.to(torch.float32).cpu().numpy().reshape(-1)
+                parts.append(arr)
                 parts.append(silence(sr, 0.25))
-            secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+                got_s += len(arr) / float(sr)
+                log_chunk_progress(idx, len(pcs), got_s, t0)
+            save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+        run_each_voice(job, group, one)
         del model
         if device != 'cpu':
             torch.cuda.empty_cache()
@@ -342,22 +635,28 @@ def xtts(job, voices):
     model.load_checkpoint(config, checkpoint_dir=d, eval=True)
     model.to(device)
     sr = config.audio.output_sample_rate
-    for v in voices:
+
+    def one(v):
         if v.get('clip'):
             latent, embedding = model.get_conditioning_latents(audio_path=[clip(v)])
         else:
             s = model.speaker_manager.speakers[v['speaker']]
             latent, embedding = s['gpt_cond_latent'], s['speaker_embedding']
         t0 = time.time()
-        parts = []
-        for c in chunks(job['text'], 230):
+        parts, got_s = [], 0.0
+        pcs = chunks(job['text'], 230)
+        for idx, c in enumerate(pcs, 1):
             torch.manual_seed(0)
             with torch.inference_mode():
                 out = model.inference(c, 'en', latent.to(device), embedding.to(device), temperature=0.7, speed=float(job['speed']))
-            parts.append(np.asarray(out['wav'], dtype=np.float32).reshape(-1))
+            arr = np.asarray(out['wav'], dtype=np.float32).reshape(-1)
+            parts.append(arr)
             parts.append(silence(sr, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            got_s += len(arr) / float(sr)
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('pocket')
@@ -371,7 +670,8 @@ def pocket(job, voices):
     sr = model.sample_rate
     # the catalogue's voices first, then the voices taken from recordings (they need the gated model)
     voices = sorted(voices, key=lambda v: bool(v.get('clip')))
-    for v in voices:
+
+    def one(v):
         if v.get('clip'):
             if not model.has_voice_cloning:
                 token = os.path.join(os.environ.get('HF_HOME', ''), 'token')
@@ -382,12 +682,17 @@ def pocket(job, voices):
         else:
             state = model.get_state_for_audio_prompt(v['voice'])
         t0 = time.time()
-        parts = []
-        for c in chunks(job['text'], 600):
-            parts.append(model.generate_audio(state, c).detach().cpu().numpy().reshape(-1))
+        parts, got_s = [], 0.0
+        pcs = chunks(job['text'], 600)
+        for idx, c in enumerate(pcs, 1):
+            arr = model.generate_audio(state, c).detach().cpu().numpy().reshape(-1)
+            parts.append(arr)
             parts.append(silence(sr, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            got_s += len(arr) / float(sr)
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 class G2pNet:
@@ -473,16 +778,22 @@ def melo(job, voices):
                                                       tokens=os.path.join(d, 'tokens.txt')),
             num_threads=max(1, min(8, os.cpu_count() or 1)), provider='cpu'), max_num_sentences=1)
         tts = sherpa_onnx.OfflineTts(cfg)
-        for v in voices:
+
+        def one(v):
             t0 = time.time()
-            parts, sr = [], 44100
-            for c in chunks(text, 400):
+            parts, sr, got_s = [], 44100, 0.0
+            pcs = chunks(text, 400)
+            for idx, c in enumerate(pcs, 1):
                 a = tts.generate(c, sid=int(v['speaker']), speed=float(job['speed']))
                 sr = a.sample_rate
-                parts.append(np.asarray(a.samples, dtype=np.float32))
+                arr = np.asarray(a.samples, dtype=np.float32)
+                parts.append(arr)
                 parts.append(silence(sr, 0.25))
-            secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+                got_s += len(arr) / float(sr)
+                log_chunk_progress(idx, len(pcs), got_s, t0)
+            save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+        run_each_voice(job, voices, one)
     finally:
         os.unlink(lexicon)
 
@@ -508,14 +819,16 @@ def supertonic(job, voices):
             text = ''.join(' ' if c in missing else c for c in text)
             log(f'  ({name} cannot read these characters, left out: {" ".join(missing)})')
         lang = None if name == 'supertonic' else 'en'
-        for v in group:
+
+        def one(v):
             t0 = time.time()
             style = tts.get_voice_style(v['voice'])
             # 1.05 is the makers' own pace for "normal"; 16 steps instead of their 8 — better sound, still quick
             wav, _ = tts.synthesize(text, voice_style=style, total_steps=16, speed=1.05 * float(job['speed']),
                                     lang=lang, silence_duration=0.3)
-            secs = write_audio(os.path.join(job['out'], v['id']), np.asarray(wav).reshape(-1), tts.sample_rate, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            save_voice(job, v, np.asarray(wav).reshape(-1), tts.sample_rate, t0)
+
+        run_each_voice(job, group, one)
 
 
 @engine('indictiny')
@@ -529,11 +842,13 @@ def indictiny(job, voices):
     sys.path.insert(0, d)
     from indic_tiny_tts import TinyTTSOnnx
     tts = TinyTTSOnnx(d, threads=max(1, min(8, os.cpu_count() or 1)))
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
         wav = tts.synthesize(job['text'], voice=v['voice'], speed=float(job['speed']), seed=0)
-        secs = write_audio(os.path.join(job['out'], v['id']), wav if len(wav) else silence(tts.sample_rate, 0.1), tts.sample_rate, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+        save_voice(job, v, wav if len(wav) else silence(tts.sample_rate, 0.1), tts.sample_rate, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('bark')
@@ -559,10 +874,12 @@ def bark(job, voices):
         processor = AutoProcessor.from_pretrained(d)
         model = BarkModel.from_pretrained(d).to(device).eval()
         sr = model.generation_config.sample_rate
-        for v in group:
+
+        def one(v):
             t0 = time.time()
-            parts = []
-            for c in chunks(job['text'], 180):
+            parts, got_s = [], 0.0
+            pcs = chunks(job['text'], 180)
+            for idx, c in enumerate(pcs, 1):
                 # Bark draws its speech at random and can babble on after the text (seen here: 14.7 s for a sentence of
                 # eleven words); a part far longer than its words could take is drawn again, at most twice
                 for attempt in range(3):
@@ -576,8 +893,11 @@ def bark(job, voices):
                     log(f'  (part {len(parts) // 2 + 1} ran on for {len(a) / sr:.0f} s — drawn again)')
                 parts.append(a)
                 parts.append(silence(sr, 0.25))
-            secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+                got_s += len(a) / float(sr)
+                log_chunk_progress(idx, len(pcs), got_s, t0)
+            save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+        run_each_voice(job, group, one)
         del model
         if device != 'cpu':
             torch.cuda.empty_cache()
@@ -601,13 +921,15 @@ def omnivoice(job, voices):
     model = OmniVoice.from_pretrained(d, device_map=device, dtype=dtype)
     sr = model.sampling_rate
     text = spoken(job['text'])
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
         torch.manual_seed(v.get('seed', 0))
         with torch.inference_mode():
             audio = model.generate(text=text, language='English', instruct=v['describe'], speed=float(job['speed']))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.asarray(audio[0], dtype=np.float32).reshape(-1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+        save_voice(job, v, np.asarray(audio[0], dtype=np.float32).reshape(-1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('chatterbox')
@@ -631,18 +953,24 @@ def chatterbox(job, voices):
                               'merges.txt', 'added_tokens.json', 'special_tokens_map.json', 'tokenizer_config.json', 'conds.pt']
                   if repo.endswith('-turbo') else ['ve.safetensors', 't3_cfg.safetensors', 's3gen.safetensors', 'tokenizer.json', 'conds.pt'])
         model = Model.from_local(d, device)
-        for v in group:
+
+        def one(v):
             t0 = time.time()
             prompt = clip(v) if v.get('clip') else None
-            parts = []
-            for c in chunks(job['text'], 300):
+            parts, got_s = [], 0.0
+            pcs = chunks(job['text'], 300)
+            for idx, c in enumerate(pcs, 1):
                 torch.manual_seed(v.get('seed', 0))
                 wav = model.generate(c, audio_prompt_path=prompt)
                 prompt = None  # the voice stays prepared for the next pieces
-                parts.append(wav.reshape(-1).detach().cpu().numpy().astype(np.float32))
+                arr = wav.reshape(-1).detach().cpu().numpy().astype(np.float32)
+                parts.append(arr)
                 parts.append(silence(model.sr, 0.25))
-            secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(model.sr, 0.1), model.sr, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+                got_s += len(arr) / float(model.sr)
+                log_chunk_progress(idx, len(pcs), got_s, t0)
+            save_voice(job, v, np.concatenate(parts) if parts else silence(model.sr, 0.1), model.sr, t0)
+
+        run_each_voice(job, group, one)
         del model
 
 
@@ -667,10 +995,12 @@ def veena(job, voices):
     model = AutoModelForCausalLM.from_pretrained(d, torch_dtype=torch.bfloat16).to(device).eval()
     snac = SNAC.from_pretrained(fetch(SNAC_24K[0], SNAC_24K[1], ['config.json', 'pytorch_model.bin'])).eval().to(device)
     SOS, EOS, SOH, EOH, SOA, EOA, BASE = 128257, 128258, 128259, 128260, 128261, 128262, 128266  # the card's tokens
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
-        parts = []
-        for c in chunks(spoken(job['text']), 120):
+        parts, got_s = [], 0.0
+        pcs = chunks(spoken(job['text']), 120)
+        for idx, c in enumerate(pcs, 1):
             torch.manual_seed(v.get('seed', 0))
             ids = [SOH, *tok.encode(f'<spk_{v["voice"]}> {c}', add_special_tokens=False), EOH, SOA, SOS]
             with torch.inference_mode():
@@ -687,10 +1017,14 @@ def veena(job, voices):
                 lv[0].append(f[0]); lv[1] += [f[1], f[4]]; lv[2] += [f[2], f[3], f[5], f[6]]
             with torch.inference_mode():
                 a = snac.decode([torch.tensor(x, dtype=torch.int32, device=device).clamp(0, 4095).unsqueeze(0) for x in lv])
-            parts.append(a.reshape(-1).float().cpu().numpy())
+            arr = a.reshape(-1).float().cpu().numpy()
+            parts.append(arr)
             parts.append(silence(24000, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(24000, 0.1), 24000, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            got_s += len(arr) / 24000.0
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(24000, 0.1), 24000, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('voxcpm')
@@ -709,27 +1043,35 @@ def voxcpm(job, voices):
     sr = model.tts_model.sample_rate
     s = float(job['speed'])
     pace = '' if 0.9 <= s <= 1.1 else ', speaking slowly' if s < 0.9 else ', speaking quickly'
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
-        parts, ref = [], clip(v) if v.get('clip') else None
+        parts, ref, got_s = [], clip(v) if v.get('clip') else None, 0.0
         tmp = None
-        for c in chunks(spoken(job['text']), 300):
-            torch.manual_seed(v.get('seed', 0))
-            if ref:
-                text = f'({pace.lstrip(", ")}){c}' if pace else c
-                wav = model.generate(text=text, reference_wav_path=ref, cfg_value=2.0, inference_timesteps=10)
-            else:
-                wav = model.generate(text=f'({v["describe"]}{pace}){c}', cfg_value=2.0, inference_timesteps=10)
-                with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as f:
-                    tmp = f.name
-                write_audio(tmp[:-4], np.asarray(wav, dtype=np.float32), sr, mp3=False)
-                ref = tmp  # the next parts in the voice of this one
-            parts.append(np.asarray(wav, dtype=np.float32).reshape(-1))
-            parts.append(silence(sr, 0.25))
-        if tmp:
-            os.unlink(tmp)
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+        pcs = chunks(spoken(job['text']), 300)
+        try:
+            for idx, c in enumerate(pcs, 1):
+                torch.manual_seed(v.get('seed', 0))
+                if ref:
+                    text = f'({pace.lstrip(", ")}){c}' if pace else c
+                    wav = model.generate(text=text, reference_wav_path=ref, cfg_value=2.0, inference_timesteps=10)
+                else:
+                    wav = model.generate(text=f'({v["describe"]}{pace}){c}', cfg_value=2.0, inference_timesteps=10)
+                    with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as f:
+                        tmp = f.name
+                    write_audio(tmp[:-4], np.asarray(wav, dtype=np.float32), sr, mp3=False, wav=True, normalize=False)
+                    ref = tmp  # the next parts in the voice of this one
+                arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+                parts.append(arr)
+                parts.append(silence(sr, 0.25))
+                got_s += len(arr) / float(sr)
+                log_chunk_progress(idx, len(pcs), got_s, t0)
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.unlink(tmp)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('coqui')
@@ -738,7 +1080,8 @@ def coqui(job, voices):
     import numpy as np
     import torch
     from TTS.api import TTS
-    for v in voices:
+
+    def one(v):
         d = fetch(v['repo'], v['rev'], ['best_model.pth', 'config.json'])
         tts = TTS(model_path=os.path.join(d, 'best_model.pth'), config_path=os.path.join(d, 'config.json'), progress_bar=False)
         if torch.cuda.is_available():
@@ -748,12 +1091,17 @@ def coqui(job, voices):
         if hasattr(m, 'length_scale'):  # VITS: the pace is its length scale
             m.length_scale = float(m.length_scale) / float(job['speed'])
         t0 = time.time()
-        parts = []
-        for c in chunks(spoken(job['text']), 250):
-            parts.append(np.asarray(tts.tts(text=c), dtype=np.float32).reshape(-1))
+        parts, got_s = [], 0.0
+        pcs = chunks(spoken(job['text']), 250)
+        for idx, c in enumerate(pcs, 1):
+            arr = np.asarray(tts.tts(text=c), dtype=np.float32).reshape(-1)
+            parts.append(arr)
             parts.append(silence(sr, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            got_s += len(arr) / float(sr)
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('mms')
@@ -768,16 +1116,22 @@ def mms(job, voices):
     model = VitsModel.from_pretrained(d).eval()
     model.speaking_rate = float(job['speed'])
     sr = model.config.sampling_rate
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
-        parts = []
-        for c in chunks(spoken(job['text']), 250):
+        parts, got_s = [], 0.0
+        pcs = chunks(spoken(job['text']), 250)
+        for idx, c in enumerate(pcs, 1):
             torch.manual_seed(v.get('seed', 0))
             with torch.inference_mode():
-                parts.append(model(**tok(c, return_tensors='pt')).waveform.reshape(-1).numpy().astype(np.float32))
+                arr = model(**tok(c, return_tensors='pt')).waveform.reshape(-1).numpy().astype(np.float32)
+            parts.append(arr)
             parts.append(silence(sr, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            got_s += len(arr) / float(sr)
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('kyutai')
@@ -810,20 +1164,26 @@ def kyutai(job, voices):
     tts = TTSModel.from_checkpoint_info(info, n_q=32, temp=0.6, padding_bonus=kyutai_bonus(float(job['speed'])), device=device,
                                         dtype=torch.bfloat16 if device == 'cuda' else torch.float32)
     sr = tts.mimi.sample_rate
-    for v in voices:
+
+    def one(v):
         c = v['clip']
         name = c['file'] + tts.voice_suffix
         emb = os.path.join(fetch(c['repo'], c['rev'], [name]), name)
         t0 = time.time()
-        parts = []
-        for piece in chunks(spoken(job['text']), 400):
+        parts, got_s = [], 0.0
+        pcs = chunks(spoken(job['text']), 400)
+        for idx, piece in enumerate(pcs, 1):
             torch.manual_seed(v.get('seed', 0))
             with torch.inference_mode():
                 pcm = tts.simple_generate(piece, emb, cfg_coef=2.0, show_progress=False)[0]
-            parts.append(pcm.float().cpu().numpy().reshape(-1))
+            arr = pcm.float().cpu().numpy().reshape(-1)
+            parts.append(arr)
             parts.append(silence(sr, 0.2))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+            got_s += len(arr) / float(sr)
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 def kyutai_bonus(speed):
@@ -878,13 +1238,15 @@ def f5(job, voices):
                     vocab_file=os.path.join(d, 'F5TTS_v1_Base', 'vocab.txt'), vocoder_local_path=voc)
     log(f'  (on the {"processor — this takes a while" if str(tts.device) == "cpu" else "graphics card"})')
     text = spoken(job['text'])
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
         with contextlib.redirect_stdout(io.StringIO()):
             wav, sr, _ = tts.infer(ref_file=clip_upto(v), ref_text=v['clip']['text'], gen_text=text, speed=float(job['speed']),
                                    seed=v.get('seed', 0), show_info=lambda *a, **k: None)
-        secs = write_audio(os.path.join(job['out'], v['id']), np.asarray(wav, dtype=np.float32).reshape(-1), sr, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+        save_voice(job, v, np.asarray(wav, dtype=np.float32).reshape(-1), sr, t0)
+
+    run_each_voice(job, voices, one)
 
 
 QWEN25_TOKENIZER = ('Qwen/Qwen2.5-1.5B', '8faed761d45a263340a0528343f099c05c9a4323')  # VibeVoice's text tokenizer
@@ -918,11 +1280,13 @@ def vibevoice(job, voices):
     model = VibeVoiceForConditionalGenerationInference.from_pretrained(
         d, torch_dtype=torch.bfloat16 if device == 'cuda' else torch.float32, device_map=device, attn_implementation='sdpa').eval()
     model.set_ddpm_inference_steps(num_steps=10)
-    for v in voices:
+
+    def one(v):
         t0 = time.time()
         ref, _ = librosa.load(clip(v), sr=24000, mono=True)
-        parts = []
-        for c in chunks(spoken(job['text']), 1000):
+        parts, got_s = [], 0.0
+        pcs = chunks(spoken(job['text']), 1000)
+        for idx, c in enumerate(pcs, 1):
             torch.manual_seed(v.get('seed', 0))
             inputs = processor(text=[f'Speaker 1: {c}'], voice_samples=[[ref]], padding=True, return_tensors='pt', return_attention_mask=True)
             inputs = {k: (x.to(device) if torch.is_tensor(x) else x) for k, x in inputs.items()}
@@ -930,10 +1294,14 @@ def vibevoice(job, voices):
                 out = model.generate(**inputs, max_new_tokens=None, cfg_scale=1.3, tokenizer=processor.tokenizer,
                                      generation_config={'do_sample': False}, verbose=False)
             if out.speech_outputs and out.speech_outputs[0] is not None:
-                parts.append(out.speech_outputs[0].reshape(-1).float().cpu().numpy())
+                arr = out.speech_outputs[0].reshape(-1).float().cpu().numpy()
+                parts.append(arr)
                 parts.append(silence(24000, 0.25))
-        secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(24000, 0.1), 24000, job.get('mp3', True))
-        log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+                got_s += len(arr) / 24000.0
+            log_chunk_progress(idx, len(pcs), got_s, t0)
+        save_voice(job, v, np.concatenate(parts) if parts else silence(24000, 0.1), 24000, t0)
+
+    run_each_voice(job, voices, one)
 
 
 @engine('qwen')
@@ -954,20 +1322,26 @@ def qwen(job, voices):
     for (repo, rev), group in groups.items():
         d = fetch(repo, rev, ['*.json', '*.txt', '*.safetensors', 'speech_tokenizer/*'])
         model = Qwen3TTSModel.from_pretrained(d, device_map=device, dtype=dtype)
-        for v in group:
+
+        def one(v):
             t0 = time.time()
-            parts, sr = [], 24000
-            for c in chunks(job['text'], 600):
+            parts, sr, got_s = [], 24000, 0.0
+            pcs = chunks(job['text'], 600)
+            for idx, c in enumerate(pcs, 1):
                 torch.manual_seed(v.get('seed', 0))
                 with torch.inference_mode():
                     if v.get('describe'):
                         wavs, sr = model.generate_voice_design(text=c, language='English', instruct=v['describe'])
                     else:
                         wavs, sr = model.generate_custom_voice(text=c, language='English', speaker=v['speaker'])
-                parts.append(np.asarray(wavs[0], dtype=np.float32).reshape(-1))
+                arr = np.asarray(wavs[0], dtype=np.float32).reshape(-1)
+                parts.append(arr)
                 parts.append(silence(sr, 0.25))
-            secs = write_audio(os.path.join(job['out'], v['id']), np.concatenate(parts) if parts else silence(sr, 0.1), sr, job.get('mp3', True))
-            log(f'  {v["label"]}: {secs:.1f} s of speech in {time.time() - t0:.1f} s')
+                got_s += len(arr) / float(sr)
+                log_chunk_progress(idx, len(pcs), got_s, t0)
+            save_voice(job, v, np.concatenate(parts) if parts else silence(sr, 0.1), sr, t0)
+
+        run_each_voice(job, group, one)
         del model
         if device != 'cpu':
             torch.cuda.empty_cache()
@@ -976,7 +1350,13 @@ def qwen(job, voices):
 def main():
     if len(sys.argv) > 2 and sys.argv[2] == '--check-access':
         return check_access(sys.argv[3:])
-    job = json.load(open(sys.argv[1], encoding='utf-8'))
+    if len(sys.argv) > 2 and sys.argv[2] == '--finalize':
+        out_dir = sys.argv[3] if len(sys.argv) > 3 else os.path.dirname(os.path.abspath(sys.argv[1]))
+        out_html = finalize_run(sys.argv[1], out_dir)
+        log(f'  Comparison player ready: {out_html}')
+        return
+    job_path = sys.argv[1]
+    job = resolve_input_override(json.load(open(job_path, encoding='utf-8')), job_path)
     name = sys.argv[2]
     if len(sys.argv) > 3:
         job['out'] = sys.argv[3]

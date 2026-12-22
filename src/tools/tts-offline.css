@@ -1,18 +1,38 @@
-/* tts-offline.ts's own styles, loaded with its tab (moved from src/styles.css by scripts/split-tab-css.py) */
+/* tts-offline.ts's own styles, loaded with its tab */
 /* Text-to-Speech, offline mode (PC only) */
+.otts-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.otts-presets-lbl { font-weight: 600; margin-right: 4px; }
 .otts-filters { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(120px, 1fr) minmax(200px, 2fr); gap: 8px; }
+@media (max-width: 720px) { .otts-filters { grid-template-columns: 1fr; } }
+.otts-qfilters { display: flex; flex-wrap: wrap; gap: 6px; }
+.otts-qchip { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; min-height: 32px; }
+.otts-qchip:hover { background: var(--surface-2); }
+.otts-qchip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.otts-tab-cnt { opacity: 0.85; font-variant-numeric: tabular-nums; }
 .otts-list { max-height: min(60vh, 640px); overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; display: grid; gap: 2px; }
 .otts-model { margin-top: 10px; padding: 6px 0 4px; border-bottom: 1px solid var(--border); font-size: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .otts-voice { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 14px; }
 .otts-voice:hover { background: var(--surface-2); }
-.otts-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); }
+.otts-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text); }
+.otts-tag-fast { margin-left: 6px; background: var(--accent-soft); border: 1px solid var(--accent); font-weight: 600; }
+.otts-sum-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.otts-sum-acts { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.otts-est { font-variant-numeric: tabular-nums; }
 .otts-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.5; }
 .otts-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.otts-cmd-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.otts-cmd-code { font-family: var(--mono); font-size: 0.86rem; overflow-wrap: anywhere; }
+.otts-preview-wrap { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; background: var(--surface-2); }
+.otts-preview-wrap > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.otts-preview { margin: 8px 0 0; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: var(--mono); font-size: 0.78rem; max-height: 300px; overflow: auto; white-space: pre; }
 /* the Indian voices ranked by accent: a pop-up, so the page stays as it was */
 .otts-rank { width: min(860px, calc(100vw - 32px)); max-height: min(86vh, 900px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 .otts-rank-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px 0; }
 .otts-rank-x { min-width: var(--tap); min-height: var(--tap); border: 0; border-radius: 10px; background: transparent; color: var(--text); font-size: 18px; cursor: pointer; }
 .otts-rank-x:hover { background: var(--surface-2); }
+.otts-rank-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 20px 2px; }
+.otts-rank-tools .input { flex: 1 1 180px; min-width: 140px; }
+.otts-rank-fast-lbl { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; color: var(--text); }
 .otts-rank-table { display: block; overflow: auto; flex: 1 1 auto; margin: 10px 20px 0; border-collapse: collapse; font-size: 14px; }
 .otts-rank-n { color: var(--hint); font-variant-numeric: tabular-nums; text-align: right; }
 .otts-rank-voice { font-weight: 600; }

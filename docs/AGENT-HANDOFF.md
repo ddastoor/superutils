@@ -2,7 +2,7 @@
 
 On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
 **Completed on 21 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full one-time `214`-unit + `301`-e2e baseline audit, new 8-viewport responsive audit (`tests/responsive-audit.mjs`) + **8 real mobile/tablet/a11y fixes** (`v1.0.0`, `f44bb5b`), **Tasks `#23–#24` (YouTube Clip, `v1.1.0`)**, and **ALL 9 FFmpeg Creator Sets `★ A–D` + `E–I` (`#25–#33`, 100 jobs, `v1.2.0`–`v1.10.0`)**.
-**Exact next step:** Group 7 wave (`#7 AVIF / JPEG XL Converter` `v1.25.0`, `#11 BPM & Key Detector` `v1.26.0`, `#37 Hidden Message` `v1.27.0` — **277 tabs**, `dist/` 687.9 MB / 669 MiB of 1 GB) is **100% complete**; awaiting owner's next pick from `docs/potentials.md`. (`todo.md` has zero open items.)
+**Exact next step:** Group 7 wave (`#7` `v1.25.0`, `#11` `v1.26.0`, `#37` `v1.27.0` — **277 tabs**, `dist/` 687.9 MB / 669 MiB of 1 GB) and the **Offline TTS (`#/tts` "Offline on this PC") UX & workflow upgrade (`v1.28.0`)** are complete; awaiting owner's next pick from `docs/potentials.md`. (`todo.md` has zero open items.)
 `CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---

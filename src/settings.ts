@@ -245,6 +245,24 @@ export const worldradioSettings = appSection('worldradio', 'World Radio', (v, no
   return { favourites: radioFavsOf(o.favourites, notes), keep: bool(o.keep, false), volume: num(o.volume, 0.8, 0, 1) };
 });
 
+export const OFFLINE_TTS_FORMATS = ['both', 'mp3', 'wav'] as const;
+export const OFFLINE_TTS_BITRATES = [64, 128, 192] as const;
+const offlineVoices = (v: unknown): string[] | null => {
+  if (!Array.isArray(v)) return null;
+  return [...new Set(v.filter((x): x is string => typeof x === 'string' && /^[a-z0-9][a-z0-9_.-]{0,119}$/.test(x)))].slice(0, 2500);
+};
+export const ttsOfflineSettings = appSection('tts-offline', 'Text-to-Speech (Offline)', (v) => {
+  const o = isObj(v) ? v : {};
+  return {
+    voices: offlineVoices(o.voices),
+    os: o.os === 'windows' || o.os === 'linux' ? (o.os as 'windows' | 'linux') : null,
+    format: oneOf(o.format, 'both', OFFLINE_TTS_FORMATS),
+    bitrate: oneOf(o.bitrate, 128, OFFLINE_TTS_BITRATES),
+    normalize: bool(o.normalize, true),
+    speed: num(o.speed, 1, 0.5, 2),
+  };
+});
+
 /** a file's settings put in place: the sections it holds replace what is stored; returns what was done and left out, in words */
 export function importSettings(file: unknown): { done: string[]; notes: string[] } {
   if (!isObj(file) || file.app !== 'SuperUtils' || file.kind !== 'settings' || !isObj(file.settings)) throw new Error('This is not a SuperUtils settings file.');

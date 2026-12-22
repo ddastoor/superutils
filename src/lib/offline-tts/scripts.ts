@@ -89,8 +89,9 @@ const REPO = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const CHECK_PINS = ['huggingface-hub==0.36.2'];
 
 /** `gated`: Hugging Face repositories that need a (free) account and a token — the script asks for the token once and
- *  keeps it in its own folder (cache/huggingface/token), where huggingface_hub looks for it. */
-export interface ScriptInput { job: object; driver: string; runs: EngineRun[]; made: string; site: string; gated?: string[] }
+ *  keeps it in its own folder (cache/huggingface/token), where huggingface_hub looks for it. `estMB`: expected first-run
+ *  download size for the preflight disk-space check. */
+export interface ScriptInput { job: object; driver: string; runs: EngineRun[]; made: string; site: string; gated?: string[]; estMB?: number }
 
 const tokenSteps = (repos: string[]) => [
   `${repos.length > 1 ? 'These voices are' : 'This voice is'} on Hugging Face behind a free account: ${repos.join(', ')}.`,
@@ -101,6 +102,7 @@ const tokenSteps = (repos: string[]) => [
 
 /** Linux: bash, curl or wget, sha256sum; uv taken out of its wheel by python3, unzip or bsdtar (whichever is there). */
 export function linuxScript(o: ScriptInput): string {
+  const estMB = Math.max(0, Math.round(o.estMB || 0));
   const runs = o.runs.map((r) => [
     `say ${shq(`${r.name}: ${r.voices} voice${r.voices > 1 ? 's' : ''}`)}`,
     ...(r.first ? [`echo ${shq(firstRunNote(r))}`] : []),
@@ -108,7 +110,7 @@ export function linuxScript(o: ScriptInput): string {
     // not quiet: its downloads show (PyTorch is hundreds of MB, GB with CUDA — silent, a first run looked stuck)
     // the exact versions that ran on the project's test machine (scripts/make-offline-tts-locks.py)
     ...(lockText(r) ? [`base64 -d > "$DIR/envs/${engineDir(r)}.lock" <<'SUPERUTILS_LOCK'`, wrap(b64(lockText(r))), 'SUPERUTILS_LOCK'] : [`: > "$DIR/envs/${engineDir(r)}.lock"`]),
-    `if ! { envfor ${engineDir(r)} ${pinWords(r.packages).join(' ')} && ${envOf(r).map(([k, v]) => `${k}=${v} `).join('')}"$DIR/envs/${engineDir(r)}/bin/python" "$DIR/driver.py" "$RUN/job.json" ${r.engine} "$RUN"; }; then FAILED="$FAILED, "${shq(r.name)}; fi`,
+    `if envfor ${engineDir(r)} ${pinWords(r.packages).join(' ')}; then FINAL_PY="$DIR/envs/${engineDir(r)}/bin/python"; ${envOf(r).map(([k, v]) => `${k}=${v} `).join('')}"$DIR/envs/${engineDir(r)}/bin/python" "$DIR/driver.py" "$RUN/job.json" ${r.engine} "$RUN" || FAILED="$FAILED, "${shq(r.name)}; else FAILED="$FAILED, "${shq(r.name)}; fi`,
   ].join('\n')).join('\n');
   const gated = o.gated || [];
   for (const r of gated) if (!REPO.test(r)) throw new Error(`Not a repository: ${r}`);
@@ -125,18 +127,60 @@ fi
 #   bin/uv          uv ${UV.version} (Astral's Python manager, from PyPI, SHA-256 checked); it fetches Python and the engines
 #   envs/<engine>/  each engine's Python environment, with its pinned packages
 #   models/         the voices you chose, from Hugging Face (fixed revisions)
-#   output/<time>/  one WAV and one MP3 per voice
-# Run it with:  bash <this file>     Run it again for another text: what is downloaded stays.
-# To remove everything, delete the folder.
+#   speak-again.sh  saved offline launcher — run later with a .txt/.md file, --text "...", or interactively!
+#   output/<time>/  WAV/MP3 per voice + listen.html (local A/B comparison player)
+# Usage:
+#   bash <this file>                     Speak the text prepared in the browser
+#   bash <this file> article.txt         Speak any local .txt or .md file offline
+#   bash <this file> --text "Hello!"     Speak custom text from the command line
+# To remove everything, delete the SuperUtils-TTS folder.
 set -euo pipefail
+if [ "\${1:-}" = "-h" ] || [ "\${1:-}" = "--help" ]; then
+  echo "Usage: bash $0 [file.txt | file.md | --text \\"text to speak\\"]"
+  exit 0
+fi
 DIR="\${SUPERUTILS_TTS_DIR:-$HOME/SuperUtils-TTS}"
 mkdir -p "$DIR/bin" "$DIR/output" "$DIR/envs"
+# Save reusable offline copy inside $DIR/speak-again.sh so future runs need no browser
+if [ -f "$0" ] && [ "$(basename "$0")" != "speak-again.sh" ]; then
+  cp "$0" "$DIR/speak-again.sh" 2>/dev/null && chmod +x "$DIR/speak-again.sh" 2>/dev/null || true
+fi
+# Optional offline input override: file path, --text "...", or interactive prompt when running speak-again.sh
+if [ "\${1:-}" = "--text" ] && [ -n "\${2:-}" ]; then
+  export SUPERUTILS_INPUT_TEXT="$2"
+elif [ -n "\${1:-}" ]; then
+  if [ -f "$1" ]; then export SUPERUTILS_INPUT_FILE="$1"
+  else export SUPERUTILS_INPUT_TEXT="$*"; fi
+elif [ "$(basename "$0")" = "speak-again.sh" ] && [ -t 0 ] && [ -z "\${SUPERUTILS_INPUT_FILE:-}" ] && [ -z "\${SUPERUTILS_INPUT_TEXT:-}" ]; then
+  printf 'Type text to speak, enter a .txt/.md file path, or press Enter to repeat the saved text: '
+  read -r USER_IN || true
+  USER_IN="\${USER_IN#\\"}"; USER_IN="\${USER_IN%\\"}"
+  USER_IN="\${USER_IN#\\'}"; USER_IN="\${USER_IN%\\'}"
+  if [ -n "$USER_IN" ]; then
+    if [ -f "$USER_IN" ]; then export SUPERUTILS_INPUT_FILE="$USER_IN"
+    else export SUPERUTILS_INPUT_TEXT="$USER_IN"; fi
+  fi
+fi
 say() { printf '\\n== %s\\n' "$*"; }
 fetch() {
   if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 --progress-bar -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then wget -q --show-progress -O "$2" "$1"
   else echo "Neither curl nor wget is installed: install one of them (sudo apt install curl) and run this again." >&2; exit 1; fi
 }
+# Hardware & disk space preflight
+if command -v nvidia-smi >/dev/null 2>&1; then
+  GPU_INFO="$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | head -n 1 || true)"
+  if [ -n "$GPU_INFO" ]; then echo "Hardware: NVIDIA GPU detected ($GPU_INFO) — CUDA acceleration enabled."
+  else echo "Hardware: CPU mode (no active NVIDIA GPU detected)."; fi
+else
+  echo "Hardware: CPU mode (no NVIDIA GPU detected)."
+fi
+if command -v df >/dev/null 2>&1; then
+  FREE_MB="$(df -Pm "$DIR" 2>/dev/null | awk 'NR==2{print $4}' || true)"
+  if [ -n "$FREE_MB" ] && [ "${estMB}" -gt 0 ] && [ "$FREE_MB" -lt "${estMB}" ]; then
+    echo "Warning: about \${FREE_MB} MB free on disk; a first-time download may need ~${estMB} MB." >&2
+  fi
+fi
 if [ ! -x "$DIR/bin/uv" ]; then
   case "$(uname -m)" in
     x86_64|amd64) URL='${UV.linux.x86_64.url}'; SHA='${UV.linux.x86_64.sha256}' ;;
@@ -187,16 +231,23 @@ if ! "$DIR/bin/uv" run --python ${PYTHON} --no-project ${withArgs(CHECK_PINS).jo
   echo 'Nothing else was downloaded. Fix that, then run this again.' >&2; exit 1
 fi
 ` : ''}FAILED=''
+FINAL_PY=''
 ${runs}
-if command -v xdg-open >/dev/null 2>&1; then xdg-open "$RUN" >/dev/null 2>&1 || true; fi
+if [ -n "$FINAL_PY" ] && [ -x "$FINAL_PY" ]; then "$FINAL_PY" "$DIR/driver.py" "$RUN/job.json" --finalize "$RUN" || true
+elif command -v python3 >/dev/null 2>&1; then python3 "$DIR/driver.py" "$RUN/job.json" --finalize "$RUN" || true; fi
+if command -v xdg-open >/dev/null 2>&1; then
+  if [ -f "$RUN/listen.html" ]; then xdg-open "$RUN/listen.html" >/dev/null 2>&1 || true
+  else xdg-open "$RUN" >/dev/null 2>&1 || true; fi
+fi
 if [ -n "$FAILED" ]; then echo "Stopped with an error: \${FAILED#, } (the messages above say why). The other voices are in $RUN" >&2; exit 1; fi
-say "Done. The speech is in $RUN"
+say "Done. Open $RUN/listen.html to compare voices (files are in $RUN). Reuse offline anytime with: bash $DIR/speak-again.sh"
 `;
 }
 
 /** Windows: a .cmd file that runs the PowerShell under it (a hybrid: "<# :" is a label to cmd and opens a comment
  *  in PowerShell). Windows PowerShell 5.1 is part of Windows 10 and 11; nothing else is needed. ASCII only. */
 export function windowsScript(o: ScriptInput): string {
+  const estMB = Math.max(0, Math.round(o.estMB || 0));
   const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
   const runs = o.runs.map((r) => [
     `Say ${ps(ascii(`${r.name}: ${r.voices} voice${r.voices > 1 ? 's' : ''}`))}`,
@@ -204,7 +255,7 @@ export function windowsScript(o: ScriptInput): string {
     ...envOf(r).map(([k, v]) => `$env:${k} = ${ps(v)}`),
     `[IO.File]::WriteAllBytes((Join-Path $Dir ${ps(`envs\\${engineDir(r)}.lock`)}), [Convert]::FromBase64String(${ps(b64(lockText(r)))}))`,
     `$py = EnvFor ${ps(engineDir(r))} @(${pinWords(r.packages).join(', ')})`,
-    `if ($py) { & $py "$Dir\\driver.py" "$Run\\job.json" ${r.engine} "$Run" }`,
+    `if ($py) { $finalPy = $py; & $py "$Dir\\driver.py" "$Run\\job.json" ${r.engine} "$Run" }`,
     `if (-not $py -or $LASTEXITCODE -ne 0) { $failed += ${ps(ascii(r.name))} }`,
   ].join('\r\n')).join('\r\n');
   const gated = o.gated || [];
@@ -219,10 +270,12 @@ ${tokenSteps(gated).map((l) => `    Write-Host ${ps(ascii(l))}`).join('\n')}
     [IO.File]::WriteAllText($tokenFile, $token.Trim()); Remove-Variable token
   }
 ` : '';
-  const body = `<# : SuperUtils - offline speech for Windows. Made by ${ascii(o.site)} on ${ascii(o.made)}. Double-click this file.
+  const body = `<# : SuperUtils - offline speech for Windows. Made by ${ascii(o.site)} on ${ascii(o.made)}. Double-click or drag a .txt/.md file onto this script.
 @echo off
 setlocal
 set "SUPERUTILS_SELF=%~f0"
+set "SUPERUTILS_ARG1=%~1"
+set "SUPERUTILS_ARG2=%~2"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ([IO.File]::ReadAllText($env:SUPERUTILS_SELF))"
 set "SUPERUTILS_RC=%errorlevel%"
 echo.
@@ -233,8 +286,9 @@ exit /b %SUPERUTILS_RC%
 #   bin\\uv.exe      uv ${UV.version} (Astral's Python manager, from PyPI, SHA-256 checked); it fetches Python and the engines
 #   envs\\<engine>\\  each engine's Python environment, with its pinned packages
 #   models\\         the voices you chose, from Hugging Face (fixed revisions)
-#   output\\<time>\\  one WAV and one MP3 per voice
-# Run it again for another text: what is downloaded stays. To remove everything, delete the folder.
+#   speak-again.cmd  saved offline launcher - double-click to type text, or drag-and-drop any .txt/.md file onto it!
+#   output\\<time>\\  WAV/MP3 per voice + listen.html (local A/B comparison player)
+# To remove everything, delete the SuperUtils-TTS folder.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -242,6 +296,42 @@ function Say($m) { Write-Host ''; Write-Host "== $m" -ForegroundColor Cyan }
 try {
   $Dir = if ($env:SUPERUTILS_TTS_DIR) { $env:SUPERUTILS_TTS_DIR } else { Join-Path $env:USERPROFILE 'SuperUtils-TTS' }
   New-Item -ItemType Directory -Force -Path (Join-Path $Dir 'bin'), (Join-Path $Dir 'output'), (Join-Path $Dir 'envs') | Out-Null
+  # Save reusable offline launcher inside SuperUtils-TTS\\speak-again.cmd
+  $reusePath = Join-Path $Dir 'speak-again.cmd'
+  $isReuse = $env:SUPERUTILS_SELF -and ([IO.Path]::GetFileName($env:SUPERUTILS_SELF).ToLowerInvariant() -eq 'speak-again.cmd')
+  if ($env:SUPERUTILS_SELF -and -not $isReuse) {
+    try { Copy-Item -LiteralPath $env:SUPERUTILS_SELF -Destination $reusePath -Force } catch { }
+  }
+  # Optional offline input override: dragged .txt/.md file, --text "...", or interactive prompt in speak-again.cmd
+  if ($env:SUPERUTILS_ARG1 -eq '--text' -and $env:SUPERUTILS_ARG2) {
+    $env:SUPERUTILS_INPUT_TEXT = $env:SUPERUTILS_ARG2
+  } elseif ($env:SUPERUTILS_ARG1) {
+    if (Test-Path -LiteralPath $env:SUPERUTILS_ARG1 -PathType Leaf) { $env:SUPERUTILS_INPUT_FILE = $env:SUPERUTILS_ARG1 }
+    else { $env:SUPERUTILS_INPUT_TEXT = $env:SUPERUTILS_ARG1 }
+  } elseif ($isReuse -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not $env:SUPERUTILS_INPUT_FILE -and -not $env:SUPERUTILS_INPUT_TEXT) {
+    $userIn = Read-Host 'Type text to speak, drag/paste a .txt or .md file path, or press Enter to repeat the saved text'
+    if ($userIn) {
+      $cleanIn = $userIn.Trim().Trim([char]34).Trim([char]39)
+      if (Test-Path -LiteralPath $cleanIn -PathType Leaf) { $env:SUPERUTILS_INPUT_FILE = $cleanIn }
+      else { $env:SUPERUTILS_INPUT_TEXT = $userIn }
+    }
+  }
+  # Hardware & disk space preflight
+  $nv = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue
+  if ($nv) {
+    $gpuInfo = (& $nv.Source --query-gpu=name,memory.total --format=csv,noheader 2>$null | Select-Object -First 1)
+    if ($gpuInfo) { Write-Host ('Hardware: NVIDIA GPU detected (' + $gpuInfo.Trim() + ') - CUDA acceleration enabled.') }
+    else { Write-Host 'Hardware: CPU mode (no active NVIDIA GPU detected).' }
+  } else {
+    Write-Host 'Hardware: CPU mode (no NVIDIA GPU detected).'
+  }
+  try {
+    $drv = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Dir))
+    $freeMB = [int][Math]::Floor($drv.AvailableFreeSpace / 1MB)
+    if (${estMB} -gt 0 -and $freeMB -lt ${estMB}) {
+      Write-Host ('Warning: about ' + $freeMB + ' MB free on drive; a first-time download may need ~${estMB} MB.') -ForegroundColor Yellow
+    }
+  } catch { }
   $uv = Join-Path $Dir 'bin\\uv.exe'
   if (-not (Test-Path -LiteralPath $uv)) {
     if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { $url = ${ps(UV.windows.ARM64.url)}; $sha = ${ps(UV.windows.ARM64.sha256)} }
@@ -291,10 +381,13 @@ ${gated.length ? `  Say ${ps(ascii(`Checking that Hugging Face lets this compute
   & $uv run --python ${PYTHON} --no-project ${withArgs(CHECK_PINS).join(' ')} python "$Dir\\driver.py" "$Run\\job.json" --check-access ${gated.map(ps).join(' ')}
   if ($LASTEXITCODE -ne 0) { throw 'Hugging Face refused the download (the message above says why and what to do). Nothing else was downloaded; run this again when it is fixed.' }
 ` : ''}  $failed = @()
+  $finalPy = $null
 ${runs.split('\r\n').map((l) => `  ${l}`).join('\r\n')}
-  try { Invoke-Item -LiteralPath $Run } catch { }
+  if ($finalPy) { try { & $finalPy "$Dir\\driver.py" "$Run\\job.json" --finalize "$Run" } catch { } }
+  $player = Join-Path $Run 'listen.html'
+  try { if (Test-Path -LiteralPath $player) { Invoke-Item -LiteralPath $player } else { Invoke-Item -LiteralPath $Run } } catch { }
   if ($failed.Count) { throw ('Stopped with an error: ' + ($failed -join ', ') + ' (the messages above say why). The other voices are in ' + $Run) }
-  Say "Done. The speech is in $Run"
+  Say ('Done. Open ' + $player + ' to compare voices (files are in ' + $Run + '). Reuse offline anytime with ' + $reusePath)
 } catch {
   Write-Host ''
   Write-Host ("It stopped: " + $_.Exception.Message) -ForegroundColor Red

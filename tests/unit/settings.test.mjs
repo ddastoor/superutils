@@ -22,8 +22,8 @@ export default async (t, { load }) => {
   const F = await load('/src/lib/settingsfile.ts');
   const { TOOL_BY_ID } = await load('/src/registry.ts');
 
-  t.eq(S.settingsSections().map((s) => s.id), ['favorites', 'applist', 'tts', 'camreader', 'audiobook', 'ebook', 'spell', 'worldclock', 'worldradio'],
-    'the sections: Favorites, the list of apps, and the apps the owner chose (28 Nov 2026) in their order — World Radio\'s last (potentials #116)');
+  t.eq(S.settingsSections().map((s) => s.id), ['favorites', 'applist', 'tts', 'camreader', 'audiobook', 'ebook', 'spell', 'worldclock', 'worldradio', 'tts-offline'],
+    'the sections: Favorites, the list of apps, and every persisted app section in order');
 
   // ---- defaults, from an empty store
   const snap0 = S.snapshot(new Date(2026, 10, 28, 9, 5, 7));
@@ -34,6 +34,7 @@ export default async (t, { load }) => {
     tts: { voice: 'af_heart', speed: 1 }, camreader: { voice: 'af_heart', speed: '1', size: 24, auto: true }, audiobook: { voice: 'af_heart', speed: 1, kbps: 64 },
     ebook: { font: 'literata', size: null, line: 1.5, justify: null, theme: null, publisher: true, margin: 'normal', spread: 'auto', books: [], voice: null, speed: '1' },
     spell: { lang: null, added: [] }, worldclock: { cities: null, h24: null }, worldradio: { favourites: [], keep: false, volume: 0.8 },
+    'tts-offline': { voices: null, os: null, format: 'both', bitrate: 128, normalize: true, speed: 1 },
   }, 'from an empty store every section has its defaults (null: what follows the device or the browser until chosen)');
 
   // ---- every app's values checked
@@ -46,6 +47,10 @@ export default async (t, { load }) => {
   t.eq(S.ttsSettings.get().speed, 1, 'a speed outside 0.5 – 2 falls back to the default');
   S.ttsSettings.set({ voice: 'sys:Microsoft Zira Desktop' });
   t.eq(S.ttsSettings.get().voice, 'sys:Microsoft Zira Desktop', 'a voice of this device is kept by its name, spaces and all');
+  S.ttsOfflineSettings.set({ voices: ['goonj-en-priya', '../bad!', 'melo-en-india'], os: 'linux', format: 'mp3', bitrate: 192, normalize: false, speed: 1.3 });
+  t.eq(S.ttsOfflineSettings.get(), { voices: ['goonj-en-priya', 'melo-en-india'], os: 'linux', format: 'mp3', bitrate: 192, normalize: false, speed: 1.3 }, 'Offline TTS settings keep valid voices/options and strip unsafe ids');
+  S.ttsOfflineSettings.set({ voices: null, os: 'macos', format: 'ogg', bitrate: 999, speed: 9 });
+  t.eq(S.ttsOfflineSettings.get(), { voices: null, os: null, format: 'both', bitrate: 128, normalize: false, speed: 1 }, 'Offline TTS invalid values fall back to defaults');
   S.camreaderSettings.set({ size: 22, speed: '2', auto: 'yes' });
   t.eq(S.camreaderSettings.get(), { voice: 'af_heart', speed: '1', size: 24, auto: true }, 'the Camera Reader: a size that is not one of its six, a speed not offered, a switch that is no true / false — the defaults');
   S.camreaderSettings.set({ size: 34, speed: '1.2', auto: false });

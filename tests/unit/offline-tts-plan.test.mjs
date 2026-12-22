@@ -200,6 +200,19 @@ export default async (t, { load }) => {
   const job = P.buildJob(cat, P.planOf(cat, ['piper-vctk-p248', 'kokoro-hm_psi-b', 'indic-parler-thoma', 'xtts-ana-florence', 'xtts-clip-vctk-p248', 'pocket-anna']), 'Hello.', 1.234, false);
   const jv = Object.fromEntries(job.voices.map((v) => [v.id, v]));
   t.eq(job.speed, 1.23, 'speed to two decimals'); t.eq(job.mp3, false, 'MP3 off as chosen');
+  t.eq([job.wav, job.bitrate, job.normalize], [true, 128, false], 'buildJob defaults wav=true, bitrate=128, normalize=false');
+  const jobCustom = P.buildJob(cat, P.planOf(cat, ['goonj-en-priya']), 'Test.', 1, true, { wav: false, bitrate: 192, normalize: true });
+  t.eq([jobCustom.mp3, jobCustom.wav, jobCustom.bitrate, jobCustom.normalize], [true, false, 192, true], 'buildJob carries MP3-only, 192 kbps, normalize=true');
+
+  // Curated presets & runtime estimator
+  const presets = P.presetsOf(cat);
+  t.eq(presets.length, 4, 'presetsOf returns 4 curated packs');
+  const fastPack = presets.find((x) => x.id === 'fast-in');
+  t.ok(fastPack && fastPack.voices.length === 4 && P.planOf(cat, fastPack.voices).gated.length === 0, 'Fast Indian starter pack has 4 voices and zero gated HF repos');
+  const estFast = P.estimateRunTime(cat, P.planOf(cat, fastPack.voices), 150, 1);
+  const estSlow = P.estimateRunTime(cat, P.planOf(cat, ['indic-parler-thoma']), 150, 1);
+  t.ok(estFast.cpuSec > 0 && estFast.cpuSec < estSlow.cpuSec && estSlow.hasGpuBoost && estSlow.gpuSec < estSlow.cpuSec, `runtime estimator distinguishes fast vs slow CPU and GPU boost (fast=${Math.round(estFast.cpuSec)}s, slow CPU=${Math.round(estSlow.cpuSec)}s, slow GPU=${Math.round(estSlow.gpuSec)}s)`);
+  t.eq([P.fmtDurationShort(15), P.fmtDurationShort(125), P.fmtDurationShort(3700)], ['~15 s', '~2 min', '~1 hr 2 min'], 'fmtDurationShort formats seconds/minutes/hours');
   t.eq(jv['piper-vctk-p248'], { id: 'piper-vctk-p248', label: byId.get('piper-vctk-p248').label, engine: 'piper', repo: 'rhasspy/piper-voices', rev: cat.models['piper-en_GB-vctk-medium'].rev, file: 'en/en_GB/vctk/medium/en_GB-vctk-medium.onnx', speaker: 87 }, 'a Piper voice: its file and speaker');
   t.ok(jv['kokoro-hm_psi-b'].voice === 'hm_psi' && jv['kokoro-hm_psi-b'].lang === 'b', 'a Kokoro voice: its voice file and reading');
   t.ok(jv['indic-parler-thoma'].descTokenizer?.[0] === 'google/flan-t5-large' && jv['indic-parler-thoma'].describe.startsWith('Thoma '), 'a Parler voice: its description and the tokenizer of descriptions');
@@ -326,4 +339,58 @@ else:
   writeFileSync(join(tmp, 'noisy.py'), 's = "lru\\_cache"\n');
   const noisy = (pre) => spawnSync('python3', ['-I', '-c', `import sys; sys.path.insert(0, '.')\n${pre}\nexec(compile(open('noisy.py').read(), 'noisy.py', 'exec'))`], { cwd: tmp, encoding: 'utf8' }).stderr;
   t.ok(/SyntaxWarning/.test(noisy('')) && !/Warning/.test(noisy('import driver')), 'a module with an invalid escape: warned without driver.py, silent with it');
+
+  // driver.py new features: Markdown stripping, text-file encoding detection, input overrides, per-voice error isolation, and listen.html generation
+  const drvCheck = JSON.parse(py(`import sys, os, json, tempfile, subprocess
+sys.path.insert(0, '.')
+import driver
+md = driver.md_to_text('# Title\\n\\nHello **world** with [link](https://example.com) and \`code\`.')
+d = tempfile.mkdtemp()
+# UTF-8 BOM + Markdown file
+md_path = os.path.join(d, 'note.md')
+open(md_path, 'wb').write(b'\\xef\\xbb\\xbf## Heading\\n- Bullet **item**')
+read_md = driver.read_text_file(md_path)
+# UTF-16 LE file
+u16_path = os.path.join(d, 'u16.txt')
+open(u16_path, 'wb').write('Hello नमस्ते'.encode('utf-16'))
+read_u16 = driver.read_text_file(u16_path)
+# resolve_input_override with file
+job_path = os.path.join(d, 'job.json')
+open(job_path, 'w').write(json.dumps({'text': 'old', 'speed': 1, 'mp3': True, 'wav': True, 'bitrate': 128, 'normalize': True, 'voices': []}))
+os.environ['SUPERUTILS_INPUT_FILE'] = md_path
+resolved = driver.resolve_input_override(json.load(open(job_path)), job_path)
+del os.environ['SUPERUTILS_INPUT_FILE']
+# per-voice error isolation (1 ok, 1 error, 1 ok)
+ran_ids = []
+out_dir = os.path.join(d, 'out')
+os.makedirs(out_dir, exist_ok=True)
+exited = False
+try:
+    def _fn(v):
+        ran_ids.append(v['id'])
+        if v['id'] == 'v2': raise RuntimeError('boom <script>')
+        driver.record_result(out_dir, {'status': 'ok', 'id': v['id'], 'label': v['label'], 'engine': 'piper', 'secs': 4.2, 'elapsed': 1.4, 'sr': 22050, 'files': [{'ext': 'mp3', 'name': v['id']+'.mp3', 'bytes': 65536}]})
+    driver.run_each_voice({'out': out_dir}, [{'id': 'v1', 'label': 'Alpha — test', 'engine': 'piper'}, {'id': 'v2', 'label': 'Broken — test', 'engine': 'piper'}, {'id': 'v3', 'label': 'Gamma — test', 'engine': 'piper'}], _fn)
+except SystemExit as e:
+    exited = (e.code == 1)
+# listen.html finalization & XSS escaping
+open(job_path, 'w').write(json.dumps({'text': 'Safe <script>alert(1)</script> text', 'speed': 1.1, 'mp3': True, 'wav': False, 'bitrate': 192, 'normalize': True, 'source': 'note.md', 'voices': []}))
+html_path = driver.finalize_run(job_path, out_dir)
+html_out = open(html_path, encoding='utf-8').read()
+print(json.dumps({
+    'md': md, 'read_md': read_md, 'read_u16': read_u16,
+    'resolved_text': resolved['text'], 'resolved_src': resolved.get('source'),
+    'ran_ids': ran_ids, 'exited': exited,
+    'has_v1': 'v1.mp3' in html_out and 'Alpha' in html_out,
+    'has_v3': 'v3.mp3' in html_out and 'Gamma' in html_out,
+    'has_err': 'Broken' in html_out and 'boom &lt;script&gt;' in html_out,
+    'escaped_xss': '<script>alert(1)</script>' not in html_out and '&lt;script&gt;alert(1)&lt;/script&gt;' in html_out,
+    'has_meta': 'MP3 (192 kbps)' in html_out and 'Peak-normalized' in html_out and 'note.md' in html_out,
+}))`).trim().split('\n').pop());
+  t.ok(drvCheck.md.includes('Title.') && drvCheck.md.includes('Hello world with link and code.'), `driver.md_to_text cleans Markdown (${drvCheck.md})`);
+  t.eq(drvCheck.read_md, 'Heading.\nBullet item', 'read_text_file decodes UTF-8 BOM and strips .md syntax');
+  t.eq(drvCheck.read_u16, 'Hello नमस्ते', 'read_text_file decodes UTF-16 Unicode files');
+  t.eq([drvCheck.resolved_text, drvCheck.resolved_src], ['Heading.\nBullet item', 'note.md'], 'resolve_input_override loads SUPERUTILS_INPUT_FILE into job');
+  t.eq([drvCheck.ran_ids, drvCheck.exited], [['v1', 'v2', 'v3'], true], 'run_each_voice isolates voice errors so v3 still runs after v2 fails, then exits 1');
+  t.ok(drvCheck.has_v1 && drvCheck.has_v3 && drvCheck.has_err && drvCheck.escaped_xss && drvCheck.has_meta, 'finalize_run builds XSS-safe listen.html with all succeeded/failed voices and run metadata');
 };

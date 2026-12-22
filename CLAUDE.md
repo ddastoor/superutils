@@ -749,11 +749,31 @@ if they are large in size. That's the whole point of it being offline mode … i
 project." → every good offline voice found goes into the catalogue, whatever its size; the files are downloaded by the PC
 from where their makers publish them (Hugging Face, the engines' releases) — nothing of them is in the repository or on
 the site.
-**Offline mode as built (21 Nov 2026)** (`src/tools/tts-offline.ts`, imported when the mode is chosen — 111 KB / 24 KB
-gzip with the catalogue; `src/lib/offline-tts/`: `catalogue.json` from `python3 scripts/make-offline-tts-catalogue.py`,
-`plan.ts`, `scripts.ts`, `driver.py`; unit `offline-tts.test.mjs` 55 (+2 with `OFFLINE_TTS_E2E=1`) and `offline-tts-plan.test.mjs` 168, e2e
-`tts-offline.e2e.mjs` 48). On a PC a "Mode" switch above the text: **In this browser** (the tab as it was) or **Offline
-on this PC**; phones never see the switch.
+**Offline mode as built (21 Nov 2026; upgraded 22 Dec 2026)** (`src/tools/tts-offline.ts` + `.css`, imported lazily when
+chosen; `src/lib/offline-tts/`: `catalogue.json`, `plan.ts`, `scripts.ts`, `driver.py`; persisted in `ttsOfflineSettings`
+under `src/settings.ts` & `src/settingspage.ts`; unit `offline-tts.test.mjs` 61, `offline-tts-plan.test.mjs` 181,
+`settings.test.mjs` 48; e2e `tts-offline.e2e.mjs` 56, `settings.e2e.mjs` 97, `tts.e2e.mjs` 16). On a PC a "Mode" switch above
+the text: **In this browser** (the tab as it was) or **Offline on this PC**; phones never see the switch.
+- **22 Dec 2026 UX & offline workflow upgrade (owner-approved via `/grill-me`):**
+  - **Fresh-visit default & Curated Quick Packs:** defaults to a fast, zero-account Indian starter pack (`goonj-en-priya`,
+    `goonj-en-arjun`, `melo-en-india`, `indictiny-female` — 617 MB models, fast on CPU, no Hugging Face signup), with 1-click
+    Quick Packs (*Fast Indian*, *Lightest Indian Top 4*, *Studio Indian (HF account)*, *Best US & UK Studio*), live chosen
+    counts on accent tabs, quick-filter chips (*No account needed*, *Fast on CPU*, *Open licence*, *Selected only*), debounced
+    `DocumentFragment` search, Clear all & Reset defaults, and sex/fast/search filters inside the Indian accents ranking dialog.
+  - **Local A/B Comparison Player (`listen.html`):** `driver.py --finalize` writes a self-contained, zero-dependency
+    `output/<time>/listen.html` showing every voice's readable name, engine, audio duration, synthesis speed (`× RT`),
+    auto-pausing `<audio controls>` players, keyboard `J`/`K` navigation, Play-all button, download links, and any per-voice
+    errors; the script automatically opens `listen.html` (falling back to the output folder).
+  - **Full offline reuse without returning to the website:** both `superutils-speech.cmd`/`.sh` and a saved permanent copy in
+    `SuperUtils-TTS/speak-again.cmd` or `speak-again.sh` accept dragged-and-dropped `.txt`/`.md` files (auto-stripping
+    Markdown and decoding UTF-8/UTF-16/Windows-1252) or CLI file/`--text "..."` arguments, plus an interactive prompt when
+    `speak-again` is opened with no arguments.
+  - **Audio polish, reliability & transparency:** output format (**MP3 + WAV** default, **MP3 only**, or **WAV only**), MP3
+    bitrate (`64`/`128`/`192 kbps`), **peak volume normalization (−1 dBFS, default ON)**, per-chunk progress & live ETA,
+    per-voice error isolation inside every engine, GPU & free-disk-space preflight banner, CPU vs NVIDIA GPU synthesis time
+    estimate, live speed sync with the textarea duration readout, Linux Copy-command bar, expandable script preview, updated
+    `https://ddastoor.github.io/superutils/#/tts` links, and full `localStorage` + SuperUtils Settings backup/restore via
+    `ttsOfflineSettings`.
 - **What the page does:** nothing but write a script. Windows or Linux is detected (client hints, else the user agent;
   another system is told the scripts are for those two) and can be switched; the script for that system holds the text,
   the chosen voices (the job) and `driver.py` as Base64. The CSP is unchanged; no request leaves the page.

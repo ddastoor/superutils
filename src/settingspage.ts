@@ -8,7 +8,7 @@ import { favs, setFavs } from './favorites';
 import { appListFolded, setAppListFolded } from './applist';
 import {
   settingsSections, onSettings, autoSave, setAutoSave, saveNow, lastFile, onFileSaved, importSettings, snapshot,
-  ttsSettings, camreaderSettings, audiobookSettings, ebookSettings, spellSettings, worldclockSettings, worldradioSettings, EBOOK_THEMES, CAMREADER_SIZES, EBOOK_SPEEDS,
+  ttsSettings, ttsOfflineSettings, camreaderSettings, audiobookSettings, ebookSettings, spellSettings, worldclockSettings, worldradioSettings, EBOOK_THEMES, CAMREADER_SIZES, EBOOK_SPEEDS, OFFLINE_TTS_FORMATS, OFFLINE_TTS_BITRATES,
 } from './settings';
 import { VOICES } from './lib/voices';
 import './settingspage.css';
@@ -187,6 +187,21 @@ export function mountSettings(root: HTMLElement): () => void {
       : [h('li', { class: 'muted small' }, 'No favourite stations — the ☆ beside a station in World Radio adds it here.')]));
   };
   showStations();
+  // Text-to-Speech (Offline on this PC): persisted chosen voices, OS, format, bitrate, normalization & speed
+  const ot = ttsOfflineSettings.get();
+  const otFormat = select<(typeof OFFLINE_TTS_FORMATS)[number]>([['both', 'MP3 + WAV'], ['mp3', 'MP3 only (smaller)'], ['wav', 'WAV only (uncompressed)']], ot.format, (v) => ttsOfflineSettings.set({ format: v }), 'Offline speech output format');
+  const otBitrate = select<string>(OFFLINE_TTS_BITRATES.map((n): [string, string] => [String(n), `${n} kbps`]), String(ot.bitrate), (v) => ttsOfflineSettings.set({ bitrate: +v as (typeof OFFLINE_TTS_BITRATES)[number] }), 'Offline MP3 bitrate');
+  const otNorm = toggle('Normalize volume across voices (-1 dBFS)', ot.normalize, (v) => ttsOfflineSettings.set({ normalize: v }));
+  const otSpeed = slider({ label: 'Offline speed', min: 0.5, max: 2, step: 0.05, value: ot.speed, fmt: speedText, onChange: (v) => ttsOfflineSettings.set({ speed: v }) });
+  const otSummary = h('div', { class: 'muted small' });
+  const showOfflineSummary = () => {
+    const v = ttsOfflineSettings.get();
+    const vc = v.voices === null ? 'Default fast starter pack (4 Indian voices, no account)' : `${v.voices.length} custom voice${v.voices.length === 1 ? '' : 's'} saved`;
+    const osText = v.os ? (v.os === 'windows' ? 'Windows' : 'Linux') : 'Auto-detected OS';
+    otSummary.textContent = `${vc} · ${osText}`;
+  };
+  showOfflineSummary();
+  const otReset = button('Reset offline TTS defaults', () => ttsOfflineSettings.set({ voices: null, os: null, format: 'both', bitrate: 128, normalize: true, speed: 1 }), { small: true, variant: 'ghost', icon: 'RotateCcw' });
 
   // ------------------------------------------------------------------ every view follows the store (here, an app, another tab, an import)
   offs.push(onSettings((id) => {
@@ -206,6 +221,7 @@ export function mountSettings(root: HTMLElement): () => void {
     else if (id === 'spell') { const v = spellSettings.get(); spLang.value = v.lang ?? ''; showWords(); }
     else if (id === 'worldclock') { const v = worldclockSettings.get(); wcHour.value = v.h24 === null ? '' : v.h24 ? '24' : '12'; void showCities(); }
     else if (id === 'worldradio') { const v = worldradioSettings.get(); wrKeep.checked = v.keep; wrVol.value = Math.round(v.volume * 100); showStations(); }
+    else if (id === 'tts-offline') { const v = ttsOfflineSettings.get(); otFormat.value = v.format; otBitrate.value = String(v.bitrate); otNorm.checked = v.normalize; otSpeed.value = v.speed; showOfflineSummary(); }
     else if (id === 'device') { autoT.checked = autoSave(); hows.hidden = !autoSave(); }
   }));
 
@@ -228,6 +244,7 @@ export function mountSettings(root: HTMLElement): () => void {
     sec('worldclock', 'World Clock', h('div', { class: 'stack' }, field('Clock', wcHour), h('div', null, h('div', { class: 'small st-label' }, 'Your cities'), wcList), openLink('worldclock'))),
     sec('worldradio', 'World Radio', h('div', { class: 'stack' }, h('div', null, h('div', { class: 'small st-label' }, 'Your favourite stations'), wrFavs), wrKeep,
       h('p', { class: 'muted small' }, 'On: a station plays on while another app of SuperUtils is open, in a small player at the foot of the page.'), wrVol, openLink('worldradio'))),
+    sec('tts-offline', 'Text-to-Speech (Offline)', h('div', { class: 'stack' }, otSummary, field('Output format', otFormat), field('MP3 bitrate', otBitrate), otNorm, otSpeed, h('div', { class: 'row' }, otReset, openLink('tts')))),
   );
   void snapshot; void settingsSections;
   return () => { gone = true; offs.forEach((f) => f()); };

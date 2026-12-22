@@ -6,6 +6,8 @@ import { linuxScript, windowsScript, fmtMB, type EngineRun } from './scripts';
 export { fmtMB };
 
 export type OS = 'windows' | 'linux';
+export type OutputFormat = 'both' | 'mp3' | 'wav';
+export type Bitrate = 64 | 128 | 192;
 export interface Engine { name: string; url: string; packages: string[]; lock?: string[]; mb: number; torch: boolean; speedControl: boolean; licence: string; about: string; accept?: string; slow?: boolean; ownTorch?: boolean }
 export interface Model { engine: string; repo: string; rev: string; mb: number; licence: string; personal: boolean; name: string; gated?: boolean; accept?: string; file?: string; descTokenizer?: [string, string]; page?: string; untried?: string; notMeasured?: string }
 export interface Clip { repo: string; rev: string; file: string }
@@ -65,10 +67,72 @@ export function planOf(cat: Catalogue, ids: Iterable<string>): Plan {
   };
 }
 
-/** driver.py's job: the text, the speed, MP3 or not, and every chosen voice with what its engine needs to fetch it. */
-export function buildJob(cat: Catalogue, p: Plan, text: string, speed: number, mp3: boolean) {
+/** Default starter voices on a fresh visit: fast, no Hugging Face account needed (~616 MB total models). */
+export const FAST_INDIAN_STARTERS = ['goonj-en-priya', 'goonj-en-arjun', 'melo-en-india', 'indictiny-female'];
+
+export interface VoicePreset { id: string; name: string; hint: string; voices: string[] }
+
+/** Curated 1-click starter packs above the voice list. */
+export function presetsOf(cat: Catalogue): VoicePreset[] {
+  const has = new Set(cat.voices.map((v) => v.id));
+  const keep = (ids: string[]) => ids.filter((id) => has.has(id));
+  const lightest = rankIndian(cat).measured.slice(0, 4).map((v) => v.id);
+  return [
+    { id: 'fast-in', name: 'Fast Indian (no account)', hint: '4 Indian voices · ~616 MB · fast on CPU, no Hugging Face account', voices: keep(FAST_INDIAN_STARTERS) },
+    { id: 'light-in', name: 'Lightest Indian (Top 4)', hint: 'Top 4 most British-sounding Indian voices from the accent survey', voices: lightest },
+    { id: 'studio-in', name: 'Studio Indian (HF account)', hint: 'Indic Parler-TTS Thoma & Mary + goonj Priya & Arjun (free HF token)', voices: keep(['indic-parler-thoma', 'indic-parler-mary', 'goonj-en-priya', 'goonj-en-arjun']) },
+    { id: 'us-uk', name: 'Best US & UK Studio', hint: 'Top-graded Kokoro US/UK + Pocket TTS (no account, fast)', voices: keep(['kokoro-af_heart', 'kokoro-af_bella', 'kokoro-bf_emma', 'pocket-alba']) },
+  ].filter((p) => p.voices.length > 0);
+}
+
+/** Rough synthesis cost (compute seconds per audio second + per-model load seconds) for CPU vs NVIDIA GPU estimates. */
+const ENGINE_SPEED: Record<string, [cpuX: number, gpuX: number, loadS: number]> = {
+  piper: [0.15, 0.15, 2], supertonic: [0.25, 0.2, 2], melo: [0.35, 0.35, 3], indictiny: [0.3, 0.3, 2], mms: [0.35, 0.25, 3],
+  kokoro: [0.7, 0.15, 4], pocket: [0.6, 0.2, 4], coqui: [0.8, 0.2, 4],
+  xtts: [3.2, 0.3, 8], chatterbox: [3.5, 0.3, 8], f5: [3.5, 0.3, 8], omnivoice: [3.5, 0.35, 8], voxcpm: [3.8, 0.35, 8], kyutai: [3.8, 0.35, 8],
+  qwen: [4.2, 0.35, 10], parler: [5.0, 0.35, 10], vibevoice: [7.5, 0.55, 14], bark: [8.0, 0.6, 10], veena: [9.0, 0.65, 14],
+};
+
+export function estimateRunTime(cat: Catalogue, p: Plan, wordCount: number, speed: number): { audioSec: number; cpuSec: number; gpuSec: number; hasGpuBoost: boolean } {
+  const audioSec = Math.max(2, (Math.max(1, wordCount) / 150) * 60 / Math.max(0.5, speed));
+  let cpuSec = 0, gpuSec = 0;
+  const loaded = new Set<string>();
+  let hasGpuBoost = false;
+  for (const v of p.voices) {
+    const eng = cat.models[v.model].engine;
+    const [cx, gx, load] = ENGINE_SPEED[eng] || [2, 0.3, 5];
+    if (cat.engines[eng]?.torch) hasGpuBoost = true;
+    const addLoad = loaded.has(v.model) ? 0 : load;
+    loaded.add(v.model);
+    cpuSec += addLoad + audioSec * cx;
+    gpuSec += addLoad + audioSec * gx;
+  }
+  return { audioSec, cpuSec, gpuSec, hasGpuBoost };
+}
+
+export function fmtDurationShort(sec: number): string {
+  const s = Math.max(1, Math.round(sec));
+  if (s < 60) return `~${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `~${m} min`;
+  const h = Math.floor(m / 60), rm = m % 60;
+  return rm ? `~${h} hr ${rm} min` : `~${h} hr`;
+}
+
+/** driver.py's job: the text, the speed, audio format/bitrate/normalization, and every chosen voice. */
+export function buildJob(
+  cat: Catalogue,
+  p: Plan,
+  text: string,
+  speed: number,
+  mp3: boolean,
+  opts: { wav?: boolean; bitrate?: Bitrate; normalize?: boolean } = {},
+) {
+  const wav = opts.wav ?? true;
+  const bitrate: Bitrate = opts.bitrate === 64 || opts.bitrate === 192 ? opts.bitrate : 128;
+  const normalize = opts.normalize ?? false;
   return {
-    text, speed: Math.round(speed * 100) / 100, mp3,
+    text, speed: Math.round(speed * 100) / 100, mp3, wav: !mp3 && !wav ? true : wav, bitrate, normalize,
     voices: p.voices.map((v) => {
       const m = cat.models[v.model];
       const out: Record<string, unknown> = { id: v.id, label: v.label, engine: m.engine, repo: m.repo, rev: m.rev };
@@ -137,8 +201,17 @@ export function rankIndian(cat: Catalogue): { measured: CVoice[]; unmeasured: Ar
 export const SCRIPT_NAME: Record<OS, string> = { windows: 'superutils-speech.cmd', linux: 'superutils-speech.sh' };
 
 /** The script for a system, with the text, the voices and driver.py inside it. */
-export function scriptFor(os: OS, cat: Catalogue, p: Plan, o: { text: string; speed: number; mp3: boolean; driver: string; made: string; site: string }): string {
-  const input = { job: buildJob(cat, p, o.text, o.speed, o.mp3), driver: o.driver, runs: runsOf(cat, p), made: o.made, site: o.site, gated: p.gated };
+export function scriptFor(
+  os: OS,
+  cat: Catalogue,
+  p: Plan,
+  o: { text: string; speed: number; mp3: boolean; wav?: boolean; bitrate?: Bitrate; normalize?: boolean; driver: string; made: string; site: string },
+): string {
+  const input = {
+    job: buildJob(cat, p, o.text, o.speed, o.mp3, { wav: o.wav, bitrate: o.bitrate, normalize: o.normalize }),
+    driver: o.driver, runs: runsOf(cat, p), made: o.made, site: o.site, gated: p.gated,
+    estMB: Math.round(p.modelMB + p.programMB),
+  };
   return os === 'windows' ? windowsScript(input) : linuxScript(input);
 }
 

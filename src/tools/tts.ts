@@ -42,8 +42,16 @@ export const mount: Mount = (root, ctx) => {
   let endRun: (() => void) | null = null;
   const ta = h('textarea', { class: 'input textarea tts-text', rows: 8, 'aria-label': 'Text to read', spellcheck: 'true' }) as HTMLTextAreaElement;
   ta.value = take('tts') ?? SAMPLE; // a text another tab handed over ("Read aloud" in the Newspaper Clipper), else the sample
+  let offlineMode = false, offlineSpeed = speed;
+  let offlineNotifyText: (() => void) | null = null;
+  let offlineDispose: (() => void) | null = null;
   const count = h('div', { class: 'muted small' });
-  const syncCount = () => { const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0; count.textContent = `${w.toLocaleString()} words · about ${fmtTime((w / 150) * 60 / speed)} at this speed`; };
+  const syncCount = () => {
+    const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0;
+    const sp = offlineMode ? offlineSpeed : speed;
+    count.textContent = `${w.toLocaleString()} words · about ${fmtTime((w / 150) * 60 / sp)} at this speed`;
+    offlineNotifyText?.();
+  };
   ta.addEventListener('input', syncCount);
   const prog = progress();
   const status = h('div', { class: 'muted small', 'aria-live': 'polite' });
@@ -161,21 +169,32 @@ export const mount: Mount = (root, ctx) => {
   const offlineBox = h('div', { class: 'stack', hidden: true });
   let offline: Promise<void> | null = null;
   const mode = ctx.isMobile ? null : segmented<'browser' | 'offline'>([['browser', 'In this browser'], ['offline', 'Offline on this PC']], 'browser', (m) => {
+    offlineMode = m === 'offline';
     if (m === 'offline') {
       stopAll(); status.textContent = '';
       for (const e of browserParts) e.hidden = true;
       offlineBox.hidden = false;
-      offline ||= import('./tts-offline').then(({ offlinePanel }) => { offlineBox.append(offlinePanel({ text: () => ta.value, speed })); })
+      offline ||= import('./tts-offline').then(({ offlinePanel }) => {
+        const panel = offlinePanel({
+          text: () => ta.value,
+          speed,
+          onSpeedChange: (v) => { offlineSpeed = v; syncCount(); },
+          onReady: (hooks) => { offlineNotifyText = hooks.onTextChange; offlineDispose = hooks.dispose; offlineSpeed = hooks.speed; syncCount(); },
+        });
+        offlineBox.append(panel);
+      })
         .catch((e) => { offline = null; offlineBox.append(note(`The offline mode could not be loaded: ${errMsg(e)}`, 'err')); });
+      syncCount();
     } else {
       for (const e of browserParts) e.hidden = false;
       offlineBox.hidden = true;
+      syncCount();
     }
   });
   root.append(
-    ...(mode ? [card('Mode', stack(mode, h('div', { class: 'muted small' }, 'Offline on this PC: large voices that run on this computer itself (Windows or Linux) — this page writes the script that does it.')))] : []),
+    ...(mode ? [card('Mode', stack(mode, h('div', { class: 'muted small' }, 'Offline on this PC: large voices that run on this computer itself (Windows or Linux) — this page writes a reusable offline script with a local A/B comparison player.')))] : []),
     card(null, stack(ta, count, open)),
     voiceCard, prog, now, status, here, acts, offlineBox);
   fillVoices(); syncCount(); showVoice();
-  return () => { stopAll(); ac?.close(); offSettings(); };
+  return () => { stopAll(); ac?.close(); offSettings(); offlineDispose?.(); };
 };
