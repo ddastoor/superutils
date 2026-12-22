@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**275 tabs** in 11 categories — 185 PC + mobile, 74 PC only, 16 mobile only.
+**276 tabs** in 11 categories — 186 PC + mobile, 74 PC only, 16 mobile only.
 
 ## Images (30)
 
@@ -104,7 +104,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `cleanlink` | Clean Link | PC + mobile | A link without its tracking parts (utm_, fbclid, si, igsh …) — Amazon and Flipkart links cut to the product, redirects unwrapped — and where it really goes. | clean link, clean url, remove tracking, remove tracking from link, tracking parameters, strip tracking, link cleaner, url cleaner, … |
 | `metastrip` | Metadata Remover | PC + mobile | Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device. | metadata remover, strip file metadata, scrub metadata, clean file metadata, exiftool, pdf metadata, remove pdf metadata, remove pdf author, … |
 
-## Media (17)
+## Media (18)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -114,6 +114,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `noise` | Noise Remover | PC + mobile | Remove background noise from voice recordings. | noise, denoise, noise removal, noise remover, noise reduction, remove noise, clean audio, hiss, … |
 | `pitch` | Pitch & Speed | PC + mobile | Change tempo or pitch of audio independently. | pitch, speed, tempo, slow down song, slow down audio, speed up audio, slow down, speed up, … |
 | `musictag` | Music Tag Editor | PC + mobile | Edit title, artist, album, year, track/disc numbers, genre, lyrics and embedded cover art on MP3, FLAC, M4A, OGG, Opus, WAV and AIFF files — lossless, via TagLib WebAssembly. | music tag editor, mp3 tag editor, id3 tag editor, edit mp3 tags, album art editor, cover art editor, add cover art to mp3, change album cover, … |
+| `bpmkey` | BPM & Key Detector | PC + mobile | Detect a song’s tempo (BPM), musical key & scale, Camelot Wheel / Open Key codes, tuning offset, and 12-note chromagram locally in WebAssembly — with click-track check, Tap Tempo & CSV export. | bpm detector, key detector, song bpm, find bpm, detect tempo, musical key finder, song key finder, camelot wheel, … |
 | `gif` | GIF Maker | PC + mobile | A video or photos → a high-quality animated GIF: a span of a video (faster, slower, backwards or a boomerang) or a slideshow with fades, made by gifski — thousands of colours a frame. | gif, gif maker, make a gif, make gif, create gif, gif creator, gif generator, animated gif, … |
 | `slideshow` | Slideshow Maker | PC + mobile | Photos + music → MP4 video. | slideshow, photos to video, images to video, music video, montage, mp4, reel |
 | `faceblur` | Video Face Blur | PC + mobile | Every face in a video — or only the ones you choose — blurred, pixelated or blacked out through the whole video before you share it. | video face blur, blur faces in a video, blur a face in a video, hide face in video, anonymise video, anonymize video, censor faces, pixelate faces, … |

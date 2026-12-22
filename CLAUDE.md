@@ -615,6 +615,7 @@ Screenshot Real?": a payment screenshot or a photo checked for signs of editing;
 
 **Media**: `video` Video Compressor (both, **BUILT**) · `audio` Audio Recorder (both, **BUILT**) · `tts` Text-to-Speech (both, **BUILT**) ·
 `musictag` Music Tag Editor (both, **BUILT** 21 Dec 2026, potentials #19 — §3 "Music Tag Editor") ·
+`bpmkey` BPM & Key Detector (both, **BUILT** 22 Dec 2026, potentials #11 — §3 "BPM & Key Detector") ·
 `worldradio` World Radio (both, **BUILT** 28 Nov 2026, potentials #116 — §3 "World Radio") ·
 `faceblur` Video Face Blur (both, **BUILT** 4 Dec 2026, potentials #17 — §3 "Video Face Blur") ·
 `bestshot` Best Shot from a Video (both, **BUILT** 4 Dec 2026, potentials #99 — §3 "Best Shot from a Video") ·
@@ -4442,6 +4443,31 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### BPM & Key Detector — BUILT (potentials #11; group 7 "Media and file formats" — 22 Dec 2026)
+(`bpmkey` in `src/tools/bpmkey.ts` + `.css`, pure 24-key Camelot Wheel (`1A–12B`) & Open Key (`1m–12d`) music-theory table,
+relative/parallel/harmonic-mixing neighbor lookup, stereo→mono downmix, WASM output parser, outlier-filtered Tap Tempo
+calculator, and RFC 4180 CSV / TSV batch exporters in `src/lib/bpmkey.ts` (no DOM), environment-neutral WASI loader in
+`src/wasm/bpmkey.ts` (`bindBpmKey` + `lazyEngine` `getBpmKey`, zero WASM loaded on open, freed on leave), and our own
+compact MIR DSP WebAssembly engine `wasm/bpmkey/bpmkey.c` → `src/wasm/bin/bpmkey.wasm` (27 KB, built with Zig `0.17.1`,
+zero external deps — chosen after evaluating `essentia.js` (10.1 MB, AGPL-3.0) and `aubiojs` (unmaintained since 2019,
+no musical key/scale detection)); unit `tests/unit/bpmkey.test.mjs` 97, e2e `tests/e2e/bpmkey.e2e.mjs` 31.)
+- **PC + mobile** (`platform: 'both'`, in **Media** beside `musictag`): batch-analyzes MP3, WAV, FLAC, M4A, OGG, Opus, AAC
+  & WebM songs locally via WebAudio decode (22,050 Hz) + `bpmkey.wasm` (5-band perceptual octave-normalized SuperFlux
+  onset novelty + adaptive threshold + normalized autocorrelation & 4-harmonic comb filter across `60–200 BPM` with Ellis
+  perceptual prior, half-time disambiguation & parabolic lag refinement; circular-mean tuning estimator around `A4 = 440 Hz`
+  for `±50¢` detuned recordings; 4096-pt FFT 36→12 raised-cosine HPCP chromagram `65–2100 Hz` correlated against all 24
+  blended Krumhansl-Kessler / Temperley Major & Minor profiles; RMS/Peak/Crest loudness & 64-bin energy envelope). Displays
+  BPM with confidence + `½×`/`2×` tempos + WebAudio click-track metronome verifier, Key + Camelot/Open Key/harmonic neighbors,
+  12-note scale-highlighted Chromagram, 64-bin loudness envelope, `<audio>` preview, selectable batch table with CSV/TSV
+  export, and an always-ready interactive Tap Tempo pad. **≈ 0 MB added** (`27 KB` WASM + ~5 KB lazy tab chunk; `dist/`
+  **687.9 MB / 669 MiB** of 1 GB; zero WASM loaded on open).
+- **Verified:** unit `bpmkey` 97/97 (pure-JS synthesized PCM across 72, 72 + 8th-note hi-hats, 95, 120, 128 @ 44.1 kHz,
+  140, 174 BPM DnB; 8 major/minor keys + detuned `A4 = 432 Hz` `-31.8¢`; combined rhythm+harmony song; silence/DC/errors;
+  24-key invariants; outlier-filtered Tap Tempo; CSV/TSV; `3,476/3,476` across 5 suites); e2e `bpmkey` 31/31 (zero WASM on
+  open, Tap Tempo, batch 120 BPM C major + 128 BPM A minor WAVs, chromagram/envelope, track switching, CSV download,
+  0-byte rejection, blob URL release on leave, WCAG 2.2 A/AA light & dark = 0 violations, desktop/390px/320px geometry,
+  `phoneLayout`) + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### AVIF / JPEG XL Converter — BUILT (potentials #7; group 7 "Media and file formats" — 22 Dec 2026)
 (`avifjxl` in `src/tools/avifjxl.ts` + `.css`, pure magic-byte format sniffer, libavif/libjxl option builders, resize fit math,

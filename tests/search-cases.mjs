@@ -323,4 +323,5 @@ export default [
   ['music tag editor', 'musictag'], ['mp3 tag editor', 'musictag'], ['id3 tag editor', 'musictag'], ['add cover art to mp3', 'musictag'],
   ['regex from examples', 'regexgen'], ['generate regex', 'regexgen'], ['grex', 'regexgen'], ['strings to regex', 'regexgen'],
   ['avif converter', 'avifjxl'], ['jpeg xl converter', 'avifjxl'], ['jxl to png', 'avifjxl'], ['png to avif', 'avifjxl'],
+  ['bpm detector', 'bpmkey'], ['song key finder', 'bpmkey'], ['camelot wheel', 'bpmkey'], ['tap tempo', 'bpmkey'],
 ];
