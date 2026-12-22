@@ -28,7 +28,7 @@ export default defineConfig({
   worker: { format: 'es' },
   optimizeDeps: {
     // Packages that load their own .wasm via import.meta.url must not be pre-bundled in dev.
-    exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util', '@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', 'zxing-wasm', 'mediabunny', 'taglib-wasm'],
+    exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util', '@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', '@jsquash/avif', '@jsquash/jxl', 'zxing-wasm', 'mediabunny', 'taglib-wasm'],
   },
   server: { port: 5173, strictPort: false },
 });

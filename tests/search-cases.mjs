@@ -322,4 +322,5 @@ export default [
   ['phone to pc beam', 'beam'], ['send files over wifi', 'beam'], ['airdrop alternative', 'beam'], ['webrtc file transfer', 'beam'],
   ['music tag editor', 'musictag'], ['mp3 tag editor', 'musictag'], ['id3 tag editor', 'musictag'], ['add cover art to mp3', 'musictag'],
   ['regex from examples', 'regexgen'], ['generate regex', 'regexgen'], ['grex', 'regexgen'], ['strings to regex', 'regexgen'],
+  ['avif converter', 'avifjxl'], ['jpeg xl converter', 'avifjxl'], ['jxl to png', 'avifjxl'], ['png to avif', 'avifjxl'],
 ];

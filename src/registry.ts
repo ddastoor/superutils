@@ -66,6 +66,7 @@ export const TOOLS: Tool[] = [
   t('image', 'Image Editor', 'Crop, rotate, adjust colours and reduce file size.', 'images', 'SlidersHorizontal', () => import('./tools/image-editor').then((m) => m.mount)),
   t('batch', 'Batch Images', 'Resize and convert many images at once.', 'images', 'Images', () => import('./tools/batch').then((m) => m.mount), 'pc'),
   t('heic', 'HEIC → JPG', 'Convert iPhone HEIC/HEIF photos to JPG or PNG.', 'images', 'FileImage', () => import('./tools/heic').then((m) => m.mount)),
+  t('avifjxl', 'AVIF / JPEG XL Converter', 'Convert AVIF, JPEG XL (.jxl), JPG, PNG, WebP and HEIC photos locally with libavif & libjxl WebAssembly — lossy or lossless, batch ZIP export.', 'images', 'ImageDown', () => import('./tools/avifjxl').then((m) => m.mount)),
   t('passport', 'Passport Photo', 'Take or upload a photo; white background; Indian & world sizes.', 'images', 'SquareUser', () => import('./tools/passport').then((m) => m.mount)),
   t('formphoto', 'Photo & Signature Resizer', 'Exact pixel size and KB limits for exam and job forms.', 'images', 'IdCard', () => import('./tools/formphoto').then((m) => m.mount)),
   t('bgremove', 'Background Remover', 'Remove or replace the background of a portrait.', 'images', 'Eraser', () => import('./tools/bgremove').then((m) => m.mount)),

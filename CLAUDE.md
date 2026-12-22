@@ -485,6 +485,7 @@ themes).
 | `image` | Image Editor | both | own C wasm `imgproc` + MozJPEG/WebP/OxiPNG (jSquash) |
 | `batch` | Batch Images | **PC** | `imgproc` resize + jSquash + zip.js |
 | `heic` | HEIC → JPG | both | libheif (C++ → wasm, libheif-js) + Little CMS (lcms-wasm: Display P3 → sRGB with the photo's profile) + jSquash |
+| `avifjxl` | AVIF / JPEG XL Converter | both | **BUILT** 22 Dec 2026 (potentials #7 — §3 "AVIF / JPEG XL Converter"): single-thread `@jsquash/avif` (libavif) + `@jsquash/jxl` (libjxl) WebAssembly in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP/Lanczos-3 + `fflate` ZIP |
 | `passport` | Passport Photo | both | MediaPipe Face Landmarker (eyes/chin/tilt) + selfie multiclass (person mask, crown via `p_mask_top`) → layout to head-height / eye-height rules (`src/lib/passport.ts`) → crop region only at full res → guided-filter matte + required colour → one homography warp (`p_warp_quad_fill`) → 300 dpi JPEG, digital-upload JPEG (px/KB limits), 4×6 in / A4 sheets |
 | `formphoto` | Photo & Signature Resizer | both | presets (`src/lib/form-specs.ts`: IBPS/SBI/RBI, SSC, UPSC, NTA, PAN — px + KB ranges, all editable, "confirm with the notification"), face auto-framing (BlazeFace), paper clean-up (`imgproc` ink), resize @jsquash/resize, DPI (`metacore`), MozJPEG best quality ≤ max, JPEG comment padding up to the min (`metacore` `m_jpeg_pad`); KB read strictly (max × 1,000, min × 1,024 bytes) |
 | `bgremove` | Background Remover | both | MediaPipe selfie-multiclass (6 categories) → person mask in C (`p_person_mask`: hair+skin+clothes, accessories only next to the person) → `imgproc` guided-filter matte at full res → transparent PNG / colour / blur / another photo (`p_composite_img`) |
@@ -4441,6 +4442,27 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### AVIF / JPEG XL Converter — BUILT (potentials #7; group 7 "Media and file formats" — 22 Dec 2026)
+(`avifjxl` in `src/tools/avifjxl.ts` + `.css`, pure magic-byte format sniffer, libavif/libjxl option builders, resize fit math,
+size-savings formatter & `fflate` ZIP packager in `src/lib/avifjxl.ts` (no DOM), dedicated lazy Web Worker in
+`src/workers/avifjxl.worker.ts` + lifecycle-tracked client `src/lib/avifjxl-client.ts`; uses official single-thread
+`@jsquash/avif@2.1.1` (`avif_enc.wasm` 3.49 MB, `avif_dec.wasm` 1.17 MB) and `@jsquash/jxl@1.3.0` (`jxl_enc.wasm` 1.36 MB,
+`jxl_dec.wasm` 0.85 MB, Apache-2.0) — intentionally importing the single-thread factories directly so ~6.9 MB of unused `_mt`
+binaries are never bundled and each of the four WASM codecs loads lazily only when that direction is used; reuses existing
+`imgio.ts` (`libheif`, MozJPEG, OxiPNG, WebP, Lanczos-3 resize) and `imagePicker` (with camera/webcam); unit
+`tests/unit/avifjxl.test.mjs` 37, e2e `tests/e2e/avifjxl.e2e.mjs` 25.)
+- **PC + mobile** (`platform: 'both'`, in **Images** beside `heic`): batch-converts **AVIF, JPEG XL (`.jxl`), JPG, PNG, WebP,
+  HEIC, GIF, BMP & camera photos** into **AVIF, JPEG XL, JPG, PNG, or WebP** with lossy quality slider, true lossless mode
+  (AVIF YUV444 lossless & JXL lossless), AVIF speed (`2–9`), JPEG XL effort (`1–9`), optional max-dimension downscaling
+  (`2560` / `1920` / `1280 px`), instant **Re-convert with current settings** on loaded images, decoded `<canvas>` thumbnails
+  (even for `.jxl` on browsers without native JXL display), before→after savings badges, individual saves, and `.zip` batch
+  export. **+7.0 MB added** (`dist/` **687.9 MB / 669 MiB** of 1 GB; zero WASM fetched on open).
+- **Verified:** unit `avifjxl` 37/37 (real lossy + lossless AVIF & JXL WASM encode/decode round-trips with alpha channel
+  preservation, magic-byte sniffer, corrupt buffer rejection, resize & ZIP; `3,405/3,405` across 5 suites); e2e `avifjxl`
+  25/25 (zero WASM on open, lazy per-codec loading, PNG → AVIF & PNG → JXL magic verification, AVIF+JXL → PNG batch ZIP
+  round-trip via `unzipSync`, corrupt `.jxl` error, webcam button, WCAG 2.2 A/AA light & dark = 0 violations, desktop + 390px
+  + 320px geometry, `phoneLayout`) + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### Regex from Examples — BUILT (potentials #95; group 6 "Small tools for a PC" — 21 Dec 2026)
 (`regexgen` in `src/tools/regexgen.ts` + `.css`, official Peter M. Stahl `@pemistahl/grex@1.0.2` Rust → WebAssembly engine
