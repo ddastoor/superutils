@@ -611,7 +611,7 @@ URL `#fragment`, never sent to a server) · `hash` Hash / Checksum · `password`
 `passphrase` Passphrase Generator · `realcheck` Is This Screenshot Real? (**BUILT** 28 Nov 2026, potentials #82 — §3 "Is This
 Screenshot Real?": a payment screenshot or a photo checked for signs of editing; signs, never a proof) · `scamcheck` Scam & QR Check
 (**BUILT** 28 Nov 2026, potentials #83 — §3 "Scam & QR Check": a message, link, UPI ID or QR code checked for the tricks scams use) ·
-`cleanlink` Clean Link (**BUILT** 28 Nov 2026, potentials #101 — §3 "Clean Link": links without their tracking parts) · `metastrip` Metadata Remover (**BUILT** 21 Dec 2026, potentials #36 — §3 "Metadata Remover": inspect & strip hidden metadata from PDF, Word/Excel/PowerPoint/ODF, MP4/MOV/M4A, MP3/WAV/FLAC & images) — all both.
+`cleanlink` Clean Link (**BUILT** 28 Nov 2026, potentials #101 — §3 "Clean Link": links without their tracking parts) · `metastrip` Metadata Remover (**BUILT** 21 Dec 2026, potentials #36 — §3 "Metadata Remover": inspect & strip hidden metadata from PDF, Word/Excel/PowerPoint/ODF, MP4/MOV/M4A, MP3/WAV/FLAC & images) · `stego` Hidden Message (**BUILT** 22 Dec 2026, potentials #37 — §3 "Hidden Message": hide & encrypt secret text or files inside photos as lossless PNG or audio as 16-bit PCM WAV via Feistel LSB scattering + Argon2id/ChaCha20-Poly1305 AEAD) — all both.
 
 **Media**: `video` Video Compressor (both, **BUILT**) · `audio` Audio Recorder (both, **BUILT**) · `tts` Text-to-Speech (both, **BUILT**) ·
 `musictag` Music Tag Editor (both, **BUILT** 21 Dec 2026, potentials #19 — §3 "Music Tag Editor") ·
@@ -4443,6 +4443,32 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Hidden Message (Steganography) — BUILT (potentials #37; group 7 "Media and file formats" — 22 Dec 2026)
+(`stego` in `src/tools/stego.ts` + `.css`, pure `SU-STEGO-1` envelope framing, capacity math, lossless 16-bit PCM WAV
+reader/writer & high-level image/audio embed/inspect/extract orchestration in `src/lib/stego.ts` (no DOM), environment-neutral
+WASI loader `src/wasm/stego.ts` (`bindStego` + `lazyEngine` `getStego`, zero WASM loaded on open, freed on leave), and our own
+compact 7.6 KB WebAssembly engine `wasm/stego/stego.c` → `src/wasm/bin/stego.wasm` (Zig `0.17.1`, zero external deps — no
+established WASM steganography/steghide package exists on npm); paired with existing **`libsodium.js`** WASM (Argon2id
+64 MiB/2 ops + RFC 8439 ChaCha20-Poly1305 AEAD binding the 28-byte header as AAD), **`fflate`** deflate compression,
+**`@jsquash/oxipng`** lossless PNG output via `imgio.ts`, and `imagePicker` with camera/webcam; unit
+`tests/unit/stego.test.mjs` 39, e2e `tests/e2e/stego.e2e.mjs` 23.)
+- **PC + mobile** (`platform: 'both'`, in **Security** beside `metastrip`): hides UTF-8 text messages OR arbitrary secret
+  files (preserving filename & MIME) inside either a **Photo → lossless PNG** (any JPG/PNG/WebP/HEIC/camera cover, transparent
+  pixels flattened onto white so canvas alpha premultiplication cannot corrupt RGB LSBs, PSNR > 50 dB at 1-bit) OR an
+  **Audio clip → lossless 16-bit PCM WAV** (any WAV/MP3/FLAC/M4A/OGG cover, SNR > 80 dB). Uses an **O(1)-RAM cycle-walking
+  4-round unbalanced Feistel permutation** in `stego.wasm` to scatter both the 32-byte CRC-protected header and the 1-bit or
+  2-bit LSB payload uniformly across the entire carrier (zero top-left clustering artifact), live capacity meter, optional
+  password encryption, instant header detection on Reveal, wrong-password/tamper/re-compression rejection, and an interactive
+  **LSB-plane visual inspector**. **≈ 0 MB added** (`7.6 KB` WASM + ~5 KB lazy tab chunk; `dist/` **687.9 MB / 669 MiB** of
+  1 GB; zero WASM loaded on open).
+- **Verified:** unit `stego` 39/39 (IEEE CRC-32, 1-bit & 2-bit RGBA encrypted/unencrypted/file round-trips, 4-quadrant Feistel
+  scattering, PSNR > 50 dB, LSB visual inspector, wrong-password/tamper Poly1305 & CRC-32 rejection, capacity limits,
+  16-bit PCM WAV encrypted + JUNK chunk skipping + SNR > 75 dB; `3,430/3,430` across 5 suites); e2e `stego` 23/23 (zero WASM
+  on open, webcam button, encrypted PNG Hide→Reveal + wrong pw + LSB plane + Unicode recovery, 2-bit unencrypted binary file
+  byte-for-byte match, encrypted WAV Hide→Reveal, non-stego warning, blob URL cleanup, WCAG 2.2 A/AA light & dark = 0
+  violations, desktop/390px/320px geometry, `phoneLayout`) + `shell` 72 + `scroll-focus` 10 + **full 277-tab site sweeps**
+  (`lazy` **1,357/1,357**, `camera` **66/66**, `touch-targets` **4/4**); 8-viewport light & dark responsive audit **16/16**.
 
 ### BPM & Key Detector — BUILT (potentials #11; group 7 "Media and file formats" — 22 Dec 2026)
 (`bpmkey` in `src/tools/bpmkey.ts` + `.css`, pure 24-key Camelot Wheel (`1A–12B`) & Open Key (`1m–12d`) music-theory table,

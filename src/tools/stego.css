@@ -1,0 +1,110 @@
+.sg-live {
+  font-size: 0.86rem;
+  color: var(--muted);
+  min-height: 1.2em;
+}
+.sg-info-row,
+.sg-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.sg-badge-ok {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.sg-pw-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sg-pw-row input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sg-cap-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.sg-cap-label {
+  color: var(--text);
+  font-weight: 500;
+}
+.sg-cap-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.sg-cap-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.16s ease-out;
+}
+.sg-cap-fill.is-over {
+  background: var(--err);
+}
+.sg-canvas-wrap {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 6px;
+}
+.sg-preview-canvas {
+  max-width: 100%;
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  display: block;
+  border-radius: 4px;
+}
+.sg-audio {
+  width: 100%;
+  max-width: 100%;
+  height: 40px;
+}
+.sg-revealed-text {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.sg-file-meta {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}

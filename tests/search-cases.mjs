@@ -317,6 +317,7 @@ export default [
   ['metadata remover', 'metastrip'], ['remove pdf metadata', 'metastrip'], ['strip mp3 tags', 'metastrip'], ['clean docx metadata', 'metastrip'], ['scrub video metadata', 'metastrip'],
   ['favicon generator', 'favicon'], ['favicon.ico', 'favicon'], ['png to ico', 'favicon'], ['apple touch icon', 'favicon'], ['pwa icon generator', 'favicon'],
   ['keepass viewer', 'keepass'], ['open kdbx', 'keepass'], ['kdbx reader', 'keepass'], ['keepassxc vault', 'keepass'],
+  ['hidden message', 'stego'], ['steganography', 'stego'], ['hide text in photo', 'stego'], ['steghide', 'stego'], ['lsb steganography', 'stego'],
   ['code screenshot', 'codeshot'], ['code to png', 'codeshot'], ['ray.so', 'codeshot'], ['carbon code image', 'codeshot'],
   ['certificate maker', 'certmaker'], ['generate csr', 'certmaker'], ['self signed certificate', 'certmaker'], ['pem to pfx', 'certmaker'],
   ['phone to pc beam', 'beam'], ['send files over wifi', 'beam'], ['airdrop alternative', 'beam'], ['webrtc file transfer', 'beam'],
