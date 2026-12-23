@@ -36,7 +36,7 @@
   margin: 0;
   font-size: clamp(1.85rem, 3.6vw, 2.5rem);
   line-height: 1.15;
-  color: var(--fg, #1c1917);
+  color: var(--text, #141824);
 }
 
 .pbd-sub {
@@ -169,7 +169,7 @@
 .pbd-card h2 {
   margin: 0;
   font-size: 1.08rem;
-  color: var(--fg, #1c1917);
+  color: var(--text, #141824);
 }
 
 .pbd-card p {
