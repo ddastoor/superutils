@@ -445,6 +445,49 @@ export async function buildUploadRawOutput(
   return { rawPath, ext, durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
 }
 
+/**
+ * Cleans and normalizes a microphone voice recording (WebM/Opus or WAV) into a crisp, universal
+ * stereo 44.1 kHz 128 kbps MP3 (`highpass=f=75` gentle rumble cut + `loudnorm` hall loudness).
+ */
+export async function processRecordedVoiceToMp3(
+  tools: ToolPaths,
+  rawInputPath: string,
+  destMp3Path: string,
+  title: string,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ durationSec: number }> {
+  const srcDur = Math.max(0.5, probeMediaFile(tools.ffprobe, rawInputPath).durationSec || 5);
+  const args = [
+    '-i', rawInputPath,
+    '-vn',
+    '-af', 'highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11',
+    '-ar', '44100',
+    '-ac', '2',
+    '-c:a', 'libmp3lame',
+    '-b:a', '128k',
+    destMp3Path,
+  ];
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    args,
+    srcDur,
+    (pct) => {
+      emit({
+        jobId,
+        kind: 'ffmpeg',
+        title: `Polishing voice recording "${title}"…`,
+        detail: pct >= 0 ? `Cleaning room hum & balancing hall volume… ${pct}%` : 'Balancing hall volume…',
+        pct: Math.max(10, Math.min(96, pct)),
+        cancellable: true,
+      });
+    },
+    signal,
+  );
+  return { durationSec: probeMediaFile(tools.ffprobe, destMp3Path).durationSec };
+}
+
 // ------------------------------------------------------------------ Universal Display Card Baking (USB/VLC + Stage)
 
 /**

@@ -19,6 +19,7 @@ import {
   type DisplayCard,
   type HandoutLayout,
   type PaperSize,
+  type RepertoireArchiveReport,
 } from './program-desktop';
 
 // ------------------------------------------------------------------ Shared Formatting & Sanitization
@@ -802,6 +803,69 @@ export function renderQuickGuideHtml(): string {
       </ul>
     </div>
   </div>
+</body>
+</html>`;
+}
+
+// ------------------------------------------------------------------ 7B. Printable My Repertoire & Past Concerts Archive HTML
+
+export function renderRepertoireArchiveHtml(
+  archive: RepertoireArchiveReport,
+  paperSize: PaperSize = 'A4',
+): string {
+  const concertRows = archive.concerts
+    .map((c) => `<tr>
+      <td>${escText(c.eventDate ? formatFriendlyDate(c.eventDate) : '—')}</td>
+      <td><strong>${escText(c.title)}</strong>${c.venue ? `<div class="sub">${escText(c.venue)}</div>` : ''}</td>
+      <td class="num">${c.musicCount}</td>
+      <td class="num">${c.attendedSeats > 0 ? `${c.attendedSeats} attended` : c.confirmedSeats > 0 ? `${c.confirmedSeats} confirmed` : '—'}</td>
+    </tr>`)
+    .join('\n');
+
+  const pieceRows = archive.pieces
+    .map((p) => {
+      const dateStr = p.dates
+        .map((d) => `${d.date || 'Undated'} (${d.projectTitle})`)
+        .join('; ');
+      return `<tr>
+        <td><strong>${escText(p.title)}</strong>${p.artist ? `<div class="sub">${escText(p.artist)}</div>` : ''}</td>
+        <td class="num">${p.timesPlayed}</td>
+        <td>${escText(dateStr)}</td>
+      </tr>`;
+    })
+    .join('\n');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>My Repertoire &amp; Past Concerts Archive</title>
+<style>
+  @page { size: ${paperSize}; margin: 14mm; }
+  body { font-family: 'Noto Sans', 'Segoe UI', Arial, sans-serif; font-size: 10.5pt; line-height: 1.42; color: #1e1611; margin: 0; }
+  h1 { font-family: 'Literata', Georgia, serif; font-size: 19pt; color: #3a2314; margin: 0 0 4px; border-bottom: 2.5px solid #c99d52; padding-bottom: 6px; }
+  .stats { font-weight: 700; color: #5a4434; margin-bottom: 14px; font-size: 10.5pt; }
+  h2 { font-family: 'Literata', Georgia, serif; font-size: 13.5pt; color: #7d2632; margin: 16px 0 6px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  th { background: #3e2719; color: #fff8ec; text-align: left; padding: 6px 9px; font-size: 9.8pt; }
+  td { border-bottom: 1px solid #d9c5a8; padding: 6px 9px; vertical-align: top; }
+  td.num, th.num { text-align: center; white-space: nowrap; }
+  .sub { font-size: 9pt; color: #5a4637; font-style: italic; }
+</style>
+</head>
+<body>
+  <h1>My Repertoire &amp; Past Concerts Archive</h1>
+  <div class="stats">${archive.totalConcerts} Concert${archive.totalConcerts === 1 ? '' : 's'} · ${archive.totalUniquePieces} Unique Piece${archive.totalUniquePieces === 1 ? '' : 's'}${archive.totalAttendedSeats > 0 ? ` · ${archive.totalAttendedSeats} Total Guests Attended` : ''}</div>
+  <h2>Past Concerts Summary</h2>
+  <table>
+    <thead><tr><th>Date</th><th>Program &amp; Venue</th><th class="num">Music Pieces</th><th class="num">Attendance</th></tr></thead>
+    <tbody>${concertRows || '<tr><td colspan="4">No concerts recorded yet.</td></tr>'}</tbody>
+  </table>
+  <h2>All Pieces Played (A–Z)</h2>
+  <table>
+    <thead><tr><th>Piece &amp; Composer / Artist</th><th class="num">Times Played</th><th>Concert Dates</th></tr></thead>
+    <tbody>${pieceRows || '<tr><td colspan="3">No music pieces recorded yet.</td></tr>'}</tbody>
+  </table>
 </body>
 </html>`;
 }

@@ -272,6 +272,47 @@ try {
     ok(Boolean(piperFile), `REAL Piper ONNX TTS synthesized & saved ${piperFile}`);
   }
 
+  // Click clickable 💾 Save button in Aged Oak header -> verify instant ✓ Saved! pulse, Saved-at pill & Rollback Checkpoint!
+  const saveBtn = win.locator('[data-save-btn]');
+  ok(await saveBtn.isVisible(), 'clickable 💾 Save button visible in top Oak header');
+  await saveBtn.click();
+  await win.waitForTimeout(350);
+  const saveBtnText = await saveBtn.innerText();
+  const savedPillText = await win.locator('[data-saved-pill]').innerText();
+  ok(saveBtnText.includes('Saved') && savedPillText.includes('Saved at'), `manual Save button confirmed save ("${saveBtnText}" / "${savedPillText}")`);
+  await win.keyboard.press('Control+s');
+  await win.waitForTimeout(300);
+  const manualCps = await win.evaluate(async (pDir) => {
+    const st = await window.programDesktop.openProject(pDir);
+    return st.history.filter((h) => h.label.startsWith('Manual Save')).length;
+  }, testProjDir);
+  ok(manualCps >= 2, `manual Save & Ctrl+S recorded named Rollback Checkpoints (${manualCps})`);
+
+  // #4 Record My Own Voice tab & real FFmpeg voice polishing IPC!
+  await win.locator('article.panel-card.active button:has-text("Record My Own Voice")').click();
+  await win.waitForTimeout(200);
+  ok(await win.locator('article.panel-card.active button:has-text("● Start Recording")').isVisible(), '🎙 Record My Own Voice studio rendered cleanly');
+  const recBuiltOk = await win.evaluate(async (pDir) => {
+    // Generate minimal valid 1-second 16-bit PCM WAV header + sine wave directly in browser JS
+    const sr = 22050, n = sr;
+    const buf = new ArrayBuffer(44 + n * 2);
+    const v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 330 * i) / sr) * 12000), true);
+    const st = await window.programDesktop.openProject(pDir);
+    const it = st.project.items.find((x) => x.kind === 'mp3');
+    if (!it) return false;
+    const saved = await window.programDesktop.saveRecordedVoiceForItem(pDir, st.project, it.id, new Uint8Array(buf), 'wav');
+    return Boolean(saved.built[it.id]?.sizeBytes > 2000);
+  }, testProjDir);
+  ok(recBuiltOk, 'saveRecordedVoiceForItem cleaned & normalized voice WAV into playable MP3 via native FFmpeg');
+  await win.locator('article.panel-card.active button:has-text("Read Text Aloud (Voice)")').click();
+  await win.waitForTimeout(200);
+
   // Add Quiet Pause (MP3) -> change preset to 10s -> Move Up -> Remove -> Undo Remove!
   await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
   await win.waitForTimeout(700);
@@ -468,6 +509,10 @@ try {
   await win.waitForTimeout(400);
   ok((await win.locator('.att-table input[placeholder="Guest name"]').count()) === 2, 'Quick-Paste imported 2 WhatsApp guests');
 
+  await win.getByRole('button', { name: 'Copy YouTube Links for WhatsApp' }).click();
+  await win.waitForTimeout(250);
+  ok(await win.locator('.toast:has-text("YouTube links")').isVisible(), 'Copy YouTube Links for WhatsApp button copied minimal list cleanly');
+
   await win.getByRole('button', { name: 'Save Attendance PDF' }).click();
   await win.waitForTimeout(900);
   ok(existsSync(join(testProjDir, 'Attendance_Sheet.pdf')), 'saved real Attendance_Sheet.pdf in project folder');
@@ -484,7 +529,21 @@ try {
 
   await win.getByRole('button', { name: '▶ Concert Mode' }).click();
   await win.waitForSelector('.stage-overlay', { timeout: 6000 });
-  ok(/concert lobby screen/i.test(await win.locator('.stage-overlay').innerText()), 'Concert Mode opened on Lobby Welcome Screen');
+  const lobbyText = await win.locator('.stage-overlay').innerText();
+  ok(/concert lobby screen/i.test(lobbyText), 'Concert Mode opened on Lobby Welcome Screen');
+  ok(lobbyText.includes('Sound & Screen Check') && lobbyText.includes('Lobby Music'), 'Lobby screen displays both Sound & Screen Check and Soft Lobby Music controls');
+
+  // #1 Hall Sound & Screen Check -> verify golden 16:9 corner framing brackets appear & Stop restores Lobby!
+  await win.getByRole('button', { name: 'Sound & Screen Check' }).click();
+  await win.waitForTimeout(300);
+  const scText = await win.locator('.stage-overlay').innerText();
+  ok(scText.includes('HALL SOUND & SCREEN CHECK') && scText.includes('TL') && scText.includes('BR'), 'Hall Sound & Screen Check displayed golden 16:9 corner framing brackets');
+  await win.getByRole('button', { name: 'Stop Sound Check' }).click();
+  await win.waitForTimeout(250);
+
+  // #3 Live Estimated Finish Time Clock in Operator Panel
+  ok(await win.locator('.stage-overlay [data-est-finish]').isVisible(), 'Live Est. Finish Time clock rendered in Concert Mode operator panel');
+
   await win.getByRole('button', { name: '▶ Begin Program' }).click();
   await win.waitForTimeout(450);
   ok((await win.locator('.stage-overlay button:has-text("Back 5s")').count()) === 1, 'Concert Mode entered live playback with Rewind 5s control');
@@ -528,14 +587,26 @@ try {
   await assertCleanGeometry(win, 'Settings Dark 1400x900');
   await win.screenshot({ path: join(shotsDir, 'desktop-settings-dark.png') });
 
+  ok(await win.locator('section:has-text("Default Soft Lobby Music")').isVisible() || (await win.locator('.main-area').innerText()).includes('Default Soft Lobby Music'), 'Settings Card 2 shows Default Soft Lobby Music control');
+
   await win.locator('button:has-text("Open Voice Manager")').click();
   await win.waitForSelector('.modal', { timeout: 5000 });
   const vmText = await win.locator('.modal').innerText();
   ok(vmText.includes('Ananya') && vmText.includes('Cori') && !vmText.includes('Hindi'), 'Voice Manager lists curated English-only accents with zero Hindi');
   await win.locator('.modal button:has-text("Close")').click();
 
-  // USB Export Modal, Self-Contained Folder Export (with optional Program Notes + Attendance Sheet!) & ? Quick Guide Modal
+  // Top-bar clickable ☁ Cloud Sync button beside 💾 Save (when signed out, clicking jumps smoothly to Settings Card 6!)
+  const syncBtn = win.locator('[data-sync-btn="1"]');
+  ok(await syncBtn.isVisible(), 'clickable ☁ Cloud Sync button visible beside 💾 Save in top Oak header');
+  await syncBtn.click();
+  await win.waitForTimeout(300);
+  ok(await win.locator('[data-gdrive-section="1"]').isVisible(), 'clicking ☁ Cloud Sync while signed out navigated smoothly to Settings Google Drive Card 6');
+  await win.getByRole('tab', { name: 'Audio & Video' }).click();
+  await win.waitForTimeout(250);
+
+  // Delivery menu checks (USB, Folder, Single-File .zip, Receive/Import Handoff) & ? Quick Guide Modal
   await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
+  ok(await win.locator('.menu-item:has-text("Export Single Concert File (.zip)")').isVisible(), 'Deliver / USB menu offers 1-click Export Single Concert File (.zip)');
   await win.locator('.menu-item:has-text("Send Program to USB Disk")').click();
   await win.waitForSelector('.modal', { timeout: 5000 });
   const usbModalText = await win.locator('.modal').innerText();
@@ -585,14 +656,16 @@ try {
     `Self-Contained Folder export omitted Concert Auto-Pause file & exported only real 01_..03_ tracks + Notes/Attendance (${exportedEntries.join(', ')})`,
   );
 
-  // Concert Laptop Handoff Modal ("Receive Show / Prepare Concert Laptop") + real local import verification!
+  // Concert Laptop Handoff Modal ("Receive / Import Ready Show") + real local import verification!
   await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
-  await win.locator('.menu-item:has-text("Receive Show / Prepare Concert Laptop")').click();
+  await win.locator('.menu-item:has-text("Receive / Import Ready Show")').click();
   await win.waitForSelector('.modal', { timeout: 5000 });
   const handoffText = await win.locator('.modal').innerText();
   ok(
-    handoffText.includes('Option 1: Import Ready Show from USB Stick') && handoffText.includes('Option 2: Google Drive Sync'),
-    'Concert Laptop Handoff modal renders both Offline USB/Folder Import & Google Drive Sync + Offline Verification',
+    handoffText.includes('Option 1: Import Ready Show from USB Stick')
+      && handoffText.includes('Import Single Concert File (.zip)')
+      && handoffText.includes('Option 2: Google Drive Sync'),
+    'Concert Laptop Handoff modal renders Offline USB/Folder/.zip Import & Google Drive Sync + Offline Verification',
   );
   await win.locator('.modal button:has-text("Verify Current Show Offline")').click();
   await win.waitForTimeout(450);
@@ -613,6 +686,30 @@ try {
   await win.locator('button[title="1-Page Printable Quick Guide"]').click();
   await win.waitForSelector('.modal iframe', { timeout: 5000 });
   ok(true, '1-Page Printable Quick Guide modal rendered cleanly');
+  await win.locator('.modal button:has-text("Close")').click();
+
+  // #6 My Repertoire & Past Concerts Archive + prominent Complete Show Export/Import inside My Programs!
+  await win.getByRole('button', { name: '☰ My Programs' }).click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  const myProgsModalText = await win.locator('.modal').innerText();
+  ok(
+    myProgsModalText.includes('Import Ready Show (USB / Folder / .zip)') && myProgsModalText.includes('Export Complete Show (.zip)'),
+    'My Programs surfaces complete cross-machine Export (.zip) & Import (USB / Folder / .zip) prominently',
+  );
+  await win.locator('.modal button:has-text("Repertoire & Past Concerts Archive")').click();
+  await win.waitForTimeout(350);
+  const repPiecesText = await win.locator('.modal').innerText();
+  ok(
+    repPiecesText.includes('All Pieces Played') && repPiecesText.includes('Past Concerts Summary') && repPiecesText.includes('Welcome Intro'),
+    'Repertoire Archive "All Pieces Played" view lists pieces cleanly across programs',
+  );
+  await win.locator('.modal button:has-text("Past Concerts Summary")').click();
+  await win.waitForTimeout(250);
+  const repConcertsText = await win.locator('.modal').innerText();
+  ok(repConcertsText.includes('Test Concert') && repConcertsText.includes('Beethoven'), 'Repertoire Archive "Past Concerts Summary" table lists past concerts with attendance');
+  await win.locator('.modal button:has-text("Print Repertoire Archive")').click();
+  await win.waitForSelector('.modal:has-text("Print My Repertoire")', { timeout: 5000 });
+  ok(true, 'Print Repertoire Archive opened Multi-Copy Print Box cleanly');
   await win.locator('.modal button:has-text("Close")').click();
 
   // Delete currently open program in My Programs -> verify app cleanly deletes folder and switches to a remaining program (never stuck on "Loading program...")!

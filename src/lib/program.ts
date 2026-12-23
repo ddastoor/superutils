@@ -14,7 +14,7 @@ import type {
 } from './program-desktop';
 
 export type ItemKind = 'mp3' | 'mp4' | 'pause' | 'slide' | 'stop';
-export type Mp3Source = 'tts' | 'youtube' | 'upload';
+export type Mp3Source = 'tts' | 'youtube' | 'upload' | 'record';
 export type Mp4Source = 'youtube' | 'upload';
 export type ClipMode = 'whole' | 'from-start' | 'range';
 export type TargetOS = 'windows' | 'linux';
@@ -116,6 +116,10 @@ export interface ProgramProject {
   targetDurationMin?: number;
   notes?: ProgramNotesData;
   attendance?: AttendanceData;
+  /** Optional relative filename inside `_program_data/` (e.g. `lobby_music.mp3`) played softly on the Lobby Screen. */
+  lobbyMusicFile?: string;
+  lobbyMusicEnabled?: boolean;
+  lobbyMusicVolume?: number;
 }
 
 export interface BundledScriptsSnapshot {
@@ -638,6 +642,9 @@ export function serializeProject(project: ProgramProject, scripts?: BundledScrip
     ...(project.targetDurationMin !== undefined ? { targetDurationMin: project.targetDurationMin } : {}),
     ...(project.notes ? { notes: { ...project.notes } } : {}),
     ...(project.attendance ? { attendance: { ...project.attendance, guests: project.attendance.guests.map((g) => ({ ...g })) } } : {}),
+    ...(project.lobbyMusicFile ? { lobbyMusicFile: project.lobbyMusicFile } : {}),
+    ...(project.lobbyMusicEnabled !== undefined ? { lobbyMusicEnabled: Boolean(project.lobbyMusicEnabled) } : {}),
+    ...(project.lobbyMusicVolume !== undefined ? { lobbyMusicVolume: project.lobbyMusicVolume } : {}),
   };
   const payload: SerializedProjectFile = {
     app: 'SuperUtils',
@@ -688,7 +695,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ...base,
       id: `p${num}`,
       title: typeof it.title === 'string' && it.title.trim() ? it.title.trim().slice(0, 80) : base.title,
-      mp3Source: it.mp3Source === 'youtube' || it.mp3Source === 'upload' ? it.mp3Source : 'tts',
+      mp3Source: it.mp3Source === 'youtube' || it.mp3Source === 'upload' || it.mp3Source === 'record' ? it.mp3Source : 'tts',
       ttsHtml: typeof it.ttsHtml === 'string' ? it.ttsHtml : '',
       voiceId: typeof it.voiceId === 'string' && it.voiceId ? it.voiceId : base.voiceId,
       speed: Number.isFinite(Number(it.speed)) ? Math.max(0.5, Math.min(2, Number(it.speed))) : 1,
@@ -759,6 +766,9 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ...(Number.isFinite(Number(p.targetDurationMin)) ? { targetDurationMin: Math.max(0, Number(p.targetDurationMin)) } : {}),
       ...(p.notes && typeof p.notes === 'object' ? { notes: p.notes } : {}),
       ...(p.attendance && typeof p.attendance === 'object' && Array.isArray(p.attendance.guests) ? { attendance: p.attendance } : {}),
+      ...(typeof p.lobbyMusicFile === 'string' && p.lobbyMusicFile ? { lobbyMusicFile: p.lobbyMusicFile.slice(0, 140) } : {}),
+      ...(typeof p.lobbyMusicEnabled === 'boolean' ? { lobbyMusicEnabled: p.lobbyMusicEnabled } : {}),
+      ...(Number.isFinite(Number(p.lobbyMusicVolume)) ? { lobbyMusicVolume: Math.max(0.05, Math.min(1, Number(p.lobbyMusicVolume))) } : {}),
     },
     scripts: raw.scripts && typeof raw.scripts === 'object' ? raw.scripts : undefined,
   };

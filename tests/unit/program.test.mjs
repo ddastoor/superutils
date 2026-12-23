@@ -65,7 +65,9 @@ export default async ({ ok, eq }, { load }) => {
     buildOrderOfProgramRows,
     buildProgramOrderTxt,
     renderPresenterCueSheetHtml,
+    renderRepertoireArchiveHtml,
   } = await load('/src/lib/program-notes.ts');
+  const { formatWhatsAppListeningLinks } = await load('/src/lib/program-desktop.ts');
   // ---- 1. New Polished Subtle Indian English Voices & On-Demand HF Voices ----
   const subtleIds = ['in_ananya', 'in_meera', 'in_vikram', 'in_rohan'];
   for (const id of subtleIds) {
@@ -281,6 +283,37 @@ export default async ({ ok, eq }, { load }) => {
     ok(orderTxt.includes('[CONCERT AUTO-PAUSE] Pause & Introduce Chopin (no file on USB)'), 'Program_Order.txt marks Concert Auto-Pause clearly as non-file cue');
     const cueHtml = renderPresenterCueSheetHtml(stopProj);
     ok(cueHtml.includes('PAUSE') && cueHtml.includes('AUTO-PAUSE SHOW') && cueHtml.includes('1831 Paris debut'), '16pt Presenter Cue Sheet highlights Concert Auto-Pause marker and speaking notes');
+
+    // ---- 8. v1.0.9 Polish Pack: Record Voice source, Lobby Music fields, Minimal WhatsApp Links & Repertoire HTML ----
+    stopProj.lobbyMusicFile = 'lobby_music.mp3';
+    stopProj.lobbyMusicEnabled = true;
+    stopProj.lobbyMusicVolume = 0.25;
+    sp1.mp3Source = 'record';
+    sp2.artist = 'Frédéric Chopin';
+    sp2.clips = [makeClipRow('c1', { url: 'https://www.youtube.com/watch?v=ZPdk5GaIDjo' })];
+    const rt9 = parseProject(serializeProject(stopProj)).project;
+    eq(rt9.items[0].mp3Source, 'record', 'serializeProject / parseProject preserves mp3Source: record');
+    eq(rt9.lobbyMusicFile, 'lobby_music.mp3', 'serializeProject / parseProject preserves lobbyMusicFile');
+    eq(rt9.lobbyMusicVolume, 0.25, 'serializeProject / parseProject preserves lobbyMusicVolume');
+
+    const waLinks = formatWhatsAppListeningLinks(rt9);
+    ok(
+      waLinks.startsWith('*Concert With Auto-Pause*')
+        && waLinks.includes('1. Chopin Nocturne — Frédéric Chopin')
+        && waLinks.includes('https://www.youtube.com/watch?v=ZPdk5GaIDjo')
+        && !waLinks.includes('Opening')
+        && !waLinks.includes('Thank you'),
+      'formatWhatsAppListeningLinks outputs minimal Concert Title + numbered YouTube links only',
+    );
+
+    const archHtml = renderRepertoireArchiveHtml({
+      totalConcerts: 1,
+      totalUniquePieces: 1,
+      totalAttendedSeats: 24,
+      concerts: [{ dir: '/tmp/c1', title: 'Concert With Auto-Pause', eventDate: '2026-12-23', venue: 'Oak Room', segmentCount: 3, musicCount: 2, confirmedSeats: 26, attendedSeats: 24 }],
+      pieces: [{ title: 'Chopin Nocturne', artist: 'Frédéric Chopin', kind: 'mp4', timesPlayed: 1, dates: [{ date: '2026-12-23', projectTitle: 'Concert With Auto-Pause', projectDir: '/tmp/c1', itemId: 'p3' }] }],
+    });
+    ok(archHtml.includes('My Repertoire &amp; Past Concerts Archive') && archHtml.includes('24 attended') && archHtml.includes('Chopin Nocturne'), 'renderRepertoireArchiveHtml renders Past Concerts & Repertoire tables cleanly');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

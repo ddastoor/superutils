@@ -24,6 +24,8 @@ export interface RemoteShowState {
   showSideCard: boolean;
   isVideo: boolean;
   waitBetween: boolean;
+  remainingSec?: number;
+  estimatedFinishLabel?: string;
 }
 
 export function pickLanIpv4(): string {
@@ -87,6 +89,7 @@ function renderMobileRemotePage(token: string): string {
     <div class="prog" id="prog">Program Builder Remote</div>
     <div class="now" id="now">Waiting for Concert Mode…</div>
     <div class="sub" id="sub"></div>
+    <div class="sub" id="fin" style="color:#e0b86a;margin-top:4px;display:none"></div>
   </div>
   <div class="grid">
     <button class="big" id="btnToggle" onclick="cmd('toggle')">⏸ Pause (Smooth Fade)</button>
@@ -122,6 +125,13 @@ function renderMobileRemotePage(token: string): string {
     document.getElementById('prog').textContent = st.programTitle || 'Concert Remote';
     document.getElementById('now').textContent = (st.itemSerial ? st.itemSerial + '. ' : '') + (st.itemTitle || 'Ready');
     document.getElementById('sub').textContent = [st.artist, st.durationSec ? fmt(st.elapsedSec) + ' / ' + fmt(st.durationSec) : ''].filter(Boolean).join(' · ');
+    const finEl = document.getElementById('fin');
+    if (st.estimatedFinishLabel) {
+      finEl.textContent = st.estimatedFinishLabel;
+      finEl.style.display = 'block';
+    } else {
+      finEl.style.display = 'none';
+    }
     const btn = document.getElementById('btnToggle');
     btn.textContent = st.playing ? '⏸ Pause (Smooth Fade)' : '▶ Resume Playing';
     btn.className = st.playing ? 'big' : 'big paused';

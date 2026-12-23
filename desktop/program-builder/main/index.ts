@@ -3,6 +3,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   powerSaveBlocker,
@@ -28,14 +29,15 @@ import {
   serializeProject,
   type ProgramProject,
 } from '../../../src/lib/program';
-import type {
-  AppUpdateInfo,
-  HandoutLayout,
-  PaperSize,
-  PrintOptions,
-  ProgressEvent,
-  RemovableDrive,
-  UsbExportOpts,
+import {
+  todayIsoDate,
+  type AppUpdateInfo,
+  type HandoutLayout,
+  type PaperSize,
+  type PrintOptions,
+  type ProgressEvent,
+  type RemovableDrive,
+  type UsbExportOpts,
 } from '../../../src/lib/program-desktop';
 import {
   buildProgramNotesDocx,
@@ -46,6 +48,7 @@ import {
   renderPresenterCueSheetHtml,
   renderProgramHandoutHtml,
   renderQuickGuideHtml,
+  renderRepertoireArchiveHtml,
 } from '../../../src/lib/program-notes';
 import { imposeBookletPdf } from './booklet-pdf';
 import { fetchJson } from './downloader';
@@ -53,15 +56,19 @@ import { GDriveSyncService, type SecretCodec } from './gdrive-sync';
 import {
   atomicWriteFile,
   buildLoadedState,
+  buildRepertoireArchive,
   createNewProject,
   DATA_DIR,
   duplicateProject,
   ensureProgramScaffold,
   exportAudienceTakeHomePack,
+  exportConcertPackageZip,
   exportToUsbDisk,
   findAlreadyPlayed,
   importReadyShowFromFolder,
+  importReadyShowFromZip,
   importRegularGuestsFromPastShow,
+  inspectConcertPackageZip,
   inspectHandoffFolder,
   listProjects,
   loadSettings,
@@ -101,6 +108,7 @@ import {
   exportWholeShowMovie,
   fetchYouTubeMeta,
   probeMediaFile,
+  processRecordedVoiceToMp3,
   resolveYouTubeStreamUrl,
   runPreShowCheck,
 } from './youtube-ffmpeg';
@@ -353,11 +361,20 @@ async function renderHtmlToPdfBytes(html: string, paperSize: PaperSize, isBookle
 function buildPrintableHtmlForKind(
   dir: string,
   project: ProgramProject,
-  kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide',
+  kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide' | 'repertoire',
   opts?: { layout?: HandoutLayout; paperSize?: PaperSize },
 ): { html: string; isBooklet: boolean; paperSize: PaperSize; defaultPdfName: string } {
-  const paperSize: PaperSize = opts?.paperSize || project.notes?.paperSize || 'A4';
-  const layout: HandoutLayout = opts?.layout || project.notes?.layout || 'standard';
+  const paperSize: PaperSize = opts?.paperSize || project?.notes?.paperSize || 'A4';
+  const layout: HandoutLayout = opts?.layout || project?.notes?.layout || 'standard';
+  if (kind === 'repertoire') {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return {
+      html: renderRepertoireArchiveHtml(buildRepertoireArchive(settings), paperSize),
+      isBooklet: false,
+      paperSize,
+      defaultPdfName: 'My_Repertoire_Archive.pdf',
+    };
+  }
   const durations = collectDurationsMap(dir, project);
   const resolveImageUrl = (relFile: string) => {
     const full = join(dir, DATA_DIR, 'notes_images', basename(relFile));
@@ -696,6 +713,16 @@ app.whenReady().then(() => {
 
   // Supply clean Referer ONLY on the top-level embedded YouTube IFrame document load (never on YouTube's
   // internal /youtubei/ API XHRs, which reject foreign Origin/Referer with HTTP 403!).
+  // Allow microphone recording ONLY from our own same-origin desktop app (never external iframes!)
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    const url = webContents.getURL() || '';
+    if (permission === 'media' && url.startsWith('su-local://app/')) {
+      callback(true);
+      return;
+    }
+    callback(false);
+  });
+
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: ['https://www.youtube.com/embed/*', 'https://www.youtube-nocookie.com/embed/*'], types: ['subFrame'] },
     (details, callback) => {
@@ -784,6 +811,10 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('pb:openExternalUrl', async (_e, url: string) => {
     if (/^https?:\/\//i.test(url)) await shell.openExternal(url);
+  });
+
+  ipcMain.handle('pb:writeClipboardText', (_e, text: string) => {
+    clipboard.writeText(String(text || ''));
   });
 
   ipcMain.handle('pb:checkAppUpdate', async (): Promise<AppUpdateInfo> => {
@@ -949,6 +980,102 @@ function registerIpcHandlers(): void {
       }
     }
     return state;
+  });
+
+  ipcMain.handle('pb:saveRecordedVoiceForItem', async (_e, dir: string, project: ProgramProject, itemId: string, audioBytes: Uint8Array, ext = 'webm') => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      ensureProgramScaffold(dir);
+      const it = project.items.find((x) => x.id === itemId);
+      if (!it) throw new Error('Audio segment not found.');
+      const buf = audioBytes instanceof Uint8Array ? audioBytes : new Uint8Array(audioBytes as any);
+      const safeExt = String(ext || 'webm').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'webm';
+      const rawCapPath = join(dir, DATA_DIR, 'uploads', `${itemId}_recorded_${Date.now().toString(36)}.${safeExt}`);
+      writeFileSync(rawCapPath, buf);
+      const destRawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
+      await processRecordedVoiceToMp3(getEffectiveTools(), rawCapPath, destRawMp3, it.title, emitProgress, jobId, controller.signal);
+      const mp3Bytes = new Uint8Array(readFileSync(destRawMp3));
+      let state = saveBuiltItemBytes(dir, project, itemId, mp3Bytes, 'mp3', true, probeSec);
+      const liveIt = state.project.items.find((x) => x.id === itemId);
+      if (liveIt && (liveIt.displayCards?.length || 0) > 0) {
+        await compositeDisplayCardsForItem(dir, state.project, itemId, emitProgress, jobId, controller.signal);
+        atomicWriteFile(projectJsonPath(dir), serializeProject(state.project));
+        state = buildLoadedState(dir, state.project, probeSec);
+      }
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Saved voice recording for "${it.title}"!`, detail: '', pct: 100, done: true });
+      return state;
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:pickLobbyMusicForProject', async (_e, dir: string, project: ProgramProject) => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose Soft Lobby Background Music (.mp3 / .wav)',
+      properties: ['openFile'],
+      filters: [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'ogg'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    ensureProgramScaffold(dir);
+    const src = res.filePaths[0];
+    const ext = extname(src).toLowerCase() || '.mp3';
+    const destName = `lobby_music${ext}`;
+    copyFileSync(src, join(dir, DATA_DIR, destName));
+    project.lobbyMusicFile = destName;
+    project.lobbyMusicEnabled = true;
+    if (project.lobbyMusicVolume === undefined) project.lobbyMusicVolume = 0.25;
+    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+    return { state: buildLoadedState(dir, project, probeSec), fileName: basename(src) };
+  });
+
+  ipcMain.handle('pb:clearLobbyMusicForProject', (_e, dir: string, project: ProgramProject) => {
+    if (project.lobbyMusicFile) {
+      const p = join(dir, DATA_DIR, basename(project.lobbyMusicFile));
+      if (existsSync(p)) rmSync(p, { force: true });
+    }
+    delete project.lobbyMusicFile;
+    project.lobbyMusicEnabled = false;
+    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+    return buildLoadedState(dir, project, probeSec);
+  });
+
+  ipcMain.handle('pb:chooseDefaultLobbyMusic', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose Default Lobby Background Music (.mp3 / .wav)',
+      properties: ['openFile'],
+      filters: [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'ogg'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const src = res.filePaths[0];
+    const ext = extname(src).toLowerCase() || '.mp3';
+    const dest = join(userDataDir(), `default_lobby_music${ext}`);
+    copyFileSync(src, dest);
+    saveSettings(userDataDir(), defaultProjectsRoot(), { lobbyMusicPath: dest });
+    return { path: dest, name: basename(src) };
+  });
+
+  ipcMain.handle('pb:clearDefaultLobbyMusic', () => {
+    const cur = loadSettings(userDataDir(), defaultProjectsRoot());
+    if (cur.lobbyMusicPath && existsSync(cur.lobbyMusicPath) && cur.lobbyMusicPath.startsWith(userDataDir())) {
+      try { rmSync(cur.lobbyMusicPath, { force: true }); } catch { /* ignore */ }
+    }
+    return saveSettings(userDataDir(), defaultProjectsRoot(), { lobbyMusicPath: '' });
+  });
+
+  ipcMain.handle('pb:applyDefaultLobbyMusicToProject', (_e, dir: string, project: ProgramProject) => {
+    const cur = loadSettings(userDataDir(), defaultProjectsRoot());
+    if (!cur.lobbyMusicPath || !existsSync(cur.lobbyMusicPath)) return null;
+    ensureProgramScaffold(dir);
+    const ext = extname(cur.lobbyMusicPath).toLowerCase() || '.mp3';
+    const destName = `lobby_music${ext}`;
+    copyFileSync(cur.lobbyMusicPath, join(dir, DATA_DIR, destName));
+    project.lobbyMusicFile = destName;
+    project.lobbyMusicEnabled = true;
+    if (project.lobbyMusicVolume === undefined) project.lobbyMusicVolume = 0.25;
+    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+    return buildLoadedState(dir, project, probeSec);
   });
 
   ipcMain.handle('pb:importUploadedMediaForItem', async (_e, dir: string, itemId: string, kind: 'mp3' | 'mp4') => {
@@ -1162,6 +1289,11 @@ function registerIpcHandlers(): void {
     return searchPastShows(settings, currentDir, query);
   });
 
+  ipcMain.handle('pb:getRepertoireArchive', () => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return buildRepertoireArchive(settings);
+  });
+
   ipcMain.handle('pb:reuseItemFromPastShow', (_e, targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string) => {
     return reuseItemFromPastShow(targetDir, targetProject, sourceDir, sourceItemId, probeSec);
   });
@@ -1279,9 +1411,9 @@ function registerIpcHandlers(): void {
     return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: Boolean(p.isDefault) }));
   });
 
-  ipcMain.handle('pb:savePdfDocument', async (_e, dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide', opts) => {
+  ipcMain.handle('pb:savePdfDocument', async (_e, dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide' | 'repertoire', opts) => {
     const { jobId } = newJob();
-    const labelMap = { handout: 'Program Notes PDF', attendance: 'Attendance Sheet PDF', 'cue-sheet': 'Presenter Cue Sheet PDF', 'quick-guide': 'Quick Guide PDF' };
+    const labelMap = { handout: 'Program Notes PDF', attendance: 'Attendance Sheet PDF', 'cue-sheet': 'Presenter Cue Sheet PDF', 'quick-guide': 'Quick Guide PDF', repertoire: 'My Repertoire Archive PDF' };
     emitProgress({ jobId, kind: 'print', title: `Generating ${labelMap[kind]}…`, detail: 'Laying out pages', pct: 35 });
     try {
       ensureProgramScaffold(dir);
@@ -1302,7 +1434,7 @@ function registerIpcHandlers(): void {
     emitProgress({ jobId, kind: 'print', title: `Preparing ${opts.copies || 1} cop${(opts.copies || 1) === 1 ? 'y' : 'ies'} for printing…`, detail: 'Building print-ready PDF', pct: 30 });
     const built = buildPrintableHtmlForKind(dir, project, opts.kind, { layout: opts.layout, paperSize: opts.paperSize });
     const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
-    if (opts.kind !== 'quick-guide') atomicWriteFile(join(dir, built.defaultPdfName), pdfBytes);
+    if (opts.kind !== 'quick-guide' && opts.kind !== 'repertoire' && dir) atomicWriteFile(join(dir, built.defaultPdfName), pdfBytes);
     emitProgress({ jobId, kind: 'print', title: 'Sending to printer…', detail: opts.deviceName || 'System print dialog', pct: 75 });
 
     const printWin = new BrowserWindow({
@@ -1406,6 +1538,92 @@ function registerIpcHandlers(): void {
     updateSleepBlocker();
     try {
       const res = importReadyShowFromFolder(settings, sourceDir, mode, emitProgress, jobId, probeSec, controller.signal);
+      saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: res.state.dir });
+      return res;
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:exportConcertZip', async (_e, dir: string, project: ProgramProject, opts?: { includeHandoutPdf?: boolean; includeCuePdf?: boolean; includeAttendancePdf?: boolean }) => {
+    const stem = `${project.eventDate || todayIsoDate()}_${safeFileStem(project.title, 'Music_Program', 48)}`;
+    const res = await dialog.showSaveDialog(mainWin!, {
+      title: 'Export Single Concert Package (.zip) for Another Computer or WhatsApp',
+      defaultPath: join(app.getPath('desktop') || dir, `${stem}.zip`),
+      filters: [{ name: 'Concert Package (.zip)', extensions: ['zip'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const durations = collectDurationsMap(dir, project);
+      const wantHandout = opts?.includeHandoutPdf !== false;
+      const wantAttendance = opts?.includeAttendancePdf !== false;
+      const wantCue = opts?.includeCuePdf !== false;
+      if (wantHandout) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Program Notes…', detail: 'Generating fresh Program_Notes.pdf & Program_Notes.docx', pct: 4, cancellable: true });
+        ensureProgramScaffold(dir);
+        const imgs = new Map<string, Uint8Array>();
+        const imgDir = join(dir, DATA_DIR, 'notes_images');
+        if (existsSync(imgDir)) {
+          for (const f of readdirSync(imgDir)) {
+            try { imgs.set(f, new Uint8Array(readFileSync(join(imgDir, f)))); } catch { /* ignore */ }
+          }
+        }
+        atomicWriteFile(join(dir, 'Program_Notes.docx'), buildProgramNotesDocx(project, { durations, images: imgs }));
+        const built = buildPrintableHtmlForKind(dir, project, 'handout');
+        const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+        atomicWriteFile(join(dir, 'Program_Notes.pdf'), pdfBytes);
+      }
+      if (wantAttendance) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Attendance Sheet…', detail: 'Generating fresh Attendance_Sheet.pdf', pct: 8, cancellable: true });
+        const built = buildPrintableHtmlForKind(dir, project, 'attendance');
+        const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+        atomicWriteFile(join(dir, 'Attendance_Sheet.pdf'), pdfBytes);
+      }
+      if (wantCue) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Presenter Cue Sheet…', detail: 'Generating fresh Presenter_Cue_Sheet.pdf', pct: 12, cancellable: true });
+        const built = buildPrintableHtmlForKind(dir, project, 'cue-sheet');
+        const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+        atomicWriteFile(join(dir, 'Presenter_Cue_Sheet.pdf'), pdfBytes);
+      }
+      return await exportConcertPackageZip(
+        dir,
+        project,
+        res.filePath,
+        { includeHandoutPdf: wantHandout, includeCuePdf: wantCue, includeAttendancePdf: wantAttendance },
+        durations,
+        emitProgress,
+        jobId,
+        controller.signal,
+      );
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:pickConcertZipFile', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose Single Concert Package (.zip) File',
+      properties: ['openFile'],
+      filters: [{ name: 'Concert Package (.zip)', extensions: ['zip'] }],
+    });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('pb:inspectConcertZip', (_e, zipPath: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return inspectConcertPackageZip(settings, zipPath);
+  });
+
+  ipcMain.handle('pb:importReadyShowFromZip', async (_e, zipPath: string, mode: 'update' | 'copy' = 'update') => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const res = await importReadyShowFromZip(settings, zipPath, mode, emitProgress, jobId, probeSec, controller.signal);
       saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: res.state.dir });
       return res;
     } finally {

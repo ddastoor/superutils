@@ -31,7 +31,7 @@ import {
 } from '../../../src/lib/program-desktop';
 import { computeContiguousSerialPlan, fmtMinSec } from '../../../src/lib/program-notes';
 import { renderDisplayCardsSection } from './card-editor';
-import { el, renderInlineProgress, type AppCtx } from './app-ctx';
+import { el, renderInlineProgress, svgIcon, type AppCtx } from './app-ctx';
 
 type FilterMode = 'all' | 'todo' | 'ready';
 
@@ -47,6 +47,43 @@ const ytPickerOpen = new Set<string>(); // key = `${itemId}:${clipIdx}`
 const ytFallbackStream = new Map<string, string>(); // videoId -> direct mp4 stream URL
 const alreadyPlayedCache = new Map<string, PastShowMatch[]>(); // itemId -> matches
 const ytLoginNeededItems = new Set<string>();
+
+// Ephemeral microphone recorder state (#4 Record My Own Voice)
+let recItemId: string | null = null;
+let recStatus: 'idle' | 'recording' | 'paused' | 'recorded' = 'idle';
+let recElapsedSec = 0;
+let recChunks: Blob[] = [];
+let recBlob: Blob | null = null;
+let recMimeExt = 'webm';
+let recPreviewUrl: string | null = null;
+let recRecorder: MediaRecorder | null = null;
+let recStream: MediaStream | null = null;
+let recTimer: number | null = null;
+let recAudioCtx: AudioContext | null = null;
+let recRaf: number | null = null;
+let recErrorMsg = '';
+
+function teardownMicHardware(): void {
+  if (recTimer) { window.clearInterval(recTimer); recTimer = null; }
+  if (recRaf) { window.cancelAnimationFrame(recRaf); recRaf = null; }
+  if (recAudioCtx) { try { void recAudioCtx.close(); } catch { /* ignore */ } recAudioCtx = null; }
+  if (recStream) {
+    for (const tr of recStream.getTracks()) tr.stop();
+    recStream = null;
+  }
+  recRecorder = null;
+}
+
+function resetVoiceRecorder(keepItemId?: string | null): void {
+  teardownMicHardware();
+  if (recPreviewUrl) { URL.revokeObjectURL(recPreviewUrl); recPreviewUrl = null; }
+  recItemId = keepItemId ?? null;
+  recStatus = 'idle';
+  recElapsedSec = 0;
+  recChunks = [];
+  recBlob = null;
+  recErrorMsg = '';
+}
 
 function fmtSecClock(s: number): string {
   const n = Math.max(0, Math.floor(Number(s) || 0));
@@ -890,14 +927,19 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       const srcTabs = el('div', { class: 'row' },
         ...([
           ['tts', 'Read Text Aloud (Voice)'],
+          ['record', 'Record My Own Voice'],
           ['youtube', 'Sound from YouTube'],
           ['upload', 'Ready-Made Audio File'],
         ] as const).map(([src, lbl]) =>
           el('button', {
             type: 'button',
             class: `btn sm ${item.mp3Source === src ? 'primary' : ''}`,
-            onclick: () => { item.mp3Source = src; scheduleSave(true); },
-          }, lbl),
+            onclick: () => {
+              if (item.mp3Source === 'record' && src !== 'record' && recItemId === item.id) resetVoiceRecorder(null);
+              item.mp3Source = src;
+              scheduleSave(true);
+            },
+          }, src === 'record' ? svgIcon('mic') : false, lbl),
         ),
       );
       body.append(srcTabs);
@@ -985,6 +1027,190 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
             }, busyItemId === item.id ? 'Creating Spoken Audio…' : 'Create Spoken Announcement'),
           ),
         );
+      } else if (item.mp3Source === 'record') {
+        const isThisRec = recItemId === item.id;
+        const st = isThisRec ? recStatus : 'idle';
+        const recBox = el('div', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px;gap:12px' });
+
+        const startMicRecording = async () => {
+          resetVoiceRecorder(item.id);
+          try {
+            if (!navigator.mediaDevices?.getUserMedia) {
+              throw new Error('Microphone recording is not available on this device.');
+            }
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+            recStream = stream;
+            const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(
+              (m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m),
+            ) || '';
+            recMimeExt = preferredMime.includes('ogg') ? 'ogg' : 'webm';
+            const mr = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+            recRecorder = mr;
+            recChunks = [];
+            mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
+            mr.onstop = () => {
+              recBlob = new Blob(recChunks, { type: mr.mimeType || 'audio/webm' });
+              if (recPreviewUrl) URL.revokeObjectURL(recPreviewUrl);
+              recPreviewUrl = URL.createObjectURL(recBlob);
+              recStatus = 'recorded';
+              teardownMicHardware();
+              ctx.render();
+            };
+            mr.start(250);
+            recStatus = 'recording';
+            recElapsedSec = 0;
+            recTimer = window.setInterval(() => {
+              if (recStatus === 'recording') {
+                recElapsedSec++;
+                const clk = document.querySelector(`[data-rec-clock="${item.id}"]`);
+                if (clk) clk.textContent = fmtSecClock(recElapsedSec);
+              }
+            }, 1000);
+
+            // Live mic volume meter
+            try {
+              const AC = window.AudioContext || (window as any).webkitAudioContext;
+              if (AC) {
+                const ac: AudioContext = new AC();
+                recAudioCtx = ac;
+                const src = ac.createMediaStreamSource(stream);
+                const an = ac.createAnalyser();
+                an.fftSize = 256;
+                src.connect(an);
+                const data = new Uint8Array(an.frequencyBinCount);
+                const tickMeter = () => {
+                  if (recStatus === 'recording') {
+                    an.getByteTimeDomainData(data);
+                    let peak = 0;
+                    for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
+                    const pct = Math.min(100, Math.round((peak / 90) * 100));
+                    const bar = document.querySelector(`[data-mic-meter="${item.id}"]`) as HTMLElement | null;
+                    if (bar) bar.style.width = `${Math.max(4, pct)}%`;
+                  }
+                  if (recStatus === 'recording' || recStatus === 'paused') recRaf = window.requestAnimationFrame(tickMeter);
+                };
+                recRaf = window.requestAnimationFrame(tickMeter);
+              }
+            } catch { /* meter optional */ }
+
+            ctx.render();
+          } catch (err: any) {
+            teardownMicHardware();
+            recItemId = item.id;
+            recStatus = 'idle';
+            recErrorMsg = err?.message || 'Could not access your microphone. Please check that a microphone is plugged in.';
+            ctx.toast(recErrorMsg, 'err');
+            ctx.render();
+          }
+        };
+
+        recBox.append(
+          el('p', { class: 'muted', style: 'margin:0' },
+            'Speak naturally into your computer’s microphone. You can Pause anytime to turn a page, Listen Back before saving, and we automatically remove room hum & balance the concert volume!',
+          ),
+        );
+
+        if (isThisRec && recErrorMsg) {
+          recBox.append(el('div', { class: 'whisper-banner' }, recErrorMsg));
+        }
+
+        if (st === 'idle') {
+          recBox.append(
+            el('div', { class: 'row' },
+              el('button', {
+                type: 'button',
+                class: 'btn primary',
+                disabled: busyItemId === item.id,
+                onclick: () => void startMicRecording(),
+              }, '● Start Recording'),
+            ),
+          );
+        } else if (st === 'recording' || st === 'paused') {
+          recBox.append(
+            el('div', { class: 'row' },
+              el('span', { class: `badge ${st === 'recording' ? 'err' : 'warn'}`, style: 'font-size:0.96em;padding:6px 14px' },
+                st === 'recording' ? '● Recording Live' : '⏸ Recording Paused',
+              ),
+              el('strong', { 'data-rec-clock': item.id, style: 'font-size:1.25em;min-width:60px' }, fmtSecClock(recElapsedSec)),
+              el('div', { class: 'progress-track', style: 'flex:1;min-width:140px' },
+                el('div', { class: 'progress-fill', 'data-mic-meter': item.id, style: 'width:8%' }),
+              ),
+            ),
+            el('div', { class: 'row' },
+              el('button', {
+                type: 'button',
+                class: 'btn',
+                onclick: () => {
+                  if (!recRecorder) return;
+                  if (recStatus === 'recording' && recRecorder.state === 'recording') {
+                    recRecorder.pause();
+                    recStatus = 'paused';
+                  } else if (recStatus === 'paused' && recRecorder.state === 'paused') {
+                    recRecorder.resume();
+                    recStatus = 'recording';
+                  }
+                  ctx.render();
+                },
+              }, st === 'recording' ? '⏸ Pause (Turn Page)' : '▶ Resume Recording'),
+              el('button', {
+                type: 'button',
+                class: 'btn ok',
+                onclick: () => {
+                  if (recRecorder && recRecorder.state !== 'inactive') recRecorder.stop();
+                },
+              }, '■ Stop & Review'),
+              el('button', {
+                type: 'button',
+                class: 'btn sm danger',
+                onclick: () => { resetVoiceRecorder(null); ctx.render(); },
+              }, 'Cancel'),
+            ),
+          );
+        } else if (st === 'recorded' && recBlob && recPreviewUrl) {
+          recBox.append(
+            el('strong', null, `Preview Your Recording (${fmtSecClock(recElapsedSec)}):`),
+            el('audio', { src: recPreviewUrl, controls: true, style: 'width:100%;max-width:520px' }),
+            el('div', { class: 'row' },
+              el('button', {
+                type: 'button',
+                class: 'btn ok',
+                disabled: busyItemId === item.id,
+                onclick: async () => {
+                  if (!recBlob) return;
+                  busyItemId = item.id;
+                  ctx.activeItemProgressId = item.id;
+                  ctx.render();
+                  try {
+                    const bytes = new Uint8Array(await recBlob.arrayBuffer());
+                    ctx.loaded = await ctx.bridge.saveRecordedVoiceForItem(dir, project, item.id, bytes, recMimeExt);
+                    resetVoiceRecorder(null);
+                    ctx.toast(`Saved polished voice recording for "${item.title}"!`, 'ok');
+                  } catch (err: any) {
+                    ctx.toast(err?.message || 'Could not save voice recording.', 'err');
+                  } finally {
+                    busyItemId = null;
+                    ctx.activeItemProgressId = null;
+                    ctx.render();
+                  }
+                },
+              }, busyItemId === item.id ? 'Polishing & Saving…' : '✓ Save Recording as Segment'),
+              el('button', {
+                type: 'button',
+                class: 'btn',
+                disabled: busyItemId === item.id,
+                onclick: () => void startMicRecording(),
+              }, '↺ Record Again'),
+              el('button', {
+                type: 'button',
+                class: 'btn sm danger',
+                disabled: busyItemId === item.id,
+                onclick: () => { resetVoiceRecorder(null); ctx.render(); },
+              }, 'Discard'),
+            ),
+          );
+        }
+
+        body.append(recBox);
       } else if (item.mp3Source === 'youtube') {
         body.append(renderYouTubeSection(item));
       } else {

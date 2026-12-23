@@ -5,7 +5,7 @@ import { todayIsoDate, type ProgressEvent } from '../../../src/lib/program-deskt
 // Desktop app is always an active studio (unlike SuperUtils Web's multi-tab router, never auto-terminate shared workers!)
 setIdle(false);
 import { fmtHumanDuration } from '../../../src/lib/program-notes';
-import { el, type ActiveTab, type AppCtx } from './app-ctx';
+import { el, svgIcon, type ActiveTab, type AppCtx } from './app-ctx';
 import { renderAttendanceTab } from './attendance-view';
 import { renderAudioVideoTab } from './audio-video-view';
 import {
@@ -49,6 +49,51 @@ let saveQueuedLabel: string | null | undefined = undefined;
 let renderQueued = false;
 let lastRenderedTab: ActiveTab | null = null;
 let lastRenderedProjectDir: string | null = null;
+let gdriveSignedIn = false;
+let gdriveEmail = '';
+let gdriveSyncing = false;
+let gdriveLastSyncedLabel = '';
+let gdriveSyncedPulse = false;
+let gdriveIdleTimer: number | null = null;
+let gdrivePulseTimer: number | null = null;
+
+function getCloudBtnMeta(): { label: string; title: string; disabled: boolean; gold: boolean } {
+  if (gdriveSyncing) {
+    return { label: '☁ Syncing…', title: 'Syncing all programs with Google Drive…', disabled: true, gold: false };
+  }
+  if (gdriveSyncedPulse) {
+    return {
+      label: '☁ Synced ✓',
+      title: gdriveLastSyncedLabel ? `Synced with Google Drive at ${gdriveLastSyncedLabel}` : 'Synced with Google Drive',
+      disabled: false,
+      gold: true,
+    };
+  }
+  if (gdriveSignedIn) {
+    return {
+      label: '☁ Sync',
+      title: `Sync all programs with Google Drive now (${gdriveEmail || 'Connected'}${gdriveLastSyncedLabel ? ` · Last synced ${gdriveLastSyncedLabel}` : ''})`,
+      disabled: false,
+      gold: false,
+    };
+  }
+  return {
+    label: '☁ Cloud Sync',
+    title: 'Sign in with Google Drive in Settings to back up & sync all programs automatically',
+    disabled: false,
+    gold: false,
+  };
+}
+
+function syncCloudButtonDom(): void {
+  const btn = document.querySelector('[data-sync-btn]') as HTMLButtonElement | null;
+  if (!btn) return;
+  const meta = getCloudBtnMeta();
+  btn.textContent = meta.label;
+  btn.title = meta.title;
+  btn.disabled = meta.disabled;
+  btn.classList.toggle('gold', meta.gold);
+}
 
 function buildActivityBar(job: ProgressEvent): HTMLElement {
   const indet = job.pct < 0 && !job.done;
@@ -192,12 +237,46 @@ const ctx: AppCtx = {
       ctx.savedLabel = 'All changes saved ✓';
       const pill = document.querySelector('[data-saved-pill]');
       if (pill) pill.textContent = ctx.savedLabel;
+      ctx.scheduleIdleGDriveSync('edit');
     } catch (e: any) {
       ctx.savedLabel = 'Save error';
       ctx.toast(e?.message || 'Could not save program.', 'err');
     } finally {
       saveInFlight = false;
       saveQueuedLabel = undefined;
+    }
+  },
+
+  async manualSaveNow() {
+    if (!ctx.loaded) return;
+    const btn = document.querySelector('[data-save-btn]') as HTMLButtonElement | null;
+    if (btn) { btn.disabled = true; btn.replaceChildren(svgIcon('save'), 'Saving…'); }
+    try {
+      const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      await ctx.saveProjectNow(`Manual Save — ${timeStr}`);
+      if (ctx.loaded?.project.notes) {
+        try { await bridge.saveProgramNotesDocx(ctx.loaded.dir, ctx.loaded.project); } catch { /* non-fatal */ }
+      }
+      ctx.savedLabel = `Saved at ${timeStr} ✓`;
+      const pill = document.querySelector('[data-saved-pill]');
+      if (pill) pill.textContent = ctx.savedLabel;
+      if (btn) {
+        btn.disabled = false;
+        btn.replaceChildren('✓ Saved!');
+        btn.classList.add('gold');
+        window.setTimeout(() => {
+          const liveBtn = document.querySelector('[data-save-btn]') as HTMLButtonElement | null;
+          if (liveBtn) {
+            liveBtn.replaceChildren(svgIcon('save'), 'Save');
+            liveBtn.classList.remove('gold');
+          }
+        }, 1800);
+      }
+      ctx.toast(`Saved all changes & created restore point (${timeStr})!`, 'ok');
+      ctx.scheduleIdleGDriveSync('manual-save');
+    } catch (e: any) {
+      if (btn) { btn.disabled = false; btn.replaceChildren(svgIcon('save'), 'Save'); }
+      ctx.toast(e?.message || 'Could not save program.', 'err');
     }
   },
 
@@ -213,6 +292,24 @@ const ctx: AppCtx = {
   openWikiModal: (opts) => showWikiModal(ctx, opts),
   openReuseModal: () => showReuseModal(ctx),
   openUsbExportModal: (mode = 'usb') => showUsbExportModal(ctx, mode),
+  async exportConcertZipNow() {
+    if (!ctx.loaded) return;
+    try {
+      await ctx.saveProjectNow();
+      const res = await bridge.exportConcertZip(ctx.loaded.dir, ctx.loaded.project, {
+        includeHandoutPdf: true,
+        includeCuePdf: true,
+        includeAttendancePdf: true,
+      });
+      if (res) {
+        const fileName = res.zipPath.split(/[\\/]/).pop() || res.zipPath;
+        ctx.toast(`Saved Concert Package "${fileName}" (${res.exportedFiles} segment${res.exportedFiles === 1 ? '' : 's'})!`, 'ok');
+        ctx.triggerAutoGDriveBackup('zip-delivery');
+      }
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Concert Package export failed.', 'err');
+    }
+  },
   openConcertHandoffModal: () => showConcertHandoffModal(ctx),
   openQuickGuideModal: () => showQuickGuideModal(ctx),
 
@@ -228,13 +325,122 @@ const ctx: AppCtx = {
     mountStage();
   },
 
+  async refreshGDriveHeaderState() {
+    try {
+      const st = await bridge.getGDriveStatus();
+      gdriveSignedIn = Boolean(st.signedIn);
+      gdriveEmail = st.accountEmail || '';
+      gdriveSyncing = Boolean(st.syncing);
+      if (st.lastSyncedAt) {
+        gdriveLastSyncedLabel = new Date(st.lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      }
+      syncCloudButtonDom();
+    } catch { /* non-fatal */ }
+  },
+
+  scheduleIdleGDriveSync(reason = 'edit') {
+    if (!ctx.settings?.gdriveAutoSync || !gdriveSignedIn) return;
+    if (gdriveIdleTimer) window.clearTimeout(gdriveIdleTimer);
+    gdriveIdleTimer = window.setTimeout(() => {
+      gdriveIdleTimer = null;
+      if (gdriveSyncing) {
+        ctx.scheduleIdleGDriveSync(reason);
+        return;
+      }
+      void ctx.syncCloudNow({ silent: true, reason });
+    }, 30_000);
+  },
+
+  async syncCloudNow(opts?: { silent?: boolean; reason?: string }) {
+    const silent = Boolean(opts?.silent);
+    const reason = opts?.reason || (silent ? 'auto' : 'manual');
+    if (gdriveSyncing) {
+      if (!silent) ctx.toast('Google Drive sync is already running…', 'info');
+      return;
+    }
+    try {
+      const st = await bridge.getGDriveStatus();
+      gdriveSignedIn = Boolean(st.signedIn);
+      gdriveEmail = st.accountEmail || '';
+      if (!st.signedIn) {
+        syncCloudButtonDom();
+        if (!silent) {
+          deliverMenuOpen = false;
+          ctx.activeTab = 'settings';
+          render();
+          window.requestAnimationFrame(() => {
+            document.querySelector('[data-gdrive-section]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+          ctx.toast('Sign in with Google below to turn on automatic cloud sync!', 'info');
+        }
+        return;
+      }
+    } catch (e: any) {
+      if (!silent) ctx.toast(e?.message || 'Could not check Google Drive status.', 'err');
+      return;
+    }
+
+    if (gdriveIdleTimer) {
+      window.clearTimeout(gdriveIdleTimer);
+      gdriveIdleTimer = null;
+    }
+
+    if (ctx.loaded && !saveInFlight) {
+      try { await ctx.saveProjectNow(); } catch { /* proceed with sync */ }
+    }
+
+    gdriveSyncing = true;
+    gdriveSyncedPulse = false;
+    syncCloudButtonDom();
+    try {
+      const res = await bridge.syncGDriveNow(reason);
+      gdriveLastSyncedLabel = new Date(res.syncedAt || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      if (res.conflicts.length && !stageMode) {
+        for (const cf of res.conflicts) {
+          const keepBoth = await ctx.confirm(
+            `Sync Conflict: "${cf.projectTitle}"`,
+            `This program was edited on BOTH this computer and "${cf.remoteDevice}" before syncing.\n\nClick "Keep Both Separate Copies" (safest — keeps both!) or Cancel to keep Google Drive's copy.`,
+            'Keep Both Separate Copies',
+          );
+          await bridge.resolveGDriveConflict(cf.projectFolderName, keepBoth ? 'keep-both' : 'keep-remote');
+        }
+      }
+      if ((res.downloaded > 0 || res.newProjectsPulled.length > 0) && ctx.loaded && !stageMode) {
+        try {
+          ctx.loaded = await bridge.openProject(ctx.loaded.dir);
+          render();
+        } catch { /* non-fatal */ }
+      }
+      gdriveSyncing = false;
+      gdriveSyncedPulse = true;
+      syncCloudButtonDom();
+      if (gdrivePulseTimer) window.clearTimeout(gdrivePulseTimer);
+      gdrivePulseTimer = window.setTimeout(() => {
+        gdrivePulseTimer = null;
+        gdriveSyncedPulse = false;
+        syncCloudButtonDom();
+      }, 2400);
+
+      if (!silent) {
+        if (res.uploaded === 0 && res.downloaded === 0) {
+          ctx.toast('Already up to date with Google Drive ✓', 'ok');
+        } else {
+          ctx.toast(`Synced with Google Drive (${res.uploaded} uploaded, ${res.downloaded} downloaded)!`, 'ok');
+        }
+      } else if (res.newProjectsPulled.length > 0) {
+        ctx.toast(`Pulled ${res.newProjectsPulled.length} program(s) from Google Drive!`, 'ok');
+      }
+    } catch (e: any) {
+      gdriveSyncing = false;
+      gdriveSyncedPulse = false;
+      syncCloudButtonDom();
+      if (!silent) ctx.toast(e?.message || 'Google Drive sync failed.', 'err');
+    }
+  },
+
   triggerAutoGDriveBackup(reason: string) {
     if (!ctx.settings?.gdriveAutoSync) return;
-    void bridge.getGDriveStatus().then((st) => {
-      if (st.signedIn && !st.syncing) {
-        void bridge.syncGDriveNow(reason).catch(() => {});
-      }
-    });
+    void ctx.syncCloudNow({ silent: true, reason });
   },
 
   render,
@@ -336,8 +542,11 @@ function renderInner(): void {
         type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('folder'); render(); },
       }, el('strong', null, '2. Export to Self-Contained Folder'), el('span', null, 'Saves all 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) into a new folder')),
       el('button', {
+        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; render(); void ctx.exportConcertZipNow(); },
+      }, el('strong', null, '3. Export Single Concert File (.zip)'), el('span', null, 'One complete .zip file to send via WhatsApp, email, or USB — opens ready to play & edit on another laptop')),
+      el('button', {
         type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openConcertHandoffModal(); render(); },
-      }, el('strong', null, '3. Receive Show / Prepare Concert Laptop…'), el('span', null, 'Import a ready show from USB/folder onto this laptop, or sync from Drive & verify 100% offline')),
+      }, el('strong', null, '4. Receive / Import Ready Show (USB, Folder, .zip, or Drive)…'), el('span', null, 'Import a ready show onto this concert laptop and verify 100% offline readiness')),
       el('button', {
         type: 'button', class: 'menu-item', onclick: async () => {
           deliverMenuOpen = false; render();
@@ -350,7 +559,7 @@ function renderInner(): void {
             }
           } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
         },
-      }, el('strong', null, '4. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
+      }, el('strong', null, '5. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
       el('button', {
         type: 'button', class: 'menu-item', onclick: async () => {
           deliverMenuOpen = false; render();
@@ -363,15 +572,31 @@ function renderInner(): void {
             }
           } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
         },
-      }, el('strong', null, '5. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
+      }, el('strong', null, '6. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
     ),
   );
 
+  const cloudMeta = getCloudBtnMeta();
   const header = el('header', { class: 'oak-header' },
     el('div', { class: 'oak-row' },
       el('div', { class: 'brand-wrap' },
         el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openMyProgramsModal() }, '☰ My Programs'),
         el('span', { class: 'brand-title' }, 'Program Builder'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-save-btn': '1',
+          title: 'Save all changes now & create a restore point (Ctrl+S)',
+          onclick: () => void ctx.manualSaveNow(),
+        }, svgIcon('save'), 'Save'),
+        el('button', {
+          type: 'button',
+          class: `oak-btn${cloudMeta.gold ? ' gold' : ''}`,
+          'data-sync-btn': '1',
+          disabled: cloudMeta.disabled,
+          title: cloudMeta.title,
+          onclick: () => void ctx.syncCloudNow({ silent: false, reason: 'manual-header' }),
+        }, cloudMeta.label),
         el('span', { class: 'saved-pill', 'data-saved-pill': '1' }, ctx.savedLabel),
       ),
       el('nav', { class: 'oak-tabs', role: 'tablist', 'aria-label': 'Main views' },
@@ -549,21 +774,20 @@ async function boot() {
     if (u.updateAvailable) { updateBannerVersion = u.latestVersion; updateBannerUrl = u.downloadUrl; render(); }
   }).catch(() => {});
 
-  if (ctx.settings.gdriveAutoSync) {
-    void bridge.getGDriveStatus().then((st) => {
-      if (st.signedIn) {
-        void bridge.syncGDriveNow('startup').then(async (res) => {
-          if (res.newProjectsPulled.length) {
-            ctx.toast(`Pulled ${res.newProjectsPulled.length} program(s) from Google Drive!`, 'ok');
-          }
-          if (ctx.loaded) {
-            ctx.loaded = await bridge.openProject(ctx.loaded.dir);
-            render();
-          }
-        }).catch(() => {});
-      }
-    });
-  }
+  // Always sync header cloud button status & run automatic startup Google Drive sync when signed in
+  void ctx.refreshGDriveHeaderState().then(() => {
+    if (ctx.settings.gdriveAutoSync && gdriveSignedIn) {
+      void ctx.syncCloudNow({ silent: true, reason: 'startup' });
+    }
+  });
 }
+
+// Global Ctrl+S / Cmd+S shortcut for reassuring manual save from any tab
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    void ctx.manualSaveNow();
+  }
+});
 
 void boot();

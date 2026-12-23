@@ -17,6 +17,7 @@ import {
   type PrinterOption,
   type ProjectSummary,
   type RemovableDrive,
+  type RepertoireArchiveReport,
   type ToolingStatus,
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
@@ -105,6 +106,150 @@ export function showSetupModal(ctx: AppCtx, status: ToolingStatus, onReady: () =
 export function showMyProgramsModal(ctx: AppCtx): void {
   const body = el('div', { class: 'col' });
   const listWrap = el('div', { class: 'col', style: 'gap:8px' }, el('span', { class: 'muted' }, 'Loading your saved programs…'));
+  const programsPane = el('div', { class: 'col' });
+  const archivePane = el('div', { class: 'col', style: 'display:none' });
+
+  let modalTab: 'programs' | 'archive' = 'programs';
+  let archiveSub: 'pieces' | 'concerts' = 'pieces';
+  let archiveQuery = '';
+  let cachedArchive: RepertoireArchiveReport | null = null;
+
+  const tabProgramsBtn = el('button', { type: 'button', class: 'btn sm primary' }, 'My Programs') as HTMLButtonElement;
+  const tabArchiveBtn = el('button', { type: 'button', class: 'btn sm' }, 'Repertoire & Past Concerts Archive') as HTMLButtonElement;
+
+  const renderArchivePane = () => {
+    if (!cachedArchive) {
+      archivePane.replaceChildren(el('span', { class: 'muted' }, 'Loading your concert archive…'));
+      return;
+    }
+    const ar = cachedArchive;
+    const statsBar = el('div', { class: 'card row-between', style: 'background:var(--surface-2);padding:12px 14px' },
+      el('div', { class: 'row' },
+        el('span', { class: 'badge ok' }, `${ar.totalConcerts} Concert${ar.totalConcerts === 1 ? '' : 's'}`),
+        el('span', { class: 'badge' }, `${ar.totalUniquePieces} Unique Piece${ar.totalUniquePieces === 1 ? '' : 's'}`),
+        ar.totalAttendedSeats > 0 && el('span', { class: 'badge ok' }, `${ar.totalAttendedSeats} Guests Attended`),
+      ),
+      el('button', {
+        type: 'button',
+        class: 'btn sm ok',
+        onclick: () => { close(); ctx.openPrintModal('repertoire'); },
+      }, 'Print Repertoire Archive…'),
+    );
+
+    const subBar = el('div', { class: 'row' },
+      el('button', {
+        type: 'button',
+        class: `btn sm ${archiveSub === 'pieces' ? 'primary' : ''}`,
+        onclick: () => { archiveSub = 'pieces'; renderArchivePane(); },
+      }, `All Pieces Played (${ar.totalUniquePieces})`),
+      el('button', {
+        type: 'button',
+        class: `btn sm ${archiveSub === 'concerts' ? 'primary' : ''}`,
+        onclick: () => { archiveSub = 'concerts'; renderArchivePane(); },
+      }, `Past Concerts Summary (${ar.totalConcerts})`),
+    );
+
+    if (archiveSub === 'pieces') {
+      const q = archiveQuery.trim().toLowerCase();
+      const filtered = q
+        ? ar.pieces.filter((p) => `${p.title} ${p.artist} ${p.dates.map((d) => `${d.date} ${d.projectTitle}`).join(' ')}`.toLowerCase().includes(q))
+        : ar.pieces;
+      const searchIn = el('input', {
+        class: 'input',
+        placeholder: 'Search any composer, singer, piece, or date (e.g. Beethoven, Sonata, 2026)…',
+        value: archiveQuery,
+        oninput: (e: Event) => {
+          archiveQuery = (e.target as HTMLInputElement).value;
+          const pos = (e.target as HTMLInputElement).selectionStart;
+          renderArchivePane();
+          const nextIn = archivePane.querySelector('input[data-archive-search]') as HTMLInputElement | null;
+          if (nextIn) { nextIn.focus(); if (pos !== null) nextIn.setSelectionRange(pos, pos); }
+        },
+        'data-archive-search': '1',
+      });
+      const rows = filtered.length
+        ? filtered.map((p) => {
+            const latest = p.dates[0];
+            const dateText = p.dates.map((d) => `${d.date || 'Undated'} — ${d.projectTitle}`).join(' · ');
+            return el('div', { class: 'card row-between', style: 'padding:10px 14px' },
+              el('div', { class: 'col', style: 'gap:2px;flex:1' },
+                el('div', { class: 'row' },
+                  el('strong', null, p.title),
+                  p.artist && el('span', { class: 'muted' }, `— ${p.artist}`),
+                  el('span', { class: 'badge' }, p.timesPlayed === 1 ? 'Played 1 time' : `Played ${p.timesPlayed} times`),
+                ),
+                el('span', { class: 'muted' }, dateText),
+              ),
+              ctx.loaded && latest && latest.projectDir !== ctx.loaded.dir && el('button', {
+                type: 'button',
+                class: 'btn sm primary',
+                onclick: async () => {
+                  ctx.loaded = await ctx.bridge.reuseItemFromPastShow(ctx.loaded!.dir, ctx.loaded!.project, latest.projectDir, latest.itemId);
+                  ctx.activeItemId = ctx.loaded.project.items[ctx.loaded.project.items.length - 1]?.id || null;
+                  close();
+                  ctx.toast(`Copied "${p.title}" into today’s program!`, 'ok');
+                  ctx.render();
+                },
+              }, '+ Reuse in Today’s Show'),
+            );
+          })
+        : [el('span', { class: 'muted' }, 'No matching pieces found in your archive.')];
+      archivePane.replaceChildren(statsBar, subBar, searchIn, el('div', { class: 'col', style: 'gap:8px' }, ...rows));
+    } else {
+      const tbl = el('table', { class: 'att-table' },
+        el('thead', null,
+          el('tr', null,
+            el('th', null, 'Date'),
+            el('th', null, 'Program & Venue'),
+            el('th', null, 'Music'),
+            el('th', null, 'Attendance'),
+            el('th', null, ''),
+          ),
+        ),
+        el('tbody', null,
+          ...(ar.concerts.length
+            ? ar.concerts.map((c) =>
+                el('tr', null,
+                  el('td', null, c.eventDate || '—'),
+                  el('td', null, el('strong', null, c.title), c.venue && el('div', { class: 'muted' }, c.venue)),
+                  el('td', null, `${c.musicCount} piece${c.musicCount === 1 ? '' : 's'}`),
+                  el('td', null, c.attendedSeats > 0 ? `${c.attendedSeats} attended` : c.confirmedSeats > 0 ? `${c.confirmedSeats} confirmed` : '—'),
+                  el('td', null, el('button', {
+                    type: 'button',
+                    class: 'btn sm',
+                    onclick: async () => {
+                      ctx.loaded = await ctx.bridge.openProject(c.dir);
+                      ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                      close();
+                      ctx.toast(`Opened "${c.title}"`, 'ok');
+                      ctx.render();
+                    },
+                  }, 'Open')),
+                ),
+              )
+            : [el('tr', null, el('td', { colspan: '5', class: 'muted', style: 'text-align:center;padding:18px' }, 'No past concerts recorded yet.'))]),
+        ),
+      );
+      archivePane.replaceChildren(statsBar, subBar, el('div', { style: 'overflow-x:auto' }, tbl));
+    }
+  };
+
+  const setModalTab = (next: 'programs' | 'archive') => {
+    modalTab = next;
+    tabProgramsBtn.className = `btn sm ${modalTab === 'programs' ? 'primary' : ''}`;
+    tabArchiveBtn.className = `btn sm ${modalTab === 'archive' ? 'primary' : ''}`;
+    programsPane.style.display = modalTab === 'programs' ? '' : 'none';
+    archivePane.style.display = modalTab === 'archive' ? '' : 'none';
+    if (modalTab === 'archive') {
+      renderArchivePane();
+      void ctx.bridge.getRepertoireArchive().then((ar) => {
+        cachedArchive = ar;
+        if (modalTab === 'archive') renderArchivePane();
+      });
+    }
+  };
+  tabProgramsBtn.onclick = () => setModalTab('programs');
+  tabArchiveBtn.onclick = () => setModalTab('archive');
 
   // New Program form right at the top
   const titleIn = el('input', { class: 'input', style: 'flex:2;min-width:220px', placeholder: 'Program Title (e.g. Evening with Beethoven)' }) as HTMLInputElement;
@@ -179,33 +324,54 @@ export function showMyProgramsModal(ctx: AppCtx): void {
       )
     : null;
 
-  body.append(
+  programsPane.append(
     createBox,
     el('div', { class: 'row-between' },
       el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Your Saved Programs'),
       el('div', { class: 'row' },
         el('button', {
-          type: 'button', class: 'btn sm', onclick: async () => {
-            const st = await ctx.bridge.browseAndOpenProject();
-            if (st) { ctx.loaded = st; close(); ctx.render(); }
+          type: 'button', class: 'btn sm ok', onclick: () => {
+            close();
+            ctx.openConcertHandoffModal();
           },
-        }, 'Open Any Folder on PC…'),
-        el('button', {
-          type: 'button', class: 'btn sm', onclick: async () => {
-            const st = await ctx.bridge.importSuprogramJson();
-            if (st) { ctx.loaded = st; close(); ctx.toast('Imported .suprogram.json!', 'ok'); ctx.render(); }
-          },
-        }, 'Import .suprogram.json…'),
+        }, 'Import Ready Show (USB / Folder / .zip)…'),
         ctx.loaded && el('button', {
-          type: 'button', class: 'btn sm', onclick: async () => {
-            const p = await ctx.bridge.exportSuprogramJson(ctx.loaded!.dir);
-            if (p) ctx.toast('Exported portable .suprogram.json!', 'ok');
+          type: 'button', class: 'btn sm primary', onclick: () => {
+            close();
+            void ctx.exportConcertZipNow();
           },
-        }, 'Export .suprogram.json'),
+        }, 'Export Complete Show (.zip)…'),
       ),
+    ),
+    el('div', { class: 'row', style: 'font-size:0.9em' },
+      el('span', { class: 'muted' }, 'Advanced / Recipe Only (no audio/video files):'),
+      el('button', {
+        type: 'button', class: 'btn sm', onclick: async () => {
+          const st = await ctx.bridge.browseAndOpenProject();
+          if (st) { ctx.loaded = st; close(); ctx.render(); }
+        },
+      }, 'Open Any Folder on PC…'),
+      el('button', {
+        type: 'button', class: 'btn sm', onclick: async () => {
+          const st = await ctx.bridge.importSuprogramJson();
+          if (st) { ctx.loaded = st; close(); ctx.toast('Imported recipe (.suprogram.json)!', 'ok'); ctx.render(); }
+        },
+      }, 'Import Recipe (.suprogram.json)…'),
+      ctx.loaded && el('button', {
+        type: 'button', class: 'btn sm', onclick: async () => {
+          const p = await ctx.bridge.exportSuprogramJson(ctx.loaded!.dir);
+          if (p) ctx.toast('Exported recipe (.suprogram.json)!', 'ok');
+        },
+      }, 'Export Recipe (.suprogram.json)'),
     ),
     listWrap,
     ...(cpBox ? [cpBox] : []),
+  );
+
+  body.append(
+    el('div', { class: 'row', style: 'border-bottom:1.5px solid var(--border);padding-bottom:10px' }, tabProgramsBtn, tabArchiveBtn),
+    programsPane,
+    archivePane,
   );
 
   const loadList = async () => {
@@ -353,9 +519,9 @@ export function showVoiceManagerModal(ctx: AppCtx): void {
 
 // ------------------------------------------------------------------ 4. Senior-Friendly Multi-Copy Print Box
 
-export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide'): void {
+export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide' | 'repertoire'): void {
   const loaded = ctx.loaded;
-  if (!loaded && kind !== 'quick-guide') return;
+  if (!loaded && kind !== 'quick-guide' && kind !== 'repertoire') return;
   const project = loaded?.project;
   const attCounts = computeAttendanceCounts(project?.attendance?.guests || []);
 
@@ -464,7 +630,13 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
     },
   }, 'Open System Print Dialog…');
 
-  const labelMap = { handout: 'Print Audience Program Notes', attendance: 'Print Attendance Sign-In Sheet', 'cue-sheet': 'Print 16pt Presenter Cue Sheet', 'quick-guide': 'Print 1-Page Quick Guide' };
+  const labelMap = {
+    handout: 'Print Audience Program Notes',
+    attendance: 'Print Attendance Sign-In Sheet',
+    'cue-sheet': 'Print 16pt Presenter Cue Sheet',
+    'quick-guide': 'Print 1-Page Quick Guide',
+    repertoire: 'Print My Repertoire & Past Concerts Archive',
+  };
   const close = showModal(labelMap[kind], body, [sysBtn, printBtn]);
 }
 
@@ -633,19 +805,21 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
     );
   };
 
-  const runFolderImport = async (info: HandoffShowInfo, mode: 'update' | 'copy') => {
+  const runShowImport = async (info: HandoffShowInfo, mode: 'update' | 'copy') => {
     progressSlot.replaceChildren(
       renderInlineProgress({
         jobId: 'handoff_import',
         kind: 'usb',
         title: mode === 'update' ? `Updating "${info.title}" on this laptop…` : `Importing "${info.title}" onto this laptop…`,
-        detail: 'Copying all numbered concert files to local hard disk…',
+        detail: info.isZipArchive ? 'Unpacking single Concert Package (.zip) onto local hard disk…' : 'Copying all numbered concert files to local hard disk…',
         pct: 10,
         cancellable: true,
       }, () => ctx.cancelActiveJob()),
     );
     try {
-      const res = await ctx.bridge.importReadyShowFromFolder(info.sourceDir, mode);
+      const res = info.isZipArchive
+        ? await ctx.bridge.importReadyShowFromZip(info.sourceDir, mode)
+        : await ctx.bridge.importReadyShowFromFolder(info.sourceDir, mode);
       ctx.loaded = res.state;
       ctx.activeItemId = res.state.project.items[0]?.id || null;
       ctx.activeTab = 'program';
@@ -659,7 +833,7 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
       await showOfflineReadyBanner(
         res.state.dir,
         res.state.project.title,
-        'Everything is copied locally—you may safely unplug the USB stick and run Concert Mode with zero Wi-Fi!',
+        'Everything (including Notes, Cards & raw audio/video for editing) is copied locally—you may safely unplug USB and run Concert Mode with zero Wi-Fi!',
       );
     } catch (e: any) {
       ctx.toast(e?.message || 'Could not import show.', 'err');
@@ -671,7 +845,9 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
   const renderShowCard = (info: HandoffShowInfo) => {
     const badges = [
       `${info.mediaFileCount} numbered file${info.mediaFileCount === 1 ? '' : 's'}`,
-      info.hasFullConcertPackage ? 'Full Concert Mode Package ✓' : 'Numbered Media Only',
+      info.isZipArchive
+        ? (info.hasFullConcertPackage ? 'Single-File Concert Package (.zip) ✓' : 'Numbered Media (.zip)')
+        : (info.hasFullConcertPackage ? 'Full Concert Mode Package ✓' : 'Numbered Media Only'),
       info.hasProgramNotes ? 'Program Notes' : '',
       info.hasAttendance ? 'Attendance' : '',
     ].filter(Boolean).join(' · ');
@@ -686,9 +862,9 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
       ),
       el('div', { class: 'row' },
         info.existingLocalDir
-          ? el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runFolderImport(info, 'update') }, 'Update Existing Show')
-          : el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runFolderImport(info, 'copy') }, 'Import onto This Laptop'),
-        info.existingLocalDir && el('button', { type: 'button', class: 'btn sm', onclick: () => void runFolderImport(info, 'copy') }, 'Import as New Copy'),
+          ? el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runShowImport(info, 'update') }, 'Update Existing Show')
+          : el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runShowImport(info, 'copy') }, 'Import onto This Laptop'),
+        info.existingLocalDir && el('button', { type: 'button', class: 'btn sm', onclick: () => void runShowImport(info, 'copy') }, 'Import as New Copy'),
       ),
     );
   };
@@ -710,17 +886,34 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
   };
   void refreshUsbScan();
 
-  // Card 1: 100% Offline USB / Folder Import (works with ANY Google account or zero internet)
+  // Card 1: 100% Offline USB / Folder / Single-File .zip Import (works with ANY Google account or zero internet)
   const usbCard = el('section', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px' },
     el('div', { class: 'row-between' },
-      el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Option 1: Import Ready Show from USB Stick or Exported Folder (100% Offline)'),
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Option 1: Import Ready Show from USB Stick, Exported Folder, or Single .zip File (100% Offline)'),
       el('button', { type: 'button', class: 'btn sm', onclick: () => void refreshUsbScan() }, '↻ Refresh USB'),
     ),
     el('p', { class: 'muted', style: 'margin:0' },
-      'Works on any laptop even with a different Google account or no internet. Copies the complete show safely onto this laptop’s hard disk so you can unplug the USB stick before the concert.',
+      'Works on any laptop even with a different Google account or no internet. Copies the complete show (audio, video, Display Cards, Notes, Attendance & Lobby Music) onto this laptop’s hard disk so you can unplug USB and run offline.',
     ),
     usbListSlot,
     el('div', { class: 'row' },
+      el('button', {
+        type: 'button', class: 'btn ok', onclick: async () => {
+          const pickedZip = await ctx.bridge.pickConcertZipFile();
+          if (!pickedZip) return;
+          const info = await ctx.bridge.inspectConcertZip(pickedZip);
+          if (!info) {
+            ctx.toast('No Program Builder concert files (01_… / Concert Package) found inside that .zip file.', 'err');
+            return;
+          }
+          usbListSlot.replaceChildren(renderShowCard(info));
+          if (!info.existingLocalDir) {
+            await runShowImport(info, 'copy');
+          } else {
+            ctx.toast(`Found "${info.title}" — choose Update Existing Show or Import as New Copy above.`, 'info');
+          }
+        },
+      }, 'Import Single Concert File (.zip)…'),
       el('button', {
         type: 'button', class: 'btn primary', onclick: async () => {
           const picked = await ctx.bridge.chooseExportFolder();
@@ -732,7 +925,7 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
           }
           usbListSlot.replaceChildren(renderShowCard(info));
           if (!info.existingLocalDir) {
-            await runFolderImport(info, 'copy');
+            await runShowImport(info, 'copy');
           } else {
             ctx.toast(`Found "${info.title}" — choose Update Existing Show or Import as New Copy above.`, 'info');
           }
@@ -764,6 +957,7 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
               );
               try {
                 const res = await ctx.bridge.syncGDriveNow('concert-hall-prep');
+                void ctx.refreshGDriveHeaderState();
                 const all = await ctx.bridge.listProjects();
                 const newest = res.newProjectsPulled.length
                   ? all.find((p) => res.newProjectsPulled.includes(p.folderName)) || all[0]

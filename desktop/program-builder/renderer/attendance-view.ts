@@ -4,6 +4,7 @@
 import {
   computeAttendanceCounts,
   defaultAttendanceData,
+  formatWhatsAppListeningLinks,
   formatWhatsAppMessage,
   parseQuickPasteGuests,
   type AttendanceGuest,
@@ -69,16 +70,23 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
         }, 'Import Regular Guests from Past Program…'),
         el('button', {
           type: 'button', class: 'btn', onclick: async () => {
-            await navigator.clipboard.writeText(formatWhatsAppMessage(project, 'invite'));
+            await ctx.bridge.writeClipboardText(formatWhatsAppMessage(project, 'invite'));
             ctx.toast('Copied WhatsApp Invite! Paste it right into your WhatsApp group.', 'ok');
           },
         }, 'Copy WhatsApp Invite'),
         el('button', {
           type: 'button', class: 'btn', onclick: async () => {
-            await navigator.clipboard.writeText(formatWhatsAppMessage(project, 'reminder'));
+            await ctx.bridge.writeClipboardText(formatWhatsAppMessage(project, 'reminder'));
             ctx.toast('Copied WhatsApp Reminder!', 'ok');
           },
         }, 'Copy WhatsApp Reminder'),
+        el('button', {
+          type: 'button', class: 'btn', onclick: async () => {
+            const text = formatWhatsAppListeningLinks(project);
+            await ctx.bridge.writeClipboardText(text);
+            ctx.toast('Copied numbered YouTube links for WhatsApp!', 'ok');
+          },
+        }, 'Copy YouTube Links for WhatsApp'),
         counts.comingNames > 0 && el('button', {
           type: 'button', class: 'btn sm', onclick: () => {
             for (const g of att.guests) if (g.status === 'coming') g.attended = true;

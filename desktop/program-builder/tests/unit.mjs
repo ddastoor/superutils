@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import mammoth from 'mammoth';
 import { PDFDocument } from 'pdf-lib';
 
@@ -773,6 +773,140 @@ try {
     assert.equal(impPlain.state.project.items.length, 2);
     assert.equal(impPlain.state.project.items[0].title, 'Opening Speech');
     assert.equal(impPlain.state.project.items[1].kind, 'mp4');
+  });
+
+  // ------------------------------------------------------------------ 10. Concert Polish Pack (#2 Lobby Music Transfer, #4 FFmpeg Recorded Voice Cleanup, #6 Repertoire Archive)
+  await test('Concert Polish Pack: FFmpeg voice cleanup, Lobby Music USB handoff transfer & Repertoire Archive across multiple shows', async () => {
+    const repRoot = join(sandbox, 'rep-projs');
+    const momRepRoot = join(sandbox, 'rep-mom');
+    const repUsb = join(sandbox, 'rep-usb');
+    mkdirSync(repRoot, { recursive: true });
+    mkdirSync(momRepRoot, { recursive: true });
+    mkdirSync(repUsb, { recursive: true });
+
+    const sDad = SUT.defaultDesktopSettings(repRoot);
+    const sMom = SUT.defaultDesktopSettings(momRepRoot);
+
+    const c1 = SUT.createNewProject(sDad, { title: 'Winter Concert', eventDate: '2026-12-10', venue: 'Oak Hall' });
+    const a1 = SUT.createItem('mp3', c1.project.nextPanelNum++);
+    a1.title = 'Moonlight Sonata';
+    a1.artist = 'Beethoven';
+    c1.project.items.push(a1);
+    c1.project.attendance.guests.push({ id: 'g1', name: 'Mr. Mehta', mobile: '', status: 'coming', seats: 2, note: '', attended: true });
+    // Attach soft lobby music & verify it transfers via Smart USB!
+    writeFileSync(join(c1.dir, '_program_data/lobby_music.mp3'), 'FAKE_LOBBY_MP3_BYTES');
+    c1.project.lobbyMusicFile = 'lobby_music.mp3';
+    c1.project.lobbyMusicEnabled = true;
+    SUT.saveBuiltItemBytes(c1.dir, c1.project, a1.id, Buffer.from('MP3_TRACK_1'), 'mp3', false);
+
+    const c2 = SUT.createNewProject(sDad, { title: 'New Year Concert', eventDate: '2026-12-28', venue: 'Music Room' });
+    const a2 = SUT.createItem('mp3', c2.project.nextPanelNum++);
+    a2.title = 'Moonlight Sonata';
+    a2.artist = 'Beethoven';
+    const v2 = SUT.createItem('mp4', c2.project.nextPanelNum++);
+    v2.title = 'Nocturne Op. 9';
+    v2.artist = 'Chopin';
+    c2.project.items.push(a2, v2);
+    c2.project.attendance.guests.push({ id: 'g2', name: 'Mrs. Rao', mobile: '', status: 'coming', seats: 3, note: '', attended: true });
+    SUT.saveExistingProject(c2.dir, c2.project);
+
+    // #6 Repertoire Archive aggregates across both shows!
+    const arch = SUT.buildRepertoireArchive(sDad);
+    assert.equal(arch.totalConcerts, 2);
+    assert.equal(arch.totalUniquePieces, 2);
+    assert.equal(arch.totalAttendedSeats, 5);
+    const moon = arch.pieces.find((p) => p.title === 'Moonlight Sonata');
+    assert.equal(moon?.timesPlayed, 2, 'Moonlight Sonata aggregated across 2 concerts');
+    assert.equal(moon?.dates[0].date, '2026-12-28', 'sorted newest concert first');
+
+    // #2 Lobby Music transfers via Smart USB -> Mom's local import!
+    const exp = SUT.exportToUsbDisk(c1.dir, c1.project, { targetDir: repUsb, subfolderName: 'Winter Concert', includeM3u: false, includeOrderTxt: false, includeHandoutPdf: false, includeCuePdf: false, includeConcertPackage: true }, new Map(), () => {}, 'lm1');
+    assert.ok(existsSync(join(exp.destDir, '_program_data/lobby_music.mp3')), 'Smart USB carries lobby_music.mp3');
+    const imp = SUT.importReadyShowFromFolder(sMom, exp.destDir, 'copy', () => {}, 'lm2');
+    assert.ok(existsSync(join(imp.state.dir, '_program_data/lobby_music.mp3')), 'Mom laptop receives lobby_music.mp3 locally offline');
+
+    // #4 Real FFmpeg voice cleanup & loudness normalization on synthetic recorded WAV!
+    if (hasFfmpeg) {
+      const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+      const rawWav = join(sandbox, 'mic-capture.wav');
+      const outMp3 = join(sandbox, 'mic-cleaned.mp3');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=320:duration=1.8', '-ar', '48000', '-ac', '1', rawWav], { stdio: 'ignore' });
+      const res = await SUT.processRecordedVoiceToMp3(ffTools, rawWav, outMp3, 'Dad Greeting', () => {}, 'rec1');
+      assert.ok(existsSync(outMp3) && res.durationSec >= 1.4, `FFmpeg cleaned & normalized recorded voice into valid MP3 (${res.durationSec.toFixed(1)}s)`);
+    }
+  });
+
+  // ------------------------------------------------------------------ 11. Single-File Concert Package (.zip) Export/Import, Full 2nd-PC raw_outputs Editability & Zip Slip Safety
+  await test('Single-File Concert Package (.zip) round-trips media, raw_outputs, cards, lobby music, Auto-Pause & rejects Zip Slip paths', async () => {
+    const dadRoot = join(sandbox, 'zip-dad');
+    const momRoot = join(sandbox, 'zip-mom');
+    mkdirSync(dadRoot, { recursive: true });
+    mkdirSync(momRoot, { recursive: true });
+    const dadS = SUT.defaultDesktopSettings(dadRoot);
+    const momS = SUT.defaultDesktopSettings(momRoot);
+
+    const show = SUT.createNewProject(dadS, { title: 'Chopin Nocturnes', eventDate: '2026-12-31', venue: 'Royal Oak Hall' });
+    const s1 = SUT.createItem('mp3', show.project.nextPanelNum++);
+    s1.title = 'Nocturne Op 9 No 2';
+    s1.artist = 'Chopin';
+    s1.displayCards = [{ id: 'c1', headline: 'Chopin', bodyHtml: '<p>Composed in 1830</p>', theme: 'navy', layout: 'photo-left', imageFile: 'chopin.png' }];
+    s1.talkMarkers = [{ id: 'tm1', timeSec: 45, note: 'Notice the rubato!' }];
+    const sStop = SUT.createItem('stop', show.project.nextPanelNum++);
+    sStop.title = 'Tea Break';
+    show.project.items.push(s1, sStop);
+    show.project.lobbyMusicFile = 'lobby_music.mp3';
+    show.project.lobbyMusicEnabled = true;
+
+    // Seed baked MP4, raw un-baked MP3 (for 2nd-PC Display Card re-editing!), card image, lobby music & Program_Notes.docx
+    writeFileSync(join(show.dir, '_program_data/raw_outputs', `${s1.id}.mp3`), 'RAW_UNBAKED_MP3_FOR_EDITING');
+    writeFileSync(join(show.dir, '_program_data/card_images/chopin.png'), 'PNG_CHOPIN');
+    writeFileSync(join(show.dir, '_program_data/lobby_music.mp3'), 'LOBBY_SOFT_MP3');
+    writeFileSync(join(show.dir, 'Program_Notes.docx'), 'FAKE_DOCX_BYTES');
+    SUT.saveBuiltItemBytes(show.dir, show.project, s1.id, Buffer.from('BAKED_MP4_SLIDESHOW'), 'mp4', false);
+
+    const outZip = join(sandbox, '2026-12-31_Chopin_Nocturnes.zip');
+    const exp = await SUT.exportConcertPackageZip(show.dir, show.project, outZip, { includeHandoutPdf: true, includeCuePdf: false, includeAttendancePdf: false }, new Map(), () => {}, 'zip1');
+    assert.equal(exp.exportedFiles, 1, 'exported 1 playable file (omitting Auto-Pause)');
+    assert.ok(existsSync(outZip), '.zip package written atomically');
+
+    // Inspect .zip without unpacking huge media files
+    const info = await SUT.inspectConcertPackageZip(momS, outZip);
+    assert.ok(info, 'inspectConcertPackageZip parsed archive cleanly');
+    assert.equal(info.isZipArchive, true);
+    assert.equal(info.hasFullConcertPackage, true);
+    assert.equal(info.title, 'Chopin Nocturnes');
+    assert.equal(info.mediaFileCount, 1);
+
+    // Import onto Mom's clean laptop -> verify ALL assets + raw_outputs for full 2nd-PC Display Card editing!
+    const imp1 = await SUT.importReadyShowFromZip(momS, outZip, 'copy', () => {}, 'zip2');
+    assert.equal(imp1.copiedMediaFiles, 1);
+    assert.equal(imp1.updatedExisting, false);
+    assert.equal(imp1.state.project.items.length, 2);
+    assert.equal(imp1.state.project.items[1].kind, 'stop');
+    assert.equal(imp1.state.project.items[0].talkMarkers?.[0]?.note, 'Notice the rubato!');
+    assert.equal(readFileSync(join(imp1.state.dir, '01_Nocturne_Op_9_No_2.mp4'), 'utf8'), 'BAKED_MP4_SLIDESHOW');
+    assert.equal(readFileSync(join(imp1.state.dir, '_program_data/raw_outputs', `${s1.id}.mp3`), 'utf8'), 'RAW_UNBAKED_MP3_FOR_EDITING', 'raw_outputs preserved so 2nd laptop can edit or remove Display Cards offline!');
+    assert.ok(existsSync(join(imp1.state.dir, '_program_data/card_images/chopin.png')), 'card image restored');
+    assert.ok(existsSync(join(imp1.state.dir, '_program_data/lobby_music.mp3')), 'lobby music restored');
+    assert.ok(existsSync(join(imp1.state.dir, 'Program_Notes.docx')), 'Program_Notes.docx restored');
+
+    // Re-import in update mode detects existing show and saves rollback checkpoint!
+    s1.talkMarkers[0].note = 'Updated Rubato Note!';
+    await SUT.exportConcertPackageZip(show.dir, show.project, outZip, { includeHandoutPdf: true }, new Map(), () => {}, 'zip3');
+    const info2 = await SUT.inspectConcertPackageZip(momS, outZip);
+    assert.equal(info2?.existingLocalDir, imp1.state.dir, 'inspectConcertPackageZip detected matching local show');
+    const imp2 = await SUT.importReadyShowFromZip(momS, outZip, 'update', () => {}, 'zip4');
+    assert.equal(imp2.updatedExisting, true);
+    assert.equal(imp2.state.project.items[0].talkMarkers?.[0]?.note, 'Updated Rubato Note!');
+    assert.ok(imp2.state.history.length >= 2, 'saved safety rollback checkpoint before zip update');
+
+    // Security: Zip Slip traversal path MUST be rejected cleanly!
+    const evilZip = join(sandbox, 'evil-zip-slip.zip');
+    writeFileSync(evilZip, zipSync({ '../escaped_evil.txt': Buffer.from('BAD'), '01_Safe.mp3': Buffer.from('OK') }));
+    await assert.rejects(
+      () => SUT.importReadyShowFromZip(momS, evilZip, 'copy', () => {}, 'zipEvil'),
+      /Unsafe path/i,
+    );
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

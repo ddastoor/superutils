@@ -27,6 +27,7 @@ const bridge: DesktopBridge = {
   openToolsFolder: () => ipcRenderer.invoke('pb:openToolsFolder'),
   checkAppUpdate: () => ipcRenderer.invoke('pb:checkAppUpdate'),
   openExternalUrl: (url) => ipcRenderer.invoke('pb:openExternalUrl', url),
+  writeClipboardText: (text) => ipcRenderer.invoke('pb:writeClipboardText', text),
 
   listVoices: () => ipcRenderer.invoke('pb:listVoices'),
   downloadVoice: (voiceId) => ipcRenderer.invoke('pb:downloadVoice', voiceId),
@@ -50,8 +51,15 @@ const bridge: DesktopBridge = {
 
   saveBuiltItemBytes: (dir, itemId, bytes, ext, isRaw) =>
     ipcRenderer.invoke('pb:saveBuiltItemBytes', dir, itemId, bytes, ext, isRaw),
+  saveRecordedVoiceForItem: (dir, project, itemId, audioBytes, ext) =>
+    ipcRenderer.invoke('pb:saveRecordedVoiceForItem', dir, project, itemId, audioBytes, ext),
   importUploadedMediaForItem: (dir, itemId, kind) =>
     ipcRenderer.invoke('pb:importUploadedMediaForItem', dir, itemId, kind),
+  pickLobbyMusicForProject: (dir, project) => ipcRenderer.invoke('pb:pickLobbyMusicForProject', dir, project),
+  clearLobbyMusicForProject: (dir, project) => ipcRenderer.invoke('pb:clearLobbyMusicForProject', dir, project),
+  chooseDefaultLobbyMusic: () => ipcRenderer.invoke('pb:chooseDefaultLobbyMusic'),
+  clearDefaultLobbyMusic: () => ipcRenderer.invoke('pb:clearDefaultLobbyMusic'),
+  applyDefaultLobbyMusicToProject: (dir, project) => ipcRenderer.invoke('pb:applyDefaultLobbyMusicToProject', dir, project),
   stashDeletedItem: (dir, itemId) => ipcRenderer.invoke('pb:stashDeletedItem', dir, itemId),
   restoreStashedItem: (dir, itemId, project) => ipcRenderer.invoke('pb:restoreStashedItem', dir, itemId, project),
   reconcileSerialFiles: (dir, project) => ipcRenderer.invoke('pb:reconcileSerialFiles', dir, project),
@@ -75,6 +83,7 @@ const bridge: DesktopBridge = {
 
   findAlreadyPlayed: (currentDir, query) => ipcRenderer.invoke('pb:findAlreadyPlayed', currentDir, query),
   searchPastShows: (currentDir, query) => ipcRenderer.invoke('pb:searchPastShows', currentDir, query),
+  getRepertoireArchive: () => ipcRenderer.invoke('pb:getRepertoireArchive'),
   reuseItemFromPastShow: (targetDir, targetProject, sourceDir, sourceItemId) =>
     ipcRenderer.invoke('pb:reuseItemFromPastShow', targetDir, targetProject, sourceDir, sourceItemId),
   importRegularGuestsFromPastShow: (targetDir, sourceDir) =>
@@ -94,6 +103,10 @@ const bridge: DesktopBridge = {
   listRemovableDrives: () => ipcRenderer.invoke('pb:listRemovableDrives'),
   chooseExportFolder: () => ipcRenderer.invoke('pb:chooseExportFolder'),
   exportToUsb: (dir, project, opts) => ipcRenderer.invoke('pb:exportToUsb', dir, project, opts),
+  exportConcertZip: (dir, project, opts) => ipcRenderer.invoke('pb:exportConcertZip', dir, project, opts),
+  pickConcertZipFile: () => ipcRenderer.invoke('pb:pickConcertZipFile'),
+  inspectConcertZip: (zipPath) => ipcRenderer.invoke('pb:inspectConcertZip', zipPath),
+  importReadyShowFromZip: (zipPath, mode) => ipcRenderer.invoke('pb:importReadyShowFromZip', zipPath, mode),
   scanUsbForHandoffShows: () => ipcRenderer.invoke('pb:scanUsbForHandoffShows'),
   inspectHandoffFolder: (sourceDir) => ipcRenderer.invoke('pb:inspectHandoffFolder', sourceDir),
   importReadyShowFromFolder: (sourceDir, mode) => ipcRenderer.invoke('pb:importReadyShowFromFolder', sourceDir, mode),

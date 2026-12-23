@@ -2,9 +2,25 @@
 // atomic serial renumbering (01_, 02_, 03_...), 10-checkpoint undo history, cross-program search &
 // "Already Played Before?" history detector, Reuse from Past Program, and USB / Take-Home delivery.
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  closeSync,
+  copyFileSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
 } from 'node:fs';
-import { basename, extname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { Unzip, UnzipInflate, UnzipPassThrough, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import {
   buildM3uPlaylist,
   createBeethovenSampleProject,
@@ -19,11 +35,13 @@ import {
 } from '../../../src/lib/program';
 import { parseLink } from '../../../src/lib/ytclip';
 import {
+  computeAttendanceCounts,
   defaultAttendanceData,
   defaultDesktopSettings,
   defaultProgramNotes,
   todayIsoDate,
   type AttendanceGuest,
+  type ConcertArchiveRow,
   type DesktopSettings,
   type HandoffShowInfo,
   type LoadedProjectState,
@@ -31,6 +49,8 @@ import {
   type ProgressEvent,
   type ProjectSummary,
   type RemovableDrive,
+  type RepertoireArchiveReport,
+  type RepertoirePieceEntry,
   type UsbExportOpts,
 } from '../../../src/lib/program-desktop';
 import {
@@ -787,16 +807,23 @@ export function exportToUsbDisk(
     const destData = join(destDir, DATA_DIR);
     mkdirSync(destData, { recursive: true });
     atomicWriteFile(join(destData, PROJECT_JSON), serializeProject(project));
-    for (const assetSub of ['card_images', 'notes_images'] as const) {
+    for (const assetSub of ['card_images', 'notes_images', 'raw_outputs', 'uploads'] as const) {
       const srcAssetDir = join(dir, DATA_DIR, assetSub);
       if (!existsSync(srcAssetDir)) continue;
+      const entries = readdirSync(srcAssetDir).filter((f) => {
+        try { return statSync(join(srcAssetDir, f)).isFile(); } catch { return false; }
+      });
+      if (!entries.length) continue;
       const dstAssetDir = join(destData, assetSub);
       mkdirSync(dstAssetDir, { recursive: true });
-      for (const f of readdirSync(srcAssetDir)) {
-        const s = join(srcAssetDir, f);
-        try {
-          if (statSync(s).isFile()) copyFileSync(s, join(dstAssetDir, f));
-        } catch { /* skip unreadable asset */ }
+      for (const f of entries) {
+        try { copyFileSync(join(srcAssetDir, f), join(dstAssetDir, f)); } catch { /* skip unreadable asset */ }
+      }
+    }
+    if (project.lobbyMusicFile) {
+      const srcLobby = join(dir, DATA_DIR, basename(project.lobbyMusicFile));
+      if (existsSync(srcLobby)) {
+        try { copyFileSync(srcLobby, join(destData, basename(project.lobbyMusicFile))); } catch { /* ignore */ }
       }
     }
     const pkgMeta = {
@@ -1017,8 +1044,8 @@ export function importReadyShowFromFolder(
     copyFileSync(join(srcAbs, f), join(destDir, f));
   }
 
-  // Copy card_images & notes_images so Display Cards & Program Notes photos stay crisp offline
-  for (const assetSub of ['card_images', 'notes_images'] as const) {
+  // Copy card_images, notes_images, raw_outputs & uploads so Display Cards, Notes & full re-editing stay 100% offline!
+  for (const assetSub of ['card_images', 'notes_images', 'raw_outputs', 'uploads'] as const) {
     const srcSub = join(srcAbs, DATA_DIR, assetSub);
     if (!existsSync(srcSub)) continue;
     const dstSub = join(destDir, DATA_DIR, assetSub);
@@ -1028,6 +1055,12 @@ export function importReadyShowFromFolder(
       try {
         if (statSync(s).isFile()) copyFileSync(s, join(dstSub, f));
       } catch { /* skip unreadable */ }
+    }
+  }
+  if (project.lobbyMusicFile) {
+    const srcLobby = join(srcAbs, DATA_DIR, basename(project.lobbyMusicFile));
+    if (existsSync(srcLobby)) {
+      try { copyFileSync(srcLobby, join(destDir, DATA_DIR, basename(project.lobbyMusicFile))); } catch { /* ignore */ }
     }
   }
 
@@ -1069,6 +1102,475 @@ export function importReadyShowFromFolder(
 
   const state = buildLoadedState(destDir, project, probeDuration);
   return { state, copiedMediaFiles: srcMediaFiles.length, updatedExisting };
+}
+
+// ------------------------------------------------------------------ Single-File Concert Package (.zip) Export & Import
+
+const STORE_EXT_RE = /\.(mp3|mp4|m4a|ogg|webm|jpg|jpeg|png|webp|gif|zip)$/i;
+
+function isUnsafeZipPath(rawName: string): boolean {
+  if (!rawName || rawName.includes('\0')) return true;
+  const norm = rawName.replace(/\\/g, '/');
+  if (norm.startsWith('/') || /^[A-Za-z]:/.test(norm)) return true;
+  return norm.split('/').some((seg) => seg === '..');
+}
+
+function normalizeZipPath(rawName: string): string {
+  return rawName.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+}
+
+export async function exportConcertPackageZip(
+  dir: string,
+  project: ProgramProject,
+  destZipPath: string,
+  opts: { includeHandoutPdf?: boolean; includeCuePdf?: boolean; includeAttendancePdf?: boolean },
+  durations: ReadonlyMap<string, number>,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ zipPath: string; exportedFiles: number }> {
+  reconcileSerialFilesOnDisk(dir, project);
+  const plan = computeContiguousSerialPlan(project.items, true);
+
+  type ZipSource = { zipPath: string; absPath?: string; bytes?: Uint8Array };
+  const entries: ZipSource[] = [];
+  let mediaCount = 0;
+
+  for (const it of project.items) {
+    const spec = plan.get(it.id);
+    if (!spec) continue;
+    if (it.diskFile && existsSync(join(dir, it.diskFile))) {
+      entries.push({ zipPath: spec.fileName, absPath: join(dir, it.diskFile) });
+      mediaCount++;
+    }
+  }
+
+  entries.push({ zipPath: 'Program_Playlist.m3u', bytes: Buffer.from(buildM3uPlaylist(project.items, durations, true), 'utf8') });
+  entries.push({ zipPath: 'Program_Order.txt', bytes: Buffer.from(buildProgramOrderTxt(project, durations, true), 'utf8') });
+
+  if (opts.includeHandoutPdf !== false) {
+    if (existsSync(join(dir, 'Program_Notes.pdf'))) entries.push({ zipPath: 'Program_Notes.pdf', absPath: join(dir, 'Program_Notes.pdf') });
+    if (existsSync(join(dir, 'Program_Notes.docx'))) entries.push({ zipPath: 'Program_Notes.docx', absPath: join(dir, 'Program_Notes.docx') });
+  }
+  if (opts.includeCuePdf !== false && existsSync(join(dir, 'Presenter_Cue_Sheet.pdf'))) {
+    entries.push({ zipPath: 'Presenter_Cue_Sheet.pdf', absPath: join(dir, 'Presenter_Cue_Sheet.pdf') });
+  }
+  if (opts.includeAttendancePdf !== false && existsSync(join(dir, 'Attendance_Sheet.pdf'))) {
+    entries.push({ zipPath: 'Attendance_Sheet.pdf', absPath: join(dir, 'Attendance_Sheet.pdf') });
+  }
+
+  // Embed full _program_data/ package including raw_outputs, uploads, card_images, notes_images & lobby_music
+  entries.push({ zipPath: `${DATA_DIR}/${PROJECT_JSON}`, bytes: Buffer.from(serializeProject(project), 'utf8') });
+  for (const assetSub of ['card_images', 'notes_images', 'raw_outputs', 'uploads'] as const) {
+    const srcAssetDir = join(dir, DATA_DIR, assetSub);
+    if (!existsSync(srcAssetDir)) continue;
+    for (const f of readdirSync(srcAssetDir)) {
+      const s = join(srcAssetDir, f);
+      try {
+        if (statSync(s).isFile()) entries.push({ zipPath: `${DATA_DIR}/${assetSub}/${f}`, absPath: s });
+      } catch { /* skip unreadable */ }
+    }
+  }
+  if (project.lobbyMusicFile) {
+    const lobbyBase = basename(project.lobbyMusicFile);
+    const srcLobby = join(dir, DATA_DIR, lobbyBase);
+    if (existsSync(srcLobby)) {
+      entries.push({ zipPath: `${DATA_DIR}/${lobbyBase}`, absPath: srcLobby });
+    }
+  }
+  const pkgMeta = {
+    format: 'program-builder-handoff',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    title: project.title,
+    eventDate: project.eventDate || '',
+    eventTime: project.eventTime || '',
+    venue: project.venue || '',
+    mediaFileCount: mediaCount,
+    hasProgramNotes: Boolean(project.notes?.bodyHtml?.trim() || existsSync(join(dir, 'Program_Notes.pdf'))),
+    hasAttendance: Boolean((project.attendance?.guests?.length || 0) > 0 || existsSync(join(dir, 'Attendance_Sheet.pdf'))),
+  };
+  entries.push({
+    zipPath: `${DATA_DIR}/concert_package.json`,
+    bytes: Buffer.from(JSON.stringify(pkgMeta, null, 2) + '\n', 'utf8'),
+  });
+
+  const absDest = resolve(destZipPath);
+  mkdirSync(dirname(absDest), { recursive: true });
+  const tmpZip = `${absDest}.tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const outStream = createWriteStream(tmpZip);
+  let streamErr: Error | null = null;
+  const finishPromise = new Promise<void>((resP, rejP) => {
+    outStream.on('error', (err) => { streamErr = err; rejP(err); });
+    outStream.on('finish', () => resP());
+  });
+
+  const zip = new Zip((err, chunk, final) => {
+    if (err) {
+      streamErr = err;
+      outStream.destroy(err);
+      return;
+    }
+    if (chunk && chunk.length) outStream.write(chunk);
+    if (final) outStream.end();
+  });
+
+  try {
+    for (let i = 0; i < entries.length; i++) {
+      if (signal?.aborted) throw new Error('Concert package export cancelled.');
+      if (streamErr) throw streamErr;
+      const item = entries[i];
+      emit({
+        jobId,
+        kind: 'usb',
+        title: 'Packing Single Concert File (.zip)…',
+        detail: `Packing ${i + 1} of ${entries.length}: ${basename(item.zipPath)}`,
+        pct: Math.min(96, Math.max(5, Math.round(((i + 1) / Math.max(1, entries.length)) * 95))),
+        cancellable: true,
+      });
+
+      const zEntry = STORE_EXT_RE.test(item.zipPath)
+        ? new ZipPassThrough(item.zipPath)
+        : new ZipDeflate(item.zipPath, { level: 6 });
+      zip.add(zEntry);
+
+      if (item.bytes) {
+        zEntry.push(item.bytes, true);
+      } else if (item.absPath) {
+        const rs = createReadStream(item.absPath, { highWaterMark: 256 * 1024 });
+        for await (const buf of rs) {
+          if (signal?.aborted) {
+            rs.destroy();
+            throw new Error('Concert package export cancelled.');
+          }
+          if (streamErr) {
+            rs.destroy();
+            throw streamErr;
+          }
+          const u8 = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+          zEntry.push(u8, false);
+        }
+        zEntry.push(new Uint8Array(0), true);
+      }
+    }
+
+    zip.end();
+    await finishPromise;
+    if (streamErr) throw streamErr;
+    renameSync(tmpZip, absDest);
+
+    emit({
+      jobId,
+      kind: 'usb',
+      title: 'Concert Package (.zip) Ready!',
+      detail: `${mediaCount} numbered segment file${mediaCount === 1 ? '' : 's'} packed into ${basename(absDest)}`,
+      pct: 100,
+      done: true,
+    });
+    return { zipPath: absDest, exportedFiles: mediaCount };
+  } catch (err) {
+    try { outStream.destroy(); } catch { /* ignore */ }
+    unlinkSafe(tmpZip);
+    throw err;
+  }
+}
+
+export async function inspectConcertPackageZip(
+  settings: DesktopSettings,
+  zipPath: string,
+): Promise<HandoffShowInfo | null> {
+  const abs = resolve(zipPath);
+  if (!existsSync(abs)) return null;
+  let st;
+  try { st = statSync(abs); } catch { return null; }
+  if (!st.isFile()) return null;
+
+  const entryPaths: string[] = [];
+  const smallFiles = new Map<string, Uint8Array[]>();
+
+  const unzip = new Unzip((file) => {
+    if (file.name.endsWith('/')) return;
+    if (isUnsafeZipPath(file.name)) return;
+    const norm = normalizeZipPath(file.name);
+    if (!norm || norm.startsWith('__MACOSX/')) return;
+    entryPaths.push(norm);
+    const lower = norm.toLowerCase();
+    const isMeta = lower.endsWith(`/${DATA_DIR}/${PROJECT_JSON}`)
+      || lower === `${DATA_DIR}/${PROJECT_JSON}`
+      || lower.endsWith(`/${DATA_DIR}/concert_package.json`)
+      || lower === `${DATA_DIR}/concert_package.json`;
+    if (isMeta) {
+      const chunks: Uint8Array[] = [];
+      smallFiles.set(norm, chunks);
+      file.ondata = (err, data) => {
+        if (!err && data && data.length) chunks.push(new Uint8Array(data));
+      };
+      file.start();
+    }
+  });
+  unzip.register(UnzipPassThrough);
+  unzip.register(UnzipInflate);
+
+  try {
+    const rs = createReadStream(abs, { highWaterMark: 256 * 1024 });
+    for await (const buf of rs) {
+      unzip.push(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), false);
+    }
+    unzip.push(new Uint8Array(0), true);
+  } catch {
+    return null;
+  }
+
+  if (!entryPaths.length) return null;
+
+  // Support both root-level packages AND single-folder-wrapped zips (e.g. zipped in Windows Explorer)
+  let prefix = '';
+  const topSegs = new Set(entryPaths.map((p) => p.split('/')[0]));
+  if (topSegs.size === 1) {
+    const onlyTop = [...topSegs][0];
+    if (onlyTop !== DATA_DIR && entryPaths.every((p) => p.startsWith(`${onlyTop}/`))) {
+      prefix = `${onlyTop}/`;
+    }
+  }
+  const relPaths = entryPaths.map((p) => (prefix ? p.slice(prefix.length) : p));
+  const rootMedia = relPaths.filter((p) => !p.includes('/') && isMediaBuiltFile(p)).sort();
+
+  const jsonKey = `${prefix}${DATA_DIR}/${PROJECT_JSON}`;
+  const pkgKey = `${prefix}${DATA_DIR}/concert_package.json`;
+  const hasJson = smallFiles.has(jsonKey);
+  if (!hasJson && rootMedia.length === 0) return null;
+
+  const concatText = (chunks?: Uint8Array[]): string => {
+    if (!chunks?.length) return '';
+    return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  };
+
+  let title = basename(abs, extname(abs)).replace(/_/g, ' ').trim() || 'Imported Concert';
+  let eventDate = '';
+  let eventTime = '';
+  let venue = '';
+  let hasProgramNotes = relPaths.includes('Program_Notes.pdf') || relPaths.includes('Program_Notes.docx');
+  let hasAttendance = relPaths.includes('Attendance_Sheet.pdf');
+  let exportedAt = st.mtime.toISOString();
+
+  if (hasJson) {
+    try {
+      const { project } = parseProject(concatText(smallFiles.get(jsonKey)));
+      title = project.title || title;
+      eventDate = project.eventDate || '';
+      eventTime = project.eventTime || '';
+      venue = project.venue || '';
+      hasProgramNotes = hasProgramNotes || Boolean(project.notes?.bodyHtml?.trim());
+      hasAttendance = hasAttendance || (project.attendance?.guests?.length || 0) > 0;
+    } catch { /* fall back to archive name */ }
+  }
+  if (smallFiles.has(pkgKey)) {
+    try {
+      const pkg = JSON.parse(concatText(smallFiles.get(pkgKey)));
+      if (pkg?.exportedAt) exportedAt = String(pkg.exportedAt);
+    } catch { /* ignore */ }
+  }
+
+  const existing = findMatchingLocalProject(settings, title, eventDate, basename(abs, extname(abs)));
+  return {
+    sourceDir: abs,
+    folderName: basename(abs),
+    title,
+    eventDate,
+    eventTime,
+    venue,
+    mediaFileCount: rootMedia.length,
+    hasFullConcertPackage: hasJson,
+    hasProgramNotes,
+    hasAttendance,
+    exportedAt,
+    isZipArchive: true,
+    existingLocalDir: existing?.dir,
+    existingLocalTitle: existing?.title,
+  };
+}
+
+export async function importReadyShowFromZip(
+  settings: DesktopSettings,
+  zipPath: string,
+  mode: 'update' | 'copy',
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  probeDuration?: (absPath: string) => number,
+  signal?: AbortSignal,
+): Promise<{ state: LoadedProjectState; copiedMediaFiles: number; updatedExisting: boolean }> {
+  const absZip = resolve(zipPath);
+  if (!existsSync(absZip)) throw new Error('That Concert Package (.zip) file could not be found.');
+  const totalBytes = Math.max(1, statSync(absZip).size);
+  const stageDir = mkdtempSync(join(tmpdir(), 'pb-zip-import-'));
+  const absStage = resolve(stageDir);
+  const openFds = new Set<number>();
+
+  try {
+    let extractErr: Error | null = null;
+    const unzip = new Unzip((file) => {
+      if (extractErr) return;
+      if (isUnsafeZipPath(file.name)) {
+        extractErr = new Error(`Unsafe path "${file.name}" rejected inside Concert Package.`);
+        return;
+      }
+      const norm = normalizeZipPath(file.name);
+      if (!norm || norm.startsWith('__MACOSX/') || file.name.endsWith('/')) return;
+      const outAbs = resolve(absStage, norm);
+      if (outAbs !== absStage && !outAbs.startsWith(absStage + '/') && !outAbs.startsWith(absStage + '\\')) {
+        extractErr = new Error(`Unsafe path "${file.name}" rejected inside Concert Package.`);
+        return;
+      }
+      mkdirSync(dirname(outAbs), { recursive: true });
+      const fd = openSync(outAbs, 'w');
+      openFds.add(fd);
+      file.ondata = (err, data, final) => {
+        if (err) {
+          extractErr = err;
+        } else if (data && data.length) {
+          try { writeSync(fd, data); } catch (we: any) { extractErr = we; }
+        }
+        if (final || extractErr) {
+          if (openFds.has(fd)) {
+            openFds.delete(fd);
+            try { closeSync(fd); } catch { /* ignore */ }
+          }
+        }
+      };
+      file.start();
+    });
+    unzip.register(UnzipPassThrough);
+    unzip.register(UnzipInflate);
+
+    let readBytes = 0;
+    const rs = createReadStream(absZip, { highWaterMark: 256 * 1024 });
+    for await (const buf of rs) {
+      if (signal?.aborted) {
+        rs.destroy();
+        throw new Error('Concert Package import cancelled.');
+      }
+      if (extractErr) {
+        rs.destroy();
+        throw extractErr;
+      }
+      readBytes += buf.length;
+      emit({
+        jobId,
+        kind: 'usb',
+        title: `Unpacking ${basename(absZip)}…`,
+        detail: `Reading archive (${Math.round((readBytes / totalBytes) * 100)}%)`,
+        pct: Math.min(48, Math.max(4, Math.round((readBytes / totalBytes) * 48))),
+        cancellable: true,
+      });
+      unzip.push(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), false);
+      if (extractErr) {
+        rs.destroy();
+        throw extractErr;
+      }
+    }
+    unzip.push(new Uint8Array(0), true);
+    if (extractErr) throw extractErr;
+    for (const fd of openFds) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+    openFds.clear();
+
+    // Auto-unwrap a single top-level directory if the archive was zipped as a folder
+    let importRoot = absStage;
+    const topEntries = readdirSync(absStage).filter((f) => f !== '__MACOSX' && !f.startsWith('.'));
+    const hasDirectShow = existsSync(projectJsonPath(absStage)) || topEntries.some((f) => isMediaBuiltFile(f));
+    if (!hasDirectShow && topEntries.length === 1) {
+      const onlyChild = join(absStage, topEntries[0]);
+      if (statSync(onlyChild).isDirectory()) importRoot = onlyChild;
+    }
+
+    return importReadyShowFromFolder(
+      settings,
+      importRoot,
+      mode,
+      (ev) => emit({ ...ev, pct: ev.done ? 100 : Math.min(99, 50 + Math.round((ev.pct / 100) * 48)) }),
+      jobId,
+      probeDuration,
+      signal,
+    );
+  } finally {
+    for (const fd of openFds) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+    rmSync(stageDir, { recursive: true, force: true });
+  }
+}
+
+// ------------------------------------------------------------------ Repertoire & Past Concerts Archive
+
+export function buildRepertoireArchive(settings: DesktopSettings): RepertoireArchiveReport {
+  const dirs = discoverAllProjectDirs(settings);
+  const concerts: ConcertArchiveRow[] = [];
+  const pieceMap = new Map<string, RepertoirePieceEntry>();
+  let totalAttendedSeats = 0;
+
+  for (const dir of dirs) {
+    try {
+      const { project } = parseProject(readFileSync(projectJsonPath(dir), 'utf8'));
+      const musicItems = project.items.filter((it) => it.kind === 'mp3' || it.kind === 'mp4');
+      const attCounts = computeAttendanceCounts(project.attendance?.guests || []);
+      totalAttendedSeats += attCounts.attendedSeats;
+
+      concerts.push({
+        dir,
+        title: project.title,
+        eventDate: project.eventDate || '',
+        venue: project.venue || '',
+        segmentCount: project.items.length,
+        musicCount: musicItems.length,
+        confirmedSeats: attCounts.comingSeats,
+        attendedSeats: attCounts.attendedSeats,
+      });
+
+      for (const it of musicItems) {
+        const cleanTitle = (it.title || '').trim();
+        if (!cleanTitle) continue;
+        const cleanArtist = (it.artist || '').trim();
+        const key = `${cleanTitle.toLowerCase()}||${cleanArtist.toLowerCase()}`;
+        const existing = pieceMap.get(key);
+        const dateRec = {
+          date: project.eventDate || '',
+          projectTitle: project.title,
+          projectDir: dir,
+          itemId: it.id,
+        };
+        if (existing) {
+          existing.timesPlayed++;
+          existing.dates.push(dateRec);
+        } else {
+          pieceMap.set(key, {
+            title: cleanTitle,
+            artist: cleanArtist,
+            kind: it.kind as 'mp3' | 'mp4',
+            timesPlayed: 1,
+            dates: [dateRec],
+          });
+        }
+      }
+    } catch { /* skip unreadable folder */ }
+  }
+
+  concerts.sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || '') || a.title.localeCompare(b.title));
+  const pieces = [...pieceMap.values()]
+    .map((p) => ({
+      ...p,
+      dates: p.dates.sort((a, b) => (b.date || '').localeCompare(a.date || '')),
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  return {
+    totalConcerts: concerts.length,
+    totalUniquePieces: pieces.length,
+    totalAttendedSeats,
+    pieces,
+    concerts,
+  };
 }
 
 export function exportAudienceTakeHomePack(

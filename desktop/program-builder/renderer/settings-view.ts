@@ -187,6 +187,31 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
           }),
         ),
       ),
+      el('div', { class: 'row-between', style: 'padding-top:6px;border-top:1px solid var(--border)' },
+        el('div', { class: 'col', style: 'gap:2px;flex:1' },
+          el('strong', null, 'Default Soft Lobby Music (optional — plays softly while guests arrive):'),
+          el('span', { class: 'muted' }, s.lobbyMusicPath ? `Saved default: ${s.lobbyMusicPath.split(/[\\/]/).pop()}` : 'None selected — you can also pick an MP3 right on the Concert Mode Lobby screen.'),
+        ),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn sm', onclick: async () => {
+              const res = await ctx.bridge.chooseDefaultLobbyMusic();
+              if (res) {
+                ctx.settings = await ctx.bridge.getSettings();
+                ctx.toast(`Saved "${res.name}" as your default Lobby Music!`, 'ok');
+                ctx.render();
+              }
+            },
+          }, s.lobbyMusicPath ? 'Change Default MP3…' : 'Choose Lobby Music (.mp3)…'),
+          s.lobbyMusicPath && el('button', {
+            type: 'button', class: 'btn sm danger', onclick: async () => {
+              ctx.settings = await ctx.bridge.clearDefaultLobbyMusic();
+              ctx.toast('Cleared default Lobby Music.', 'info');
+              ctx.render();
+            },
+          }, 'Clear'),
+        ),
+      ),
     ),
   );
 
@@ -323,7 +348,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
     },
   }, label);
 
-  const gdCard = el('section', { class: 'card col' },
+  const gdCard = el('section', { class: 'card col', 'data-gdrive-section': '1' },
     el('div', { class: 'row-between' },
       el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '6. Google Drive Two-Way Sync & Auto-Backup'),
       gd?.signedIn
@@ -343,6 +368,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             cachedGDrive = await ctx.bridge.signInGDrive();
             ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Connected to Google Drive!', detail: cachedGDrive.accountEmail || '', pct: 100, done: true });
             ctx.toast(`Connected to Google Drive (${cachedGDrive.accountEmail || 'ready'})!`, 'ok');
+            void ctx.refreshGDriveHeaderState();
             ctx.render();
           } catch (e: any) {
             ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign-in did not complete', detail: e?.message || '', pct: 100, done: true, error: e?.message });
@@ -370,6 +396,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
               }
             }
             ctx.toast(`Synced! ${res.uploaded} uploaded, ${res.downloaded} downloaded, ${res.skipped} up to date.`, 'ok');
+            void ctx.refreshGDriveHeaderState();
             ctx.render();
           } catch (e: any) { ctx.toast(e?.message || 'Google Drive sync failed.', 'err'); }
           finally { prog.remove(); btn.disabled = false; }
@@ -379,6 +406,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         type: 'button', class: 'btn danger sm', onclick: async () => {
           cachedGDrive = await ctx.bridge.signOutGDrive();
           ctx.toast('Disconnected Google Drive.', 'info');
+          void ctx.refreshGDriveHeaderState();
           ctx.render();
         },
       }, 'Sign Out'),
@@ -386,7 +414,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
     el('div', { class: 'row' },
       el('label', { class: 'row', style: 'cursor:pointer' },
         el('input', { type: 'checkbox', checked: s.gdriveAutoSync, onchange: (e: Event) => void update({ gdriveAutoSync: (e.target as HTMLInputElement).checked }) }),
-        'Auto-sync on startup & auto-backup whenever a concert program is delivered',
+        'Auto-sync automatically (on startup, 30 seconds after edits, & whenever a program is delivered)',
       ),
       gd?.lastSyncedAt && el('span', { class: 'muted' }, `Last synced: ${new Date(gd.lastSyncedAt).toLocaleString()}`),
     ),

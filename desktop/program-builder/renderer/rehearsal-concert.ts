@@ -12,7 +12,7 @@ import {
   fmtMinSec,
   renderDisplayCardDocument,
 } from '../../../src/lib/program-notes';
-import { el, type AppCtx } from './app-ctx';
+import { el, svgIcon, type AppCtx } from './app-ctx';
 
 export interface StageControllerOpts {
   mode: 'rehearsal' | 'concert';
@@ -42,6 +42,125 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let pauseCueBanner = '';
   let offRemoteCmd: (() => void) | null = null;
   let tickTimer: number | null = null;
+
+  // #1 Hall Sound & Screen Check state
+  let soundCheckActive = false;
+  let soundCheckTimer: number | null = null;
+  let soundCheckCtx: AudioContext | null = null;
+
+  // #2 Soft Lobby Music state (loops softly on Lobby screen, fades out over 2s on Begin Program!)
+  let lobbyAudioEl: HTMLAudioElement | null = null;
+  let lobbyMusicPlaying = false;
+  let lobbyMusicVol = project.lobbyMusicVolume ?? 0.25;
+
+  const stopSoundCheck = (refresh = true) => {
+    soundCheckActive = false;
+    if (soundCheckTimer) { window.clearTimeout(soundCheckTimer); soundCheckTimer = null; }
+    if (soundCheckCtx) { try { void soundCheckCtx.close(); } catch { /* ignore */ } soundCheckCtx = null; }
+    if (refresh) { renderStageBody(); syncAll(); }
+  };
+
+  const startSoundCheck = () => {
+    stopSoundCheck(false);
+    soundCheckActive = true;
+    renderStageBody();
+    syncAll();
+    try {
+      const AC = window.AudioContext || (window as any).webkitAudioContext;
+      if (AC) {
+        const ac: AudioContext = new AC();
+        soundCheckCtx = ac;
+        const notes: Array<[number, number, number]> = [
+          [523.25, 0.05, -0.7], // C5 Left
+          [659.25, 0.75, 0.7],  // E5 Right
+          [783.99, 1.45, 0],    // G5 Center
+          [1046.5, 2.15, 0],    // C6 Warm concert chime
+          [523.25, 2.15, 0],    // C5 harmony
+        ];
+        for (const [freq, startOff, pan] of notes) {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          const t0 = ac.currentTime + startOff;
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.exponentialRampToValueAtTime(0.24, t0 + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.4);
+          osc.connect(gain);
+          if (typeof ac.createStereoPanner === 'function') {
+            const p = ac.createStereoPanner();
+            p.pan.value = pan;
+            gain.connect(p);
+            p.connect(ac.destination);
+          } else {
+            gain.connect(ac.destination);
+          }
+          osc.start(t0);
+          osc.stop(t0 + 1.45);
+        }
+      }
+    } catch { /* audio device unavailable in headless env; visual brackets still verify screen! */ }
+    soundCheckTimer = window.setTimeout(() => stopSoundCheck(true), 4800);
+  };
+
+  const stopLobbyMusicImmediate = () => {
+    if (lobbyAudioEl) {
+      lobbyAudioEl.pause();
+      lobbyAudioEl.src = '';
+      lobbyAudioEl = null;
+    }
+    lobbyMusicPlaying = false;
+  };
+
+  const startLobbyMusic = () => {
+    if (!project.lobbyMusicFile) return;
+    const url = ctx.bridge.getProjectMediaUrl(dir, `_program_data/${project.lobbyMusicFile}`);
+    if (!lobbyAudioEl) {
+      lobbyAudioEl = new Audio(url);
+      lobbyAudioEl.loop = true;
+    } else if (lobbyAudioEl.src !== url) {
+      lobbyAudioEl.src = url;
+    }
+    lobbyAudioEl.volume = Math.max(0.05, Math.min(1, lobbyMusicVol));
+    void lobbyAudioEl.play().catch(() => {});
+    lobbyMusicPlaying = true;
+    renderStageBody();
+  };
+
+  const fadeOutLobbyMusic = async (ms = 2000) => {
+    const a = lobbyAudioEl;
+    if (!a || a.paused) { stopLobbyMusicImmediate(); return; }
+    lobbyMusicPlaying = false;
+    const startVol = a.volume;
+    const steps = 16;
+    const stepMs = ms / steps;
+    for (let i = 1; i <= steps; i++) {
+      if (lobbyAudioEl !== a) return;
+      a.volume = Math.max(0, startVol * (1 - i / steps));
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+    if (lobbyAudioEl === a) stopLobbyMusicImmediate();
+  };
+
+  const computeRemainingSec = (): number => {
+    if (curIndex === -1) return totalShowSec;
+    if (curIndex >= items.length) return 0;
+    const curIt = items[curIndex];
+    const curDur = mediaEl?.duration || (curIt ? loaded.built[curIt.id]?.durationSec || (curIt.kind === 'pause' ? curIt.pauseSeconds : 0) : 0);
+    const curLeft = Math.max(0, curDur - (mediaEl?.currentTime || 0));
+    let future = 0;
+    for (let i = curIndex + 1; i < items.length; i++) {
+      future += loaded.built[items[i].id]?.durationSec || (items[i].kind === 'pause' ? items[i].pauseSeconds : 0);
+    }
+    return Math.round(curLeft + future);
+  };
+
+  const formatEstimatedFinish = (remSec: number): string => {
+    if (remSec <= 0) return '';
+    const eta = new Date(Date.now() + remSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const mins = Math.max(1, Math.round(remSec / 60));
+    return `Est. Finish: ${eta} (${mins}m left)`;
+  };
 
   const overlay = el('div', { class: 'stage-overlay', tabindex: '-1' });
 
@@ -120,6 +239,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   const cleanup = () => {
     if (tickTimer) window.clearInterval(tickTimer);
+    stopSoundCheck(false);
+    stopLobbyMusicImmediate();
     window.removeEventListener('keydown', onKeyDown);
     offRemoteCmd?.();
     if (mediaEl) { mediaEl.pause(); mediaEl.src = ''; }
@@ -130,6 +251,10 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   };
 
   const goTo = (idx: number, autoStart = true) => {
+    if (soundCheckActive) stopSoundCheck(false);
+    if (curIndex === -1 && idx >= 0 && lobbyMusicPlaying) {
+      void fadeOutLobbyMusic(2000);
+    }
     if (mediaEl) { mediaEl.pause(); mediaEl.src = ''; mediaEl = null; }
     curIndex = Math.max(opts.mode === 'concert' ? -1 : 0, Math.min(items.length, idx));
     cardIndex = 0;
@@ -201,6 +326,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     const dur = mediaEl?.duration || (it ? loaded.built[it.id]?.durationSec || 0 : 0);
 
     // Sync Phone Remote
+    const remSec = computeRemainingSec();
+    const estFinish = formatEstimatedFinish(remSec);
     if (remoteStatus?.running) {
       void ctx.bridge.updatePhoneRemoteState({
         programTitle: project.title,
@@ -219,6 +346,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         showSideCard: showSideCardLive,
         isVideo: it?.kind === 'mp4',
         waitBetween,
+        remainingSec: remSec,
+        estimatedFinishLabel: estFinish,
       });
     }
 
@@ -226,6 +355,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     if (dualScreenActive) {
       if (blackout) {
         void ctx.bridge.sendStageState({ mode: 'blackout' });
+      } else if (soundCheckActive) {
+        void ctx.bridge.sendStageState({
+          mode: 'sound-check',
+          title: 'Testing Hall Speakers & Projector Framing',
+          subtitle: 'Confirm all 4 golden corners are visible and the concert chime fills the hall.',
+        });
       } else if (curIndex === -1) {
         const cov = project.notes?.coverImageFile ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/notes_images/${project.notes.coverImageFile}`) : '';
         void ctx.bridge.sendStageState({
@@ -287,17 +422,93 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       return;
     }
 
+    // #1 Hall Sound & Screen Check Overlay (golden 16:9 corner framing brackets!)
+    if (soundCheckActive) {
+      const cornerCss = 'position:absolute;width:64px;height:64px;border-color:#f3c778;border-style:solid;display:flex;align-items:center;justify-content:center;font-weight:800;color:#f3c778;font-size:0.8em';
+      viewport.append(
+        el('div', { style: 'position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:48px;text-align:center;background:radial-gradient(circle at 50% 45%,#3a2315 0%,#160e09 80%)' },
+          el('div', { style: `${cornerCss};top:14px;left:14px;border-width:5px 0 0 5px` }, 'TL'),
+          el('div', { style: `${cornerCss};top:14px;right:14px;border-width:5px 5px 0 0` }, 'TR'),
+          el('div', { style: `${cornerCss};bottom:14px;left:14px;border-width:0 0 5px 5px` }, 'BL'),
+          el('div', { style: `${cornerCss};bottom:14px;right:14px;border-width:0 5px 5px 0` }, 'BR'),
+          el('div', { style: 'color:#f3c778;text-transform:uppercase;letter-spacing:0.14em;font-weight:800;display:inline-flex;align-items:center' }, svgIcon('speaker'), 'Hall Sound & Screen Check'),
+          el('h1', { style: 'font-family:var(--font-serif);font-size:2em;margin:0;color:#fff8ec' }, 'Testing Speakers & Projector Corners'),
+          el('p', { style: 'color:#e6d4ba;margin:0;max-width:620px' }, 'Listen for the warm chime (Left → Right → Center) and confirm all 4 golden corners are visible on screen.'),
+          el('button', { type: 'button', class: 'oak-btn gold', onclick: () => stopSoundCheck(true) }, 'Stop Sound Check'),
+        ),
+      );
+      return;
+    }
+
     // Lobby Welcome Screen
     if (curIndex === -1) {
       const cov = project.notes?.coverImageFile ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/notes_images/${project.notes.coverImageFile}`) : '';
+      const hasLobbyFile = Boolean(project.lobbyMusicFile);
+      const hasDefaultLobby = Boolean(ctx.settings.lobbyMusicPath);
+      const lobbyMusicBar = el('div', { class: 'row', style: 'justify-content:center;margin-top:6px;padding:8px 14px;border-radius:12px;background:rgba(255,248,232,0.08);border:1px solid rgba(201,157,82,0.35)' },
+        hasLobbyFile
+          ? el('button', {
+              type: 'button',
+              class: `oak-btn ${lobbyMusicPlaying ? 'gold' : ''}`,
+              style: 'min-height:38px;padding:6px 14px;font-size:0.92em',
+              onclick: () => { if (lobbyMusicPlaying) void fadeOutLobbyMusic(400).then(() => renderStageBody()); else startLobbyMusic(); },
+            }, svgIcon('music'), lobbyMusicPlaying ? 'Lobby Music: Playing (Pause)' : 'Play Soft Lobby Music')
+          : hasDefaultLobby
+            ? el('button', {
+                type: 'button',
+                class: 'oak-btn',
+                style: 'min-height:38px;padding:6px 14px;font-size:0.92em',
+                onclick: async () => {
+                  const st = await ctx.bridge.applyDefaultLobbyMusicToProject(dir, project);
+                  if (st) {
+                    project.lobbyMusicFile = st.project.lobbyMusicFile;
+                    project.lobbyMusicEnabled = true;
+                    startLobbyMusic();
+                    ctx.toast('Playing default soft lobby music (fades out gently when program begins)!', 'ok');
+                  }
+                },
+              }, svgIcon('music'), 'Play Default Lobby Music')
+            : null,
+        hasLobbyFile && el('label', { class: 'row', style: 'gap:6px;color:#e6d4ba;font-size:0.86em' },
+          'Vol:',
+          el('input', {
+            type: 'range', min: '0.05', max: '0.8', step: '0.05', value: String(lobbyMusicVol),
+            style: 'width:90px',
+            oninput: (e: Event) => {
+              lobbyMusicVol = Number((e.target as HTMLInputElement).value) || 0.25;
+              project.lobbyMusicVolume = lobbyMusicVol;
+              if (lobbyAudioEl) lobbyAudioEl.volume = lobbyMusicVol;
+            },
+          }),
+        ),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          style: 'min-height:38px;padding:6px 12px;font-size:0.88em',
+          onclick: async () => {
+            const picked = await ctx.bridge.pickLobbyMusicForProject(dir, project);
+            if (picked) {
+              project.lobbyMusicFile = picked.state.project.lobbyMusicFile;
+              project.lobbyMusicEnabled = true;
+              startLobbyMusic();
+              ctx.toast(`Loaded "${picked.fileName}" as soft lobby music!`, 'ok');
+            }
+          },
+        }, hasLobbyFile ? false : svgIcon('music'), hasLobbyFile ? 'Change Lobby MP3…' : 'Choose Lobby Music (.mp3)…'),
+      );
+
       viewport.append(
-        el('div', { style: 'text-align:center;padding:36px;max-width:860px;display:flex;flex-direction:column;align-items:center;gap:16px' },
+        el('div', { style: 'text-align:center;padding:30px;max-width:880px;display:flex;flex-direction:column;align-items:center;gap:14px' },
           el('div', { style: 'color:#e3b863;text-transform:uppercase;letter-spacing:0.14em;font-weight:700' }, 'Welcome · Concert Lobby Screen'),
-          cov && el('img', { src: cov, style: 'max-height:240px;border-radius:14px;border:2px solid #c99d52' }),
-          el('h1', { style: 'font-family:var(--font-serif);font-size:2.4em;margin:0;color:#fff8ec' }, project.title),
-          project.notes?.subtitle && el('p', { style: 'font-style:italic;font-size:1.2em;color:#e6d4ba;margin:0' }, project.notes.subtitle),
+          cov && el('img', { src: cov, style: 'max-height:220px;border-radius:14px;border:2px solid #c99d52' }),
+          el('h1', { style: 'font-family:var(--font-serif);font-size:2.3em;margin:0;color:#fff8ec' }, project.title),
+          project.notes?.subtitle && el('p', { style: 'font-style:italic;font-size:1.18em;color:#e6d4ba;margin:0' }, project.notes.subtitle),
           el('p', { style: 'color:#d4bfa4;margin:0' }, [project.eventDate ? formatFriendlyDate(project.eventDate) : '', project.venue || '', project.notes?.presenterName ? `Presented by ${project.notes.presenterName}` : ''].filter(Boolean).join(' · ')),
-          el('button', { type: 'button', class: 'oak-btn gold', style: 'margin-top:10px;font-size:1.15em;padding:12px 28px', onclick: () => goTo(0, true) }, '▶ Begin Program (Segment 01)'),
+          el('div', { class: 'row', style: 'justify-content:center;margin-top:6px' },
+            el('button', { type: 'button', class: 'oak-btn gold', style: 'font-size:1.15em;padding:12px 28px', onclick: () => goTo(0, true) }, '▶ Begin Program (Segment 01)'),
+            el('button', { type: 'button', class: 'oak-btn', style: 'font-size:1em;padding:12px 20px', onclick: startSoundCheck }, svgIcon('speaker'), 'Sound & Screen Check'),
+          ),
+          lobbyMusicBar,
         ),
       );
       return;
@@ -428,11 +639,20 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   function renderSideNotes(): void {
     const it = items[curIndex];
     const nextIt = items[curIndex + 1];
-    const elapsed = elapsedBefore(Math.max(0, curIndex)) + (mediaEl?.currentTime || 0);
+    const elapsed = curIndex < 0 ? 0 : elapsedBefore(curIndex) + (mediaEl?.currentTime || 0);
+    const remSec = computeRemainingSec();
+    const estFinish = formatEstimatedFinish(remSec);
     sideNotesEl.replaceChildren(
       el('div', { class: 'row-between' },
         el('strong', { style: 'color:#e3b863;font-size:1.05em' }, opts.mode === 'rehearsal' ? 'Rehearsal Helper' : 'Operator & Speaking Notes'),
         el('span', { class: 'badge', style: 'background:#3e2719;color:#fdf7ea' }, `${fmtMinSec(elapsed)} / ${fmtMinSec(totalShowSec)}`),
+      ),
+      estFinish && el('div', {
+        'data-est-finish': '1',
+        style: 'background:#352418;border:1.5px solid #c99d52;border-radius:9px;padding:7px 11px;color:#f8dfa4;font-weight:700;font-size:0.94em;display:flex;align-items:center;justify-content:space-between',
+      },
+        el('span', { style: 'display:inline-flex;align-items:center' }, svgIcon('clock'), estFinish),
+        el('span', { style: 'font-size:0.84em;color:#d6c4ae;font-weight:600' }, 'Operator only'),
       ),
       pauseCueBanner && el('div', { class: 'whisper-banner', style: 'color:#231a14' }, pauseCueBanner),
       it && el('div', { class: 'col', style: 'gap:6px' },

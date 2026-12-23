@@ -240,13 +240,40 @@ export interface PrinterOption {
 }
 
 export interface PrintOptions {
-  kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide';
+  kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide' | 'repertoire';
   deviceName?: string;
   copies: number;
   paperSize: PaperSize;
   layout?: HandoutLayout;
   duplex: 'simplex' | 'longEdge' | 'shortEdge';
   useSystemDialog?: boolean;
+}
+
+export interface RepertoirePieceEntry {
+  title: string;
+  artist: string;
+  kind: 'mp3' | 'mp4';
+  timesPlayed: number;
+  dates: Array<{ date: string; projectTitle: string; projectDir: string; itemId: string }>;
+}
+
+export interface ConcertArchiveRow {
+  dir: string;
+  title: string;
+  eventDate: string;
+  venue: string;
+  segmentCount: number;
+  musicCount: number;
+  confirmedSeats: number;
+  attendedSeats: number;
+}
+
+export interface RepertoireArchiveReport {
+  totalConcerts: number;
+  totalUniquePieces: number;
+  totalAttendedSeats: number;
+  pieces: RepertoirePieceEntry[];
+  concerts: ConcertArchiveRow[];
 }
 
 export interface RemovableDrive {
@@ -279,6 +306,7 @@ export interface HandoffShowInfo {
   hasProgramNotes: boolean;
   hasAttendance: boolean;
   exportedAt: string;
+  isZipArchive?: boolean;
   existingLocalDir?: string;
   existingLocalTitle?: string;
 }
@@ -970,6 +998,28 @@ export function formatWhatsAppMessage(
   return lines.join('\n');
 }
 
+/** Minimal post-concert WhatsApp listening list: Concert Title + numbered pieces & clickable YouTube links ONLY. */
+export function formatWhatsAppListeningLinks(
+  project: Pick<ProgramProject, 'title' | 'items'>,
+): string {
+  const lines: string[] = [];
+  lines.push(`*${project.title || 'Music Program'}*`);
+  let num = 0;
+  for (const it of project.items || []) {
+    if (it.kind === 'pause' || it.kind === 'stop' || it.kind === 'slide') continue;
+    const urls = (it.clips || [])
+      .map((c) => (c.url || '').trim())
+      .filter((u, idx, arr) => /^https?:\/\//i.test(u) && arr.indexOf(u) === idx);
+    // Include YouTube music pieces (skip spoken-only announcements without links)
+    if (!urls.length) continue;
+    num++;
+    lines.push('');
+    lines.push(`${num}. ${it.title}${it.artist ? ` — ${it.artist}` : ''}`);
+    for (const u of urls) lines.push(u);
+  }
+  return lines.join('\n');
+}
+
 export function formatFriendlyDate(isoDate: string): string {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -1005,6 +1055,7 @@ export interface DesktopBridge {
   openToolsFolder(): Promise<void>;
   checkAppUpdate(): Promise<AppUpdateInfo>;
   openExternalUrl(url: string): Promise<void>;
+  writeClipboardText(text: string): Promise<void>;
 
   // Voice Manager (English-only local hard disk store)
   listVoices(): Promise<{ voices: VoiceStatusEntry[]; totalBytes: number }>;
@@ -1028,9 +1079,15 @@ export interface DesktopBridge {
   exportSuprogramJson(dir: string): Promise<string | null>;
   importSuprogramJson(): Promise<LoadedProjectState | null>;
 
-  // Built item disk I/O & Undo Trash
+  // Built item disk I/O, Voice Recording & Undo Trash
   saveBuiltItemBytes(dir: string, itemId: string, bytes: Uint8Array, ext: 'mp3' | 'mp4', isRaw?: boolean): Promise<LoadedProjectState>;
+  saveRecordedVoiceForItem(dir: string, project: ProgramProject, itemId: string, audioBytes: Uint8Array, ext: string): Promise<LoadedProjectState>;
   importUploadedMediaForItem(dir: string, itemId: string, kind: 'mp3' | 'mp4'): Promise<{ state: LoadedProjectState; copiedFile: string; durationSec: number } | null>;
+  pickLobbyMusicForProject(dir: string, project: ProgramProject): Promise<{ state: LoadedProjectState; fileName: string } | null>;
+  clearLobbyMusicForProject(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
+  chooseDefaultLobbyMusic(): Promise<{ path: string; name: string } | null>;
+  clearDefaultLobbyMusic(): Promise<DesktopSettings>;
+  applyDefaultLobbyMusicToProject(dir: string, project: ProgramProject): Promise<LoadedProjectState | null>;
   stashDeletedItem(dir: string, itemId: string): Promise<void>;
   restoreStashedItem(dir: string, itemId: string, project: ProgramProject): Promise<LoadedProjectState>;
   reconcileSerialFiles(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
@@ -1046,9 +1103,10 @@ export interface DesktopBridge {
   balanceVolumeWholeShow(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
   runPreShowCheck(dir: string, project: ProgramProject): Promise<ShowCheckReport>;
 
-  // History ("Already Played Before?") & Reuse Across All Past Shows
+  // History ("Already Played Before?"), Repertoire Archive & Reuse Across All Past Shows
   findAlreadyPlayed(currentDir: string, query: { urls?: string[]; title?: string }): Promise<PastShowMatch[]>;
   searchPastShows(currentDir: string, query: string): Promise<PastShowMatch[]>;
+  getRepertoireArchive(): Promise<RepertoireArchiveReport>;
   reuseItemFromPastShow(targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string): Promise<LoadedProjectState>;
   importRegularGuestsFromPastShow(targetDir: string, sourceDir: string): Promise<AttendanceGuest[]>;
 
@@ -1061,12 +1119,16 @@ export interface DesktopBridge {
   downloadWikiImage(dir: string, bucket: 'card_images' | 'notes_images', imageUrl: string, suggestedStem: string): Promise<{ relFile: string; url: string }>;
   listPrinters(): Promise<PrinterOption[]>;
   printDocument(dir: string, project: ProgramProject, opts: PrintOptions): Promise<{ printed: boolean }>;
-  savePdfDocument(dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide', opts?: { layout?: HandoutLayout; paperSize?: PaperSize }): Promise<{ pdfPath: string }>;
+  savePdfDocument(dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide' | 'repertoire', opts?: { layout?: HandoutLayout; paperSize?: PaperSize }): Promise<{ pdfPath: string }>;
 
   // Delivery (USB Disk, Self-Contained Folder, Concert Laptop Handoff, Whole-Show Movie, Take-Home Pack)
   listRemovableDrives(): Promise<RemovableDrive[]>;
   chooseExportFolder(): Promise<string | null>;
   exportToUsb(dir: string, project: ProgramProject, opts: UsbExportOpts): Promise<{ exportedFiles: number; destDir: string }>;
+  exportConcertZip(dir: string, project: ProgramProject, opts?: { includeHandoutPdf?: boolean; includeCuePdf?: boolean; includeAttendancePdf?: boolean }): Promise<{ zipPath: string; exportedFiles: number } | null>;
+  pickConcertZipFile(): Promise<string | null>;
+  inspectConcertZip(zipPath: string): Promise<HandoffShowInfo | null>;
+  importReadyShowFromZip(zipPath: string, mode: 'update' | 'copy'): Promise<{ state: LoadedProjectState; copiedMediaFiles: number; updatedExisting: boolean }>;
   scanUsbForHandoffShows(): Promise<HandoffShowInfo[]>;
   inspectHandoffFolder(sourceDir: string): Promise<HandoffShowInfo | null>;
   importReadyShowFromFolder(sourceDir: string, mode: 'update' | 'copy'): Promise<{ state: LoadedProjectState; copiedMediaFiles: number; updatedExisting: boolean }>;
