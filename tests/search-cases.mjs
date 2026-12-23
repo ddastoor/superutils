@@ -64,6 +64,7 @@ export default [
   ['pdf for kindle', 'kindlepdf'], ['kindle pdf', 'kindlepdf'], ['k2pdfopt', 'kindlepdf'], ['read paper on kindle', 'kindlepdf'], ['two column pdf', 'kindlepdf'], ['crop pdf margins', 'kindlepdf'],
   ['pivot table', 'slicedice'], ['pivot', 'slicedice'], ['chart maker', 'slicedice'], ['make a graph', 'slicedice'], ['excel chart', 'slicedice'], ['pie chart', 'slicedice'], ['bar chart', 'slicedice'], ['csv to chart', 'slicedice'], ['paste from excel', 'slicedice'], ['slicedicegrapher', 'slicedice'], ['pivto', 'slicedice'], ['grpah', 'slicedice'],
   ['csv', 'sheet'], ['excel viewer', 'sheet'], ['xlsx to csv', 'sheet'],
+  ['typst', 'typst'], ['typst studio', 'typst'], ['typst to pdf', 'typst'], ['typst editor', 'typst'], ['latex alternative', 'typst'],
   ['markdown', 'markdown'], ['md editor', 'markdown'], ['markdown preview', 'markdown'],
 
   // Security

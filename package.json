@@ -82,6 +82,8 @@
     "@lottiefiles/dotlottie-web": "0.85.0",
     "@mediabunny/aac-encoder": "1.66.2",
     "@mediapipe/tasks-vision": "^1.2.3",
+    "@myriaddreamin/typst-ts-renderer": "^0.7.0",
+    "@myriaddreamin/typst-ts-web-compiler": "^0.7.0",
     "@pemistahl/grex": "^1.0.2",
     "@perspective-dev/client": "5.10.0",
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",

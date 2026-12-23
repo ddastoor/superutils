@@ -132,6 +132,7 @@ export const TOOLS: Tool[] = [
   t('diagram', 'Diagram Editor', 'Flowcharts, UML, network diagrams, org charts and more with standard shapes — open and save .drawio, Visio and editable PNG / SVG.', 'documents', 'Workflow', () => import('./tools/diagram').then((m) => m.mount), 'pc'),
   t('whiteboard', 'Whiteboard / Sketch Diagrams', 'Hand-drawn sketch diagrams, sticky notes, arrows and freehand drawings — open & save .excalidraw files and export crisp PNG or SVG.', 'documents', 'PencilRuler', () => import('./tools/whiteboard').then((m) => m.mount), 'pc'),
   t('sheet', 'CSV / Excel', 'View CSV and Excel files; convert CSV ⇄ XLSX ⇄ JSON.', 'documents', 'Sheet', () => import('./tools/sheet').then((m) => m.mount), 'pc'),
+  t('typst', 'Typst Studio', 'Write letters, reports, résumés, invoices and slides in Typst markup with live preview, built-in templates, offline packages and instant PDF / SVG export.', 'documents', 'FileCode2', () => import('./tools/typst').then((m) => m.mount), 'pc'),
   t('markdown', 'Markdown Editor', 'Write Markdown with live preview; export HTML or PDF.', 'documents', 'NotebookPen', () => import('./tools/markdown').then((m) => m.mount)),
   t('invoice', 'GST Invoice', 'Create a GST invoice and save it as PDF.', 'documents', 'ReceiptText', () => docgen().then((m) => m.invoice)),
   t('rent', 'Rent Receipt', 'Monthly rent receipts for HRA claims.', 'documents', 'House', () => docgen().then((m) => m.rent)),

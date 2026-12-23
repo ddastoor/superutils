@@ -608,6 +608,7 @@ warned. Resume: the photo is a JPEG (quality 85); file names are made safe (`saf
 | `diagram` | Diagram Editor | **PC** — **BUILT** (28 Nov 2026; potentials #54 — §3 "Diagram Editor": draw.io 32.7.7 itself, served from this site in a frame of its own with a strict policy, driven by its embed protocol — standard shapes, UML, flowcharts …; open .drawio, editable PNG / SVG, Visio, Gliffy, Mermaid, PlantUML; save .drawio, PNG / SVG with the diagram inside, PDF) |
 | `whiteboard` | Whiteboard / Sketch Diagrams | **PC** — **BUILT** (23 Dec 2026; potentials #21 — §3 "Whiteboard / Sketch Diagrams": hand-drawn roughjs sketch canvas with boxes, ellipses, diamonds, arrows, lines, freehand pen, sticky notes & text; templates, pan/zoom, 60-step Undo/Redo, full `.excalidraw` v2 JSON open/save, 2× OxiPNG PNG & SVGO vector SVG export) |
 | `sheet` | CSV / Excel Viewer & Converter | **PC** — **BUILT** (sheet.wasm; open xlsx/xlsm/xlsb/xls/ods/csv/tsv/json and the "Excel" files that are web pages or Excel 2003 XML, sheet tabs incl. hidden, separator override, filter, export CSV (BOM) / TSV / JSON / XLSX; as built: §3 "CSV / Excel"; unit `sheet.test.mjs` 120 + `sheetdata.test.mjs` 42, e2e 32) |
+| `typst` | Typst Studio | **PC** — **BUILT** (23 Dec 2026; potentials #104 — §3 "Typst Studio": official `@myriaddreamin/typst-ts-web-compiler` + `@myriaddreamin/typst-ts-renderer` Rust → WebAssembly in a lazy worker with 15 self-hosted fonts, 4 offline `@local/*` packages, 5 templates (report, letter, résumé, invoice, 16:9 slides), live SVG preview, project asset attachment, diagnostics, Open/Save `.typ`, and instant PDF / SVG export) |
 | `markdown` | Markdown Editor | both — **BUILT** (cmark-gfm wasm; live preview, toolbar + Ctrl+B/I/K, .md open/save, standalone .html, print of the preview only; as built: §3 "Markdown Editor"; unit 29 incl. the 744 GFM spec examples, e2e 46) |
 
 **Security**: `pgp` OpenPGP · `sodium` Sodium Encrypt · `age` age Encrypt (**BUILT** 21 Dec 2026, potentials #8 — §3 "age Encrypt") · `shamir` Shamir Secret Split (**BUILT** 21 Dec 2026, potentials #9 — §3 "Shamir Secret Split") · `authmigrate` Authenticator Export Reader (**BUILT** 21 Dec 2026, potentials #62 — §3 "Authenticator Export Reader") · `keepass` KeePass Vault Viewer (**BUILT** 21 Dec 2026, potentials #68 — §3 "KeePass Vault Viewer") · `sharelink` Encrypted Share Link (ciphertext in the
@@ -4469,6 +4470,31 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Typst Studio — BUILT (potentials #104 — 23 Dec 2026)
+(`typst` in `src/tools/typst.ts` + `.css`, pure zero-DOM core `src/lib/typst.ts`, dedicated lazy Web Worker
+`src/workers/typst.worker.ts` + lifecycle-tracked client `src/lib/typst-client.ts`; powered by official
+**`@myriaddreamin/typst-ts-web-compiler@0.7.0`** (Apache-2.0, Rust → WASM, 28 MB) and
+**`@myriaddreamin/typst-ts-renderer@0.7.0`** (Apache-2.0, Rust → WASM, 950 KB), plus 7 official Typst default fonts
+pinned by SHA-256 in `scripts/assets.json` (`Libertinus Serif` ×4 OFL-1.1, `NewCMMath-Regular` GUST-1.0, `DejaVu Sans
+Mono` ×2 Bitstream-Vera; 3.2 MB) combined with existing `Noto Sans` ×4 and `Literata` ×4 in `public/vendor/fonts/`;
+unit `tests/unit/typst.test.mjs` 77, e2e `tests/e2e/typst.e2e.mjs` 22.)
+- **PC only** (`platform: 'pc'`, in **Documents** beside `markdown`):
+  Split-pane Typst markup editor & live multi-page vector preview with 5 built-in templates (**Technical Report** with
+  math & code, **Formal Letter**, **Modern Résumé / CV**, **Itemized Invoice**, **16:9 Presentation Slides**),
+  quick-insert snippet chips, clickable line:col syntax diagnostics, local project asset attachment (`#image(...)`,
+  `.csv`/`.json`/`.typ`), zoom (`50%–200%` + Fit), Open/Save `.typ`, and instant native vector **Export PDF** &
+  CSP-safe XML-valid **Export SVG** (`sanitizeTypstSvg` strips `typst-ts-renderer`'s inline script block).
+- **100% offline packages (zero runtime registry fetches):** bundles 4 curated self-hosted local packages under
+  `@local/*` (`@local/callout:1.0.0`, `@local/resume:1.0.0`, `@local/invoice:1.0.0`, `@local/slides:1.0.0`); any
+  unknown or online `@preview/*` import is refused locally with an explanatory hint and zero network requests.
+- **Lazy loading & size:** opens idle (< 25 KB, zero WASM or fonts fetched until Compile / template switch / export),
+  worker terminated cleanly on tab leave. **+32.6 MB added** (`dist/` **744.1 MB / 722 MiB** of 1 GB; ≈ 255.9 MB room).
+- **Verified:** unit `typst` 77/77 (all 15 fonts on disk, 4 offline package mounts & `@preview/*` refusal, diagnostic
+  parser, real Typst WASM compile of all 5 templates to clean SVG & `%PDF-1.7` cross-checked via `pdftotext`, attached
+  SVG embedding, syntax error & online package refusal; `3,577/3,577` across 5 suites); e2e `typst` 22/22 +
+  `other-device` 51 + `shell` 72 + `scroll-focus` 10 + **full 286-tab site-wide sweeps** (`lazy` **1,402/1,402**,
+  `camera` **66/66**, `touch-targets` **4/4**); 8-viewport light & dark responsive audit **16/16**.
 
 ### Whiteboard / Sketch Diagrams — BUILT (potentials #21 — 23 Dec 2026)
 (`whiteboard` in `src/tools/whiteboard.ts` + `.css`, pure zero-DOM scene model, hit-testing, 60-step Undo/Redo history,

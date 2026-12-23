@@ -343,5 +343,68 @@
     "note": "Real-ESRGAN general-x4v3 dynamic NCHW float32 [0,1] RGB -> 4x super-resolution",
     "sha256": "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112",
     "size": 4872894
+  },
+  "typst-fonts/LibertinusSerif-Regular.otf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/LibertinusSerif-Regular.otf",
+    "license": "OFL-1.1 (Libertinus Serif via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "fcf06307a77367394fcb0ccb241e59eea70dba3d732be309647611224679c733",
+    "size": 337132
+  },
+  "typst-fonts/LibertinusSerif-Bold.otf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/LibertinusSerif-Bold.otf",
+    "license": "OFL-1.1 (Libertinus Serif via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "0264914210ed51b3231ebc92ce529e9f2e166ba9eebf0cd4a579558690a27b64",
+    "size": 293908
+  },
+  "typst-fonts/LibertinusSerif-Italic.otf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/LibertinusSerif-Italic.otf",
+    "license": "OFL-1.1 (Libertinus Serif via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "9a393d63d6e05f620d3dc0190dfd35a8ede58c0808cf0fc9de7fcb9c723e4c24",
+    "size": 332312
+  },
+  "typst-fonts/LibertinusSerif-BoldItalic.otf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/LibertinusSerif-BoldItalic.otf",
+    "license": "OFL-1.1 (Libertinus Serif via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "47a665259f09f554f5d133d7718cdad43ff462c6a6b2328f38023465e62d57ce",
+    "size": 259176
+  },
+  "typst-fonts/NewCMMath-Regular.otf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/NewCMMath-Regular.otf",
+    "license": "GUST-Font-License-1.0 (New Computer Modern Math via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "d66ac1cc91c55c24d3636ae2df1238076debdff51841f9893fc5419cc2df3df7",
+    "size": 1306268
+  },
+  "typst-fonts/DejaVuSansMono.ttf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/DejaVuSansMono.ttf",
+    "license": "Bitstream-Vera / Public Domain (DejaVu Sans Mono via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c582",
+    "size": 340712
+  },
+  "typst-fonts/DejaVuSansMono-Bold.ttf": {
+    "url": "https://raw.githubusercontent.com/typst/typst-assets/3e4a92a121f9bdb58601f12a96da471b52e37f33/files/fonts/DejaVuSansMono-Bold.ttf",
+    "license": "Bitstream-Vera / Public Domain (DejaVu Sans Mono via typst/typst-assets)",
+    "usedBy": [
+      "typst"
+    ],
+    "sha256": "bce60f1b4421acd9ea51ba6623d7024ecbe6817a953e3654df62a5e6bdf8f769",
+    "size": 331992
   }
 }

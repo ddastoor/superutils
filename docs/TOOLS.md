@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**285 tabs** in 11 categories — 193 PC + mobile, 76 PC only, 16 mobile only.
+**286 tabs** in 11 categories — 193 PC + mobile, 77 PC only, 16 mobile only.
 
 ## Images (33)
 
@@ -42,7 +42,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `ocr` | OCR | PC + mobile | Extract text from an image (English, French, Spanish, German). | copy text from image, copy text from photo, extract text from image, text from photo, extract text from photo, handwriting, ocr, text recognition, … |
 | `signature` | Signature Maker | PC + mobile | Draw your signature and save a transparent PNG. | signature, sign, draw signature, transparent signature, signature png, autograph, handwritten, e signature image |
 
-## Documents (42)
+## Documents (43)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -80,6 +80,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `diagram` | Diagram Editor | **PC only** | Flowcharts, UML, network diagrams, org charts and more with standard shapes — open and save .drawio, Visio and editable PNG / SVG. | diagram editor, diagram maker, draw.io, drawio, diagrams.net, flowchart, flow chart, flowchart maker, … |
 | `whiteboard` | Whiteboard / Sketch Diagrams | **PC only** | Hand-drawn sketch diagrams, sticky notes, arrows and freehand drawings — open & save .excalidraw files and export crisp PNG or SVG. | whiteboard, sketch diagrams, excalidraw, hand drawn diagram, roughjs, sketchpad, virtual whiteboard, sticky notes, … |
 | `sheet` | CSV / Excel | **PC only** | View CSV and Excel files; convert CSV ⇄ XLSX ⇄ JSON. | excel viewer, xlsx to csv, csv to xlsx, excel to csv, csv to json, xls, csv, excel, … |
+| `typst` | Typst Studio | **PC only** | Write letters, reports, résumés, invoices and slides in Typst markup with live preview, built-in templates, offline packages and instant PDF / SVG export. | typst, typst studio, typst editor, typst to pdf, typst compiler, .typ, typesetter, typesetting, … |
 | `markdown` | Markdown Editor | PC + mobile | Write Markdown with live preview; export HTML or PDF. | markdown, md, editor, preview, html, notes, readme, print |
 | `invoice` | GST Invoice | PC + mobile | Create a GST invoice and save it as PDF. | invoice, gst invoice, bill generator, invoice generator, invoice maker, bill, billing, tax invoice, … |
 | `rent` | Rent Receipt | PC + mobile | Monthly rent receipts for HRA claims. | rent receipt, hra, house rent, landlord, tenant, receipt, income tax, pan, … |
