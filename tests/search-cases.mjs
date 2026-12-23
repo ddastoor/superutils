@@ -332,4 +332,5 @@ export default [
   ['air gap file transfer', 'airgap'], ['animated qr', 'airgap'], ['raptorq', 'airgap'], ['offline file transfer', 'airgap'], ['screen to camera', 'airgap'],
   ['photo upscaler', 'upscale'], ['ai upscaler', 'upscale'], ['real esrgan', 'upscale'], ['4x upscale', 'upscale'], ['sharpen blurry photo', 'upscale'],
   ['cyberchef', 'cyberchef'], ['xor brute force', 'cyberchef'], ['defang url', 'cyberchef'], ['magic decode', 'cyberchef'], ['shannon entropy', 'cyberchef'],
+  ['whiteboard', 'whiteboard'], ['excalidraw', 'whiteboard'], ['hand drawn diagram', 'whiteboard'], ['sticky notes', 'whiteboard'],
 ];

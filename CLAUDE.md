@@ -606,6 +606,7 @@ warned. Resume: the photo is a JPEG (quality 85); file names are made safe (`saf
 | `library` | PDF Library Search | both — **BUILT** (5 Dec 2026; potentials #91 — §3 "PDF Library Search": every word of a folder of PDFs, e-books and Word, Excel or PowerPoint files searched at once, each page found shown with its words marked) |
 | `slicedice` | SliceDiceGrapher | both — **BUILT** (28 Nov 2026; potentials #75 with Chart Maker #25 — §3 "SliceDiceGrapher": a range pasted from Excel, LibreOffice Calc or Google Sheets, or a spreadsheet → a board of pivots and graphs from presets, your own pivot, every graph and pivot saved as a picture and as CSV / Excel) |
 | `diagram` | Diagram Editor | **PC** — **BUILT** (28 Nov 2026; potentials #54 — §3 "Diagram Editor": draw.io 32.7.7 itself, served from this site in a frame of its own with a strict policy, driven by its embed protocol — standard shapes, UML, flowcharts …; open .drawio, editable PNG / SVG, Visio, Gliffy, Mermaid, PlantUML; save .drawio, PNG / SVG with the diagram inside, PDF) |
+| `whiteboard` | Whiteboard / Sketch Diagrams | **PC** — **BUILT** (23 Dec 2026; potentials #21 — §3 "Whiteboard / Sketch Diagrams": hand-drawn roughjs sketch canvas with boxes, ellipses, diamonds, arrows, lines, freehand pen, sticky notes & text; templates, pan/zoom, 60-step Undo/Redo, full `.excalidraw` v2 JSON open/save, 2× OxiPNG PNG & SVGO vector SVG export) |
 | `sheet` | CSV / Excel Viewer & Converter | **PC** — **BUILT** (sheet.wasm; open xlsx/xlsm/xlsb/xls/ods/csv/tsv/json and the "Excel" files that are web pages or Excel 2003 XML, sheet tabs incl. hidden, separator override, filter, export CSV (BOM) / TSV / JSON / XLSX; as built: §3 "CSV / Excel"; unit `sheet.test.mjs` 120 + `sheetdata.test.mjs` 42, e2e 32) |
 | `markdown` | Markdown Editor | both — **BUILT** (cmark-gfm wasm; live preview, toolbar + Ctrl+B/I/K, .md open/save, standalone .html, print of the preview only; as built: §3 "Markdown Editor"; unit 29 incl. the 744 GFM spec examples, e2e 46) |
 
@@ -4468,6 +4469,26 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Whiteboard / Sketch Diagrams — BUILT (potentials #21 — 23 Dec 2026)
+(`whiteboard` in `src/tools/whiteboard.ts` + `.css`, pure zero-DOM scene model, hit-testing, 60-step Undo/Redo history,
+`.excalidraw` v2 JSON serializer/importer, and 4 starter templates in `src/lib/whiteboard.ts`; hand-drawn rendering via
+`roughjs@4.6.6` (MIT, already bundled for Mermaid → ≈ 0 MB net); evaluated full `@excalidraw/excalidraw` (17.7 MB + React
+19 peer dep, incompatible with SuperUtils' zero-framework DOM toolkit); lazily exports 2× PNG via existing `imgio.ts`
+(`@jsquash/oxipng` WASM) and standalone vector SVG via `rough.svg(...)` + existing `svgo.wasm` (OXVG Rust → WASM); unit
+`tests/unit/whiteboard.test.mjs` 33, e2e `tests/e2e/whiteboard.e2e.mjs` 18.)
+- **PC only** (`platform: 'pc'`, in **Documents** beside `diagram`):
+  Hand-drawn sketch whiteboard with 9 drawing tools (`Select`, `Box`, `Ellipse`, `Diamond`, `Arrow`, `Line`, `Pen`,
+  `Sticky`, `Text` + keyboard shortcuts `V/R/O/D/A/L/P/S/T`, `Ctrl+Z/Y`, `Delete`), stroke & fill swatches, fill style
+  (`hachure`/`solid`/`cross-hatch`), sketchiness (`0/1/2`), stroke width (`1/2/4 px`), snap dot-grid toggle, zoom
+  (`25%–300%`) & pan, selected-shape label/layer/duplicate/delete inspector bar, 4 built-in templates (`System
+  Architecture`, `Decision Flowchart`, `Sticky-Note Brainstorm`, `Blank Canvas`), full `.excalidraw` v2 JSON open & save
+  (interoperable with Excalidraw), 2× Retina OxiPNG PNG export, and SVGO-optimized standalone vector SVG export.
+  **≈ 0 MB added** (`+30 KB` lazy chunk; `dist/` **711.5 MB / 691 MiB** of 1 GB; zero WASM loaded on open).
+- **Verified:** unit `whiteboard` 33/33 (bounds, point-to-segment/shape hit testing, grid snapping, 60-step Undo/Redo
+  cap & branch truncation, `.excalidraw` v2 round-trip incl. bound container text labels, sticky notes, deleted element
+  filtering, invalid JSON rejection, all 4 templates; `3,521/3,521` across 5 suites); e2e `whiteboard` 18/18 +
+  `other-device` 51 + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### CyberChef — BUILT (potentials #70; group 6 "Small tools for a PC" — 23 Dec 2026)
 (`cyberchef` in `src/tools/cyberchef.ts` + `.css`, pure zero-DOM binary-safe `Uint8Array` ("Dish") recipe engine

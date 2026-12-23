@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**284 tabs** in 11 categories — 193 PC + mobile, 75 PC only, 16 mobile only.
+**285 tabs** in 11 categories — 193 PC + mobile, 76 PC only, 16 mobile only.
 
 ## Images (33)
 
@@ -42,7 +42,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `ocr` | OCR | PC + mobile | Extract text from an image (English, French, Spanish, German). | copy text from image, copy text from photo, extract text from image, text from photo, extract text from photo, handwriting, ocr, text recognition, … |
 | `signature` | Signature Maker | PC + mobile | Draw your signature and save a transparent PNG. | signature, sign, draw signature, transparent signature, signature png, autograph, handwritten, e signature image |
 
-## Documents (41)
+## Documents (42)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -78,6 +78,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `slicedice` | SliceDiceGrapher | PC + mobile | Paste a range from Excel or open a spreadsheet: pivots and graphs in a click, presets from your columns, every graph and pivot saved as a picture. | pivot, pivot table, pivots, pivot chart, chart, charts, graph, graphs, … |
 | `creator` | PDF / EPUB Creator | **PC only** | Type or paste from Word, Google Docs or a web page, add pictures and other PDFs’ pages, and save it all as a PDF or an EPUB. | pdf creator, epub creator, create pdf, make pdf, make epub, create epub, pdf maker, epub maker, … |
 | `diagram` | Diagram Editor | **PC only** | Flowcharts, UML, network diagrams, org charts and more with standard shapes — open and save .drawio, Visio and editable PNG / SVG. | diagram editor, diagram maker, draw.io, drawio, diagrams.net, flowchart, flow chart, flowchart maker, … |
+| `whiteboard` | Whiteboard / Sketch Diagrams | **PC only** | Hand-drawn sketch diagrams, sticky notes, arrows and freehand drawings — open & save .excalidraw files and export crisp PNG or SVG. | whiteboard, sketch diagrams, excalidraw, hand drawn diagram, roughjs, sketchpad, virtual whiteboard, sticky notes, … |
 | `sheet` | CSV / Excel | **PC only** | View CSV and Excel files; convert CSV ⇄ XLSX ⇄ JSON. | excel viewer, xlsx to csv, csv to xlsx, excel to csv, csv to json, xls, csv, excel, … |
 | `markdown` | Markdown Editor | PC + mobile | Write Markdown with live preview; export HTML or PDF. | markdown, md, editor, preview, html, notes, readme, print |
 | `invoice` | GST Invoice | PC + mobile | Create a GST invoice and save it as PDF. | invoice, gst invoice, bill generator, invoice generator, invoice maker, bill, billing, tax invoice, … |

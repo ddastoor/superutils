@@ -3625,3 +3625,11 @@ Looked at first (STANDING RULE #1):
 - **Size:** **≈ 0 MB added** (`+78 KB` lazy tab chunk; `dist/` **711.5 MB / 691 MiB** of 1 GB; zero WASM loaded on open).
 - **Tests:** unit `tests/unit/cyberchef.test.mjs` 59 (`3,536/3,536` across 5 suites); e2e `tests/e2e/cyberchef.e2e.mjs` 17 + `other-device` 51 + `shell` 72 + `scroll-focus` 10 + full 284-tab site-wide sweeps (`lazy` 1,396/1,396, `camera` 66/66, `touch-targets` 4/4); 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC only** (`'pc'`, in Software beside `regexgen`). **No camera** (text/binary file workbench).
+
+### 288. `whiteboard` — Whiteboard / Sketch Diagrams (23 Dec 2026; potentials #21)
+- **Existing packages evaluated (Standing Rule #1 & §3a):** evaluated `@excalidraw/excalidraw` (MIT, 17.7 MB + React 19 peer dependency — incompatible with SuperUtils' zero-framework DOM architecture and redundant font/React bundle) vs **`roughjs@4.6.6`** (MIT, 170 KB — the exact sketchy vector drawing library Excalidraw itself uses underneath, already bundled for Mermaid diagrams → ≈ 0 MB net). No established WebAssembly sketchy diagram engine exists on npm.
+- **WASM engines reused lazily on export:** existing **`@jsquash/oxipng` WASM** via `imgio.ts` for 2× Retina PNG export and existing **`svgo.wasm`** (OXVG Rust → WASM) for standalone vector SVG optimization (`optimise(..., { safe: true })`).
+- **What stays TS (§7):** `src/lib/whiteboard.ts` — pure scene model, hit testing, bounding boxes, grid snapping, 60-step immutable Undo/Redo history, `.excalidraw` v2 JSON importer/exporter (including bound container labels), and 4 starter templates.
+- **Size:** **≈ 0 MB added** (`+30 KB` lazy tab chunk; `dist/` **711.5 MB / 691 MiB** of 1 GB; zero WASM loaded on open).
+- **Tests:** unit `tests/unit/whiteboard.test.mjs` 33 (`3,521/3,521` across 5 suites); e2e `tests/e2e/whiteboard.e2e.mjs` 18 + `other-device` 51 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC only** (`'pc'`, in Documents beside `diagram`). **No camera** (vector diagram canvas).
