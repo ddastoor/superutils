@@ -317,8 +317,12 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
           type: 'button', class: 'btn sm', onclick: async () => {
             const upd = await ctx.bridge.checkAppUpdate();
             if (upd.updateAvailable) {
-              if (await ctx.confirm('New App Version Available', `Version ${upd.latestVersion} is ready to download (you have ${upd.currentVersion}). Open download page?`, 'Download Update')) {
-                await ctx.bridge.openExternalUrl(upd.downloadUrl);
+              if (await ctx.confirm(
+                'New App Version Available',
+                `Program Builder ${upd.latestVersion} is ready (you have ${upd.currentVersion}).\n\nAll your saved programs, voices, and settings stay 100% safe. Download and install automatically right now?`,
+                'Download & Install Now',
+              )) {
+                void ctx.installAppUpdateNow(upd.downloadUrl, upd.latestVersion);
               }
             } else {
               ctx.toast(`Program Builder ${upd.currentVersion} is up to date!`, 'ok');

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -30,6 +30,7 @@ await build({
       export * from './main/downloader.ts';
       export * from './main/booklet-pdf.ts';
       export * from './main/remote-server.ts';
+      export * from './main/updater.ts';
       export * from './main/gdrive-sync.ts';
       export * from './main/youtube-ffmpeg.ts';
       export * from './main/voice-store.ts';
@@ -1049,6 +1050,117 @@ try {
     assert.ok(cloned.programNoteHtml?.includes('Scored for three violins'), 'Reuse from Past Show carried verbose booklet write-up');
     const imgRef = cloned.programNoteHtml?.match(/notes-img:\/\/([^"'\s<>]+)/i)?.[1];
     assert.ok(imgRef && existsSync(join(dstShow.dir, '_program_data/notes_images', decodeURIComponent(imgRef))), 'Reuse from Past Show copied segment booklet photo into target notes_images/');
+  });
+
+  // ------------------------------------------------------------------ 14. 1-Click In-App Auto-Updater (URL Allowlist, PE/ELF Header Verification, Windows Stage & Linux Atomic AppImage Swap)
+  await test('1-click in-app updater enforces official URL allowlist, verifies MZ/ELF headers, stages Windows .exe, and atomically swaps Linux AppImage in-place', async () => {
+    const pePayload = Buffer.concat([Buffer.from([0x4d, 0x5a, 0x90, 0x00]), Buffer.alloc(1024, 0x57)]);
+    const elfPayload = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.from('NEW_APPIMAGE_V1012_'.repeat(60))]);
+    const htmlGarbage = Buffer.from('<html><body>Not a binary</body></html>'.repeat(10));
+
+    const srv = http.createServer((req, res) => {
+      if (req.url === '/redir-win') { res.writeHead(302, { Location: '/win.exe' }); res.end(); return; }
+      if (req.url === '/win.exe') { res.writeHead(200, { 'Content-Length': String(pePayload.length) }); res.end(pePayload); return; }
+      if (req.url === '/linux.AppImage') { res.writeHead(200, { 'Content-Length': String(elfPayload.length) }); res.end(elfPayload); return; }
+      if (req.url === '/bad.AppImage') { res.writeHead(200, { 'Content-Length': String(htmlGarbage.length) }); res.end(htmlGarbage); return; }
+      res.writeHead(404); res.end();
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const updDir = join(sandbox, 'upd-test');
+    const dlDir = join(updDir, 'downloads');
+    const tmpDir = join(updDir, 'tmp');
+    mkdirSync(dlDir, { recursive: true });
+    mkdirSync(tmpDir, { recursive: true });
+
+    try {
+      // 1. Security: non-official URL MUST be blocked!
+      await assert.rejects(
+        () => SUT.downloadAndStageAppUpdate({
+          url: 'https://evil.example.com/Program-Builder.exe',
+          latestVersion: '1.0.12',
+          platform: 'win32',
+          downloadsDir: dlDir,
+          tempDir: tmpDir,
+          emit: () => {},
+          jobId: 'updBadUrl',
+        }),
+        /unrecognized URL/i,
+      );
+
+      // 2. Windows: follows 302 redirect, verifies MZ header, emits live progress, returns shouldQuitAndLaunch
+      let sawWinProg = false;
+      const winPlan = await SUT.downloadAndStageAppUpdate({
+        url: `http://127.0.0.1:${port}/redir-win`,
+        latestVersion: '1.0.12',
+        platform: 'win32',
+        downloadsDir: dlDir,
+        tempDir: tmpDir,
+        emit: (ev) => { if (ev.pct >= 0) sawWinProg = true; },
+        jobId: 'updWin',
+        _testAllowLocalUrl: true,
+      });
+      assert.ok(sawWinProg, 'emitted live progress during Windows update download');
+      assert.equal(winPlan.platform, 'windows');
+      assert.equal(winPlan.shouldQuitAndLaunch, true);
+      assert.deepEqual(readFileSync(winPlan.destPath), pePayload, 'staged Windows .exe matches exact bytes');
+
+      // 3. Linux AppImage: atomically swaps running AppImage in-place, chmods 0o755, zero .tmp leftovers!
+      const appImgDir = join(updDir, 'appimage-home');
+      mkdirSync(appImgDir, { recursive: true });
+      const liveAppImg = join(appImgDir, 'Program-Builder-Linux.AppImage');
+      writeFileSync(liveAppImg, Buffer.from('\x7fELF_OLD_V1011'));
+      const linPlan = await SUT.downloadAndStageAppUpdate({
+        url: `http://127.0.0.1:${port}/linux.AppImage`,
+        latestVersion: '1.0.12',
+        platform: 'linux',
+        appImagePath: liveAppImg,
+        downloadsDir: dlDir,
+        tempDir: tmpDir,
+        emit: () => {},
+        jobId: 'updLin',
+        _testAllowLocalUrl: true,
+      });
+      assert.equal(linPlan.platform, 'linux-appimage');
+      assert.equal(linPlan.relaunchSelfPath, liveAppImg);
+      assert.deepEqual(readFileSync(liveAppImg), elfPayload, 'AppImage atomically replaced with new ELF binary');
+      assert.ok((statSync(liveAppImg).mode & 0o111) !== 0, 'swapped AppImage has executable permission');
+      assert.deepEqual(readdirSync(appImgDir), ['Program-Builder-Linux.AppImage'], 'zero leftover .tmp/.part files');
+
+      // 4. Corrupt HTML error page MUST be rejected & MUST leave existing live AppImage completely intact!
+      await assert.rejects(
+        () => SUT.downloadAndStageAppUpdate({
+          url: `http://127.0.0.1:${port}/bad.AppImage`,
+          latestVersion: '1.0.12',
+          platform: 'linux',
+          appImagePath: liveAppImg,
+          downloadsDir: dlDir,
+          tempDir: tmpDir,
+          emit: () => {},
+          jobId: 'updCorrupt',
+          _testAllowLocalUrl: true,
+        }),
+        /incomplete or corrupted/i,
+      );
+      assert.deepEqual(readFileSync(liveAppImg), elfPayload, 'corrupt download never overwrote working AppImage');
+
+      // 5. Linux non-AppImage fallback saves cleanly into Downloads folder
+      const dlPlan = await SUT.downloadAndStageAppUpdate({
+        url: `http://127.0.0.1:${port}/linux.AppImage`,
+        latestVersion: '1.0.12',
+        platform: 'linux',
+        downloadsDir: dlDir,
+        tempDir: tmpDir,
+        emit: () => {},
+        jobId: 'updDl',
+        _testAllowLocalUrl: true,
+      });
+      assert.equal(dlPlan.platform, 'linux-download');
+      assert.equal(dlPlan.shouldQuitAndLaunch, false);
+      assert.ok(existsSync(dlPlan.destPath), 'fallback Linux download saved cleanly in Downloads');
+    } finally {
+      srv.close();
+    }
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

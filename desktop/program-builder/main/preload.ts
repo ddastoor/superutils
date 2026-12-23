@@ -26,6 +26,7 @@ const bridge: DesktopBridge = {
   updateYtDlp: () => ipcRenderer.invoke('pb:updateYtDlp'),
   openToolsFolder: () => ipcRenderer.invoke('pb:openToolsFolder'),
   checkAppUpdate: () => ipcRenderer.invoke('pb:checkAppUpdate'),
+  downloadAndInstallAppUpdate: (downloadUrl, latestVersion) => ipcRenderer.invoke('pb:downloadAndInstallAppUpdate', downloadUrl, latestVersion),
   openExternalUrl: (url) => ipcRenderer.invoke('pb:openExternalUrl', url),
   writeClipboardText: (text) => ipcRenderer.invoke('pb:writeClipboardText', text),
 

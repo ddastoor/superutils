@@ -41,6 +41,7 @@ let stageMode: { mode: 'rehearsal' | 'concert'; startIndex?: number } | null = n
 let stageOverlayEl: HTMLElement | null = null;
 let updateBannerVersion: string | null = null;
 let updateBannerUrl = '';
+let updateInstalling = false;
 let localCancelFn: (() => void) | null = null;
 let clearProgressTimer: number | null = null;
 let rendering = false;
@@ -453,6 +454,35 @@ const ctx: AppCtx = {
     void ctx.syncCloudNow({ silent: true, reason });
   },
 
+  async installAppUpdateNow(downloadUrl?: string, latestVersion?: string) {
+    if (updateInstalling) {
+      ctx.toast('Update download is already in progress…', 'info');
+      return;
+    }
+    updateInstalling = true;
+    render();
+    try {
+      if (ctx.loaded) {
+        try { await ctx.saveProjectNow(); } catch { /* non-fatal */ }
+      }
+      const res = await bridge.downloadAndInstallAppUpdate(downloadUrl || updateBannerUrl, latestVersion || updateBannerVersion || undefined);
+      ctx.toast(res.message, 'ok');
+      if (!res.launched) {
+        updateInstalling = false;
+        render();
+      }
+    } catch (e: any) {
+      updateInstalling = false;
+      render();
+      const msg = String(e?.message || 'Update download could not finish.');
+      if (/cancelled/i.test(msg)) {
+        ctx.toast('Update download cancelled.', 'info');
+      } else {
+        ctx.toast(msg, 'err');
+      }
+    }
+  },
+
   render,
 };
 
@@ -814,12 +844,24 @@ function renderInner(): void {
   // ---- Persistent Visual Download / Activity Progress Strip (updated in-place!) ----
   const activitySlot = el('div', { id: 'pb-activity-slot' }, ctx.activeJob ? buildActivityBar(ctx.activeJob) : null);
 
-  // ---- Gentle App Update Banner ----
+  // ---- Gentle App Update Banner (1-click in-app download & install!) ----
   const updBanner = updateBannerVersion
-    ? el('div', { class: 'activity-bar' },
+    ? el('div', { class: 'activity-bar', 'data-update-banner': '1' },
         el('strong', null, `New Program Builder desktop version (${updateBannerVersion}) is available!`),
-        el('button', { type: 'button', class: 'btn sm primary', onclick: () => void bridge.openExternalUrl(updateBannerUrl) }, 'Download Update'),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => { updateBannerVersion = null; render(); } }, 'Later'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm primary',
+          disabled: updateInstalling,
+          'data-install-update-btn': '1',
+          onclick: () => void ctx.installAppUpdateNow(updateBannerUrl, updateBannerVersion || undefined),
+        }, updateInstalling ? 'Downloading Update…' : 'Download & Install Update'),
+        !updateInstalling && el('button', {
+          type: 'button',
+          class: 'btn sm',
+          title: 'Download manually in your web browser instead',
+          onclick: () => void bridge.openExternalUrl(updateBannerUrl),
+        }, 'Browser ↗'),
+        !updateInstalling && el('button', { type: 'button', class: 'btn sm', onclick: () => { updateBannerVersion = null; render(); } }, 'Later'),
       )
     : null;
 

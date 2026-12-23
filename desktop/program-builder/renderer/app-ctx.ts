@@ -71,6 +71,7 @@ export interface AppCtx {
   syncCloudNow(opts?: { silent?: boolean; reason?: string }): Promise<void>;
   scheduleIdleGDriveSync(reason?: string): void;
   refreshGDriveHeaderState(): Promise<void>;
+  installAppUpdateNow(downloadUrl?: string, latestVersion?: string): Promise<void>;
 }
 
 /** Crisp cross-platform inline SVG icons (zero missing-emoji boxes on Windows or Linux). */

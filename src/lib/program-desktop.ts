@@ -1069,6 +1069,7 @@ export interface DesktopBridge {
   updateYtDlp(): Promise<{ updated: boolean; version: string; message: string }>;
   openToolsFolder(): Promise<void>;
   checkAppUpdate(): Promise<AppUpdateInfo>;
+  downloadAndInstallAppUpdate(downloadUrl?: string, latestVersion?: string): Promise<{ launched: boolean; message: string; destPath?: string }>;
   openExternalUrl(url: string): Promise<void>;
   writeClipboardText(text: string): Promise<void>;
 

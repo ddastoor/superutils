@@ -817,6 +817,17 @@ try {
   const fallbackTitle = await win.locator('input[aria-label="Program title"]').inputValue();
   ok(Boolean(fallbackTitle.trim()) && !existsSync(handoffImport.importedDir), `deleting open program cleanly deleted folder and switched to remaining program ("${fallbackTitle}")`);
 
+  // Verify 1-click in-app updater IPC is exposed & rejects non-official URLs safely
+  const updBlockedMsg = await win.evaluate(async () => {
+    try {
+      await window.programDesktop.downloadAndInstallAppUpdate('https://example.com/fake.exe', '9.9.9');
+      return '';
+    } catch (e) {
+      return String(e?.message || e);
+    }
+  });
+  ok(/unrecognized URL/i.test(updBlockedMsg), 'in-app updater IPC enforces strict official GitHub Release URL allowlist');
+
   // Final zero-errors audit
   ok(pageErrors.length === 0, `zero uncaught page errors (${pageErrors.join('; ')})`);
   ok(consoleErrors.length === 0, `zero browser console errors (${consoleErrors.join('; ')})`);

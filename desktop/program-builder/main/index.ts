@@ -13,7 +13,7 @@ import {
   session,
   shell,
 } from 'electron';
-import { execSync } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import {
   copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
@@ -89,6 +89,7 @@ import {
   stashDeletedItem,
 } from './projects';
 import { PhoneRemoteServer } from './remote-server';
+import { ALLOWED_UPDATE_PREFIX, downloadAndStageAppUpdate } from './updater';
 import {
   ensureNodeRuntimeShim,
   getToolingStatus,
@@ -838,6 +839,66 @@ function registerIpcHandlers(): void {
       return { currentVersion: cur, latestVersion: latest, updateAvailable: isNewerSemver(latest, cur), downloadUrl };
     } catch {
       return { currentVersion: cur, latestVersion: cur, updateAvailable: false, downloadUrl };
+    }
+  });
+
+  ipcMain.handle('pb:downloadAndInstallAppUpdate', async (_e, requestedUrl?: string, latestVersion?: string) => {
+    const defaultUrl = process.platform === 'win32'
+      ? `${ALLOWED_UPDATE_PREFIX}Program-Builder-Windows-Setup.exe`
+      : `${ALLOWED_UPDATE_PREFIX}Program-Builder-Linux.AppImage`;
+    const url = (requestedUrl || defaultUrl).trim();
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const plan = await downloadAndStageAppUpdate({
+        url,
+        latestVersion,
+        platform: process.platform,
+        appImagePath: process.env.APPIMAGE,
+        downloadsDir: app.getPath('downloads'),
+        tempDir: app.getPath('temp'),
+        emit: emitProgress,
+        jobId,
+        signal: controller.signal,
+      });
+
+      if (plan.platform === 'windows') {
+        const openErr = await shell.openPath(plan.destPath);
+        if (openErr) {
+          throw new Error(`Could not start installer automatically (${openErr}). Saved at: ${plan.destPath}`);
+        }
+        setTimeout(() => app.quit(), 650);
+        return {
+          launched: true,
+          destPath: plan.destPath,
+          message: `Installer for Program Builder ${plan.versionLabel} started — closing app to finish updating!`,
+        };
+      }
+
+      if (plan.platform === 'linux-appimage' && plan.relaunchSelfPath) {
+        const child = spawn(plan.relaunchSelfPath, [], {
+          detached: true,
+          stdio: 'ignore',
+          env: { ...process.env },
+        });
+        child.unref();
+        setTimeout(() => app.quit(), 550);
+        return {
+          launched: true,
+          destPath: plan.destPath,
+          message: `Updated to Program Builder ${plan.versionLabel} — restarting now!`,
+        };
+      }
+
+      shell.showItemInFolder(plan.destPath);
+      return {
+        launched: false,
+        destPath: plan.destPath,
+        message: `Downloaded Program Builder ${plan.versionLabel} to your Downloads folder!`,
+      };
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
     }
   });
 
