@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**278 tabs** in 11 categories — 188 PC + mobile, 74 PC only, 16 mobile only.
+**279 tabs** in 11 categories — 189 PC + mobile, 74 PC only, 16 mobile only.
 
 ## Images (30)
 
@@ -105,7 +105,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `metastrip` | Metadata Remover | PC + mobile | Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device. | metadata remover, strip file metadata, scrub metadata, clean file metadata, exiftool, pdf metadata, remove pdf metadata, remove pdf author, … |
 | `stego` | Hidden Message | PC + mobile | Hide and encrypt secret text or files inside photos (lossless PNG) or audio clips (WAV) using scattered LSB steganography and Argon2id + ChaCha20-Poly1305 AEAD, or reveal hidden payloads locally. | hidden message, steganography, stego, hide message in image, hide text in photo, hide file in image, conceal message in photo, png steganography, … |
 
-## Media (19)
+## Media (20)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -117,6 +117,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `musictag` | Music Tag Editor | PC + mobile | Edit title, artist, album, year, track/disc numbers, genre, lyrics and embedded cover art on MP3, FLAC, M4A, OGG, Opus, WAV and AIFF files — lossless, via TagLib WebAssembly. | music tag editor, mp3 tag editor, id3 tag editor, edit mp3 tags, album art editor, cover art editor, add cover art to mp3, change album cover, … |
 | `bpmkey` | BPM & Key Detector | PC + mobile | Detect a song’s tempo (BPM), musical key & scale, Camelot Wheel / Open Key codes, tuning offset, and 12-note chromagram locally in WebAssembly — with click-track check, Tap Tempo & CSV export. | bpm detector, key detector, song bpm, find bpm, detect tempo, musical key finder, song key finder, camelot wheel, … |
 | `audiofx` | Audio Effects | PC + mobile | Apply studio equalizer, bass boost, reverb, ping-pong echo, stereo chorus, fade in/out, stereo width and loudness normalization to audio locally in WebAssembly — with A/B compare & MP3/WAV export. | audio effects, equalizer, audio eq, bass boost, bass booster, reverb, add reverb, echo, … |
+| `lottie` | Lottie Viewer & Converter | PC + mobile | Preview and scrub Lottie (.json) and dotLottie (.lottie) animations locally in ThorVG WebAssembly — inspect layers, live-recolor vector palettes, convert .json ⇄ .lottie, and export PNG or animated GIF. | lottie viewer, lottie player, dotlottie, lottie json, lottie to gif, lottie to png, json to lottie, lottie converter, … |
 | `gif` | GIF Maker | PC + mobile | A video or photos → a high-quality animated GIF: a span of a video (faster, slower, backwards or a boomerang) or a slideshow with fades, made by gifski — thousands of colours a frame. | gif, gif maker, make a gif, make gif, create gif, gif creator, gif generator, animated gif, … |
 | `slideshow` | Slideshow Maker | PC + mobile | Photos + music → MP4 video. | slideshow, photos to video, images to video, music video, montage, mp4, reel |
 | `faceblur` | Video Face Blur | PC + mobile | Every face in a video — or only the ones you choose — blurred, pixelated or blacked out through the whole video before you share it. | video face blur, blur faces in a video, blur a face in a video, hide face in video, anonymise video, anonymize video, censor faces, pixelate faces, … |

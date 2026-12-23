@@ -326,4 +326,5 @@ export default [
   ['avif converter', 'avifjxl'], ['jpeg xl converter', 'avifjxl'], ['jxl to png', 'avifjxl'], ['png to avif', 'avifjxl'],
   ['bpm detector', 'bpmkey'], ['song key finder', 'bpmkey'], ['camelot wheel', 'bpmkey'], ['tap tempo', 'bpmkey'],
   ['audio effects', 'audiofx'], ['bass boost', 'audiofx'], ['add reverb', 'audiofx'], ['audio equalizer', 'audiofx'], ['normalize audio', 'audiofx'],
+  ['lottie viewer', 'lottie'], ['lottie to gif', 'lottie'], ['dotlottie', 'lottie'], ['lottie json', 'lottie'], ['bodymovin', 'lottie'],
 ];

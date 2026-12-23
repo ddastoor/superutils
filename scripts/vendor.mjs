@@ -39,6 +39,8 @@ const copies = [
   [['@6over3', 'zeroperl-ts', 'dist', 'esm', 'zeroperl.wasm'], ['exiftool', 'zeroperl.wasm']],
   // grex 1.0.2 (Peter M. Stahl, Rust → WebAssembly, Apache-2.0): the Regex from Examples tab (#95)
   [['@pemistahl', 'grex', 'browser', 'grex_bg.wasm'], ['grex', 'grex_bg.wasm']],
+  // @lottiefiles/dotlottie-web (ThorVG C++ → WebAssembly, MIT): the Lottie Viewer & Converter tab (#57)
+  [['@lottiefiles', 'dotlottie-web', 'dist', 'dotlottie-player.wasm'], ['dotlottie', 'dotlottie-player.wasm']],
 ];
 
 rmSync(out(), { recursive: true, force: true });

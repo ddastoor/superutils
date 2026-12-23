@@ -3581,3 +3581,11 @@ Looked at first (STANDING RULE #1):
 - **Size:** **≈ 0 MB added** (35 KB WASM + ~7 KB lazy tab chunk; `dist/` **688.0 MB / 669 MiB** of 1 GB; zero WASM loaded on open).
 - **Tests:** unit `tests/unit/audiofx.test.mjs` 38 (`3,441/3,441` across 5 suites); e2e `tests/e2e/audiofx.e2e.mjs` 22 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC + mobile** (`'both'`, in Media). **No camera** (audio-file picker only).
+
+### 282. `lottie` — Lottie Viewer & Converter (23 Dec 2026; potentials #57 — group 7 "Media and file formats")
+- **Existing candidates checked (Standing Rule #1):** official **`@lottiefiles/dotlottie-web@0.85.0`** (MIT, ThorVG C++ → WebAssembly, `dotlottie-player.wasm` 1.22 MB) vs `@thorvg/lottie-player` — chose `@lottiefiles/dotlottie-web@0.85.0`, self-hosted via `scripts/vendor.mjs` → `public/vendor/dotlottie/dotlottie-player.wasm` and forced offline via `DotLottie.setWasmUrl(new URL('vendor/dotlottie/dotlottie-player.wasm', document.baseURI).href)` in `src/wasm/dotlottie.ts` (which disables both the default jsDelivr/unpkg URLs and the SIMD CDN lookup, verified zero CDN requests in E2E).
+- **Reused WASM modules:** existing `gifski-wasm` worker (`src/workers/gif.worker.ts`) for high-quality Animated GIF export, plus `fflate` for `.lottie` ZIP packing/unpacking and PNG frame-sequence `.zip` export.
+- **What stays TS (§7):** `src/lib/lottie.ts` — pure JSON/dotLottie v1+v2 parser & validator, layer/expression/color inspector, immutable live vector color remapper, dotLottie v1 manifest/ZIP packer, JSON minifier, and 3 procedural samples.
+- **Size:** **+1.2 MB added** (`dotlottie-player.wasm` 1.22 MB + ~6 KB lazy tab chunk; `dist/` **689.3 MB / 670 MiB** of 1 GB; zero WASM loaded on open).
+- **Tests:** unit `tests/unit/lottie.test.mjs` 65 (`3,480/3,480` across 5 suites); e2e `tests/e2e/lottie.e2e.mjs` 28 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC + mobile** (`'both'`, in Media). **No camera** (`.json`/`.lottie` file picker only).

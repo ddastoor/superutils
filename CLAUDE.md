@@ -617,6 +617,7 @@ Screenshot Real?": a payment screenshot or a photo checked for signs of editing;
 `musictag` Music Tag Editor (both, **BUILT** 21 Dec 2026, potentials #19 — §3 "Music Tag Editor") ·
 `bpmkey` BPM & Key Detector (both, **BUILT** 22 Dec 2026, potentials #11 — §3 "BPM & Key Detector") ·
 `audiofx` Audio Effects (both, **BUILT** 23 Dec 2026, potentials #42 — §3 "Audio Effects") ·
+`lottie` Lottie Viewer & Converter (both, **BUILT** 23 Dec 2026, potentials #57 — §3 "Lottie Viewer & Converter") ·
 `worldradio` World Radio (both, **BUILT** 28 Nov 2026, potentials #116 — §3 "World Radio") ·
 `faceblur` Video Face Blur (both, **BUILT** 4 Dec 2026, potentials #17 — §3 "Video Face Blur") ·
 `bestshot` Best Shot from a Video (both, **BUILT** 4 Dec 2026, potentials #99 — §3 "Best Shot from a Video") ·
@@ -4464,6 +4465,29 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Lottie Viewer & Converter — BUILT (potentials #57; group 7 "Media and file formats" — 23 Dec 2026)
+(`lottie` in `src/tools/lottie.ts` + `.css`, pure zero-DOM Lottie JSON & dotLottie v1/v2 ZIP parser, inspector,
+palette extractor/immutable color remapper, dotLottie v1 packer, JSON minifier & 3 procedural samples in
+`src/lib/lottie.ts`, lazy self-hosted loader `src/wasm/dotlottie.ts` calling `DotLottie.setWasmUrl(...)` against
+`public/vendor/dotlottie/dotlottie-player.wasm` copied by `scripts/vendor.mjs`, powered by official
+`@lottiefiles/dotlottie-web@0.85.0` ThorVG C++ → WebAssembly (`1.22 MB`, MIT, zero CDN requests) + existing
+`gifski-wasm` worker (`src/workers/gif.worker.ts`) for animated GIF export + `fflate` for `.lottie` & PNG frames ZIP;
+unit `tests/unit/lottie.test.mjs` 65, e2e `tests/e2e/lottie.e2e.mjs` 28.)
+- **PC + mobile** (`platform: 'both'`, in **Media** beside `audiofx`): opens `.json` Lottie and `.lottie` (dotLottie
+  v1/v2, single or multi-animation bundles) locally via ThorVG WebAssembly with 3 built-in one-click samples, Play/Pause,
+  `−1`/`+1` frame stepping, live frame scrubber, playback speed (`0.25×`–`2×`), Forward/Reverse/Bounce modes,
+  Transparent/Light/Dark/Custom backdrops (composited cleanly into exports), layer/dimension/fps/expression inspection,
+  live solid vector color remapping with Reset colors, `.json` ⇄ `.lottie` conversion, Current frame `.png`, PNG
+  `Frames (.zip)`, and `Animated GIF (gifski)`. **+1.2 MB added** (`dotlottie-player.wasm` 1.22 MB + ~6 KB lazy tab
+  chunk; `dist/` **689.3 MB / 670 MiB** of 1 GB; zero WASM loaded on open; zero CDN requests).
+- **Verified:** unit `lottie` 65/65 (all 3 samples, JSON & dotLottie v1/v2 parsing, multi-animation manifest ordering,
+  directory fallback, `0..1`/`0..255`/solid-layer color extraction & immutable remapping, `.lottie` pack/round-trip
+  compression, minifier, exhaustive error paths; `3,480/3,480` across 5 suites); e2e `lottie` 28/28 (zero WASM on open,
+  self-hosted `vendor/dotlottie/dotlottie-player.wasm`, zero jsDelivr/unpkg requests, non-blank ThorVG canvas pixels,
+  Pause/Play/step, Dark backdrop, live recolor + `.lottie` round-trip preserving `#FF00AA`, PNG & `GIF89a` gifski
+  downloads, corrupt upload isolation, WCAG 2.2 A/AA light & dark = 0 violations, desktop/390px/320px geometry,
+  `phoneLayout`) + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### Audio Effects — BUILT (potentials #42; group 7 "Media and file formats" — 23 Dec 2026)
 (`audiofx` in `src/tools/audiofx.ts` + `.css`, pure 24-param settings model, 8 studio presets, tail calculation & summary
