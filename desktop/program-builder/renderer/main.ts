@@ -405,10 +405,20 @@ const ctx: AppCtx = {
           await bridge.resolveGDriveConflict(cf.projectFolderName, keepBoth ? 'keep-both' : 'keep-remote');
         }
       }
-      if ((res.downloaded > 0 || res.newProjectsPulled.length > 0) && ctx.loaded && !stageMode) {
+      if ((res.downloaded > 0 || res.newProjectsPulled.length > 0) && !stageMode) {
         try {
-          ctx.loaded = await bridge.openProject(ctx.loaded.dir);
-          render();
+          if (ctx.loaded) {
+            ctx.loaded = await bridge.openProject(ctx.loaded.dir);
+            render();
+          } else {
+            const all = await bridge.listProjects();
+            if (all.length > 0) {
+              ctx.loaded = await bridge.openProject(all[0].dir);
+              ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+              ctx.activeTab = 'program';
+              render();
+            }
+          }
         } catch { /* non-fatal */ }
       }
       gdriveSyncing = false;
@@ -491,6 +501,122 @@ function render(): void {
       queueMicrotask(() => render());
     }
   }
+}
+
+function renderWelcomeView(): HTMLElement {
+  const titleIn = el('input', {
+    class: 'input',
+    placeholder: 'Program Title (e.g. Evening with Beethoven)',
+    'aria-label': 'First program title',
+  }) as HTMLInputElement;
+  const dateIn = el('input', {
+    class: 'input',
+    type: 'date',
+    value: todayIsoDate(),
+    'aria-label': 'First program date',
+  }) as HTMLInputElement;
+  const venueIn = el('input', {
+    class: 'input',
+    placeholder: 'Venue / Hall (optional)',
+    'aria-label': 'First program venue',
+  }) as HTMLInputElement;
+
+  const createFirst = async () => {
+    const title = titleIn.value.trim() || 'My First Music Program';
+    const st = await bridge.createProject({
+      title,
+      eventDate: dateIn.value || todayIsoDate(),
+      venue: venueIn.value.trim(),
+    });
+    ctx.loaded = st;
+    ctx.activeItemId = st.project.items[0]?.id || null;
+    ctx.activeTab = 'program';
+    ctx.toast(`Created "${st.project.title}"! Start adding Audio, Video, or Pause segments.`, 'ok');
+    render();
+  };
+
+  titleIn.onkeydown = (e) => { if (e.key === 'Enter') void createFirst(); };
+
+  return el('div', {
+    class: 'col',
+    'data-welcome-screen': '1',
+    style: 'max-width:960px;margin:14px auto;gap:18px;padding-bottom:24px',
+  },
+    el('section', {
+      class: 'card col',
+      style: 'padding:24px 28px;border:2px solid var(--oak-brass);background:var(--surface);gap:10px',
+    },
+      el('div', { style: 'color:var(--accent);text-transform:uppercase;letter-spacing:0.12em;font-weight:700;font-size:0.84em' }, 'Concert & Music Appreciation Studio'),
+      el('h1', { style: 'margin:0;font-family:var(--font-serif);font-size:1.85em;line-height:1.2' }, 'Welcome to Program Builder'),
+      el('p', { class: 'muted', style: 'margin:0;font-size:1.03em;line-height:1.55' },
+        'Prepare your music evenings with spoken announcements, voice recordings, YouTube clips, colorful audience cards, printable program notes, attendance sheets, and full-screen Concert Mode—saved neatly on your computer.',
+      ),
+    ),
+    el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;align-items:stretch' },
+      el('section', { class: 'card col', style: 'padding:22px 24px;justify-content:space-between;gap:14px' },
+        el('div', { class: 'col', style: 'gap:10px' },
+          el('h2', { style: 'margin:0;font-family:var(--font-serif);font-size:1.3em' }, '1. Start a New Music Program'),
+          el('p', { class: 'muted', style: 'margin:0' }, 'Give your concert a name and date to open your clean workspace and begin adding segments.'),
+          titleIn,
+          el('div', { class: 'row' },
+            el('div', { style: 'flex:1;min-width:150px' }, dateIn),
+            el('div', { style: 'flex:1;min-width:150px' }, venueIn),
+          ),
+        ),
+        el('button', {
+          type: 'button',
+          class: 'btn primary',
+          style: 'align-self:flex-start;padding:11px 22px',
+          onclick: () => void createFirst(),
+        }, '+ Create My First Program'),
+      ),
+      el('section', { class: 'card col', style: 'padding:22px 24px;justify-content:space-between;gap:14px' },
+        el('div', { class: 'col', style: 'gap:10px' },
+          el('h2', { style: 'margin:0;font-family:var(--font-serif);font-size:1.3em' }, '2. Receive or Import a Ready Show'),
+          el('p', { class: 'muted', style: 'margin:0' }, 'Setting up a concert hall laptop or bringing a finished concert from another computer? Import everything offline from a USB stick, folder, or single .zip file—or sync from Google Drive.'),
+        ),
+        el('div', { class: 'col', style: 'gap:10px' },
+          el('button', {
+            type: 'button',
+            class: 'btn ok',
+            style: 'align-self:flex-start;padding:11px 20px',
+            onclick: () => ctx.openConcertHandoffModal(),
+          }, 'Receive / Import Show (USB, .zip, Folder)…'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            style: 'align-self:flex-start',
+            onclick: () => void ctx.syncCloudNow({ silent: false, reason: 'welcome-signin' }),
+          }, '☁ Sign in with Google Drive to Sync Existing Shows'),
+        ),
+      ),
+    ),
+    el('section', {
+      class: 'card row-between',
+      style: 'padding:16px 22px;background:var(--surface-2)',
+    },
+      el('div', { class: 'col', style: 'gap:2px;flex:1' },
+        el('strong', null, 'Just looking around first?'),
+        el('span', { class: 'muted', style: 'font-size:0.94em' }, 'You can optionally open a ready-made Beethoven sample concert to explore Rehearsal Mode, Display Cards, and Program Notes.'),
+      ),
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        onclick: async () => {
+          const st = await bridge.createProject({
+            title: 'Sample Concert — Evening with Beethoven',
+            eventDate: todayIsoDate(),
+            seedSample: true,
+          });
+          ctx.loaded = st;
+          ctx.activeItemId = st.project.items[0]?.id || null;
+          ctx.activeTab = 'program';
+          ctx.toast('Opened optional Sample Concert ("Evening with Beethoven")!', 'ok');
+          render();
+        },
+      }, 'Try Sample Concert ("Evening with Beethoven")'),
+    ),
+  );
 }
 
 function renderInner(): void {
@@ -582,7 +708,7 @@ function renderInner(): void {
       el('div', { class: 'brand-wrap' },
         el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openMyProgramsModal() }, '☰ My Programs'),
         el('span', { class: 'brand-title' }, 'Program Builder'),
-        el('button', {
+        project && el('button', {
           type: 'button',
           class: 'oak-btn',
           'data-save-btn': '1',
@@ -597,7 +723,7 @@ function renderInner(): void {
           title: cloudMeta.title,
           onclick: () => void ctx.syncCloudNow({ silent: false, reason: 'manual-header' }),
         }, cloudMeta.label),
-        el('span', { class: 'saved-pill', 'data-saved-pill': '1' }, ctx.savedLabel),
+        project && el('span', { class: 'saved-pill', 'data-saved-pill': '1' }, ctx.savedLabel),
       ),
       el('nav', { class: 'oak-tabs', role: 'tablist', 'aria-label': 'Main views' },
         ...tabs.map(([id, lbl]) =>
@@ -611,9 +737,9 @@ function renderInner(): void {
         ),
       ),
       el('div', { class: 'row' },
-        el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openRehearsal() }, 'Rehearse'),
-        el('button', { type: 'button', class: 'oak-btn stage', onclick: () => ctx.openConcertMode() }, '▶ Concert Mode'),
-        deliverWrap,
+        project && el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openRehearsal() }, 'Rehearse'),
+        project && el('button', { type: 'button', class: 'oak-btn stage', onclick: () => ctx.openConcertMode() }, '▶ Concert Mode'),
+        project && deliverWrap,
         el('button', {
           type: 'button', class: 'oak-btn', title: 'Switch between calm Simple View and All Features',
           onclick: async () => { ctx.settings = await bridge.saveSettings({ simpleMode: !s.simpleMode }); render(); },
@@ -699,10 +825,11 @@ function renderInner(): void {
 
   // ---- Active Tab Content ----
   const mainArea = el('main', { class: 'main-area' });
-  if (ctx.activeTab === 'program') mainArea.append(renderAudioVideoTab(ctx));
+  if (ctx.activeTab === 'settings') mainArea.append(renderSettingsTab(ctx));
+  else if (!loaded) mainArea.append(renderWelcomeView());
+  else if (ctx.activeTab === 'program') mainArea.append(renderAudioVideoTab(ctx));
   else if (ctx.activeTab === 'notes') mainArea.append(renderNotesTab(ctx));
-  else if (ctx.activeTab === 'attendance') mainArea.append(renderAttendanceTab(ctx));
-  else mainArea.append(renderSettingsTab(ctx));
+  else mainArea.append(renderAttendanceTab(ctx));
 
   appRoot.replaceChildren(el('div', { class: 'shell' }, header, updBanner, activitySlot, mainArea));
 
@@ -747,20 +874,16 @@ async function boot() {
   ctx.settings = await bridge.getSettings();
   await ctx.refreshVoices();
 
-  // Open last program, or existing program, or seed the friendly Sample Concert ("Evening with Beethoven")!
+  // Open last program, or existing program; on a brand-new install, show the warm Welcome Screen (never auto-create a sample folder!)
   const existing = await bridge.listProjects();
   if (ctx.settings.lastProjectDir && existing.some((p) => p.dir === ctx.settings.lastProjectDir)) {
     ctx.loaded = await bridge.openProject(ctx.settings.lastProjectDir);
   } else if (existing.length > 0) {
     ctx.loaded = await bridge.openProject(existing[0].dir);
   } else {
-    ctx.loaded = await bridge.createProject({
-      title: 'Sample Concert — Evening with Beethoven',
-      eventDate: todayIsoDate(),
-      seedSample: true,
-    });
+    ctx.loaded = null;
   }
-  ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+  ctx.activeItemId = ctx.loaded?.project.items[0]?.id || null;
   render();
 
   // Check if one-time automatic studio setup is needed (yt-dlp, ffmpeg, Core Kokoro)

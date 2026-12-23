@@ -19,6 +19,7 @@ import {
   type RemovableDrive,
   type RepertoireArchiveReport,
   type ToolingStatus,
+  type UsbTargetSummary,
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
 import { fmtHumanDuration, renderQuickGuideHtml } from '../../../src/lib/program-notes';
@@ -421,10 +422,11 @@ export function showMyProgramsModal(ctx: AppCtx): void {
                   const remaining = await ctx.bridge.listProjects();
                   if (remaining.length > 0) {
                     ctx.loaded = await ctx.bridge.openProject(remaining[0].dir);
+                    ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
                   } else {
-                    ctx.loaded = await ctx.bridge.createProject({ title: 'My Music Program', eventDate: todayIsoDate() });
+                    ctx.loaded = null;
+                    ctx.activeItemId = null;
                   }
-                  ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
                 }
                 ctx.toast(`Deleted "${p.title}"`, 'info');
                 await loadList();
@@ -648,6 +650,9 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   const project = loaded.project;
   const isFolderMode = mode === 'folder';
   let targetDir = '';
+  let useDatedFolder = true;
+  let wipeTargetFirst = false;
+  let usbSummary: UsbTargetSummary | null = null;
   let includeM3u = ctx.settings.defaultUsbIncludeM3u;
   let includeOrderTxt = ctx.settings.defaultUsbIncludeOrderTxt;
   let includeHandoutPdf = ctx.settings.defaultUsbIncludeHandoutPdf;
@@ -655,9 +660,8 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   let includeAttendancePdf = false;
   let includeConcertPackage = true;
 
-  const defaultSubfolder = project.eventDate
-    ? `${project.eventDate} - ${project.title}`
-    : project.title;
+  const datePrefix = project.eventDate || todayIsoDate();
+  const defaultSubfolder = `${datePrefix} - ${project.title}`;
   const pathIn = el('input', {
     class: 'input',
     style: 'flex:1',
@@ -666,10 +670,113 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
       : 'Pick a USB drive below or click Choose USB / Folder…',
     readonly: true,
   }) as HTMLInputElement;
-  const subIn = el('input', { class: 'input', style: 'flex:1', value: isFolderMode ? defaultSubfolder : project.title }) as HTMLInputElement;
+  const subIn = el('input', {
+    class: 'input',
+    style: 'flex:1',
+    value: defaultSubfolder,
+    'aria-label': isFolderMode ? 'New self-contained folder name' : 'Dated folder name on USB',
+  }) as HTMLInputElement;
   const drivesWrap = isFolderMode
     ? null
     : el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Checking for plugged-in USB drives…'));
+
+  const contentsSlot = el('div', { style: 'font-size:0.92em' });
+  const datedFolderInputRow = el('div', { class: 'row', style: 'padding-left:24px' },
+    el('strong', null, 'Dated Folder Name:'),
+    subIn,
+  );
+  const previewSlot = el('div', {
+    class: 'muted',
+    style: 'font-size:0.92em;padding:8px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)',
+  });
+
+  const wipeYesRadio = el('input', {
+    type: 'radio',
+    name: 'pb-usb-wipe',
+    value: 'yes',
+    checked: false,
+  }) as HTMLInputElement;
+  const wipeNoRadio = el('input', {
+    type: 'radio',
+    name: 'pb-usb-wipe',
+    value: 'no',
+    checked: true,
+  }) as HTMLInputElement;
+  const wipeWarnSlot = el('div', { style: 'font-size:0.88em;padding-left:24px' });
+
+  const updateUsbUi = () => {
+    if (isFolderMode) return;
+    datedFolderInputRow.style.display = useDatedFolder ? '' : 'none';
+    const wipeAllowed = usbSummary ? usbSummary.canWipe : true;
+    wipeYesRadio.disabled = !wipeAllowed;
+    if (!wipeAllowed && wipeTargetFirst) {
+      wipeTargetFirst = false;
+      wipeNoRadio.checked = true;
+      wipeYesRadio.checked = false;
+    }
+
+    if (usbSummary && !usbSummary.canWipe) {
+      wipeWarnSlot.replaceChildren(
+        el('span', { style: 'color:var(--warn);font-weight:700' }, usbSummary.wipeBlockedReason || 'Erasing this location is blocked for safety.'),
+      );
+    } else if (wipeTargetFirst) {
+      wipeWarnSlot.replaceChildren(
+        el('span', { style: 'color:var(--err);font-weight:700' }, 'All existing visible files and folders on the selected USB drive will be permanently deleted before copying (you will be asked to confirm).'),
+      );
+    } else {
+      wipeWarnSlot.replaceChildren();
+    }
+
+    if (!targetDir) {
+      previewSlot.textContent = 'Choose a USB drive above to see the exact destination.';
+      return;
+    }
+    const sep = targetDir.includes('\\') ? '\\' : '/';
+    const cleanRoot = targetDir.replace(/[\\/]+$/, '');
+    const destLabel = useDatedFolder
+      ? `${cleanRoot}${sep}${subIn.value.trim() || defaultSubfolder}`
+      : `${cleanRoot}${sep} (directly in USB root — 01_…, 02_…)`;
+    previewSlot.replaceChildren(
+      el('div', null, el('strong', null, 'Destination: '), destLabel),
+      el('div', { style: wipeTargetFirst ? 'color:var(--err);font-weight:700;margin-top:3px' : 'margin-top:3px' },
+        wipeTargetFirst
+          ? 'Action: Erase all existing files on this USB drive first, then copy this concert.'
+          : 'Action: Keep existing files on this USB drive and copy this concert.',
+      ),
+    );
+  };
+
+  const selectTargetDir = async (dirPath: string) => {
+    targetDir = dirPath;
+    pathIn.value = dirPath;
+    if (!isFolderMode && dirPath) {
+      contentsSlot.replaceChildren(el('span', { class: 'muted' }, 'Checking existing files on this USB drive…'));
+      try {
+        usbSummary = await ctx.bridge.inspectUsbTarget(dirPath, loaded.dir);
+        const total = usbSummary.fileCount + usbSummary.folderCount;
+        if (total === 0) {
+          contentsSlot.replaceChildren(el('span', { class: 'badge ok' }, 'This USB drive is currently empty ✓'));
+        } else {
+          const parts = [
+            usbSummary.fileCount > 0 ? `${usbSummary.fileCount} file${usbSummary.fileCount === 1 ? '' : 's'}` : '',
+            usbSummary.folderCount > 0 ? `${usbSummary.folderCount} folder${usbSummary.folderCount === 1 ? '' : 's'}` : '',
+          ].filter(Boolean).join(' and ');
+          const sample = usbSummary.sampleNames.length ? ` (${usbSummary.sampleNames.join(', ')})` : '';
+          contentsSlot.replaceChildren(
+            el('span', { class: 'muted' }, el('strong', null, 'Currently on this USB drive: '), `${parts}${sample}`),
+          );
+        }
+      } catch {
+        usbSummary = null;
+        contentsSlot.replaceChildren();
+      }
+      updateUsbUi();
+    }
+  };
+
+  subIn.oninput = () => updateUsbUi();
+  wipeNoRadio.onchange = () => { if (wipeNoRadio.checked) { wipeTargetFirst = false; updateUsbUi(); } };
+  wipeYesRadio.onchange = () => { if (wipeYesRadio.checked) { wipeTargetFirst = true; updateUsbUi(); } };
 
   if (!isFolderMode && drivesWrap) {
     void ctx.bridge.listRemovableDrives().then((drives: RemovableDrive[]) => {
@@ -680,14 +787,55 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
       drivesWrap.replaceChildren(
         ...drives.map((d) =>
           el('button', {
-            type: 'button', class: 'btn sm primary', onclick: () => { targetDir = d.path; pathIn.value = d.path; },
+            type: 'button', class: 'btn sm primary', onclick: () => void selectTargetDir(d.path),
           }, d.label),
         ),
       );
-      targetDir = drives[0].path;
-      pathIn.value = drives[0].path;
+      void selectTargetDir(drives[0].path);
     });
   }
+
+  const usbFolderChoiceCard = !isFolderMode
+    ? el('div', { class: 'col', 'data-usb-folder-choice': '1', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border)' },
+        el('strong', null, '1. Copy files into a dated folder on the USB drive?'),
+        el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' },
+          el('input', {
+            type: 'radio',
+            name: 'pb-usb-dated',
+            value: 'yes',
+            checked: true,
+            onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) { useDatedFolder = true; updateUsbUi(); } },
+          }),
+          'Yes — Copy into a dated folder on the USB (Recommended)',
+        ),
+        datedFolderInputRow,
+        el('label', { class: 'row', style: 'cursor:pointer' },
+          el('input', {
+            type: 'radio',
+            name: 'pb-usb-dated',
+            value: 'no',
+            checked: false,
+            onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) { useDatedFolder = false; updateUsbUi(); } },
+          }),
+          'No — Copy files directly to the root of the USB drive (no folder)',
+        ),
+      )
+    : null;
+
+  const usbWipeChoiceCard = !isFolderMode
+    ? el('div', { class: 'col', 'data-usb-wipe-choice': '1', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border)' },
+        el('strong', null, '2. Delete all existing files on the USB drive first?'),
+        el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' },
+          wipeNoRadio,
+          'No — Keep existing files on the USB drive (Safe default)',
+        ),
+        el('label', { class: 'row', style: 'cursor:pointer' },
+          wipeYesRadio,
+          'Yes — Delete all existing files on the USB drive first',
+        ),
+        wipeWarnSlot,
+      )
+    : null;
 
   const body = el('div', { class: 'col' },
     el('p', { class: 'muted', style: 'margin:0' },
@@ -701,18 +849,20 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
       el('button', {
         type: 'button', class: 'btn primary', onclick: async () => {
           const picked = await ctx.bridge.chooseExportFolder();
-          if (picked) { targetDir = picked; pathIn.value = picked; }
+          if (picked) await selectTargetDir(picked);
         },
       }, isFolderMode ? 'Choose Parent Folder…' : 'Choose USB / Folder…'),
     ),
-    el('div', { class: 'row' },
-      el('strong', null, isFolderMode ? 'New Self-Contained Folder Name:' : 'Folder Name on USB:'),
+    !isFolderMode && contentsSlot,
+    isFolderMode && el('div', { class: 'row' },
+      el('strong', null, 'New Self-Contained Folder Name:'),
       subIn,
     ),
+    usbFolderChoiceCard,
+    usbWipeChoiceCard,
+    !isFolderMode && previewSlot,
     el('div', { class: 'col', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px' },
-      el('strong', null, isFolderMode
-        ? 'Optional Extra Documents & Concert Mode Package:'
-        : 'Optional Extra Documents & Concert Mode Package:'),
+      el('strong', null, 'Optional Extra Documents & Concert Mode Package:'),
       el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' }, el('input', { type: 'checkbox', checked: includeConcertPackage, onchange: (e: Event) => { includeConcertPackage = (e.target as HTMLInputElement).checked; } }), 'Include Concert Mode Package (lets another Concert Laptop import with Talk Markers, Speaking Notes & Display Cards — still works in VLC!)'),
       el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeHandoutPdf, onchange: (e: Event) => { includeHandoutPdf = (e.target as HTMLInputElement).checked; } }), 'Include Program Notes (Program_Notes.pdf & Program_Notes.docx)'),
       el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeAttendancePdf, onchange: (e: Event) => { includeAttendancePdf = (e.target as HTMLInputElement).checked; } }), 'Include Attendance Sheet (Attendance_Sheet.pdf)'),
@@ -721,6 +871,7 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
       el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeOrderTxt, onchange: (e: Event) => { includeOrderTxt = (e.target as HTMLInputElement).checked; } }), 'Include Printable Running Order (Program_Order.txt)'),
     ),
   );
+  updateUsbUi();
 
   const usbProgSlot = el('div');
   body.append(usbProgSlot);
@@ -731,21 +882,53 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
         ctx.toast(isFolderMode ? 'Please click "Choose Parent Folder…" first.' : 'Please choose a USB stick or destination folder first.', 'err');
         return;
       }
+
+      if (!isFolderMode && wipeTargetFirst) {
+        const fresh = await ctx.bridge.inspectUsbTarget(targetDir, loaded.dir);
+        usbSummary = fresh;
+        updateUsbUi();
+        if (!fresh.canWipe) {
+          ctx.toast(fresh.wipeBlockedReason || 'For safety, erasing this location is blocked.', 'err');
+          return;
+        }
+        const total = fresh.fileCount + fresh.folderCount;
+        if (total > 0) {
+          const summaryParts = [
+            fresh.fileCount > 0 ? `${fresh.fileCount} file${fresh.fileCount === 1 ? '' : 's'}` : '',
+            fresh.folderCount > 0 ? `${fresh.folderCount} folder${fresh.folderCount === 1 ? '' : 's'}` : '',
+          ].filter(Boolean).join(' and ');
+          const sampleLine = fresh.sampleNames.length ? `\n\nIncluding: ${fresh.sampleNames.join(', ')}` : '';
+          const confirmed = await ctx.confirm(
+            'Erase All Existing Files on USB Drive First?',
+            `This will permanently delete ${summaryParts} from:\n${targetDir}${sampleLine}\n\nThis cannot be undone. Erase the USB drive and copy "${project.title}"?`,
+            'Yes, Erase USB & Copy Program',
+            true,
+          );
+          if (!confirmed) return;
+        }
+      }
+
       copyBtn.disabled = true;
       usbProgSlot.replaceChildren(
         renderInlineProgress({
           jobId: 'usb_ui',
           kind: 'usb',
-          title: isFolderMode ? 'Creating self-contained folder…' : 'Copying program to USB…',
+          title: isFolderMode
+            ? 'Creating self-contained folder…'
+            : (wipeTargetFirst ? 'Clearing USB drive & copying program…' : 'Copying program to USB…'),
           detail: targetDir,
           pct: 0,
           cancellable: true,
         }, () => ctx.cancelActiveJob()),
       );
       try {
+        const chosenSubfolder = isFolderMode
+          ? (subIn.value.trim() || defaultSubfolder)
+          : (useDatedFolder ? (subIn.value.trim() || defaultSubfolder) : '');
         const res = await ctx.bridge.exportToUsb(loaded.dir, project, {
           targetDir,
-          subfolderName: subIn.value.trim() || defaultSubfolder,
+          subfolderName: chosenSubfolder,
+          wipeTargetFirst: !isFolderMode && wipeTargetFirst,
           includeM3u,
           includeOrderTxt,
           includeHandoutPdf,
@@ -753,7 +936,8 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
           includeAttendancePdf,
           includeConcertPackage,
         });
-        ctx.toast(`Exported ${res.exportedFiles} numbered file${res.exportedFiles === 1 ? '' : 's'} to "${res.destDir}"!`, 'ok');
+        const prefix = (!isFolderMode && wipeTargetFirst) ? 'Cleared USB drive & copied' : 'Exported';
+        ctx.toast(`${prefix} ${res.exportedFiles} numbered file${res.exportedFiles === 1 ? '' : 's'} to "${res.destDir}"!`, 'ok');
         ctx.triggerAutoGDriveBackup(isFolderMode ? 'folder-delivery' : 'usb-delivery');
         close();
       } catch (e: any) { ctx.toast(e?.message || 'Export failed.', 'err'); }

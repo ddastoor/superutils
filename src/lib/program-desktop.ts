@@ -282,9 +282,21 @@ export interface RemovableDrive {
   freeBytes?: number;
 }
 
+export interface UsbTargetSummary {
+  exists: boolean;
+  fileCount: number;
+  folderCount: number;
+  sampleNames: string[];
+  canWipe: boolean;
+  wipeBlockedReason?: string;
+}
+
 export interface UsbExportOpts {
   targetDir: string;
+  /** Optional subfolder name inside targetDir (e.g. "2026-12-23 - Evening with Beethoven"). Empty string copies directly into targetDir root. */
   subfolderName?: string;
+  /** When true (USB Disk mode only), safely deletes all non-OS files & folders inside targetDir before copying. */
+  wipeTargetFirst?: boolean;
   includeM3u: boolean;
   includeOrderTxt: boolean;
   includeHandoutPdf: boolean;
@@ -1123,6 +1135,7 @@ export interface DesktopBridge {
 
   // Delivery (USB Disk, Self-Contained Folder, Concert Laptop Handoff, Whole-Show Movie, Take-Home Pack)
   listRemovableDrives(): Promise<RemovableDrive[]>;
+  inspectUsbTarget(targetDir: string, sourceProjectDir?: string): Promise<UsbTargetSummary>;
   chooseExportFolder(): Promise<string | null>;
   exportToUsb(dir: string, project: ProgramProject, opts: UsbExportOpts): Promise<{ exportedFiles: number; destDir: string }>;
   exportConcertZip(dir: string, project: ProgramProject, opts?: { includeHandoutPdf?: boolean; includeCuePdf?: boolean; includeAttendancePdf?: boolean }): Promise<{ zipPath: string; exportedFiles: number } | null>;

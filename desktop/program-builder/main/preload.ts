@@ -101,6 +101,7 @@ const bridge: DesktopBridge = {
   savePdfDocument: (dir, project, kind, opts) => ipcRenderer.invoke('pb:savePdfDocument', dir, project, kind, opts),
 
   listRemovableDrives: () => ipcRenderer.invoke('pb:listRemovableDrives'),
+  inspectUsbTarget: (targetDir, sourceProjectDir) => ipcRenderer.invoke('pb:inspectUsbTarget', targetDir, sourceProjectDir),
   chooseExportFolder: () => ipcRenderer.invoke('pb:chooseExportFolder'),
   exportToUsb: (dir, project, opts) => ipcRenderer.invoke('pb:exportToUsb', dir, project, opts),
   exportConcertZip: (dir, project, opts) => ipcRenderer.invoke('pb:exportConcertZip', dir, project, opts),

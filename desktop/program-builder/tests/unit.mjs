@@ -908,6 +908,109 @@ try {
       /Unsafe path/i,
     );
   });
+
+  // ------------------------------------------------------------------ 12. USB Delivery Options: Dated Folder vs Root, Wipe Existing First & Safety Guards
+  await test('USB Delivery: dated folder vs USB root, delete existing files first (preserving OS metadata), and hard-blocked safety guards', async () => {
+    const projsRoot = join(sandbox, 'usb-opts-projs');
+    const mockUsb = join(sandbox, 'usb-opts-stick');
+    const fakeDesktop = join(sandbox, 'fake-desktop');
+    mkdirSync(projsRoot, { recursive: true });
+    mkdirSync(mockUsb, { recursive: true });
+    mkdirSync(fakeDesktop, { recursive: true });
+    const s = SUT.defaultDesktopSettings(projsRoot);
+
+    const show = SUT.createNewProject(s, { title: 'Winter Gala', eventDate: '2026-12-23', venue: 'Oak Hall' });
+    const a1 = SUT.createItem('mp3', show.project.nextPanelNum++);
+    a1.title = 'Opening Overture';
+    show.project.items.push(a1);
+    SUT.saveBuiltItemBytes(show.dir, show.project, a1.id, Buffer.from('MP3_GALA_1'), 'mp3', false);
+
+    // Seed existing files + folder + protected OS system folder on mock USB
+    writeFileSync(join(mockUsb, 'old_photo.jpg'), 'FAMILY_PHOTO');
+    mkdirSync(join(mockUsb, 'Old Concert'), { recursive: true });
+    writeFileSync(join(mockUsb, 'Old Concert', '01_Old.mp3'), 'OLD_TRACK');
+    mkdirSync(join(mockUsb, 'System Volume Information'), { recursive: true });
+    writeFileSync(join(mockUsb, 'System Volume Information', 'IndexerVolumeGuid'), 'OS_META');
+
+    // inspectUsbTarget accurately counts non-OS items and allows wiping the USB stick
+    const sum1 = SUT.inspectUsbTarget(mockUsb, s, show.dir, [fakeDesktop]);
+    assert.equal(sum1.fileCount, 1);
+    assert.equal(sum1.folderCount, 1);
+    assert.equal(sum1.canWipe, true);
+
+    // 1. Keep existing + Dated folder
+    const r1 = SUT.exportToUsbDisk(
+      show.dir,
+      show.project,
+      { targetDir: mockUsb, subfolderName: '2026-12-23 - Winter Gala', wipeTargetFirst: false, includeM3u: false, includeOrderTxt: false, includeHandoutPdf: false, includeCuePdf: false, includeConcertPackage: false },
+      new Map(),
+      () => {},
+      'u1',
+      undefined,
+      { settings: s, extraBlockedDirs: [fakeDesktop] },
+    );
+    assert.equal(r1.destDir, join(mockUsb, '2026-12-23 - Winter Gala'));
+    assert.ok(existsSync(join(mockUsb, 'old_photo.jpg')) && existsSync(join(mockUsb, 'Old Concert')), 'keep-existing preserved prior files');
+    assert.ok(existsSync(join(r1.destDir, '01_Opening_Overture.mp3')), 'dated folder contains numbered file');
+
+    // 2. Keep existing + Direct USB root (no folder)
+    const r2 = SUT.exportToUsbDisk(
+      show.dir,
+      show.project,
+      { targetDir: mockUsb, subfolderName: '', wipeTargetFirst: false, includeM3u: false, includeOrderTxt: false, includeHandoutPdf: false, includeCuePdf: false, includeConcertPackage: false },
+      new Map(),
+      () => {},
+      'u2',
+      undefined,
+      { settings: s, extraBlockedDirs: [fakeDesktop] },
+    );
+    assert.equal(r2.destDir, mockUsb);
+    assert.ok(existsSync(join(mockUsb, '01_Opening_Overture.mp3')), 'direct root copy placed file directly in USB root');
+    assert.ok(existsSync(join(mockUsb, 'old_photo.jpg')), 'non-media file untouched when keep-existing is selected');
+
+    // 3. Wipe existing first + Dated folder (preserves System Volume Information!)
+    const r3 = SUT.exportToUsbDisk(
+      show.dir,
+      show.project,
+      { targetDir: mockUsb, subfolderName: '2026-12-23 - Winter Gala', wipeTargetFirst: true, includeM3u: false, includeOrderTxt: false, includeHandoutPdf: false, includeCuePdf: false, includeConcertPackage: false },
+      new Map(),
+      () => {},
+      'u3',
+      undefined,
+      { settings: s, extraBlockedDirs: [fakeDesktop] },
+    );
+    assert.ok(!existsSync(join(mockUsb, 'old_photo.jpg')), 'wipe erased old_photo.jpg');
+    assert.ok(!existsSync(join(mockUsb, 'Old Concert')), 'wipe erased Old Concert folder');
+    assert.ok(!existsSync(join(mockUsb, '01_Opening_Overture.mp3')), 'wipe cleared old root track before writing dated folder');
+    assert.ok(existsSync(join(mockUsb, 'System Volume Information', 'IndexerVolumeGuid')), 'OS metadata folder preserved during wipe');
+    assert.ok(existsSync(join(r3.destDir, '01_Opening_Overture.mp3')), 'new dated folder cleanly populated after wipe');
+
+    // 4. Wipe existing first + Direct USB root
+    const r4 = SUT.exportToUsbDisk(
+      show.dir,
+      show.project,
+      { targetDir: mockUsb, subfolderName: '', wipeTargetFirst: true, includeM3u: false, includeOrderTxt: false, includeHandoutPdf: false, includeCuePdf: false, includeConcertPackage: false },
+      new Map(),
+      () => {},
+      'u4',
+      undefined,
+      { settings: s, extraBlockedDirs: [fakeDesktop] },
+    );
+    assert.ok(!existsSync(join(mockUsb, '2026-12-23 - Winter Gala')), 'wipe removed prior dated folder');
+    assert.ok(existsSync(join(r4.destDir, '01_Opening_Overture.mp3')), 'new track placed cleanly in USB root after wipe');
+    assert.ok(existsSync(join(mockUsb, 'System Volume Information', 'IndexerVolumeGuid')), 'OS metadata still preserved');
+
+    // 5. Hard safety rails: wiping projectsDir, open show folder, or Desktop MUST be refused!
+    writeFileSync(join(fakeDesktop, 'precious.txt'), 'DO_NOT_DELETE');
+    assert.equal(SUT.inspectUsbTarget(projsRoot, s, show.dir, [fakeDesktop]).canWipe, false, 'projectsDir wipe blocked');
+    assert.equal(SUT.inspectUsbTarget(show.dir, s, show.dir, [fakeDesktop]).canWipe, false, 'sourceProjectDir wipe blocked');
+    assert.equal(SUT.inspectUsbTarget(fakeDesktop, s, show.dir, [fakeDesktop]).canWipe, false, 'Desktop wipe blocked');
+    assert.throws(
+      () => SUT.exportToUsbDisk(show.dir, show.project, { targetDir: fakeDesktop, subfolderName: '', wipeTargetFirst: true, includeM3u: false, includeOrderTxt: false, includeHandoutPdf: false, includeCuePdf: false }, new Map(), () => {}, 'uBad', undefined, { settings: s, extraBlockedDirs: [fakeDesktop] }),
+      /safety|blocked/i,
+    );
+    assert.ok(existsSync(join(fakeDesktop, 'precious.txt')), 'blocked wipe touched zero files on Desktop');
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

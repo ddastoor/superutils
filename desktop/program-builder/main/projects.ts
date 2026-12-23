@@ -18,8 +18,8 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Unzip, UnzipInflate, UnzipPassThrough, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import {
   buildM3uPlaylist,
@@ -52,6 +52,7 @@ import {
   type RepertoireArchiveReport,
   type RepertoirePieceEntry,
   type UsbExportOpts,
+  type UsbTargetSummary,
 } from '../../../src/lib/program-desktop';
 import {
   buildProgramFolderName,
@@ -725,6 +726,133 @@ export function importRegularGuestsFromPastShow(sourceDir: string): AttendanceGu
 
 // ------------------------------------------------------------------ Delivery 1 (USB Disk) & Delivery 4 (Take-Home Pack)
 
+const USB_PROTECTED_NAMES = new Set([
+  'system volume information',
+  '$recycle.bin',
+  '.trashes',
+  '.spotlight-v100',
+  '.fseventsd',
+  '.volumeicon.icns',
+  'lost+found',
+  'desktop.ini',
+  'thumbs.db',
+]);
+
+function normPathCmp(p: string): string {
+  const r = resolve(p).replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
+function isSameOrAncestorPath(ancestor: string, descendant: string): boolean {
+  const a = normPathCmp(ancestor);
+  const d = normPathCmp(descendant);
+  if (!a || !d) return false;
+  if (a === d) return true;
+  const rel = relative(a, d);
+  return Boolean(rel) && !rel.startsWith('..') && !/^[A-Za-z]:/.test(rel) && !rel.startsWith('/') && !rel.startsWith('\\');
+}
+
+function sanitizeUsbSubfolderName(raw: string): string {
+  return String(raw || '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
+    .slice(0, 72);
+}
+
+export function checkSafeToWipeTarget(
+  targetDir: string,
+  settings?: DesktopSettings,
+  sourceProjectDir?: string,
+  extraBlockedDirs: string[] = [],
+): { canWipe: boolean; reason?: string } {
+  const raw = String(targetDir || '').trim();
+  if (!raw) return { canWipe: false, reason: 'Choose a USB drive first.' };
+  const abs = resolve(raw);
+  const cmp = normPathCmp(abs);
+
+  // Never allow wiping filesystem root on POSIX or the OS system drive (e.g. C:\) on Windows
+  if (abs === '/' || cmp === '') {
+    return { canWipe: false, reason: 'For safety, erasing the main system drive is blocked.' };
+  }
+  const sysDrive = (process.env.SystemDrive || 'C:').toLowerCase();
+  if (cmp === sysDrive || cmp === `${sysDrive}\\` || cmp === 'c:' || cmp === 'c:\\') {
+    return { canWipe: false, reason: 'For safety, erasing your Windows system drive (C:\\) is blocked.' };
+  }
+
+  const fixedBlocked = [
+    '/home', '/users', '/etc', '/usr', '/var', '/opt', '/bin', '/sbin', '/lib', '/root',
+    'c:\\windows', 'c:\\program files', 'c:\\program files (x86)', 'c:\\users', 'c:\\programdata',
+  ];
+  const lowerAbs = abs.replace(/[\\/]+$/, '').toLowerCase();
+  if (fixedBlocked.includes(lowerAbs)) {
+    return { canWipe: false, reason: 'For safety, erasing a system folder is blocked.' };
+  }
+
+  const home = homedir();
+  const userProtected = [
+    home,
+    join(home, 'Desktop'),
+    join(home, 'Documents'),
+    join(home, 'Downloads'),
+    join(home, 'Pictures'),
+    join(home, 'Music'),
+    join(home, 'Videos'),
+    ...extraBlockedDirs.filter(Boolean),
+  ];
+  for (const blocked of userProtected) {
+    if (normPathCmp(blocked) === cmp) {
+      return { canWipe: false, reason: 'For safety, erasing a personal computer folder (Home, Desktop, Documents, etc.) is blocked. Pick a removable USB stick instead.' };
+    }
+  }
+
+  if (settings?.projectsDir) {
+    if (isSameOrAncestorPath(abs, settings.projectsDir) || isSameOrAncestorPath(settings.projectsDir, abs)) {
+      return { canWipe: false, reason: 'For safety, erasing your saved Music Programs library folder is blocked.' };
+    }
+  }
+  if (sourceProjectDir) {
+    if (isSameOrAncestorPath(abs, sourceProjectDir) || isSameOrAncestorPath(sourceProjectDir, abs)) {
+      return { canWipe: false, reason: 'For safety, erasing the currently open program folder is blocked.' };
+    }
+  }
+
+  return { canWipe: true };
+}
+
+export function inspectUsbTarget(
+  targetDir: string,
+  settings?: DesktopSettings,
+  sourceProjectDir?: string,
+  extraBlockedDirs: string[] = [],
+): UsbTargetSummary {
+  const guard = checkSafeToWipeTarget(targetDir, settings, sourceProjectDir, extraBlockedDirs);
+  const abs = targetDir ? resolve(targetDir) : '';
+  if (!abs || !existsSync(abs)) {
+    return { exists: false, fileCount: 0, folderCount: 0, sampleNames: [], canWipe: guard.canWipe, wipeBlockedReason: guard.reason };
+  }
+  let fileCount = 0;
+  let folderCount = 0;
+  const sampleNames: string[] = [];
+  try {
+    for (const ent of readdirSync(abs, { withFileTypes: true })) {
+      if (USB_PROTECTED_NAMES.has(ent.name.toLowerCase())) continue;
+      if (ent.isDirectory()) folderCount++;
+      else fileCount++;
+      if (sampleNames.length < 5) sampleNames.push(ent.name);
+    }
+  } catch { /* ignore unreadable volume */ }
+  return {
+    exists: true,
+    fileCount,
+    folderCount,
+    sampleNames,
+    canWipe: guard.canWipe,
+    wipeBlockedReason: guard.reason,
+  };
+}
+
 export function exportToUsbDisk(
   dir: string,
   project: ProgramProject,
@@ -733,10 +861,34 @@ export function exportToUsbDisk(
   emit: (ev: ProgressEvent) => void,
   jobId: string,
   signal?: AbortSignal,
+  wipeGuard?: { settings?: DesktopSettings; extraBlockedDirs?: string[] },
 ): { exportedFiles: number; destDir: string } {
-  const destDir = opts.subfolderName
-    ? join(opts.targetDir, safeFileStem(opts.subfolderName, 'Music_Program', 56).replace(/_/g, ' '))
-    : opts.targetDir;
+  const absTarget = resolve(opts.targetDir);
+  mkdirSync(absTarget, { recursive: true });
+
+  if (opts.wipeTargetFirst) {
+    const safety = checkSafeToWipeTarget(absTarget, wipeGuard?.settings, dir, wipeGuard?.extraBlockedDirs);
+    if (!safety.canWipe) {
+      throw new Error(safety.reason || 'For safety, erasing this destination folder is blocked.');
+    }
+    const existingEntries = readdirSync(absTarget).filter((name) => !USB_PROTECTED_NAMES.has(name.toLowerCase()));
+    for (let i = 0; i < existingEntries.length; i++) {
+      if (signal?.aborted) throw new Error('USB copy cancelled.');
+      const entryName = existingEntries[i];
+      emit({
+        jobId,
+        kind: 'usb',
+        title: 'Clearing existing files on USB drive…',
+        detail: `Removing ${i + 1} of ${existingEntries.length}: ${entryName}`,
+        pct: Math.min(20, Math.max(2, Math.round(((i + 1) / Math.max(1, existingEntries.length)) * 18))),
+        cancellable: true,
+      });
+      rmSync(join(absTarget, entryName), { recursive: true, force: true });
+    }
+  }
+
+  const cleanSub = opts.subfolderName ? sanitizeUsbSubfolderName(opts.subfolderName) : '';
+  const destDir = cleanSub ? join(absTarget, cleanSub) : absTarget;
   mkdirSync(destDir, { recursive: true });
 
   reconcileSerialFilesOnDisk(dir, project);

@@ -19,7 +19,7 @@
 // 11. Settings (Dark Oak Mode, Pronunciation Helper Add & Remove after autosave, Voice Manager, Quick Guide, USB Modal)
 // 12. Zero uncaught page errors, zero browser console errors, zero horizontal overflow, zero clipped buttons!
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -113,13 +113,28 @@ try {
   });
   win.on('pageerror', (e) => pageErrors.push(e.message));
 
-  // ------------------------------------------------------------------ 1. Boot, Origin, Typography & Multi-Viewport Geometry
+  // ------------------------------------------------------------------ 1. First-Time Welcome Screen (No Auto-Opened Sample!), Origin, Typography & Multi-Viewport Geometry
   await win.waitForSelector('.oak-header', { timeout: 15000 });
-  await win.waitForSelector('[data-panel-filename]', { timeout: 15000 });
+  await win.waitForSelector('[data-welcome-screen="1"]', { timeout: 15000 });
   ok(win.url().startsWith('su-local://app/'), `renderer loaded over same-origin secure scheme (${win.url()})`);
+  const welcomeText = await win.locator('[data-welcome-screen="1"]').innerText();
+  ok(
+    welcomeText.includes('Welcome to Program Builder')
+      && welcomeText.includes('Start a New Music Program')
+      && welcomeText.includes('Receive or Import a Ready Show'),
+    'fresh install opens with warm Aged Oak Welcome Screen instead of auto-opening sample program',
+  );
+  ok(readdirSync(projsDir).length === 0, 'fresh install creates ZERO sample program folders on disk automatically');
+  ok((await win.locator('[data-save-btn]').count()) === 0, 'program-only Save button stays cleanly hidden on Welcome Screen');
+  await assertCleanGeometry(win, 'Welcome Screen 1400x900');
+  await win.screenshot({ path: join(shotsDir, 'desktop-welcome-light.png') });
+  ok(existsSync(join(shotsDir, 'desktop-welcome-light.png')), 'captured desktop-welcome-light.png');
 
+  // Open the optional Sample Concert strictly on-demand by clicking its link on the Welcome Screen!
+  await win.locator('button:has-text("Try Sample Concert")').click();
+  await win.waitForSelector('[data-panel-filename]', { timeout: 15000 });
   const titleVal = await win.locator('input[aria-label="Program title"]').inputValue();
-  ok(titleVal.includes('Beethoven'), `booted with Sample Concert ("${titleVal}")`);
+  ok(titleVal.includes('Beethoven'), `optional Sample Concert opened strictly on-demand ("${titleVal}")`);
 
   const geo1 = await win.evaluate(() => ({
     baseFont: parseFloat(getComputedStyle(document.body).fontSize),
@@ -611,9 +626,26 @@ try {
   await win.waitForSelector('.modal', { timeout: 5000 });
   const usbModalText = await win.locator('.modal').innerText();
   ok(
-    usbModalText.includes('Copy Program to USB Now') && usbModalText.includes('Include Program Notes') && usbModalText.includes('Include Attendance Sheet'),
-    'USB Disk Export modal opened with optional Program Notes & Attendance Sheet checkboxes',
+    usbModalText.includes('Copy Program to USB Now')
+      && usbModalText.includes('Copy files into a dated folder on the USB drive?')
+      && usbModalText.includes('Delete all existing files on the USB drive first?')
+      && usbModalText.includes('Include Program Notes')
+      && usbModalText.includes('Include Attendance Sheet'),
+    'USB Disk Export modal asks dated-folder & delete-existing-files-first questions alongside Notes & Attendance checkboxes',
   );
+  const datedFolderInput = win.locator('.modal input[aria-label="Dated folder name on USB"]');
+  const datedFolderVal = await datedFolderInput.inputValue();
+  ok(/^\d{4}-\d{2}-\d{2} - Test Concert/.test(datedFolderVal), `USB dated folder pre-filled cleanly ("${datedFolderVal}")`);
+  await win.locator('.modal input[name="pb-usb-dated"][value="no"]').check();
+  await win.waitForTimeout(150);
+  ok(!(await datedFolderInput.isVisible()), 'choosing USB root cleanly hides dated folder input');
+  await win.locator('.modal input[name="pb-usb-dated"][value="yes"]').check();
+  await win.waitForTimeout(150);
+  ok(await datedFolderInput.isVisible(), 'switching back to dated folder restores dated folder input');
+  ok(await win.locator('.modal input[name="pb-usb-wipe"][value="no"]').isChecked(), 'delete-existing-files defaults safely to No (keep existing)');
+  await win.locator('.modal input[name="pb-usb-wipe"][value="yes"]').check();
+  await win.waitForTimeout(150);
+  ok((await win.locator('.modal').innerText()).includes('permanently deleted before copying'), 'selecting erase-USB-first displays clear warning');
   await win.locator('.modal button:has-text("Close")').click();
 
   await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
@@ -621,10 +653,41 @@ try {
   await win.waitForSelector('.modal', { timeout: 5000 });
   const folderModalText = await win.locator('.modal').innerText();
   ok(
-    folderModalText.includes('Export to Self-Contained Folder Now') && folderModalText.includes('Include Program Notes') && folderModalText.includes('Include Attendance Sheet'),
-    'Self-Contained Folder Export modal opened with optional Program Notes & Attendance Sheet checkboxes',
+    folderModalText.includes('Export to Self-Contained Folder Now')
+      && !folderModalText.includes('Delete all existing files')
+      && folderModalText.includes('Include Program Notes')
+      && folderModalText.includes('Include Attendance Sheet'),
+    'Self-Contained Folder Export modal stays purely additive (no wipe-USB option) with optional Notes & Attendance',
   );
   await win.locator('.modal button:has-text("Close")').click();
+
+  // Direct IPC check of inspectUsbTarget + wipeTargetFirst + USB root vs dated folder!
+  const mockUsbDir = join(sandbox, 'MockUsbStick');
+  mkdirSync(mockUsbDir, { recursive: true });
+  writeFileSync(join(mockUsbDir, 'stale_old.txt'), 'OLD_FILE');
+  const usbWipeCheck = await win.evaluate(async ({ projDir, usbDir }) => {
+    const pre = await window.programDesktop.inspectUsbTarget(usbDir, projDir);
+    const st = await window.programDesktop.openProject(projDir);
+    const res = await window.programDesktop.exportToUsb(projDir, st.project, {
+      targetDir: usbDir,
+      subfolderName: '',
+      wipeTargetFirst: true,
+      includeM3u: false,
+      includeOrderTxt: false,
+      includeHandoutPdf: false,
+      includeCuePdf: false,
+      includeAttendancePdf: false,
+      includeConcertPackage: false,
+    });
+    return { pre, destDir: res.destDir, exportedFiles: res.exportedFiles };
+  }, { projDir: testProjDir, usbDir: mockUsbDir });
+  ok(
+    usbWipeCheck.pre.fileCount === 1
+      && usbWipeCheck.pre.canWipe
+      && !existsSync(join(mockUsbDir, 'stale_old.txt'))
+      && existsSync(join(mockUsbDir, '01_Welcome_Intro.mp3')),
+    'USB wipeTargetFirst + direct root export erased prior files and copied 01_ tracks cleanly to USB root',
+  );
 
   // Direct IPC verification of Self-Contained Folder export WITH Concert Mode package + optional Program Notes (PDF/DOCX) & Attendance Sheet (PDF)!
   const exportParent = join(sandbox, 'ExportTestRoot');

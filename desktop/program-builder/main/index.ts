@@ -70,6 +70,7 @@ import {
   importRegularGuestsFromPastShow,
   inspectConcertPackageZip,
   inspectHandoffFolder,
+  inspectUsbTarget,
   listProjects,
   loadSettings,
   openExistingProject,
@@ -1473,7 +1474,21 @@ function registerIpcHandlers(): void {
   });
 
   // ---- Delivery (USB Disk, Whole-Show Movie, Take-Home Pack) ----
+  const getProtectedUserDirs = (): string[] => {
+    const keys = ['home', 'desktop', 'documents', 'downloads', 'music', 'pictures', 'videos', 'appData', 'userData'] as const;
+    const out: string[] = [];
+    for (const k of keys) {
+      try { out.push(app.getPath(k)); } catch { /* skip unavailable path */ }
+    }
+    return out;
+  };
+
   ipcMain.handle('pb:listRemovableDrives', () => detectRemovableDrives());
+
+  ipcMain.handle('pb:inspectUsbTarget', (_e, targetDir: string, sourceProjectDir?: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return inspectUsbTarget(targetDir, settings, sourceProjectDir, getProtectedUserDirs());
+  });
 
   ipcMain.handle('pb:chooseExportFolder', async () => {
     const res = await dialog.showOpenDialog(mainWin!, {
@@ -1515,7 +1530,11 @@ function registerIpcHandlers(): void {
         const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
         atomicWriteFile(join(dir, 'Presenter_Cue_Sheet.pdf'), pdfBytes);
       }
-      return exportToUsbDisk(dir, project, opts, durations, emitProgress, jobId, controller.signal);
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      return exportToUsbDisk(dir, project, opts, durations, emitProgress, jobId, controller.signal, {
+        settings,
+        extraBlockedDirs: getProtectedUserDirs(),
+      });
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
