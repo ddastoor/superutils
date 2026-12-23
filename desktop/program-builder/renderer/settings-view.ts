@@ -296,35 +296,38 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
     ),
   );
 
-  // ---- Card 6: Google Drive Two-Way Sync & Built-In Google Cloud Console Setup Guide ----
+  // ---- Card 6: Google Drive Two-Way Sync & Auto-Backup ----
   const gd = cachedGDrive;
+  const hasBuiltIn = Boolean(gd?.builtInCredentials);
   const cidIn = el('input', { class: 'input', style: 'flex:1;min-width:260px', placeholder: 'Google OAuth Desktop Client ID (…apps.googleusercontent.com)' }) as HTMLInputElement;
   const secIn = el('input', { class: 'input', style: 'flex:1;min-width:220px', type: 'password', placeholder: 'Client Secret (optional)' }) as HTMLInputElement;
+
+  const importJsonBtn = (label: string, cls: string) => el('button', {
+    type: 'button', class: cls, onclick: async () => {
+      try {
+        const r = await ctx.bridge.importGDriveCredentialsJson();
+        if (r) {
+          cachedGDrive = await ctx.bridge.getGDriveStatus();
+          ctx.toast(`Loaded Google credentials (${r.clientIdPreview})! Click "Sign in with Google" next.`, 'ok');
+          ctx.render();
+        }
+      } catch (e: any) { ctx.toast(e?.message || 'Could not read credentials JSON.', 'err'); }
+    },
+  }, label);
 
   const gdCard = el('section', { class: 'card col' },
     el('div', { class: 'row-between' },
       el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '6. Google Drive Two-Way Sync & Auto-Backup'),
       gd?.signedIn
         ? el('span', { class: 'badge ok' }, `Connected: ${gd.accountEmail || 'Google Drive'}`)
-        : el('span', { class: 'badge' }, gd?.configured ? 'Credentials saved — ready to sign in' : 'Not connected yet'),
+        : el('span', { class: 'badge' }, hasBuiltIn ? 'Ready — click Sign in with Google' : (gd?.configured ? 'Credentials saved — ready to sign in' : 'Not connected yet')),
     ),
     el('p', { class: 'muted', style: 'margin:0' },
       'Automatically backs up and syncs all past & present programs into a clean "Program Builder" folder on your Google Drive. Only accesses its own folder—never your private Gmail, Photos, or other Drive files.',
     ),
     gd?.lastError && el('div', { class: 'whisper-banner' }, gd.lastError),
     el('div', { class: 'row' },
-      el('button', {
-        type: 'button', class: 'btn primary', onclick: async () => {
-          try {
-            const r = await ctx.bridge.importGDriveCredentialsJson();
-            if (r) {
-              cachedGDrive = await ctx.bridge.getGDriveStatus();
-              ctx.toast(`Loaded Google credentials (${r.clientIdPreview})! Click "Sign in with Google" next.`, 'ok');
-              ctx.render();
-            }
-          } catch (e: any) { ctx.toast(e?.message || 'Could not read credentials JSON.', 'err'); }
-        },
-      }, '1. Import Google Credentials JSON…'),
+      !hasBuiltIn && importJsonBtn('1. Import Google Credentials JSON…', 'btn primary'),
       !gd?.signedIn && el('button', {
         type: 'button', class: 'btn ok', disabled: !gd?.configured, onclick: async () => {
           try {
@@ -333,7 +336,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             ctx.render();
           } catch (e: any) { ctx.toast(e?.message || 'Sign-in did not complete.', 'err'); }
         },
-      }, '2. Sign in with Google'),
+      }, hasBuiltIn ? 'Sign in with Google' : '2. Sign in with Google'),
       gd?.signedIn && el('button', {
         type: 'button', class: 'btn ok', onclick: async () => {
           try {
@@ -369,9 +372,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
       ),
       gd?.lastSyncedAt && el('span', { class: 'muted' }, `Last synced: ${new Date(gd.lastSyncedAt).toLocaleString()}`),
     ),
-    el('details', { class: 'collapsible' },
-      el('summary', null, el('span', null, 'Manual Client ID Entry (optional alternative to JSON import)'), el('span', { class: 'muted' }, 'Click to open')),
+    el('details', { class: 'collapsible', open: !gd?.configured },
+      el('summary', null, el('span', null, hasBuiltIn ? 'Advanced: Use a Custom Google Cloud Key (optional)' : 'Step-by-Step Guide & Manual Key Entry (One-Time Setup)'), el('span', { class: 'muted' }, 'Click to open')),
       el('div', { class: 'collapsible-body' },
+        hasBuiltIn && el('div', { class: 'row' }, importJsonBtn('Import Custom Google Credentials JSON…', 'btn sm')),
         el('div', { class: 'row' }, cidIn, secIn, el('button', {
           type: 'button', class: 'btn sm primary', onclick: async () => {
             try {
@@ -382,18 +386,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             } catch (e: any) { ctx.toast(e?.message || 'Invalid Client ID.', 'err'); }
           },
         }, 'Save')),
-      ),
-    ),
-    el('details', { class: 'collapsible', open: !gd?.configured },
-      el('summary', null, el('span', null, 'Step-by-Step Guide: How to Create Your Free Google Cloud Project (One-Time Setup)'), el('span', { class: 'muted' }, 'Takes ~3 minutes')),
-      el('div', { class: 'collapsible-body' },
         el('ol', { style: 'margin:0;padding-left:22px;display:flex;flex-direction:column;gap:7px' },
-          el('li', null, 'Open ', el('strong', null, 'console.cloud.google.com'), ' and sign in with your Google account. Click the project dropdown at the top-left → ', el('strong', null, 'New Project'), ' → name it ', el('strong', null, 'Program Builder Sync'), ' → click ', el('strong', null, 'Create'), '.'),
-          el('li', null, 'Make sure ', el('strong', null, 'Program Builder Sync'), ' is selected at top-left. Go to ', el('strong', null, 'APIs & Services → Library'), ', search for ', el('strong', null, 'Google Drive API'), ', click it, and click ', el('strong', null, 'Enable'), '.'),
-          el('li', null, 'Go to ', el('strong', null, 'Google Auth Platform → Branding / OAuth consent screen'), '. Choose ', el('strong', null, 'External'), ', enter App Name ', el('strong', null, 'Program Builder'), ', enter your email, and under ', el('strong', null, 'Data Access / Scopes'), ' add only ', el('code', null, 'https://www.googleapis.com/auth/drive.file'), '.'),
-          el('li', null, 'Under ', el('strong', null, 'Audience / Test Users'), ', add your Gmail and your dad’s Gmail. ', el('em', null, '(Tip: In Testing mode Google asks you to re-sign in every 7 days. To make sign-in permanent without weekly re-login, click "Publish App" on the Audience page—on first sign-in simply click "Advanced → Go to Program Builder (unsafe)" once.)')),
-          el('li', null, 'Go to ', el('strong', null, 'Clients / Credentials → Create Credentials → OAuth client ID'), '. Choose Application type: ', el('strong', null, 'Desktop app'), ', name it ', el('strong', null, 'Program Builder PC'), ', click ', el('strong', null, 'Create'), ', and click ', el('strong', null, 'Download JSON'), '.'),
-          el('li', null, 'Back here, click ', el('strong', null, '1. Import Google Credentials JSON…'), ', pick the downloaded file, and click ', el('strong', null, '2. Sign in with Google'), '. Done!'),
+          el('li', null, 'Open ', el('strong', null, 'console.cloud.google.com'), ' → ', el('strong', null, 'New Project'), ' → ', el('strong', null, 'APIs & Services → Library'), ' → enable ', el('strong', null, 'Google Drive API'), '.'),
+          el('li', null, 'In ', el('strong', null, 'Google Auth Platform → Branding'), ', fill App name, Support email, Homepage/Privacy URL, and Authorized domain, then under ', el('strong', null, 'Audience'), ' click ', el('strong', null, 'Publish app'), ' (for permanent login without 7-day expiry).'),
+          el('li', null, 'Under ', el('strong', null, 'Data Access'), ', add only ', el('code', null, 'https://www.googleapis.com/auth/drive.file'), ', then under ', el('strong', null, 'Clients → + Create client → Desktop app'), ' click ', el('strong', null, 'Download JSON'), ' and import it above.'),
         ),
         el('button', {
           type: 'button', class: 'btn sm', style: 'align-self:flex-start',

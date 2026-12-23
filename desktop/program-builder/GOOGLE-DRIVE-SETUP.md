@@ -40,11 +40,12 @@ Because Program Builder is 100% private and has no central company server, you c
 4. Name it **`Program Builder PC`** and click **Create**.
 5. Click **Download JSON** — this saves a file like `client_secret_123456....json`.
 
-## Step 5 — Import Into Program Builder Desktop
-1. Open **Program Builder Desktop** → click the **Settings** tab → scroll to **6. Google Drive Two-Way Sync**.
-2. Click **1. Import Google Credentials JSON…** and pick the `client_secret_....json` file you just downloaded. *(The key is encrypted locally using Windows DPAPI / Linux Secret Service.)*
-3. Click **2. Sign in with Google** — your browser opens, sign in and click **Allow**, then close the browser tab.
-4. Click **Sync with Google Drive Now**! From then on, Program Builder syncs automatically on startup and whenever you deliver a concert program.
+## Step 5 — Bake Into Official Installers (Recommended — Zero JSON Needed on Dad's PC!)
+1. On GitHub, open **`ddastoor/superutils` → Settings → Secrets and variables → Actions**.
+2. Add two **Repository secrets** from the `client_secret_....json` file you downloaded:
+   - `PB_GDRIVE_CLIENT_ID` → the `client_id` value (`…apps.googleusercontent.com`)
+   - `PB_GDRIVE_CLIENT_SECRET` → the `client_secret` value (`GOCSPX-…`)
+3. Re-run **Actions → Build Program Builder Desktop (Windows & Linux) → Run workflow**.
+4. From then on, the Windows `.exe` and Linux `.AppImage`/`.deb` installers have your OAuth app built in: anyone installing them simply opens **Settings → 6. Google Drive Two-Way Sync** and clicks **Sign in with Google** (no JSON file ever needed!).
 
-> **Using a second computer (e.g. your Linux PC + your dad's Windows PC):**
-> Copy the exact same `client_secret_....json` file to the second computer, import it in Settings, and sign in with the same Google account. Every program created on either PC appears automatically in **My Programs** on the other PC!
+*(Optional alternative for local/self-built copies without GitHub Secrets: open **Settings → 6. Google Drive Two-Way Sync** → **Import Google Credentials JSON…** and pick `client_secret_....json`.)*

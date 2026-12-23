@@ -20,6 +20,9 @@ import type {
 } from '../../../src/lib/program-desktop';
 import { atomicWriteFile, DATA_DIR, discoverAllProjectDirs, ensureProgramScaffold, PROJECT_JSON } from './projects';
 
+declare const __PB_GDRIVE_CLIENT_ID__: string | undefined;
+declare const __PB_GDRIVE_CLIENT_SECRET__: string | undefined;
+
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const ROOT_DRIVE_FOLDER = 'Program Builder';
 const MANIFEST_NAME = '_sync_manifest.json';
@@ -62,6 +65,9 @@ export interface SyncManifest {
 export interface GDriveConfigOpts {
   userDataDir: string;
   secretCodec?: SecretCodec;
+  /** Optional built-in OAuth Desktop client (injected at build time via GitHub Actions Secrets). */
+  defaultClientId?: string;
+  defaultClientSecret?: string;
   /** Override Google OAuth token endpoint (used by unit tests with local mock server). */
   oauthTokenUrl?: string;
   oauthAuthUrl?: string;
@@ -146,12 +152,18 @@ export function manifestsEqual(a: Record<string, SyncFileEntry>, b: Record<strin
 }
 
 export class GDriveSyncService {
-  private opts: Required<Omit<GDriveConfigOpts, 'openBrowser'>> & { openBrowser?: (url: string) => void };
+  private opts: Required<Omit<GDriveConfigOpts, 'openBrowser' | 'defaultClientId' | 'defaultClientSecret'>> & { openBrowser?: (url: string) => void };
+  private defaultClientId: string;
+  private defaultClientSecret: string;
   private storePath: string;
   private syncing = false;
   private pendingConflicts = new Map<string, { conflict: GDriveConflict; localDir: string; remoteFolderId: string; remoteManifest: SyncManifest }>();
 
   constructor(opts: GDriveConfigOpts) {
+    const bakedId = typeof __PB_GDRIVE_CLIENT_ID__ !== 'undefined' ? String(__PB_GDRIVE_CLIENT_ID__ || '').trim() : '';
+    const bakedSecret = typeof __PB_GDRIVE_CLIENT_SECRET__ !== 'undefined' ? String(__PB_GDRIVE_CLIENT_SECRET__ || '').trim() : '';
+    this.defaultClientId = (opts.defaultClientId ?? bakedId).trim();
+    this.defaultClientSecret = (opts.defaultClientSecret ?? bakedSecret).trim();
     this.opts = {
       userDataDir: opts.userDataDir,
       secretCodec: opts.secretCodec || defaultPlainCodec,
@@ -166,8 +178,8 @@ export class GDriveSyncService {
 
   private loadAuth(): GDriveAuthStore {
     const empty: GDriveAuthStore = {
-      clientId: '',
-      clientSecret: '',
+      clientId: this.defaultClientId,
+      clientSecret: this.defaultClientSecret,
       accessToken: '',
       refreshToken: '',
       expiresAtMs: 0,
@@ -179,7 +191,13 @@ export class GDriveSyncService {
     if (!existsSync(this.storePath)) return empty;
     try {
       const cipher = readFileSync(this.storePath, 'utf8');
-      return { ...empty, ...JSON.parse(this.opts.secretCodec.decrypt(cipher)) };
+      const parsed = JSON.parse(this.opts.secretCodec.decrypt(cipher));
+      const merged = { ...empty, ...parsed };
+      if (!merged.clientId && this.defaultClientId) {
+        merged.clientId = this.defaultClientId;
+        merged.clientSecret = this.defaultClientSecret;
+      }
+      return merged;
     } catch {
       return empty;
     }
@@ -196,6 +214,7 @@ export class GDriveSyncService {
     const a = this.loadAuth();
     return {
       configured: Boolean(a.clientId),
+      builtInCredentials: Boolean(this.defaultClientId),
       signedIn: Boolean(a.refreshToken || a.accessToken),
       accountEmail: a.accountEmail,
       lastSyncedAt: a.lastSyncedAt,

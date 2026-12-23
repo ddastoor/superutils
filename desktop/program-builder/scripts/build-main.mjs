@@ -34,6 +34,10 @@ await Promise.all([
     format: 'cjs',
     target: 'node22',
     external: ['electron'],
+    define: {
+      __PB_GDRIVE_CLIENT_ID__: JSON.stringify((process.env.PB_GDRIVE_CLIENT_ID || '').trim()),
+      __PB_GDRIVE_CLIENT_SECRET__: JSON.stringify((process.env.PB_GDRIVE_CLIENT_SECRET || '').trim()),
+    },
     sourcemap: false,
   }),
   build({

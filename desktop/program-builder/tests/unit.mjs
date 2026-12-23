@@ -569,6 +569,17 @@ try {
       const parsedCred = SUT.parseGoogleCredentialsJson(JSON.stringify({ installed: { client_id: '12345.apps.googleusercontent.com', client_secret: 'sec123' } }));
       assert.equal(parsedCred.clientId, '12345.apps.googleusercontent.com');
 
+      // Built-in credentials (injected via GitHub Actions Secrets) work out of the box with ZERO JSON import!
+      const gdBuiltIn = new SUT.GDriveSyncService({
+        userDataDir: join(sandbox, 'gd-builtin-user'),
+        defaultClientId: 'builtin-123.apps.googleusercontent.com',
+        defaultClientSecret: 'builtin-sec',
+        ...baseCfg,
+      });
+      const builtInStatus = gdBuiltIn.getStatus();
+      assert.equal(builtInStatus.configured, true, 'built-in credentials immediately configured with zero JSON import');
+      assert.equal(builtInStatus.builtInCredentials, true, 'flags builtInCredentials=true for 1-click Sign in UI');
+
       // PC 1 creates a show with built file + skipped trash & clips cache
       const pc1User = join(sandbox, 'gd-pc1-user');
       const pc1Projs = join(sandbox, 'gd-pc1-projs');

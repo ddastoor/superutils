@@ -273,6 +273,7 @@ export interface RemoteStatus {
 
 export interface GDriveStatus {
   configured: boolean;
+  builtInCredentials?: boolean;
   signedIn: boolean;
   accountEmail: string;
   lastSyncedAt: string;

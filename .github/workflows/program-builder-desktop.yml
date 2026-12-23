@@ -37,6 +37,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build desktop renderer & main process
         working-directory: desktop/program-builder
+        env:
+          PB_GDRIVE_CLIENT_ID: ${{ secrets.PB_GDRIVE_CLIENT_ID }}
+          PB_GDRIVE_CLIENT_SECRET: ${{ secrets.PB_GDRIVE_CLIENT_SECRET }}
         run: npm run build
       - name: Run exhaustive desktop unit & mock-sync suite
         working-directory: desktop/program-builder
@@ -66,6 +69,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build desktop renderer & main process
         working-directory: desktop/program-builder
+        env:
+          PB_GDRIVE_CLIENT_ID: ${{ secrets.PB_GDRIVE_CLIENT_ID }}
+          PB_GDRIVE_CLIENT_SECRET: ${{ secrets.PB_GDRIVE_CLIENT_SECRET }}
         run: npm run build
       - name: Run exhaustive desktop unit & mock-sync suite
         working-directory: desktop/program-builder
