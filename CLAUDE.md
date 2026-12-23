@@ -665,7 +665,7 @@ Verifier") · `digipin` DIGIPIN & Plus Codes (**BUILT** 10 Dec 2026, potentials 
 (**PC**, **BUILT** 10 Dec 2026, potentials #102 — §3 "Folder Space Map") · `backup` Backup Checker (**PC**, **BUILT** 10 Dec 2026, potentials #112 — §3
 "Backup Checker") · `zip` Create Zip · `unzip` Extract Archive
 
-**Everyday** (all both but `compassdarts`, **Mobile only**): `beam` Phone ⇄ PC Beam (**BUILT** 21 Dec 2026, potentials #79 — §3 "Phone ⇄ PC Beam") · `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
+**Everyday** (all both but `compassdarts`, **Mobile only**): `beam` Phone ⇄ PC Beam (**BUILT** 21 Dec 2026, potentials #79 — §3 "Phone ⇄ PC Beam") · `airgap` Air-Gap File Transfer (**BUILT** 23 Dec 2026, potentials #105 — §3 "Air-Gap File Transfer") · `deadlines` Paper Deadlines → Calendar (**BUILT** 28 Nov 2026, potentials #77 — §3 "Paper Deadlines → Calendar") ·
 `worldclock` World Clock (**BUILT** 28 Nov 2026, potentials #73 — §3 "World Clock") · `magnifier` Magnifier (**BUILT** 29 Nov 2026, potentials #100 —
 §3 "Magnifier") · `measure` Measure from a Photo (**BUILT** 29 Nov 2026, potentials #80 — §3 "Measure from a Photo") · `medicine` Medicine
 Expiry Check (**BUILT** 17 Dec 2026, potentials #125 — §3 "Medicine Expiry Check") · `vehicle` Vehicle Number → RTO (**BUILT**
@@ -4467,6 +4467,30 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Air-Gap File Transfer — BUILT (potentials #105; group 8 "Between devices" — 23 Dec 2026)
+(`airgap` in `src/tools/airgap.ts` + `.css`, pure zero-DOM RFC 9285 Base45 codec, IEEE 802.3 CRC-32, `fflate`-compressed
+binary envelope with SHA-256 integrity verification, `AG1:` frame wire codec, density presets & stateful loss-tolerant
+`AirgapReceiver` in `src/lib/airgap.ts`, lazy loader `src/wasm/raptorq.ts` powered by official **`raptorq@1.7.24`**
+(RFC 6330 RaptorQ Rust → WebAssembly, Apache-2.0, `235 KB`, zero `SharedArrayBuffer`, zero CDN) + existing `zxing-wasm`
+(`src/lib/qrdraw.ts` & `src/lib/codesread.ts`) for animated QR rendering & live camera/image scanning + `imagePicker`;
+unit `tests/unit/airgap.test.mjs` 71, e2e `tests/e2e/airgap.e2e.mjs` 22.)
+- **PC + mobile** (`platform: 'both'`, in **Everyday** beside `beam`): moves files (up to 512 KB) or text between two
+  completely offline devices with zero Wi-Fi, Bluetooth, or USB — **Send** encodes the compressed SHA-256-sealed file
+  into an infinite-looping RFC 6330 RaptorQ fountain stream of RFC 9285 Base45 QR frames (Easy 120 B / Balanced 220 B /
+  High speed 360 B; 2–8 fps; Play/Pause, `−1`/`+1` step, Fullscreen QR, Save frame `.png`, Copy frames text, plus 1-click
+  2.4 KB sample); **Receive** scans with the live rear camera/webcam, multi-image QR screenshot uploader (`imagePicker`),
+  or pasted `AG1:` lines, tolerates arbitrary missed/out-of-order frames with ~0% RaptorQ overhead, verifies SHA-256,
+  and offers instant Download + text preview/Copy. **+0.27 MB added** (`raptorq_bg.wasm` 235 KB + lazy tab; `dist/`
+  **706.4 MB / 686 MiB** of 1 GB; zero WASM loaded on open). **Group 8 ("Between devices") 100% complete.**
+- **Verified:** unit `airgap` 71/71 (RFC 9285 Base45 vectors, CRC-32 `0xCBF43926`, envelope deflate & SHA-256 tamper
+  rejection, CRC frame rejection, 6 KB random binary RaptorQ recovery across all 3 densities with 40% frame loss +
+  dropped first 8 source blocks + shuffling + duplicates + foreign transfer isolation; `3,524/3,524` across 5 suites);
+  e2e `airgap` 22/22 (zero WASM on open, lazy `raptorq_bg.wasm` + `zxing_full.wasm`, true optical QR PNG → `zxing-cpp`
+  scan → RaptorQ recovery with skipped source frame 1 → SHA-256 verified byte-exact download, corrupt paste rejection,
+  WCAG 2.2 A/AA light & dark = 0 violations, desktop/390px/320px geometry, `phoneLayout`) + `shell` 72 + `scroll-focus`
+  10 + **full 282-tab site-wide sweeps** (`lazy` **1,387/1,387**, `camera` **66/66**, `touch-targets` **4/4**);
+  8-viewport light & dark responsive audit **16/16**.
 
 ### Any-Format Image Converter — BUILT (potentials #39 — 23 Dec 2026)
 (`imgconv` in `src/tools/imgconv.ts` + `.css`, pure zero-DOM format registry, magic-byte sniffer, output naming,

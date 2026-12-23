@@ -3604,3 +3604,10 @@ Looked at first (STANDING RULE #1):
 - **Size:** **+15.9 MB added** (`magick.wasm` 15 MB + lazy worker/tab; `dist/` **706.2 MB / 686 MiB** of 1 GB; zero WASM loaded on open).
 - **Tests:** unit `tests/unit/imgconv.test.mjs` 34 (`3,475/3,475` across 5 suites); e2e `tests/e2e/imgconv.e2e.mjs` 25 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC + mobile** (`'both'`, in Images). **Camera:** uses `imagePicker` with webcam/camera support.
+
+### 285. `airgap` — Air-Gap File Transfer (23 Dec 2026; potentials #105 — group 8 "Between devices")
+- **Existing candidates checked (Standing Rule #1):** checked `cimbar` (16.7 MB native C++ Node addon, not browser WASM), `@qt-works/file-transfer-codec` (4.5 MB, brand-new Aug 2026 wrapper around color-grid frames that degrade under screen white-balance/glare/PWM flicker), and **`raptorq@1.7.24`** (Christopher Berner's official RFC 6330 RaptorQ Rust → WebAssembly crate, **Apache-2.0**, published since Oct 2022, **`raptorq_bg.wasm` 235 KB**, zero `SharedArrayBuffer`, zero CDN). Chose **`raptorq@1.7.24`** paired with our existing **`zxing-wasm`** (`zxing-cpp` QR encoder & camera/image scanner — industry-standard hardware-wallet optical framing resilient to glare, tilt, and color shifts, +0 MB) and **`fflate`** deflate compression.
+- **What stays TS (§7):** `src/lib/airgap.ts` — RFC 9285 Base45 QR Alphanumeric codec, IEEE 802.3 CRC-32, binary SHA-256 envelope & `AG1:` frame framing, density presets, and stateful `AirgapReceiver`.
+- **Size:** **+0.27 MB added** (`raptorq_bg.wasm` 235 KB + lazy tab; `dist/` **706.4 MB / 686 MiB** of 1 GB; zero WASM loaded on open).
+- **Tests:** unit `tests/unit/airgap.test.mjs` 71 (`3,524/3,524` across 5 suites); e2e `tests/e2e/airgap.e2e.mjs` 22 + `shell` 72 + `scroll-focus` 10 + full 282-tab site-wide sweeps (`lazy` 1,387/1,387, `camera` 66/66, `touch-targets` 4/4); 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC + mobile** (`'both'`, in Everyday beside `beam`). **Camera:** live camera scanner + Receive `imagePicker` (`camera.e2e.mjs` verified).

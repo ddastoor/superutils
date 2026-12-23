@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**281 tabs** in 11 categories — 191 PC + mobile, 74 PC only, 16 mobile only.
+**282 tabs** in 11 categories — 192 PC + mobile, 74 PC only, 16 mobile only.
 
 ## Images (32)
 
@@ -280,11 +280,12 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `zip` | Create Zip | PC + mobile | Zip files, optionally with a password. | zip, compress, archive, password zip, aes |
 | `unzip` | Extract Archive | PC + mobile | Open zip, 7z, rar, tar, gz files. | unzip, extract, open, zip, 7z, rar, tar, gz, … |
 
-## Everyday (27)
+## Everyday (28)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
 | `beam` | Phone ⇄ PC Beam | PC + mobile | Send files or text straight between a phone and a PC over local Wi-Fi — no app, account or server: pair by QR code and transfer directly via WebRTC DataChannels. | phone to pc, pc to phone, send files over wifi, local file transfer, lan file transfer, airdrop alternative, snapdrop, pairdrop, … |
+| `airgap` | Air-Gap File Transfer | PC + mobile | Move files or text between completely offline devices with zero Wi-Fi, Bluetooth or USB — animated RFC 6330 RaptorQ fountain-code QR stream scanned by the other device’s camera. | air gap file transfer, airgap, offline file transfer, no wifi file transfer, animated qr, qr fountain code, raptorq, cimbar, … |
 | `deadlines` | Paper Deadlines → Calendar | PC + mobile | Photograph a bill, notice or school circular: its due dates and meetings found, each a reminder for your calendar. | deadline, deadlines, due date, bill due date, reminder, reminders, calendar, add to calendar, … |
 | `worldclock` | World Clock | PC + mobile | Live clocks for any city: day or night, sunrise and sunset, the next clock change. | world clock, world time, new york time, london time, dubai time, singapore time, sydney time, us time, … |
 | `measure` | Measure from a Photo | PC + mobile | Photograph something with an A4 sheet or a bank card lying flat on it: lengths, a window’s width and height, a TV’s size, areas — each with how sure it is. | measure from a photo, measure from photo, measure from picture, measure with camera, measure with phone, measure photo, measure in photo, measure picture, … |
