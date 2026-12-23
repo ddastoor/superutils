@@ -94,6 +94,9 @@ const bridge: DesktopBridge = {
   listRemovableDrives: () => ipcRenderer.invoke('pb:listRemovableDrives'),
   chooseExportFolder: () => ipcRenderer.invoke('pb:chooseExportFolder'),
   exportToUsb: (dir, project, opts) => ipcRenderer.invoke('pb:exportToUsb', dir, project, opts),
+  scanUsbForHandoffShows: () => ipcRenderer.invoke('pb:scanUsbForHandoffShows'),
+  inspectHandoffFolder: (sourceDir) => ipcRenderer.invoke('pb:inspectHandoffFolder', sourceDir),
+  importReadyShowFromFolder: (sourceDir, mode) => ipcRenderer.invoke('pb:importReadyShowFromFolder', sourceDir, mode),
   exportWholeShowMovie: (dir, project) => ipcRenderer.invoke('pb:exportWholeShowMovie', dir, project),
   exportAudienceTakeHomePack: (dir, project) => ipcRenderer.invoke('pb:exportAudienceTakeHomePack', dir, project),
 

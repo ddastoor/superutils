@@ -234,9 +234,17 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         el('span', { class: 'muted' }, '→ speak as →'),
         el('input', { class: 'input', style: 'flex:1;min-width:180px', placeholder: 'Spoken sound', value: rule.speakAs, onchange: (e: Event) => { rule.speakAs = (e.target as HTMLInputElement).value; void update({ pronunciationRules: s.pronunciationRules }); } }),
         el('button', {
-          type: 'button', class: 'btn sm danger', onclick: () => {
-            s.pronunciationRules.splice(idx, 1);
-            void update({ pronunciationRules: s.pronunciationRules }, true);
+          type: 'button',
+          class: 'btn sm danger',
+          title: 'Remove pronunciation rule',
+          'aria-label': 'Remove pronunciation rule',
+          onclick: () => {
+            const liveRules = ctx.settings.pronunciationRules;
+            const rIdx = liveRules.findIndex((r) => r.id === rule.id);
+            if (rIdx >= 0) liveRules.splice(rIdx, 1);
+            else if (idx < liveRules.length) liveRules.splice(idx, 1);
+            ctx.toast('Removed pronunciation rule', 'info');
+            void update({ pronunciationRules: liveRules }, true);
           },
         }, '✕'),
       ),

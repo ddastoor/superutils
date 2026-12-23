@@ -73,6 +73,70 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     audioSaveTimer = window.setTimeout(() => { audioSaveTimer = null; void ctx.saveProjectNow(); }, 450);
   };
 
+  const flushSaveNow = () => {
+    if (audioSaveTimer) { window.clearTimeout(audioSaveTimer); audioSaveTimer = null; }
+    return ctx.saveProjectNow();
+  };
+
+  const getLiveItem = (itemId: string): ProgramItem | undefined =>
+    ctx.loaded?.project.items.find((x) => x.id === itemId);
+
+  const buildTalkMarkerRows = (itemId: string): HTMLElement[] => {
+    const cur = getLiveItem(itemId);
+    const list = cur ? (cur.talkMarkers ||= []) : [];
+    return list.map((mk) => {
+      const markerId = mk.id;
+      return el('div', { class: 'row', 'data-talk-marker-row': markerId },
+        el('input', {
+          class: 'input',
+          style: 'width:105px',
+          value: fmtSecClock(mk.timeSec),
+          onchange: (e: Event) => {
+            const p = (e.target as HTMLInputElement).value.trim().split(':').map(Number);
+            mk.timeSec = p.length === 2 ? p[0] * 60 + p[1] : Math.max(0, Number(p[0]) || 0);
+            scheduleSave(false);
+          },
+        }),
+        el('input', {
+          class: 'input',
+          style: 'flex:1',
+          placeholder: 'What you plan to explain here…',
+          value: mk.note,
+          oninput: (e: Event) => { mk.note = (e.target as HTMLInputElement).value; scheduleSave(false); },
+        }),
+        el('button', {
+          type: 'button',
+          class: 'btn sm danger',
+          onclick: () => {
+            const live = getLiveItem(itemId);
+            if (!live) return;
+            const liveMarkers = (live.talkMarkers ||= []);
+            const mIdx = liveMarkers.findIndex((m) => m.id === markerId);
+            if (mIdx >= 0) liveMarkers.splice(mIdx, 1);
+            refreshTalkMarkersInDom(itemId);
+            ctx.toast('Removed talk pause marker', 'info');
+            void flushSaveNow();
+          },
+        }, 'Remove'),
+      );
+    });
+  };
+
+  const refreshTalkMarkersInDom = (itemId: string, ensureOpen = false): boolean => {
+    const cur = getLiveItem(itemId);
+    const count = cur?.talkMarkers?.length || 0;
+    const listEl = document.querySelector(`[data-talk-markers-list="${itemId}"]`);
+    const summaryEl = document.querySelector(`[data-notes-summary-title="${itemId}"]`);
+    const detEl = document.querySelector(`details[data-details-key="${itemId}:notes"]`) as HTMLDetailsElement | null;
+    if (!listEl) return false;
+    listEl.replaceChildren(...buildTalkMarkerRows(itemId));
+    if (summaryEl) {
+      summaryEl.textContent = `Optional: My Private Speaking Notes & Pause Markers${count ? ` (${count} marker${count === 1 ? '' : 's'})` : ''}`;
+    }
+    if (ensureOpen && detEl) detEl.open = true;
+    return true;
+  };
+
   const isItemReady = (it: ProgramItem): boolean => {
     if (it.kind === 'slide') return true;
     return Boolean(loaded.built[it.id]);
@@ -139,14 +203,18 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     if (spec) ctx.toast(`Moved to ${spec.fileName}`, 'info');
   };
 
-  const removeItem = async (idx: number) => {
-    const item = project.items[idx];
-    if (!item) return;
+  const removeItemById = async (itemId: string) => {
+    if (audioSaveTimer) { window.clearTimeout(audioSaveTimer); audioSaveTimer = null; }
+    const liveProj = ctx.loaded?.project;
+    if (!liveProj) return;
+    const liveIdx = liveProj.items.findIndex((x) => x.id === itemId);
+    if (liveIdx < 0) return;
+    const item = liveProj.items[liveIdx];
     await ctx.bridge.stashDeletedItem(dir, item.id);
-    project.items.splice(idx, 1);
-    undoDeleted = { item, index: idx };
-    if (ctx.activeItemId === item.id) ctx.activeItemId = project.items[Math.min(idx, project.items.length - 1)]?.id || null;
-    ctx.loaded = await ctx.bridge.saveProject(dir, project, `Removed "${item.title}"`);
+    liveProj.items.splice(liveIdx, 1);
+    undoDeleted = { item, index: liveIdx };
+    if (ctx.activeItemId === item.id) ctx.activeItemId = liveProj.items[Math.min(liveIdx, liveProj.items.length - 1)]?.id || null;
+    ctx.loaded = await ctx.bridge.saveProject(dir, liveProj, `Removed "${item.title}"`);
     ctx.render();
   };
 
@@ -290,7 +358,12 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
   };
 
   // ---- Optional Embedded YouTube "Watch & Pick Times" Mini-Player ----
-  function renderYtTimePicker(item: ProgramItem, clipIdx: number, rawUrl: string): HTMLElement {
+  function renderYtTimePicker(
+    item: ProgramItem,
+    clipIdx: number,
+    rawUrl: string,
+    syncRangeInputs: () => void,
+  ): HTMLElement {
     const link = parseLink(rawUrl);
     const key = `${item.id}:${clipIdx}`;
     const open = ytPickerOpen.has(key);
@@ -325,13 +398,24 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     let setEndBtn: HTMLButtonElement;
     let addMarkerBtn: HTMLButtonElement;
 
+    const formatClipSummary = () => {
+      if (row.mode === 'range') {
+        return `Clip ${clipIdx + 1}: Start ${row.startText || '0:00'} → End ${row.endText || 'end of video'}`;
+      }
+      if (row.mode === 'from-start') {
+        return `Clip ${clipIdx + 1}: First ${row.firstSeconds || 60} seconds from start`;
+      }
+      return `Clip ${clipIdx + 1}: Whole video (click Mark Start / End to trim)`;
+    };
+    const clipSummaryPill = el('div', { class: 'yt-picker-summary', 'data-clip-summary': '1' }, formatClipSummary());
+
     const updateTimeUi = (sec: number) => {
       liveTimeSec = Math.max(0, sec);
       const lbl = fmtSecClock(liveTimeSec);
       timeReadout.textContent = `Current time: ${lbl}`;
-      setStartBtn.textContent = `Set Clip Start (${lbl})`;
-      setEndBtn.textContent = `Set Clip End (${lbl})`;
-      addMarkerBtn.textContent = `+ Add Talk Pause (${lbl})`;
+      setStartBtn.textContent = `Mark Start Here (${lbl})`;
+      setEndBtn.textContent = `Mark End Here (${lbl})`;
+      addMarkerBtn.textContent = `Pause to Talk Here (${lbl})`;
     };
 
     const playerHost = el('div', { class: 'yt-embed-wrap' });
@@ -375,16 +459,19 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       playerHost.append(ifr);
     }
 
+    // ZERO-RELOAD MARKING: updates Start/End boxes & summary pill in place without destroying the YouTube iframe!
     setStartBtn = el('button', {
       type: 'button',
       class: 'btn sm primary',
       onclick: () => {
         row.mode = 'range';
         row.startText = fmtSecClock(liveTimeSec);
-        ctx.toast(`Set Clip ${clipIdx + 1} Start Time to ${row.startText}`, 'ok');
-        scheduleSave(true);
+        syncRangeInputs();
+        clipSummaryPill.textContent = formatClipSummary();
+        ctx.toast(`Marked Clip ${clipIdx + 1} Start at ${row.startText} — keep playing to pick the End!`, 'ok');
+        scheduleSave(false);
       },
-    }, 'Set Clip Start (0:00)') as HTMLButtonElement;
+    }, 'Mark Start Here (0:00)') as HTMLButtonElement;
 
     setEndBtn = el('button', {
       type: 'button',
@@ -392,21 +479,26 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       onclick: () => {
         row.mode = 'range';
         row.endText = fmtSecClock(liveTimeSec);
-        ctx.toast(`Set Clip ${clipIdx + 1} End Time to ${row.endText}`, 'ok');
-        scheduleSave(true);
+        syncRangeInputs();
+        clipSummaryPill.textContent = formatClipSummary();
+        ctx.toast(`Marked Clip ${clipIdx + 1} End at ${row.endText}!`, 'ok');
+        scheduleSave(false);
       },
-    }, 'Set Clip End (0:00)') as HTMLButtonElement;
+    }, 'Mark End Here (0:00)') as HTMLButtonElement;
 
     addMarkerBtn = el('button', {
       type: 'button',
       class: 'btn sm',
       onclick: () => {
-        const list = (item.talkMarkers ||= []);
-        list.push({ id: `tm_${Date.now().toString(36)}`, timeSec: Math.round(liveTimeSec), note: 'Pause & explain to audience' });
-        ctx.toast(`Added Concert Talk Pause Marker at ${fmtSecClock(liveTimeSec)}`, 'ok');
-        scheduleSave(true);
+        const live = getLiveItem(item.id) || item;
+        const list = (live.talkMarkers ||= []);
+        list.push({ id: `tm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, timeSec: Math.round(liveTimeSec), note: 'Pause & explain to audience' });
+        const updatedInPlace = refreshTalkMarkersInDom(live.id, true);
+        ctx.toast(`Saved Concert Talk Pause at ${fmtSecClock(liveTimeSec)} (video stays ready here)`, 'ok');
+        if (!updatedInPlace) ctx.render();
+        void flushSaveNow();
       },
-    }, '+ Add Talk Pause (0:00)') as HTMLButtonElement;
+    }, 'Pause to Talk Here (0:00)') as HTMLButtonElement;
 
     const fallbackBtn = el('button', {
       type: 'button',
@@ -424,17 +516,46 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       },
     }, directStream ? 'Reload Direct Stream' : 'Video blocked? Stream Directly');
 
-    pickerBox.append(
+    const leftCol = el('div', { class: 'yt-picker-left' },
       playerHost,
       el('div', { class: 'row' },
         timeReadout,
-        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(-5) }, '−5s'),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(-1) }, '−1s'),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(1) }, '+1s'),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(5) }, '+5s'),
+        el('button', { type: 'button', class: 'btn sm', title: 'Jump back 5 seconds', onclick: () => seekBy(-5) }, '−5s'),
+        el('button', { type: 'button', class: 'btn sm', title: 'Jump back 1 second', onclick: () => seekBy(-1) }, '−1s'),
+        el('button', { type: 'button', class: 'btn sm', title: 'Jump forward 1 second', onclick: () => seekBy(1) }, '+1s'),
+        el('button', { type: 'button', class: 'btn sm', title: 'Jump forward 5 seconds', onclick: () => seekBy(5) }, '+5s'),
       ),
       el('div', { class: 'row' }, setStartBtn, setEndBtn, addMarkerBtn, fallbackBtn),
     );
+
+    // Friendly plain-English side guide right beside the video!
+    const guideCard = el('aside', { class: 'yt-picker-guide', 'aria-label': 'How to pick clip times' },
+      el('h4', null, 'How to Pick Your Clip (3 Easy Steps)'),
+      el('ol', { class: 'yt-picker-steps' },
+        el('li', null, el('strong', null, 'Play & pause at the Start: '), 'Play the video on the left and pause right where you want this clip to begin (use −5s / −1s / +1s / +5s to adjust). Click ', el('strong', null, 'Mark Start Here'), '.'),
+        el('li', null, el('strong', null, 'Play & pause at the End: '), 'Keep playing and pause where you want this clip to stop. Click ', el('strong', null, 'Mark End Here'), '. Your video stays paused right where you left it!'),
+        el('li', null, el('strong', null, 'Join multiple clips into ONE file: '), 'Need another part of this same video (or a different YouTube video)? Click the button below—all clips in this panel join seamlessly into one numbered file.'),
+      ),
+      clipSummaryPill,
+      el('p', { class: 'yt-picker-note' },
+        el('strong', null, 'Pause to Talk Here (optional): '),
+        'Marks a spot where Concert Mode pauses automatically so you can stand up and explain the music to your audience.',
+      ),
+      el('button', {
+        type: 'button',
+        class: 'btn sm primary',
+        style: 'align-self:flex-start',
+        onclick: () => {
+          const newIdx = item.clips.length;
+          item.clips.push(makeClipRow(`${item.id}_c${newIdx + 1}`, { url: '', mode: 'range', startText: row.endText || '' }));
+          ytPickerOpen.add(`${item.id}:${newIdx}`);
+          ctx.toast(`Added Clip ${newIdx + 1} (uses this same YouTube video unless you paste a different link!)`, 'ok');
+          scheduleSave(true);
+        },
+      }, '+ Add Next Clip from This Video'),
+    );
+
+    pickerBox.append(el('div', { class: 'yt-picker-grid' }, leftCol, guideCard));
     wrap.append(pickerBox);
     return wrap;
   }
@@ -502,41 +623,60 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         el('option', { value: 'whole', selected: row.mode === 'whole' }, 'Whole YouTube video'),
         el('option', { value: 'from-start', selected: row.mode === 'from-start' }, 'First N seconds from start'),
         el('option', { value: 'range', selected: row.mode === 'range' }, 'Specific Start → End time'),
+      ) as HTMLSelectElement;
+
+      const startIn = el('input', {
+        class: 'input', style: 'width:110px', placeholder: '0:30', value: row.startText,
+        oninput: (e: Event) => { row.startText = (e.target as HTMLInputElement).value; scheduleSave(false); },
+      }) as HTMLInputElement;
+      const endIn = el('input', {
+        class: 'input', style: 'width:110px', placeholder: '2:45', value: row.endText,
+        oninput: (e: Event) => { row.endText = (e.target as HTMLInputElement).value; scheduleSave(false); },
+      }) as HTMLInputElement;
+      const rangeRow = el('div', { class: 'row', style: row.mode === 'range' ? '' : 'display:none' },
+        el('label', { class: 'row' }, 'Start:', startIn),
+        el('label', { class: 'row' }, 'End:', endIn),
       );
+      const fromStartRow = el('label', { class: 'row', style: row.mode === 'from-start' ? '' : 'display:none' },
+        'Seconds:',
+        el('input', {
+          class: 'input', type: 'number', min: 1, max: 7200, style: 'width:110px', value: row.firstSeconds,
+          oninput: (e: Event) => { row.firstSeconds = Math.max(1, Number((e.target as HTMLInputElement).value) || 60); scheduleSave(false); },
+        }),
+      );
+
+      const syncRangeInputs = () => {
+        modeSel.value = row.mode;
+        rangeRow.style.display = row.mode === 'range' ? '' : 'none';
+        fromStartRow.style.display = row.mode === 'from-start' ? '' : 'none';
+        startIn.value = row.startText || '';
+        endIn.value = row.endText || '';
+      };
 
       clipCard.append(
         el('div', { class: 'row-between' },
           el('strong', null, item.clips.length > 1 ? `YouTube Clip ${cIdx + 1}` : 'YouTube Link & Section'),
           item.clips.length > 1 && el('button', {
-            type: 'button', class: 'btn sm danger', onclick: () => { item.clips.splice(cIdx, 1); scheduleSave(true); },
+            type: 'button',
+            class: 'btn sm danger',
+            onclick: () => {
+              const live = getLiveItem(item.id) || item;
+              if (live.clips.length <= 1) return;
+              const ci = live.clips.findIndex((c) => c.id === row.id);
+              if (ci >= 0) live.clips.splice(ci, 1);
+              else if (cIdx < live.clips.length) live.clips.splice(cIdx, 1);
+              for (const k of [...ytPickerOpen]) {
+                if (k.startsWith(`${live.id}:`)) ytPickerOpen.delete(k);
+              }
+              ctx.toast('Removed YouTube clip', 'info');
+              ctx.render();
+              void flushSaveNow();
+            },
           }, 'Remove Clip'),
         ),
         el('div', { class: 'row' }, urlIn),
-        el('div', { class: 'row' },
-          modeSel,
-          row.mode === 'from-start' && el('label', { class: 'row' },
-            'Seconds:',
-            el('input', {
-              class: 'input', type: 'number', min: 1, max: 7200, style: 'width:110px', value: row.firstSeconds,
-              oninput: (e: Event) => { row.firstSeconds = Math.max(1, Number((e.target as HTMLInputElement).value) || 60); scheduleSave(false); },
-            }),
-          ),
-          row.mode === 'range' && el('div', { class: 'row' },
-            el('label', { class: 'row' }, 'Start:',
-              el('input', {
-                class: 'input', style: 'width:110px', placeholder: '0:30', value: row.startText,
-                oninput: (e: Event) => { row.startText = (e.target as HTMLInputElement).value; scheduleSave(false); },
-              }),
-            ),
-            el('label', { class: 'row' }, 'End:',
-              el('input', {
-                class: 'input', style: 'width:110px', placeholder: '2:45', value: row.endText,
-                oninput: (e: Event) => { row.endText = (e.target as HTMLInputElement).value; scheduleSave(false); },
-              }),
-            ),
-          ),
-        ),
-        renderYtTimePicker(item, cIdx, effUrl),
+        el('div', { class: 'row' }, modeSel, fromStartRow, rangeRow),
+        renderYtTimePicker(item, cIdx, effUrl, syncRangeInputs),
       );
       box.append(clipCard);
     });
@@ -627,7 +767,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           built ? el('span', { class: 'badge ok' }, `Ready ✓${built.durationSec ? ` · ${fmtMinSec(built.durationSec)}` : ''}`) : (item.kind !== 'slide' && el('span', { class: 'badge warn' }, 'Needs Build')),
           el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, onclick: () => void moveItem(idx, -1) }, '↑ Move Up'),
           el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, onclick: () => void moveItem(idx, 1) }, '↓ Move Down'),
-          el('button', { type: 'button', class: 'btn sm danger', onclick: () => void removeItem(idx) }, 'Remove'),
+          el('button', { type: 'button', class: 'btn sm danger', onclick: () => void removeItemById(item.id) }, 'Remove'),
         ),
       ),
     );
@@ -929,10 +1069,13 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           el('div', { class: 'row' },
             el('button', {
               type: 'button', class: 'btn sm', onclick: () => {
-                const list = (item.talkMarkers ||= []);
-                list.push({ id: `tm_${Date.now().toString(36)}`, timeSec: Math.round(player.currentTime || 0), note: 'Pause & explain to audience' });
+                const live = getLiveItem(item.id) || item;
+                const list = (live.talkMarkers ||= []);
+                list.push({ id: `tm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, timeSec: Math.round(player.currentTime || 0), note: 'Pause & explain to audience' });
+                const updatedInPlace = refreshTalkMarkersInDom(live.id, true);
                 ctx.toast(`Marked Talk Pause at ${fmtSecClock(player.currentTime || 0)}`, 'ok');
-                scheduleSave(true);
+                if (!updatedInPlace) ctx.render();
+                void flushSaveNow();
               },
             }, '+ Mark Talk Pause Here'),
             item.kind === 'mp4' && item.mp4Source === 'upload' && el('button', {
@@ -968,42 +1111,37 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       // 2. Private Speaking Notes & Mid-Track Pause Markers
       const markers = (item.talkMarkers ||= []);
       if (!simple || Boolean(item.speakingNotes?.trim()) || markers.length > 0) {
-        const notesDet = el('details', { class: 'collapsible', open: Boolean(item.speakingNotes?.trim()) || markers.length > 0 },
+        const notesDet = el('details', {
+          class: 'collapsible',
+          'data-details-key': `${item.id}:notes`,
+          open: Boolean(item.speakingNotes?.trim()) || markers.length > 0,
+        },
           el('summary', null,
-            el('span', null, `Optional: My Private Speaking Notes & Pause Markers${markers.length ? ` (${markers.length} marker${markers.length === 1 ? '' : 's'})` : ''}`),
+            el('span', { 'data-notes-summary-title': item.id }, `Optional: My Private Speaking Notes & Pause Markers${markers.length ? ` (${markers.length} marker${markers.length === 1 ? '' : 's'})` : ''}`),
             el('span', { class: 'muted' }, 'Printed only on your Presenter Cue Sheet'),
           ),
         );
+        const markersListEl = el('div', { class: 'col', style: 'gap:8px', 'data-talk-markers-list': item.id }, ...buildTalkMarkerRows(item.id));
         const nBody = el('div', { class: 'collapsible-body' },
           el('textarea', {
             class: 'textarea',
             placeholder: 'Private notes just for you (appears on your 16pt Presenter Cue Sheet, Rehearsal Mode, and Phone Remote—never printed on the audience handout).',
             value: item.speakingNotes || '',
-            oninput: (e: Event) => { item.speakingNotes = (e.target as HTMLTextAreaElement).value; scheduleSave(false); },
+            oninput: (e: Event) => {
+              const live = getLiveItem(item.id) || item;
+              live.speakingNotes = (e.target as HTMLTextAreaElement).value;
+              scheduleSave(false);
+            },
           }),
           el('div', { class: 'col', style: 'gap:8px' },
             el('strong', null, 'Mid-Track Auto-Pause / Talk Markers (Concert Mode gently pauses right on cue!):'),
-            ...markers.map((mk, mi) =>
-              el('div', { class: 'row' },
-                el('input', {
-                  class: 'input', style: 'width:105px', value: fmtSecClock(mk.timeSec),
-                  onchange: (e: Event) => {
-                    const p = (e.target as HTMLInputElement).value.trim().split(':').map(Number);
-                    mk.timeSec = p.length === 2 ? p[0] * 60 + p[1] : Math.max(0, Number(p[0]) || 0);
-                    scheduleSave(false);
-                  },
-                }),
-                el('input', {
-                  class: 'input', style: 'flex:1', placeholder: 'What you plan to explain here…', value: mk.note,
-                  oninput: (e: Event) => { mk.note = (e.target as HTMLInputElement).value; scheduleSave(false); },
-                }),
-                el('button', { type: 'button', class: 'btn sm danger', onclick: () => { markers.splice(mi, 1); scheduleSave(true); } }, 'Remove'),
-              ),
-            ),
+            markersListEl,
             el('button', {
               type: 'button', class: 'btn sm', onclick: () => {
-                markers.push({ id: `tm_${Date.now().toString(36)}`, timeSec: 60, note: '' });
-                scheduleSave(true);
+                const live = getLiveItem(item.id) || item;
+                (live.talkMarkers ||= []).push({ id: `tm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, timeSec: 60, note: '' });
+                refreshTalkMarkersInDom(live.id, true);
+                void flushSaveNow();
               },
             }, '+ Add Mid-Track Pause Marker'),
           ),
@@ -1014,7 +1152,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
 
       // 3. Optional Sound / Video Polish & Transitions
       if (!simple) {
-        const polDet = el('details', { class: 'collapsible' },
+        const polDet = el('details', { class: 'collapsible', 'data-details-key': `${item.id}:polish` },
           el('summary', null, el('span', null, 'Optional: Sound / Video Polish & Transitions'), el('span', { class: 'muted' }, 'Volume, fades, picture quality')),
         );
         const pBody = el('div', { class: 'collapsible-body' });

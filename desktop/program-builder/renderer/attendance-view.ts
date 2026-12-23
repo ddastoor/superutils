@@ -259,7 +259,20 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
           onchange: (e: Event) => { g.attended = (e.target as HTMLInputElement).checked; saveAtt(true); },
         })),
         el('td', null, el('button', {
-          type: 'button', class: 'btn sm danger', onclick: () => { att.guests.splice(gi, 1); saveAtt(true); },
+          type: 'button',
+          class: 'btn sm danger',
+          title: 'Remove guest',
+          'aria-label': 'Remove guest',
+          onclick: async () => {
+            if (attSaveTimer) { window.clearTimeout(attSaveTimer); attSaveTimer = null; }
+            const liveAtt = ctx.loaded?.project.attendance || att;
+            const idx = liveAtt.guests.findIndex((x) => x.id === g.id);
+            if (idx >= 0) liveAtt.guests.splice(idx, 1);
+            else if (gi < liveAtt.guests.length) liveAtt.guests.splice(gi, 1);
+            ctx.toast('Removed guest', 'info');
+            ctx.render();
+            await ctx.saveProjectNow();
+          },
         }, '✕')),
       ),
     );

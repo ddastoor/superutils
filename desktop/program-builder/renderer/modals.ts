@@ -11,6 +11,7 @@ import {
   computeAttendanceCounts,
   todayIsoDate,
   type HandoutLayout,
+  type HandoffShowInfo,
   type PaperSize,
   type PastShowMatch,
   type PrinterOption,
@@ -19,7 +20,7 @@ import {
   type ToolingStatus,
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
-import { renderQuickGuideHtml } from '../../../src/lib/program-notes';
+import { fmtHumanDuration, renderQuickGuideHtml } from '../../../src/lib/program-notes';
 import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 
 export function showModal(title: string, body: HTMLElement, footerButtons: HTMLElement[], onClose?: () => void): () => void {
@@ -132,6 +133,12 @@ export function showMyProgramsModal(ctx: AppCtx): void {
         },
       }, '+ Create New Program'),
       el('button', {
+        type: 'button', class: 'btn ok', onclick: () => {
+          close();
+          ctx.openConcertHandoffModal();
+        },
+      }, 'Receive Ready Show (USB / Folder / Drive)…'),
+      el('button', {
         type: 'button', class: 'btn', onclick: async () => {
           const st = await ctx.bridge.createProject({
             title: 'Sample Concert — Evening with Beethoven',
@@ -243,7 +250,17 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               type: 'button', class: 'btn sm danger', onclick: async () => {
                 if (!(await ctx.confirm('Delete This Program Folder?', `Permanently delete "${p.title}" and all files inside its folder?`, 'Delete Program', true))) return;
                 await ctx.bridge.deleteProject(p.dir);
-                if (ctx.loaded?.dir === p.dir) ctx.loaded = null;
+                const wasOpen = ctx.loaded?.dir === p.dir;
+                if (wasOpen) {
+                  const remaining = await ctx.bridge.listProjects();
+                  if (remaining.length > 0) {
+                    ctx.loaded = await ctx.bridge.openProject(remaining[0].dir);
+                  } else {
+                    ctx.loaded = await ctx.bridge.createProject({ title: 'My Music Program', eventDate: todayIsoDate() });
+                  }
+                  ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                }
+                ctx.toast(`Deleted "${p.title}"`, 'info');
                 await loadList();
                 ctx.render();
               },
@@ -309,12 +326,19 @@ export function showVoiceManagerModal(ctx: AppCtx): void {
                     },
                   }, `Download (${v.mb} MB)`),
               v.installed && !v.starter && el('button', {
-                type: 'button', class: 'btn sm danger', onclick: async () => {
-                  await ctx.bridge.deleteVoice(v.id);
-                  await ctx.refreshVoices();
-                  ctx.toast(`Removed ${v.label} from disk.`, 'info');
-                  renderList();
-                  ctx.render();
+                type: 'button', class: 'btn sm danger', onclick: async (e: Event) => {
+                  const b = e.currentTarget as HTMLButtonElement;
+                  b.disabled = true;
+                  try {
+                    await ctx.bridge.deleteVoice(v.id);
+                    await ctx.refreshVoices();
+                    ctx.toast(`Removed ${v.label} from disk.`, 'info');
+                    renderList();
+                    ctx.render();
+                  } catch (err: any) {
+                    b.disabled = false;
+                    ctx.toast(err?.message || 'Could not remove voice.', 'err');
+                  }
                 },
               }, 'Delete'),
             ),
@@ -444,61 +468,85 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
   const close = showModal(labelMap[kind], body, [sysBtn, printBtn]);
 }
 
-// ------------------------------------------------------------------ 5. Send Program to USB Disk Dialog
+// ------------------------------------------------------------------ 5. Send Program to USB Disk / Self-Contained Folder Dialog
 
-export function showUsbExportModal(ctx: AppCtx): void {
+export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'): void {
   const loaded = ctx.loaded;
   if (!loaded) return;
   const project = loaded.project;
+  const isFolderMode = mode === 'folder';
   let targetDir = '';
   let includeM3u = ctx.settings.defaultUsbIncludeM3u;
   let includeOrderTxt = ctx.settings.defaultUsbIncludeOrderTxt;
   let includeHandoutPdf = ctx.settings.defaultUsbIncludeHandoutPdf;
   let includeCuePdf = ctx.settings.defaultUsbIncludeCuePdf;
   let includeAttendancePdf = false;
+  let includeConcertPackage = true;
 
-  const pathIn = el('input', { class: 'input', style: 'flex:1', placeholder: 'Pick a USB drive below or click Browse Folder…', readonly: true }) as HTMLInputElement;
-  const subIn = el('input', { class: 'input', style: 'flex:1', value: project.title }) as HTMLInputElement;
-  const drivesWrap = el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Checking for plugged-in USB drives…'));
+  const defaultSubfolder = project.eventDate
+    ? `${project.eventDate} - ${project.title}`
+    : project.title;
+  const pathIn = el('input', {
+    class: 'input',
+    style: 'flex:1',
+    placeholder: isFolderMode
+      ? 'Click "Choose Parent Folder…" to pick where the new folder will be created'
+      : 'Pick a USB drive below or click Choose USB / Folder…',
+    readonly: true,
+  }) as HTMLInputElement;
+  const subIn = el('input', { class: 'input', style: 'flex:1', value: isFolderMode ? defaultSubfolder : project.title }) as HTMLInputElement;
+  const drivesWrap = isFolderMode
+    ? null
+    : el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Checking for plugged-in USB drives…'));
 
-  void ctx.bridge.listRemovableDrives().then((drives: RemovableDrive[]) => {
-    if (!drives.length) {
-      drivesWrap.replaceChildren(el('span', { class: 'muted' }, 'No removable USB drive detected automatically—click "Choose USB / Folder…" below.'));
-      return;
-    }
-    drivesWrap.replaceChildren(
-      ...drives.map((d) =>
-        el('button', {
-          type: 'button', class: 'btn sm primary', onclick: () => { targetDir = d.path; pathIn.value = d.path; },
-        }, d.label),
-      ),
-    );
-    targetDir = drives[0].path;
-    pathIn.value = drives[0].path;
-  });
+  if (!isFolderMode && drivesWrap) {
+    void ctx.bridge.listRemovableDrives().then((drives: RemovableDrive[]) => {
+      if (!drives.length) {
+        drivesWrap.replaceChildren(el('span', { class: 'muted' }, 'No removable USB drive detected automatically—click "Choose USB / Folder…" below.'));
+        return;
+      }
+      drivesWrap.replaceChildren(
+        ...drives.map((d) =>
+          el('button', {
+            type: 'button', class: 'btn sm primary', onclick: () => { targetDir = d.path; pathIn.value = d.path; },
+          }, d.label),
+        ),
+      );
+      targetDir = drives[0].path;
+      pathIn.value = drives[0].path;
+    });
+  }
 
   const body = el('div', { class: 'col' },
     el('p', { class: 'muted', style: 'margin:0' },
-      'Copies all ready numbered files (01_…, 02_…, 03_…) cleanly in order so ANY standard laptop running VLC or Windows Media Player can play the entire show—including MP3 slideshow videos & MP4 side cards!',
+      isFolderMode
+        ? 'Creates a clean, self-contained new folder with all numbered files (01_…, 02_…, 03_…) ready to copy, share, or play on any computer—plus optionally your Program Notes and Attendance Sheet!'
+        : 'Copies all ready numbered files (01_…, 02_…, 03_…) cleanly in order so ANY standard laptop running VLC or Windows Media Player can play the entire show—including MP3 slideshow videos & MP4 side cards!',
     ),
     drivesWrap,
     el('div', { class: 'row' },
       pathIn,
       el('button', {
-        type: 'button', class: 'btn', onclick: async () => {
+        type: 'button', class: 'btn primary', onclick: async () => {
           const picked = await ctx.bridge.chooseExportFolder();
           if (picked) { targetDir = picked; pathIn.value = picked; }
         },
-      }, 'Choose USB / Folder…'),
+      }, isFolderMode ? 'Choose Parent Folder…' : 'Choose USB / Folder…'),
     ),
-    el('div', { class: 'row' }, el('strong', null, 'Folder Name on USB:'), subIn),
-    el('div', { class: 'col', style: 'gap:6px;background:var(--surface-2);padding:12px;border-radius:10px' },
-      el('strong', null, 'Optional Extra Files (unchecked by default for pure USB TV/speaker safety):'),
-      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: includeM3u, onchange: (e: Event) => { includeM3u = (e.target as HTMLInputElement).checked; } }), 'Include VLC Playlist (Program_Playlist.m3u)'),
-      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: includeOrderTxt, onchange: (e: Event) => { includeOrderTxt = (e.target as HTMLInputElement).checked; } }), 'Include Printable Running Order (Program_Order.txt)'),
-      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: includeHandoutPdf, onchange: (e: Event) => { includeHandoutPdf = (e.target as HTMLInputElement).checked; } }), 'Include Audience Handout PDF (Program_Notes.pdf)'),
-      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: includeCuePdf, onchange: (e: Event) => { includeCuePdf = (e.target as HTMLInputElement).checked; } }), 'Include 16pt Presenter Cue Sheet (Presenter_Cue_Sheet.pdf)'),
-      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: includeAttendancePdf, onchange: (e: Event) => { includeAttendancePdf = (e.target as HTMLInputElement).checked; } }), 'Include Attendance Sheet (Attendance_Sheet.pdf)'),
+    el('div', { class: 'row' },
+      el('strong', null, isFolderMode ? 'New Self-Contained Folder Name:' : 'Folder Name on USB:'),
+      subIn,
+    ),
+    el('div', { class: 'col', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px' },
+      el('strong', null, isFolderMode
+        ? 'Optional Extra Documents & Concert Mode Package:'
+        : 'Optional Extra Documents & Concert Mode Package:'),
+      el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' }, el('input', { type: 'checkbox', checked: includeConcertPackage, onchange: (e: Event) => { includeConcertPackage = (e.target as HTMLInputElement).checked; } }), 'Include Concert Mode Package (lets another Concert Laptop import with Talk Markers, Speaking Notes & Display Cards — still works in VLC!)'),
+      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeHandoutPdf, onchange: (e: Event) => { includeHandoutPdf = (e.target as HTMLInputElement).checked; } }), 'Include Program Notes (Program_Notes.pdf & Program_Notes.docx)'),
+      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeAttendancePdf, onchange: (e: Event) => { includeAttendancePdf = (e.target as HTMLInputElement).checked; } }), 'Include Attendance Sheet (Attendance_Sheet.pdf)'),
+      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeCuePdf, onchange: (e: Event) => { includeCuePdf = (e.target as HTMLInputElement).checked; } }), 'Include 16pt Presenter Cue Sheet (Presenter_Cue_Sheet.pdf)'),
+      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeM3u, onchange: (e: Event) => { includeM3u = (e.target as HTMLInputElement).checked; } }), 'Include VLC Playlist (Program_Playlist.m3u)'),
+      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeOrderTxt, onchange: (e: Event) => { includeOrderTxt = (e.target as HTMLInputElement).checked; } }), 'Include Printable Running Order (Program_Order.txt)'),
     ),
   );
 
@@ -507,30 +555,278 @@ export function showUsbExportModal(ctx: AppCtx): void {
 
   const copyBtn = el('button', {
     type: 'button', class: 'btn ok', onclick: async () => {
-      if (!targetDir) { ctx.toast('Please choose a USB stick or destination folder first.', 'err'); return; }
+      if (!targetDir) {
+        ctx.toast(isFolderMode ? 'Please click "Choose Parent Folder…" first.' : 'Please choose a USB stick or destination folder first.', 'err');
+        return;
+      }
       copyBtn.disabled = true;
       usbProgSlot.replaceChildren(
-        renderInlineProgress({ jobId: 'usb_ui', kind: 'export', title: 'Copying program to USB…', detail: targetDir, pct: 0, cancellable: true }, () => ctx.cancelActiveJob()),
+        renderInlineProgress({
+          jobId: 'usb_ui',
+          kind: 'usb',
+          title: isFolderMode ? 'Creating self-contained folder…' : 'Copying program to USB…',
+          detail: targetDir,
+          pct: 0,
+          cancellable: true,
+        }, () => ctx.cancelActiveJob()),
       );
       try {
         const res = await ctx.bridge.exportToUsb(loaded.dir, project, {
           targetDir,
-          subfolderName: subIn.value.trim() || project.title,
+          subfolderName: subIn.value.trim() || defaultSubfolder,
           includeM3u,
           includeOrderTxt,
           includeHandoutPdf,
           includeCuePdf,
           includeAttendancePdf,
+          includeConcertPackage,
         });
-        ctx.toast(`Copied ${res.exportedFiles} numbered files to "${res.destDir}"!`, 'ok');
-        ctx.triggerAutoGDriveBackup('usb-delivery');
+        ctx.toast(`Exported ${res.exportedFiles} numbered file${res.exportedFiles === 1 ? '' : 's'} to "${res.destDir}"!`, 'ok');
+        ctx.triggerAutoGDriveBackup(isFolderMode ? 'folder-delivery' : 'usb-delivery');
         close();
-      } catch (e: any) { ctx.toast(e?.message || 'USB export failed.', 'err'); }
+      } catch (e: any) { ctx.toast(e?.message || 'Export failed.', 'err'); }
       finally { copyBtn.disabled = false; usbProgSlot.replaceChildren(); }
     },
-  }, 'Copy Program to USB Now') as HTMLButtonElement;
+  }, isFolderMode ? 'Export to Self-Contained Folder Now' : 'Copy Program to USB Now') as HTMLButtonElement;
 
-  const close = showModal('Send Program to USB Disk', body, [copyBtn]);
+  const close = showModal(isFolderMode ? 'Export to Self-Contained New Folder' : 'Send Program to USB Disk', body, [copyBtn]);
+}
+
+// ------------------------------------------------------------------ 5B. Concert Laptop Handoff Modal (Receive from USB/Folder or Sync from Drive & Verify Offline)
+
+export function showConcertHandoffModal(ctx: AppCtx): void {
+  const usbListSlot = el('div', { class: 'col', style: 'gap:8px' },
+    el('span', { class: 'muted' }, 'Checking plugged-in USB drives for ready concert shows…'),
+  );
+  const progressSlot = el('div');
+  const readyBannerSlot = el('div');
+
+  const showOfflineReadyBanner = async (dir: string, title: string, extraHint: string) => {
+    const loaded = ctx.loaded;
+    if (!loaded) return;
+    const report = await ctx.bridge.runPreShowCheck(dir, loaded.project);
+    readyBannerSlot.replaceChildren(
+      el('div', {
+        class: 'card col',
+        style: `background:${report.ok ? 'var(--ok-bg)' : 'var(--warn-bg)'};border-color:${report.ok ? 'var(--ok)' : 'var(--warn)'};padding:14px 16px`,
+      },
+        el('strong', { style: `font-size:1.08em;color:${report.ok ? 'var(--ok)' : 'var(--warn)'}` },
+          report.ok
+            ? `✓ "${title}" is 100% Ready Offline on This Laptop!`
+            : `"${title}" Imported (${report.readyCount}/${report.totalPlayable} items ready)`,
+        ),
+        el('p', { style: 'margin:0' },
+          `${report.readyCount} of ${report.totalPlayable} playable files verified on local hard disk (${fmtHumanDuration(report.totalDurationSec)} total). ${extraHint}`,
+        ),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn primary', onclick: () => { close(); ctx.openConcertMode(0); },
+          }, '▶ Launch Concert Mode Now'),
+          el('button', {
+            type: 'button', class: 'btn', onclick: () => { close(); ctx.openRehearsal(0); },
+          }, 'Rehearse Show First'),
+          el('button', {
+            type: 'button', class: 'btn sm', onclick: () => close(),
+          }, 'Open in Editor'),
+        ),
+      ),
+    );
+  };
+
+  const runFolderImport = async (info: HandoffShowInfo, mode: 'update' | 'copy') => {
+    progressSlot.replaceChildren(
+      renderInlineProgress({
+        jobId: 'handoff_import',
+        kind: 'usb',
+        title: mode === 'update' ? `Updating "${info.title}" on this laptop…` : `Importing "${info.title}" onto this laptop…`,
+        detail: 'Copying all numbered concert files to local hard disk…',
+        pct: 10,
+        cancellable: true,
+      }, () => ctx.cancelActiveJob()),
+    );
+    try {
+      const res = await ctx.bridge.importReadyShowFromFolder(info.sourceDir, mode);
+      ctx.loaded = res.state;
+      ctx.activeItemId = res.state.project.items[0]?.id || null;
+      ctx.activeTab = 'program';
+      ctx.render();
+      ctx.toast(
+        res.updatedExisting
+          ? `Updated "${res.state.project.title}" (${res.copiedMediaFiles} files saved locally)!`
+          : `Imported "${res.state.project.title}" (${res.copiedMediaFiles} files saved locally)!`,
+        'ok',
+      );
+      await showOfflineReadyBanner(
+        res.state.dir,
+        res.state.project.title,
+        'Everything is copied locally—you may safely unplug the USB stick and run Concert Mode with zero Wi-Fi!',
+      );
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not import show.', 'err');
+    } finally {
+      progressSlot.replaceChildren();
+    }
+  };
+
+  const renderShowCard = (info: HandoffShowInfo) => {
+    const badges = [
+      `${info.mediaFileCount} numbered file${info.mediaFileCount === 1 ? '' : 's'}`,
+      info.hasFullConcertPackage ? 'Full Concert Mode Package ✓' : 'Numbered Media Only',
+      info.hasProgramNotes ? 'Program Notes' : '',
+      info.hasAttendance ? 'Attendance' : '',
+    ].filter(Boolean).join(' · ');
+
+    return el('div', { class: 'card row-between', style: 'padding:12px 14px;background:var(--surface)' },
+      el('div', { class: 'col', style: 'gap:3px;flex:1' },
+        el('strong', { style: 'font-size:1.05em' }, info.title),
+        el('span', { class: 'muted' }, [info.eventDate, info.venue, badges].filter(Boolean).join(' · ')),
+        info.existingLocalDir && el('span', { class: 'muted', style: 'color:var(--ok);font-weight:700' },
+          `Already on this laptop as "${info.existingLocalTitle}" — update cleanly or keep a separate copy.`,
+        ),
+      ),
+      el('div', { class: 'row' },
+        info.existingLocalDir
+          ? el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runFolderImport(info, 'update') }, 'Update Existing Show')
+          : el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runFolderImport(info, 'copy') }, 'Import onto This Laptop'),
+        info.existingLocalDir && el('button', { type: 'button', class: 'btn sm', onclick: () => void runFolderImport(info, 'copy') }, 'Import as New Copy'),
+      ),
+    );
+  };
+
+  const refreshUsbScan = async () => {
+    usbListSlot.replaceChildren(el('span', { class: 'muted' }, 'Scanning plugged-in USB drives…'));
+    try {
+      const shows = await ctx.bridge.scanUsbForHandoffShows();
+      if (!shows.length) {
+        usbListSlot.replaceChildren(
+          el('span', { class: 'muted' }, 'No ready shows detected on a plugged-in USB stick yet. Plug in your USB stick and click "Refresh USB", or click "Choose Exported USB / Show Folder…" below.'),
+        );
+        return;
+      }
+      usbListSlot.replaceChildren(...shows.map(renderShowCard));
+    } catch {
+      usbListSlot.replaceChildren(el('span', { class: 'muted' }, 'Click "Choose Exported USB / Show Folder…" below to select your exported concert folder.'));
+    }
+  };
+  void refreshUsbScan();
+
+  // Card 1: 100% Offline USB / Folder Import (works with ANY Google account or zero internet)
+  const usbCard = el('section', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px' },
+    el('div', { class: 'row-between' },
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Option 1: Import Ready Show from USB Stick or Exported Folder (100% Offline)'),
+      el('button', { type: 'button', class: 'btn sm', onclick: () => void refreshUsbScan() }, '↻ Refresh USB'),
+    ),
+    el('p', { class: 'muted', style: 'margin:0' },
+      'Works on any laptop even with a different Google account or no internet. Copies the complete show safely onto this laptop’s hard disk so you can unplug the USB stick before the concert.',
+    ),
+    usbListSlot,
+    el('div', { class: 'row' },
+      el('button', {
+        type: 'button', class: 'btn primary', onclick: async () => {
+          const picked = await ctx.bridge.chooseExportFolder();
+          if (!picked) return;
+          const info = await ctx.bridge.inspectHandoffFolder(picked);
+          if (!info) {
+            ctx.toast('No exported concert files (01_… / Concert Package) found in that folder.', 'err');
+            return;
+          }
+          usbListSlot.replaceChildren(renderShowCard(info));
+          if (!info.existingLocalDir) {
+            await runFolderImport(info, 'copy');
+          } else {
+            ctx.toast(`Found "${info.title}" — choose Update Existing Show or Import as New Copy above.`, 'info');
+          }
+        },
+      }, 'Choose Exported USB / Show Folder…'),
+    ),
+  );
+
+  // Card 2: Google Drive Sync & Offline Hall Readiness Check (zero USB when signed into same Gmail)
+  const driveStatusSlot = el('div', { class: 'col', style: 'gap:8px' },
+    el('span', { class: 'muted' }, 'Checking Google Drive sync status…'),
+  );
+  void ctx.bridge.getGDriveStatus().then((st) => {
+    if (st.signedIn) {
+      driveStatusSlot.replaceChildren(
+        el('span', { class: 'muted' }, `Connected as ${st.accountEmail || 'Google Drive'}${st.lastSyncedAt ? ` · Last synced ${new Date(st.lastSyncedAt).toLocaleString()}` : ''}`),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn ok', onclick: async () => {
+              progressSlot.replaceChildren(
+                renderInlineProgress({
+                  jobId: 'handoff_drive',
+                  kind: 'gdrive',
+                  title: 'Syncing latest programs from Google Drive…',
+                  detail: 'Pulling ready files onto this laptop for offline Concert Mode…',
+                  pct: -1,
+                  cancellable: true,
+                }, () => ctx.cancelActiveJob()),
+              );
+              try {
+                const res = await ctx.bridge.syncGDriveNow('concert-hall-prep');
+                const all = await ctx.bridge.listProjects();
+                const newest = res.newProjectsPulled.length
+                  ? all.find((p) => res.newProjectsPulled.includes(p.folderName)) || all[0]
+                  : (all.find((p) => p.dir === ctx.loaded?.dir) || all[0]);
+                if (newest) {
+                  ctx.loaded = await ctx.bridge.openProject(newest.dir);
+                  ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                  ctx.render();
+                  await showOfflineReadyBanner(
+                    ctx.loaded.dir,
+                    ctx.loaded.project.title,
+                    'Synced from Google Drive onto local disk—works 100% offline even with Wi-Fi turned off at the hall!',
+                  );
+                }
+              } catch (e: any) {
+                ctx.toast(e?.message || 'Google Drive sync could not complete.', 'err');
+              } finally {
+                progressSlot.replaceChildren();
+              }
+            },
+          }, 'Sync Latest Show from Drive & Verify Offline'),
+          ctx.loaded && el('button', {
+            type: 'button', class: 'btn', onclick: () => void showOfflineReadyBanner(
+              ctx.loaded!.dir,
+              ctx.loaded!.project.title,
+              'Verified locally—safe to take this laptop offline to the concert hall!',
+            ),
+          }, 'Verify Current Show Offline'),
+        ),
+      );
+    } else {
+      driveStatusSlot.replaceChildren(
+        el('p', { class: 'muted', style: 'margin:0' },
+          'If both laptops sign into the same Google account in Settings, your programs sync automatically over Wi-Fi. Otherwise, simply use Option 1 above with a USB stick or folder—no sign-in required!',
+        ),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn sm', onclick: () => { close(); ctx.activeTab = 'settings'; ctx.render(); },
+          }, 'Open Settings to Sign in with Google'),
+          ctx.loaded && el('button', {
+            type: 'button', class: 'btn sm', onclick: () => void showOfflineReadyBanner(
+              ctx.loaded!.dir,
+              ctx.loaded!.project.title,
+              'Verified locally—safe to take this laptop offline to the concert hall!',
+            ),
+          }, 'Verify Current Show Offline'),
+        ),
+      );
+    }
+  });
+
+  const driveCard = el('section', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px' },
+    el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Option 2: Google Drive Sync & Offline Hall Check (Zero USB — Same Google Account)'),
+    driveStatusSlot,
+  );
+
+  const body = el('div', { class: 'col' },
+    readyBannerSlot,
+    progressSlot,
+    usbCard,
+    driveCard,
+  );
+  const close = showModal('Receive Ready Show & Prepare Concert Laptop', body, []);
 }
 
 // ------------------------------------------------------------------ 6. Wikipedia & Wikimedia Commons Portrait Search

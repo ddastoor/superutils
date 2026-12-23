@@ -60,7 +60,8 @@ export interface AppCtx {
     onInsert: (res: { title: string; extract: string; relFile?: string; url?: string }) => void;
   }): void;
   openReuseModal(): void;
-  openUsbExportModal(): void;
+  openUsbExportModal(mode?: 'usb' | 'folder'): void;
+  openConcertHandoffModal(): void;
   openQuickGuideModal(): void;
   openRehearsal(startIndex?: number): void;
   openConcertMode(startIndex?: number): void;

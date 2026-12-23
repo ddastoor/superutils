@@ -25,10 +25,12 @@ import {
   todayIsoDate,
   type AttendanceGuest,
   type DesktopSettings,
+  type HandoffShowInfo,
   type LoadedProjectState,
   type PastShowMatch,
   type ProgressEvent,
   type ProjectSummary,
+  type RemovableDrive,
   type UsbExportOpts,
 } from '../../../src/lib/program-desktop';
 import {
@@ -760,9 +762,15 @@ export function exportToUsbDisk(
     writeFileSync(join(destDir, 'Program_Order.txt'), buildProgramOrderTxt(project, durations, true), 'utf8');
     extra++;
   }
-  if (opts.includeHandoutPdf && existsSync(join(dir, 'Program_Notes.pdf'))) {
-    copyFileSync(join(dir, 'Program_Notes.pdf'), join(destDir, 'Program_Notes.pdf'));
-    extra++;
+  if (opts.includeHandoutPdf) {
+    if (existsSync(join(dir, 'Program_Notes.pdf'))) {
+      copyFileSync(join(dir, 'Program_Notes.pdf'), join(destDir, 'Program_Notes.pdf'));
+      extra++;
+    }
+    if (existsSync(join(dir, 'Program_Notes.docx'))) {
+      copyFileSync(join(dir, 'Program_Notes.docx'), join(destDir, 'Program_Notes.docx'));
+      extra++;
+    }
   }
   if (opts.includeCuePdf && existsSync(join(dir, 'Presenter_Cue_Sheet.pdf'))) {
     copyFileSync(join(dir, 'Presenter_Cue_Sheet.pdf'), join(destDir, 'Presenter_Cue_Sheet.pdf'));
@@ -771,6 +779,39 @@ export function exportToUsbDisk(
   if (opts.includeAttendancePdf && existsSync(join(dir, 'Attendance_Sheet.pdf'))) {
     copyFileSync(join(dir, 'Attendance_Sheet.pdf'), join(destDir, 'Attendance_Sheet.pdf'));
     extra++;
+  }
+
+  // Embed lightweight Concert Mode package so Mom's / another Concert Laptop can import
+  // the complete show (Talk Markers, Speaking Notes, Display Cards, Notes & Attendance) in 1 click!
+  if (opts.includeConcertPackage !== false) {
+    const destData = join(destDir, DATA_DIR);
+    mkdirSync(destData, { recursive: true });
+    atomicWriteFile(join(destData, PROJECT_JSON), serializeProject(project));
+    for (const assetSub of ['card_images', 'notes_images'] as const) {
+      const srcAssetDir = join(dir, DATA_DIR, assetSub);
+      if (!existsSync(srcAssetDir)) continue;
+      const dstAssetDir = join(destData, assetSub);
+      mkdirSync(dstAssetDir, { recursive: true });
+      for (const f of readdirSync(srcAssetDir)) {
+        const s = join(srcAssetDir, f);
+        try {
+          if (statSync(s).isFile()) copyFileSync(s, join(dstAssetDir, f));
+        } catch { /* skip unreadable asset */ }
+      }
+    }
+    const pkgMeta = {
+      format: 'program-builder-handoff',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      title: project.title,
+      eventDate: project.eventDate || '',
+      eventTime: project.eventTime || '',
+      venue: project.venue || '',
+      mediaFileCount: filesToCopy.length,
+      hasProgramNotes: Boolean(project.notes?.bodyHtml?.trim() || existsSync(join(destDir, 'Program_Notes.pdf'))),
+      hasAttendance: Boolean((project.attendance?.guests?.length || 0) > 0 || existsSync(join(destDir, 'Attendance_Sheet.pdf'))),
+    };
+    atomicWriteFile(join(destData, 'concert_package.json'), JSON.stringify(pkgMeta, null, 2) + '\n');
   }
 
   emit({
@@ -782,6 +823,252 @@ export function exportToUsbDisk(
     done: true,
   });
   return { exportedFiles: filesToCopy.length, destDir };
+}
+
+// ------------------------------------------------------------------ Concert Laptop Handoff (Inspect / Scan USB / Import Local Copy)
+
+function findMatchingLocalProject(
+  settings: DesktopSettings,
+  title: string,
+  eventDate: string,
+  sourceFolderName: string,
+): { dir: string; title: string } | undefined {
+  const normTitle = (title || '').trim().toLowerCase();
+  const normDate = (eventDate || '').trim();
+  const normFolder = (sourceFolderName || '').trim().toLowerCase();
+  for (const dir of discoverAllProjectDirs(settings)) {
+    try {
+      const { project } = parseProject(readFileSync(projectJsonPath(dir), 'utf8'));
+      const sameTitleDate = normTitle && project.title.trim().toLowerCase() === normTitle
+        && (!normDate || (project.eventDate || '').trim() === normDate);
+      const sameFolder = normFolder && basename(dir).trim().toLowerCase() === normFolder;
+      if (sameTitleDate || sameFolder) {
+        return { dir, title: project.title };
+      }
+    } catch { /* ignore unreadable folder */ }
+  }
+  return undefined;
+}
+
+export function inspectHandoffFolder(settings: DesktopSettings, sourceDir: string): HandoffShowInfo | null {
+  const abs = resolve(sourceDir);
+  if (!existsSync(abs)) return null;
+  let st;
+  try { st = statSync(abs); } catch { return null; }
+  if (!st.isDirectory()) return null;
+
+  const rootEntries = readdirSync(abs);
+  const mediaFiles = rootEntries.filter((f) => isMediaBuiltFile(f)).sort();
+  const hasJson = existsSync(projectJsonPath(abs));
+  if (!hasJson && mediaFiles.length === 0) return null;
+
+  let title = basename(abs);
+  let eventDate = '';
+  let eventTime = '';
+  let venue = '';
+  let hasProgramNotes = existsSync(join(abs, 'Program_Notes.pdf')) || existsSync(join(abs, 'Program_Notes.docx'));
+  let hasAttendance = existsSync(join(abs, 'Attendance_Sheet.pdf'));
+  let exportedAt = st.mtime.toISOString();
+
+  if (hasJson) {
+    try {
+      const rawText = readFileSync(projectJsonPath(abs), 'utf8');
+      const { project } = parseProject(rawText);
+      title = project.title || title;
+      eventDate = project.eventDate || '';
+      eventTime = project.eventTime || '';
+      venue = project.venue || '';
+      hasProgramNotes = hasProgramNotes || Boolean(project.notes?.bodyHtml?.trim());
+      hasAttendance = hasAttendance || (project.attendance?.guests?.length || 0) > 0;
+    } catch { /* fall back to folder name */ }
+  }
+  const pkgPath = join(abs, DATA_DIR, 'concert_package.json');
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      if (pkg?.exportedAt) exportedAt = String(pkg.exportedAt);
+    } catch { /* ignore */ }
+  }
+
+  const existing = findMatchingLocalProject(settings, title, eventDate, basename(abs));
+  return {
+    sourceDir: abs,
+    folderName: basename(abs),
+    title,
+    eventDate,
+    eventTime,
+    venue,
+    mediaFileCount: mediaFiles.length,
+    hasFullConcertPackage: hasJson,
+    hasProgramNotes,
+    hasAttendance,
+    exportedAt,
+    existingLocalDir: existing?.dir,
+    existingLocalTitle: existing?.title,
+  };
+}
+
+export function scanUsbForHandoffShows(settings: DesktopSettings, drives: RemovableDrive[]): HandoffShowInfo[] {
+  const skipNames = new Set(['system volume information', '$recycle.bin', '.trashes', '.spotlight-v100', 'lost+found']);
+  const found: HandoffShowInfo[] = [];
+  const seen = new Set<string>();
+
+  const tryInspect = (dir: string) => {
+    const abs = resolve(dir);
+    if (seen.has(abs)) return;
+    seen.add(abs);
+    const info = inspectHandoffFolder(settings, abs);
+    if (info) found.push(info);
+  };
+
+  for (const d of drives) {
+    if (!d.path || !existsSync(d.path)) continue;
+    tryInspect(d.path);
+    try {
+      for (const ent of readdirSync(d.path, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        if (ent.name.startsWith('.') || skipNames.has(ent.name.toLowerCase())) continue;
+        tryInspect(join(d.path, ent.name));
+      }
+    } catch { /* ignore unreadable removable volume */ }
+  }
+
+  return found.sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
+}
+
+export function importReadyShowFromFolder(
+  settings: DesktopSettings,
+  sourceDir: string,
+  mode: 'update' | 'copy',
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  probeDuration?: (absPath: string) => number,
+  signal?: AbortSignal,
+): { state: LoadedProjectState; copiedMediaFiles: number; updatedExisting: boolean } {
+  const info = inspectHandoffFolder(settings, sourceDir);
+  if (!info) {
+    throw new Error('This folder does not contain a Program Builder concert package or numbered 01_ / 02_ media files.');
+  }
+
+  const srcAbs = info.sourceDir;
+  const srcMediaFiles = readdirSync(srcAbs).filter((f) => isMediaBuiltFile(f)).sort();
+
+  let project: ProgramProject;
+  if (info.hasFullConcertPackage) {
+    project = parseProject(readFileSync(projectJsonPath(srcAbs), 'utf8')).project;
+  } else {
+    // Plain USB folder with 01_..., 02_... files only — construct a clean playable concert automatically!
+    project = createEmptyProject(process.platform === 'win32' ? 'windows' : 'linux');
+    project.title = info.title;
+    project.eventDate = info.eventDate || todayIsoDate();
+    project.notes = defaultProgramNotes(settings.defaultPresenterName, settings.defaultPaperSize, settings.defaultHandoutLayout);
+    project.attendance = defaultAttendanceData();
+    for (let i = 0; i < srcMediaFiles.length; i++) {
+      const f = srcMediaFiles[i];
+      const ext = extname(f).toLowerCase() === '.mp4' ? 'mp4' : 'mp3';
+      const stem = f.replace(/^\d+[_-]/, '').replace(/\.(mp3|mp4)$/i, '').replace(/_/g, ' ').trim() || `Item ${i + 1}`;
+      const it = createItem(ext, project.nextPanelNum++);
+      it.title = stem;
+      if (ext === 'mp3') it.mp3Source = 'upload';
+      else it.mp4Source = 'upload';
+      it.diskFile = f;
+      project.items.push(it);
+    }
+  }
+
+  let destDir: string;
+  let updatedExisting = false;
+  if (mode === 'update' && info.existingLocalDir && existsSync(info.existingLocalDir)) {
+    destDir = info.existingLocalDir;
+    updatedExisting = true;
+    // Save safety rollback checkpoint before overwriting existing local show
+    try {
+      if (existsSync(projectJsonPath(destDir))) {
+        const prev = parseProject(readFileSync(projectJsonPath(destDir), 'utf8')).project;
+        writeCheckpoint(destDir, prev, 'Before updating from USB / Folder');
+      }
+    } catch { /* non-fatal */ }
+  } else {
+    const desired = buildProgramFolderName(project.title, project.eventDate || todayIsoDate(), settings.folderNaming);
+    destDir = uniqueFolderPath(settings.projectsDir, desired);
+  }
+
+  ensureProgramScaffold(destDir);
+
+  // Copy numbered 01_..., 02_... files cleanly onto local hard disk (100% offline safe!)
+  const incomingSet = new Set(srcMediaFiles);
+  for (const existing of readdirSync(destDir)) {
+    if (isMediaBuiltFile(existing) && !incomingSet.has(existing)) {
+      unlinkSafe(join(destDir, existing));
+    }
+  }
+
+  for (let i = 0; i < srcMediaFiles.length; i++) {
+    if (signal?.aborted) throw new Error('Import cancelled.');
+    const f = srcMediaFiles[i];
+    emit({
+      jobId,
+      kind: 'usb',
+      title: updatedExisting ? `Updating "${project.title}" on this laptop…` : `Importing "${project.title}" onto this laptop…`,
+      detail: `Copying file ${i + 1} of ${srcMediaFiles.length}: ${f}`,
+      pct: Math.round(((i + 1) / Math.max(1, srcMediaFiles.length)) * 88),
+      cancellable: true,
+    });
+    copyFileSync(join(srcAbs, f), join(destDir, f));
+  }
+
+  // Copy card_images & notes_images so Display Cards & Program Notes photos stay crisp offline
+  for (const assetSub of ['card_images', 'notes_images'] as const) {
+    const srcSub = join(srcAbs, DATA_DIR, assetSub);
+    if (!existsSync(srcSub)) continue;
+    const dstSub = join(destDir, DATA_DIR, assetSub);
+    mkdirSync(dstSub, { recursive: true });
+    for (const f of readdirSync(srcSub)) {
+      const s = join(srcSub, f);
+      try {
+        if (statSync(s).isFile()) copyFileSync(s, join(dstSub, f));
+      } catch { /* skip unreadable */ }
+    }
+  }
+
+  // Copy optional exported root documents if present
+  for (const docName of ['Program_Notes.docx', 'Program_Notes.pdf', 'Attendance_Sheet.pdf', 'Presenter_Cue_Sheet.pdf'] as const) {
+    if (existsSync(join(srcAbs, docName))) {
+      copyFileSync(join(srcAbs, docName), join(destDir, docName));
+    }
+  }
+
+  // Seed raw_outputs for single-file audio/video items without cards so local editing still works cleanly
+  const plan = computeContiguousSerialPlan(project.items, true);
+  for (const it of project.items) {
+    const spec = plan.get(it.id);
+    if (!spec) continue;
+    if (!it.diskFile || !existsSync(join(destDir, it.diskFile))) {
+      if (existsSync(join(destDir, spec.fileName))) it.diskFile = spec.fileName;
+    }
+    if (it.diskFile && existsSync(join(destDir, it.diskFile)) && !(it.displayCards?.length)) {
+      const rawDest = join(destDir, DATA_DIR, 'raw_outputs', `${it.id}.${spec.ext}`);
+      if (!existsSync(rawDest)) {
+        try { copyFileSync(join(destDir, it.diskFile), rawDest); } catch { /* non-fatal */ }
+      }
+    }
+  }
+
+  reconcileSerialFilesOnDisk(destDir, project);
+  atomicWriteFile(projectJsonPath(destDir), serializeProject(project));
+  writeCheckpoint(destDir, project, updatedExisting ? 'Updated ready show from USB / Folder' : 'Imported ready show onto this laptop');
+
+  emit({
+    jobId,
+    kind: 'usb',
+    title: updatedExisting ? `Updated "${project.title}"!` : `Imported "${project.title}"!`,
+    detail: `${srcMediaFiles.length} file${srcMediaFiles.length === 1 ? '' : 's'} saved locally — ready to play offline!`,
+    pct: 100,
+    done: true,
+  });
+
+  const state = buildLoadedState(destDir, project, probeDuration);
+  return { state, copiedMediaFiles: srcMediaFiles.length, updatedExisting };
 }
 
 export function exportAudienceTakeHomePack(

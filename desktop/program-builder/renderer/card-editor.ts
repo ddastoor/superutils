@@ -34,7 +34,7 @@ export function renderDisplayCardsSection(
   const cards = (item.displayCards ||= []);
   const projDir = ctx.loaded?.dir || '';
 
-  const details = el('details', { class: 'collapsible', open: cards.length > 0 });
+  const details = el('details', { class: 'collapsible', 'data-details-key': `${item.id}:cards`, open: cards.length > 0 });
   const summaryTitle = isVideo
     ? (cards.length ? `Colorful Side Card beside Video (${item.showVideoSideCard ? 'Shown on right' : 'Hidden — Full-Screen'})` : 'Optional: Add a Colorful Side Card beside this Video')
     : (cards.length ? `Colorful Audience Slideshow (${cards.length} card${cards.length === 1 ? '' : 's'} → builds as universal .mp4)` : 'Optional: Add Colorful Audience Display Cards (Slideshow)');
@@ -123,8 +123,12 @@ export function renderDisplayCardsSection(
       }, 'Copy to Program Notes'),
       el('button', {
         type: 'button', class: 'btn sm danger', onclick: async () => {
-          cards.splice(cIdx, 1);
-          if (isVideo && cards.length === 0) item.showVideoSideCard = false;
+          const liveItem = ctx.loaded?.project.items.find((x) => x.id === item.id) || item;
+          const liveCards = (liveItem.displayCards ||= []);
+          const targetIdx = liveCards.findIndex((c) => c.id === card.id);
+          if (targetIdx >= 0) liveCards.splice(targetIdx, 1);
+          else if (cIdx < liveCards.length) liveCards.splice(cIdx, 1);
+          if (isVideo && liveCards.length === 0) liveItem.showVideoSideCard = false;
           ctx.toast('Removed display card', 'info');
           ctx.render();
           await ctx.saveProjectNow();
@@ -260,7 +264,15 @@ export function renderDisplayCardsSection(
         },
       }, 'Search Composer Photo (Wikipedia)…'),
       card.imageFile && el('button', {
-        type: 'button', class: 'btn sm danger', onclick: () => { delete card.imageFile; delete card.imageCaption; onMutate(true); },
+        type: 'button', class: 'btn sm danger', onclick: async () => {
+          const liveItem = ctx.loaded?.project.items.find((x) => x.id === item.id) || item;
+          const liveCard = liveItem.displayCards?.find((c) => c.id === card.id) || card;
+          delete liveCard.imageFile;
+          delete liveCard.imageCaption;
+          ctx.toast('Removed card photo', 'info');
+          ctx.render();
+          await ctx.saveProjectNow();
+        },
       }, 'Remove Photo'),
       card.imageFile && el('span', { class: 'badge ok' }, `Photo: ${card.imageFile}`),
     );
@@ -308,15 +320,22 @@ export function renderDisplayCardsSection(
     );
     cardBox.append(el('div', null, rteBar, rte));
 
-    // Live TV Preview (scaled cleanly from 1920×1080 or 576×1080)
+    // Live TV Preview (auto-scales cleanly via ResizeObserver across all desktop window sizes!)
+    const nativeW = isVideo ? 576 : 1920;
     const previewWrap = el('div', {
       class: 'tv-preview-frame',
-      style: isVideo ? 'max-width:240px;aspect-ratio:576/1080;' : '',
+      style: isVideo ? 'max-width:min(240px, 100%);aspect-ratio:576/1080;' : '',
     }, previewIframe);
-    const scaleFactor = isVideo ? 240 / 576 : 500 / 1920;
-    previewIframe.style.width = isVideo ? '576px' : '1920px';
+    previewIframe.style.width = `${nativeW}px`;
     previewIframe.style.height = '1080px';
-    previewIframe.style.transform = `scale(${scaleFactor})`;
+    const syncPreviewScale = () => {
+      const w = previewWrap.clientWidth || (isVideo ? 240 : 500);
+      previewIframe.style.transform = `scale(${w / nativeW})`;
+    };
+    syncPreviewScale();
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(syncPreviewScale).observe(previewWrap);
+    }
     updatePreview();
 
     cardBox.append(

@@ -168,7 +168,15 @@ export function renderNotesTab(ctx: AppCtx): HTMLElement {
         },
       }, notes.coverImageFile ? 'Change Cover Photo…' : '+ Cover Photo…'),
       notes.coverImageFile && el('button', {
-        type: 'button', class: 'btn sm danger', onclick: () => { delete notes.coverImageFile; scheduleDocxSave(); ctx.render(); },
+        type: 'button', class: 'btn sm danger', onclick: async () => {
+          if (docxSaveTimer) { window.clearTimeout(docxSaveTimer); docxSaveTimer = null; }
+          const liveNotes = ctx.loaded?.project.notes || notes;
+          delete liveNotes.coverImageFile;
+          liveNotes.updatedAt = new Date().toISOString();
+          ctx.toast('Removed cover photo', 'info');
+          ctx.render();
+          if (ctx.loaded) await ctx.bridge.saveProgramNotesDocx(ctx.loaded.dir, ctx.loaded.project);
+        },
       }, 'Remove Cover Photo'),
     ),
   );

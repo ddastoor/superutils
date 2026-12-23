@@ -60,7 +60,9 @@ import {
   exportAudienceTakeHomePack,
   exportToUsbDisk,
   findAlreadyPlayed,
+  importReadyShowFromFolder,
   importRegularGuestsFromPastShow,
+  inspectHandoffFolder,
   listProjects,
   loadSettings,
   openExistingProject,
@@ -74,6 +76,7 @@ import {
   saveBuiltItemBytes,
   saveExistingProject,
   saveSettings,
+  scanUsbForHandoffShows,
   searchPastShows,
   stashDeletedItem,
 } from './projects';
@@ -603,11 +606,14 @@ function rendererHtmlPath(file: 'index.html' | 'stage.html'): string {
 function createMainWindow(): void {
   const preloadPath = join(__dirname, 'preload.cjs');
   const iconPath = join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const initWidth = Math.max(820, Math.min(1480, Math.round(workArea.width * 0.92)));
+  const initHeight = Math.max(580, Math.min(940, Math.round(workArea.height * 0.92)));
   mainWin = new BrowserWindow({
-    width: 1380,
-    height: 880,
-    minWidth: 960,
-    minHeight: 640,
+    width: initWidth,
+    height: initHeight,
+    minWidth: 800,
+    minHeight: 560,
     title: 'Program Builder',
     backgroundColor: '#fbf7ef',
     icon: existsSync(iconPath) ? iconPath : undefined,
@@ -621,6 +627,10 @@ function createMainWindow(): void {
   });
 
   mainWin.setMenuBarVisibility(false);
+  // Auto-maximize cleanly on compact 720p/768p or high-DPI laptops so Dad gets full breathing room
+  if (!process.env.PROGRAM_BUILDER_E2E && (workArea.width <= 1280 || workArea.height <= 760)) {
+    mainWin.maximize();
+  }
 
   // Confirm gently before closing while a download/encode/sync is still active
   mainWin.on('close', (e) => {
@@ -781,10 +791,19 @@ function registerIpcHandlers(): void {
     const downloadUrl = process.platform === 'win32'
       ? 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Windows-Setup.exe'
       : 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Linux.AppImage';
+    const isNewerSemver = (a: string, b: string): boolean => {
+      const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+      const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        if ((pa[i] || 0) > (pb[i] || 0)) return true;
+        if ((pa[i] || 0) < (pb[i] || 0)) return false;
+      }
+      return false;
+    };
     try {
       const meta = await fetchJson<{ version?: string }>('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json');
       const latest = String(meta?.version || cur);
-      return { currentVersion: cur, latestVersion: latest, updateAvailable: latest !== cur, downloadUrl };
+      return { currentVersion: cur, latestVersion: latest, updateAvailable: isNewerSemver(latest, cur), downloadUrl };
     } catch {
       return { currentVersion: cur, latestVersion: cur, updateAvailable: false, downloadUrl };
     }
@@ -1336,7 +1355,59 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
-      return exportToUsbDisk(dir, project, opts, collectDurationsMap(dir, project), emitProgress, jobId, controller.signal);
+      const durations = collectDurationsMap(dir, project);
+      if (opts.includeHandoutPdf) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Program Notes…', detail: 'Generating fresh Program_Notes.pdf & Program_Notes.docx', pct: 8, cancellable: true });
+        ensureProgramScaffold(dir);
+        const imgs = new Map<string, Uint8Array>();
+        const imgDir = join(dir, DATA_DIR, 'notes_images');
+        if (existsSync(imgDir)) {
+          for (const f of readdirSync(imgDir)) {
+            try { imgs.set(f, new Uint8Array(readFileSync(join(imgDir, f)))); } catch { /* ignore */ }
+          }
+        }
+        atomicWriteFile(join(dir, 'Program_Notes.docx'), buildProgramNotesDocx(project, { durations, images: imgs }));
+        const built = buildPrintableHtmlForKind(dir, project, 'handout');
+        const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+        atomicWriteFile(join(dir, 'Program_Notes.pdf'), pdfBytes);
+      }
+      if (opts.includeAttendancePdf) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Attendance Sheet…', detail: 'Generating fresh Attendance_Sheet.pdf', pct: 16, cancellable: true });
+        const built = buildPrintableHtmlForKind(dir, project, 'attendance');
+        const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+        atomicWriteFile(join(dir, 'Attendance_Sheet.pdf'), pdfBytes);
+      }
+      if (opts.includeCuePdf) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Presenter Cue Sheet…', detail: 'Generating fresh Presenter_Cue_Sheet.pdf', pct: 22, cancellable: true });
+        const built = buildPrintableHtmlForKind(dir, project, 'cue-sheet');
+        const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+        atomicWriteFile(join(dir, 'Presenter_Cue_Sheet.pdf'), pdfBytes);
+      }
+      return exportToUsbDisk(dir, project, opts, durations, emitProgress, jobId, controller.signal);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:scanUsbForHandoffShows', () => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return scanUsbForHandoffShows(settings, detectRemovableDrives());
+  });
+
+  ipcMain.handle('pb:inspectHandoffFolder', (_e, sourceDir: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return inspectHandoffFolder(settings, sourceDir);
+  });
+
+  ipcMain.handle('pb:importReadyShowFromFolder', async (_e, sourceDir: string, mode: 'update' | 'copy' = 'update') => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const res = importReadyShowFromFolder(settings, sourceDir, mode, emitProgress, jobId, probeSec, controller.signal);
+      saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: res.state.dir });
+      return res;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();

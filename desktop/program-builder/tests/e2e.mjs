@@ -130,11 +130,14 @@ try {
     ok(!geo1.bodyText.includes(jargon), `zero technical jargon "${jargon}" on main screen`);
   }
 
-  for (const [w, h] of [[1024, 700], [1400, 900], [1920, 1080]]) {
+  const scaledFonts = [];
+  for (const [w, h] of [[960, 620], [1024, 700], [1280, 720], [1400, 900], [1920, 1080]]) {
     await win.setViewportSize({ width: w, height: h });
-    await win.waitForTimeout(120);
+    await win.waitForTimeout(150);
     await assertCleanGeometry(win, `Audio & Video ${w}x${h}`);
+    scaledFonts.push(await win.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize)));
   }
+  ok(scaledFonts[4] > scaledFonts[0], `UI typography auto-scales smoothly across desktop sizes (${scaledFonts[0].toFixed(1)}px @ 960w -> ${scaledFonts[4].toFixed(1)}px @ 1920w)`);
   await win.setViewportSize({ width: 1400, height: 900 });
 
   // Switch Simple View -> All Features and verify Text Scale A -> A+ -> A++ -> A
@@ -294,13 +297,41 @@ try {
   // Use a real &list=RD...&start_radio=1 URL and click Watch & Pick Times immediately without blur!
   await ytIn.fill('https://www.youtube.com/watch?v=ZPdk5GaIDjo&list=RDZPdk5GaIDjo&start_radio=1');
 
-  // Expand Optional Embedded YouTube Watch & Pick Times player immediately & verify iframe loads cleanly (zero 403s!)
+  // Expand Optional Embedded YouTube Watch & Pick Times player immediately & verify iframe + right-hand 3-step guide!
   const pickerBtn = win.locator('article.panel-card.active button:has-text("Watch & Pick Times")');
   await pickerBtn.click();
   await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
   const ifrSrc = await win.locator('article.panel-card.active .yt-picker-box iframe').getAttribute('src');
   ok(ifrSrc?.includes('/embed/ZPdk5GaIDjo') && !ifrSrc.includes('start_radio'), 'YouTube embed strips &start_radio=1 and opens cleanly right after paste');
-  await win.waitForTimeout(2200);
+  const guideText = await win.locator('article.panel-card.active .yt-picker-guide').innerText();
+  ok(guideText.includes('How to Pick Your Clip') && guideText.includes('Mark Start Here'), 'plain-English 3-step guide rendered beside embedded YouTube video');
+
+  // Zero-reload marking: tag the iframe DOM node, click Mark Start Here & Pause to Talk Here -> same iframe stays intact!
+  await win.evaluate(() => { const f = document.querySelector('.yt-picker-box iframe'); if (f) f.setAttribute('data-stay-alive', 'yes'); });
+  await win.locator('article.panel-card.active button:has-text("Mark Start Here")').click();
+  await win.waitForTimeout(200);
+  const stayedAlive = await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes');
+  ok(stayedAlive, 'Mark Start Here updated Start box in-place WITHOUT reloading YouTube video iframe');
+  const clipSum = await win.locator('article.panel-card.active [data-clip-summary]').innerText();
+  ok(clipSum.includes('Start 0:00'), `live clip summary updated cleanly (${clipSum})`);
+
+  // Click "Pause to Talk Here (0:00)" inside YouTube picker -> marker immediately appears below WITHOUT reloading YouTube iframe -> wait past autosave -> Remove works & persists!
+  await win.locator('article.panel-card.active button:has-text("Pause to Talk Here")').click();
+  await win.waitForTimeout(700);
+  const stayedAliveAfterTalk = await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes');
+  ok(stayedAliveAfterTalk, 'Pause to Talk Here added marker in-place WITHOUT reloading YouTube video iframe');
+  const ytTalkRemoveBtns = win.locator('article.panel-card.active [data-talk-markers-list] button:has-text("Remove")');
+  ok((await ytTalkRemoveBtns.count()) === 1, 'Pause to Talk Here immediately populated Mid-Track Talk Markers list');
+  await ytTalkRemoveBtns.first().click();
+  await win.waitForTimeout(600);
+  ok((await ytTalkRemoveBtns.count()) === 0, 'Remove button removed YouTube-added Mid-Track Talk Marker immediately');
+  const stayedAliveAfterRemove = await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes');
+  ok(stayedAliveAfterRemove, 'Removing Mid-Track Talk Marker kept YouTube video iframe alive (zero reload)');
+
+  await win.screenshot({ path: join(shotsDir, 'desktop-yt-picker-guide.png') });
+  ok(existsSync(join(shotsDir, 'desktop-yt-picker-guide.png')), 'captured desktop-yt-picker-guide.png');
+
+  await win.waitForTimeout(2000);
   const ytFrame = win.frames().find((f) => f.url().includes('youtube-nocookie.com/embed/ZPdk5GaIDjo'));
   const playVisible = ytFrame ? await ytFrame.locator('button[aria-label="Play video"]').isVisible().catch(() => false) : false;
   if (playVisible && ytFrame) {
@@ -330,15 +361,25 @@ try {
   await win.waitForTimeout(600);
   ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 0, 'removed Video Side Card cleanly after autosave');
 
-  // Talk Pause Marker add -> wait past autosave -> Remove!
-  await win.locator('article.panel-card.active details summary:has-text("Private Speaking Notes")').click();
+  // Talk Pause Markers: add 2 -> edit first -> remove first (by stable ID) -> remove second -> verify 0 persisted on disk!
+  const notesDet = win.locator('article.panel-card.active details[data-details-key$=":notes"]');
+  if (!(await notesDet.evaluate((el) => el.open))) {
+    await notesDet.locator('summary').click();
+  }
+  await win.locator('article.panel-card.active button:has-text("+ Add Mid-Track Pause Marker")').click();
   await win.locator('article.panel-card.active button:has-text("+ Add Mid-Track Pause Marker")').click();
   await win.waitForTimeout(700);
-  const mkRemoveBtns = win.locator('article.panel-card.active details:has-text("Private Speaking Notes") button:has-text("Remove")');
-  ok((await mkRemoveBtns.count()) === 1, 'added Mid-Track Pause Marker');
+  const mkRemoveBtns = win.locator('article.panel-card.active [data-talk-markers-list] button:has-text("Remove")');
+  ok((await mkRemoveBtns.count()) === 2, 'added 2 Mid-Track Pause Markers');
   await mkRemoveBtns.first().click();
-  await win.waitForTimeout(400);
-  ok((await mkRemoveBtns.count()) === 0, 'removed Mid-Track Pause Marker cleanly after autosave');
+  await win.waitForTimeout(500);
+  ok((await mkRemoveBtns.count()) === 1, 'removed 1st Mid-Track Pause Marker cleanly after autosave (2 -> 1)');
+  await mkRemoveBtns.first().click();
+  await win.waitForTimeout(500);
+  ok((await mkRemoveBtns.count()) === 0, 'removed 2nd Mid-Track Pause Marker cleanly (1 -> 0)');
+  const savedProjJson = JSON.parse(readFileSync(join(testProjDir, '_program_data', 'program.suprogram.json'), 'utf8'));
+  const savedVidItem = savedProjJson.project.items.find((x) => x.kind === 'mp4');
+  ok((savedVidItem?.talkMarkers?.length || 0) === 0, 'persisted 0 Mid-Track Pause Markers cleanly in program.suprogram.json on disk');
 
   // ------------------------------------------------------------------ 7. Intermission Slide (Zero Serial Gap) + Reuse from Past Show + Pre-Show Check
   await win.getByRole('button', { name: '+ Talk / Intermission Slide' }).click();
@@ -469,17 +510,96 @@ try {
   ok(vmText.includes('Ananya') && vmText.includes('Cori') && !vmText.includes('Hindi'), 'Voice Manager lists curated English-only accents with zero Hindi');
   await win.locator('.modal button:has-text("Close")').click();
 
-  // USB Export Modal & ? Quick Guide Modal
+  // USB Export Modal, Self-Contained Folder Export (with optional Program Notes + Attendance Sheet!) & ? Quick Guide Modal
   await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
   await win.locator('.menu-item:has-text("Send Program to USB Disk")').click();
   await win.waitForSelector('.modal', { timeout: 5000 });
-  ok((await win.locator('.modal').innerText()).includes('Copy Program to USB Now'), 'USB Disk Export modal opened cleanly');
+  const usbModalText = await win.locator('.modal').innerText();
+  ok(
+    usbModalText.includes('Copy Program to USB Now') && usbModalText.includes('Include Program Notes') && usbModalText.includes('Include Attendance Sheet'),
+    'USB Disk Export modal opened with optional Program Notes & Attendance Sheet checkboxes',
+  );
   await win.locator('.modal button:has-text("Close")').click();
+
+  await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
+  await win.locator('.menu-item:has-text("Export to Self-Contained Folder")').click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  const folderModalText = await win.locator('.modal').innerText();
+  ok(
+    folderModalText.includes('Export to Self-Contained Folder Now') && folderModalText.includes('Include Program Notes') && folderModalText.includes('Include Attendance Sheet'),
+    'Self-Contained Folder Export modal opened with optional Program Notes & Attendance Sheet checkboxes',
+  );
+  await win.locator('.modal button:has-text("Close")').click();
+
+  // Direct IPC verification of Self-Contained Folder export WITH Concert Mode package + optional Program Notes (PDF/DOCX) & Attendance Sheet (PDF)!
+  const exportParent = join(sandbox, 'ExportTestRoot');
+  mkdirSync(exportParent, { recursive: true });
+  const exportRes = await win.evaluate(async ({ projDir, targetDir }) => {
+    const st = await window.programDesktop.openProject(projDir);
+    return window.programDesktop.exportToUsb(projDir, st.project, {
+      targetDir,
+      subfolderName: 'Concert_Ready_Folder',
+      includeM3u: false,
+      includeOrderTxt: false,
+      includeHandoutPdf: true,
+      includeCuePdf: false,
+      includeAttendancePdf: true,
+      includeConcertPackage: true,
+    });
+  }, { projDir: testProjDir, targetDir: exportParent });
+  const exportedEntries = readdirSync(exportRes.destDir).sort();
+  ok(
+    exportRes.exportedFiles >= 3
+      && exportedEntries.some((f) => /^01_.*\.mp3$/i.test(f))
+      && exportedEntries.includes('Program_Notes.pdf')
+      && exportedEntries.includes('Program_Notes.docx')
+      && exportedEntries.includes('Attendance_Sheet.pdf')
+      && existsSync(join(exportRes.destDir, '_program_data', 'concert_package.json')),
+    `Self-Contained Folder export created 01_.. files + Concert Mode package + Program Notes + Attendance Sheet (${exportedEntries.join(', ')})`,
+  );
+
+  // Concert Laptop Handoff Modal ("Receive Show / Prepare Concert Laptop") + real local import verification!
+  await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
+  await win.locator('.menu-item:has-text("Receive Show / Prepare Concert Laptop")').click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  const handoffText = await win.locator('.modal').innerText();
+  ok(
+    handoffText.includes('Option 1: Import Ready Show from USB Stick') && handoffText.includes('Option 2: Google Drive Sync'),
+    'Concert Laptop Handoff modal renders both Offline USB/Folder Import & Google Drive Sync + Offline Verification',
+  );
+  await win.locator('.modal button:has-text("Verify Current Show Offline")').click();
+  await win.waitForTimeout(450);
+  ok((await win.locator('.modal').innerText()).includes('Launch Concert Mode Now'), 'Offline Hall Verification displays instant Launch Concert Mode Now action');
+  await win.locator('.modal button:has-text("Close")').click();
+
+  // Verify real IPC inspectHandoffFolder + importReadyShowFromFolder (simulating Mom's concert laptop receiving Dad's folder!)
+  const handoffImport = await win.evaluate(async (srcDir) => {
+    const info = await window.programDesktop.inspectHandoffFolder(srcDir);
+    const imported = await window.programDesktop.importReadyShowFromFolder(srcDir, 'copy');
+    return { info, importedDir: imported.state.dir, copiedMediaFiles: imported.copiedMediaFiles, title: imported.state.project.title };
+  }, exportRes.destDir);
+  ok(
+    handoffImport.info?.hasFullConcertPackage && handoffImport.copiedMediaFiles >= 3 && existsSync(join(handoffImport.importedDir, 'Program_Notes.pdf')),
+    `Concert Laptop Handoff imported full local copy cleanly (${handoffImport.copiedMediaFiles} media files -> ${handoffImport.importedDir})`,
+  );
 
   await win.locator('button[title="1-Page Printable Quick Guide"]').click();
   await win.waitForSelector('.modal iframe', { timeout: 5000 });
   ok(true, '1-Page Printable Quick Guide modal rendered cleanly');
   await win.locator('.modal button:has-text("Close")').click();
+
+  // Delete currently open program in My Programs -> verify app cleanly deletes folder and switches to a remaining program (never stuck on "Loading program...")!
+  await win.getByRole('button', { name: '☰ My Programs' }).click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  const openCard = win.locator('.modal .card', { hasText: 'Open Now' }).first();
+  await openCard.locator('button:has-text("Delete")').click();
+  await win.locator('.modal button:has-text("Delete Program")').click();
+  await win.waitForTimeout(500);
+  await win.locator('.modal button:has-text("Close")').click();
+  await win.getByRole('tab', { name: 'Audio & Video' }).click();
+  await win.waitForTimeout(300);
+  const fallbackTitle = await win.locator('input[aria-label="Program title"]').inputValue();
+  ok(Boolean(fallbackTitle.trim()) && !existsSync(handoffImport.importedDir), `deleting open program cleanly deleted folder and switched to remaining program ("${fallbackTitle}")`);
 
   // Final zero-errors audit
   ok(pageErrors.length === 0, `zero uncaught page errors (${pageErrors.join('; ')})`);

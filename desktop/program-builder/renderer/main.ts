@@ -9,6 +9,7 @@ import { el, type ActiveTab, type AppCtx } from './app-ctx';
 import { renderAttendanceTab } from './attendance-view';
 import { renderAudioVideoTab } from './audio-video-view';
 import {
+  showConcertHandoffModal,
   showModal,
   showMyProgramsModal,
   showPrintModal,
@@ -43,6 +44,8 @@ let updateBannerUrl = '';
 let localCancelFn: (() => void) | null = null;
 let clearProgressTimer: number | null = null;
 let rendering = false;
+let saveInFlight = false;
+let saveQueuedLabel: string | null | undefined = undefined;
 let renderQueued = false;
 let lastRenderedTab: ActiveTab | null = null;
 let lastRenderedProjectDir: string | null = null;
@@ -156,24 +159,35 @@ const ctx: AppCtx = {
 
   async saveProjectNow(checkpointLabel?: string) {
     if (!ctx.loaded) return;
+    if (saveInFlight) {
+      saveQueuedLabel = checkpointLabel ?? saveQueuedLabel ?? null;
+      return;
+    }
+    saveInFlight = true;
     ctx.savedLabel = 'Saving…';
     try {
-      const saved = await bridge.saveProject(ctx.loaded.dir, ctx.loaded.project, checkpointLabel);
-      // Preserve live ctx.loaded.project object identity so active DOM input/button closures
-      // (e.g. Remove Card, Remove Guest, RSVP pills) never mutate a detached stale object!
-      if (ctx.loaded && ctx.loaded.dir === saved.dir) {
-        ctx.loaded.built = saved.built;
-        ctx.loaded.rawBuilt = saved.rawBuilt;
-        ctx.loaded.clipsOnDisk = saved.clipsOnDisk;
-        ctx.loaded.history = saved.history;
-        const byId = new Map(saved.project.items.map((it) => [it.id, it.diskFile]));
-        for (const it of ctx.loaded.project.items) {
-          const df = byId.get(it.id);
-          if (df) it.diskFile = df;
-          else delete it.diskFile;
+      let nextLabel: string | undefined = checkpointLabel;
+      while (ctx.loaded) {
+        const saved = await bridge.saveProject(ctx.loaded.dir, ctx.loaded.project, nextLabel);
+        // Preserve live ctx.loaded.project object identity so active DOM input/button closures
+        // (e.g. Remove Card, Remove Talk Marker, Remove Guest, RSVP pills) never mutate a detached stale object!
+        if (ctx.loaded && ctx.loaded.dir === saved.dir) {
+          ctx.loaded.built = saved.built;
+          ctx.loaded.rawBuilt = saved.rawBuilt;
+          ctx.loaded.clipsOnDisk = saved.clipsOnDisk;
+          ctx.loaded.history = saved.history;
+          const byId = new Map(saved.project.items.map((it) => [it.id, it.diskFile]));
+          for (const it of ctx.loaded.project.items) {
+            const df = byId.get(it.id);
+            if (df) it.diskFile = df;
+            else delete it.diskFile;
+          }
+        } else {
+          ctx.loaded = saved;
         }
-      } else {
-        ctx.loaded = saved;
+        if (saveQueuedLabel === undefined) break;
+        nextLabel = saveQueuedLabel || undefined;
+        saveQueuedLabel = undefined;
       }
       ctx.savedLabel = 'All changes saved ✓';
       const pill = document.querySelector('[data-saved-pill]');
@@ -181,6 +195,9 @@ const ctx: AppCtx = {
     } catch (e: any) {
       ctx.savedLabel = 'Save error';
       ctx.toast(e?.message || 'Could not save program.', 'err');
+    } finally {
+      saveInFlight = false;
+      saveQueuedLabel = undefined;
     }
   },
 
@@ -195,7 +212,8 @@ const ctx: AppCtx = {
   openPrintModal: (kind) => showPrintModal(ctx, kind),
   openWikiModal: (opts) => showWikiModal(ctx, opts),
   openReuseModal: () => showReuseModal(ctx),
-  openUsbExportModal: () => showUsbExportModal(ctx),
+  openUsbExportModal: (mode = 'usb') => showUsbExportModal(ctx, mode),
+  openConcertHandoffModal: () => showConcertHandoffModal(ctx),
   openQuickGuideModal: () => showQuickGuideModal(ctx),
 
   openRehearsal(startIndex?: number) {
@@ -312,8 +330,14 @@ function renderInner(): void {
     }, 'Deliver / USB ▾'),
     deliverMenuOpen && el('div', { class: 'menu-pop' },
       el('button', {
-        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal(); render(); },
-      }, el('strong', null, '1. Send Program to USB Disk'), el('span', null, 'Copies clean 01_, 02_, 03_ files for any laptop / VLC / TV')),
+        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('usb'); render(); },
+      }, el('strong', null, '1. Send Program to USB Disk'), el('span', null, 'Copies 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) to USB')),
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('folder'); render(); },
+      }, el('strong', null, '2. Export to Self-Contained Folder'), el('span', null, 'Saves all 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) into a new folder')),
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openConcertHandoffModal(); render(); },
+      }, el('strong', null, '3. Receive Show / Prepare Concert Laptop…'), el('span', null, 'Import a ready show from USB/folder onto this laptop, or sync from Drive & verify 100% offline')),
       el('button', {
         type: 'button', class: 'menu-item', onclick: async () => {
           deliverMenuOpen = false; render();
@@ -326,7 +350,7 @@ function renderInner(): void {
             }
           } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
         },
-      }, el('strong', null, '2. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
+      }, el('strong', null, '4. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
       el('button', {
         type: 'button', class: 'menu-item', onclick: async () => {
           deliverMenuOpen = false; render();
@@ -339,7 +363,7 @@ function renderInner(): void {
             }
           } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
         },
-      }, el('strong', null, '3. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
+      }, el('strong', null, '5. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
     ),
   );
 

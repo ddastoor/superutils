@@ -675,6 +675,98 @@ try {
       mockDrive.close();
     }
   });
+
+  // ------------------------------------------------------------------ 9. Dad -> Mom Concert Laptop Handoff (Smart Dual-Purpose USB / Folder + Re-Import Update + Plain USB Fallback)
+  await test('Dad -> Mom Concert Laptop Handoff: dual-purpose USB/Folder export, USB auto-scan, full local import, smart update w/ checkpoint & plain numbered USB fallback', async () => {
+    const dadProjs = join(sandbox, 'dad-projs');
+    const momProjs = join(sandbox, 'mom-projs');
+    const usbStick = join(sandbox, 'handoff-usb-stick');
+    mkdirSync(dadProjs, { recursive: true });
+    mkdirSync(momProjs, { recursive: true });
+    mkdirSync(usbStick, { recursive: true });
+
+    const dadSettings = SUT.defaultDesktopSettings(dadProjs);
+    const momSettings = SUT.defaultDesktopSettings(momProjs);
+
+    // Dad builds a concert with media, Talk Marker, Display Card + card photo, Speaking Notes, Program Notes & Attendance PDF
+    const dadShow = SUT.createNewProject(dadSettings, { title: 'Evening with Mozart', eventDate: '2026-12-30', venue: 'Concert Hall' });
+    const p1 = SUT.createItem('mp3', dadShow.project.nextPanelNum++);
+    p1.title = 'Welcome';
+    p1.speakingNotes = 'Smile and introduce Mozart';
+    p1.talkMarkers = [{ id: 'tm_1', timeSec: 12, note: 'Explain K.467' }];
+    p1.displayCards = [{ id: 'dc_1', theme: 'navy', layout: 'photo-left', headline: 'Mozart', bodyHtml: '<p>Born 1756</p>', imageFile: 'mozart.png' }];
+    dadShow.project.items.push(p1);
+    const p2 = SUT.createItem('pause', dadShow.project.nextPanelNum++, { pauseSeconds: 5 });
+    p2.title = 'Pause 5s';
+    dadShow.project.items.push(p2);
+    writeFileSync(join(dadShow.dir, '_program_data/card_images/mozart.png'), 'PNG_FAKE_BYTES');
+    writeFileSync(join(dadShow.dir, 'Program_Notes.pdf'), '%PDF-1.4 NOTES');
+    writeFileSync(join(dadShow.dir, 'Program_Notes.docx'), 'PK_DOCX_BYTES');
+    writeFileSync(join(dadShow.dir, 'Attendance_Sheet.pdf'), '%PDF-1.4 ATT');
+    SUT.saveBuiltItemBytes(dadShow.dir, dadShow.project, p1.id, Buffer.from('FAKE_MP4_SLIDESHOW'), 'mp4', false);
+    SUT.saveBuiltItemBytes(dadShow.dir, dadShow.project, p2.id, Buffer.from('FAKE_PAUSE_MP3'), 'mp3', false);
+
+    // Dad exports to USB with Concert Mode Package + optional Program Notes & Attendance Sheet!
+    const exp = SUT.exportToUsbDisk(
+      dadShow.dir,
+      dadShow.project,
+      {
+        targetDir: usbStick,
+        subfolderName: '2026-12-30 - Evening with Mozart',
+        includeM3u: false,
+        includeOrderTxt: false,
+        includeHandoutPdf: true,
+        includeCuePdf: false,
+        includeAttendancePdf: true,
+        includeConcertPackage: true,
+      },
+      new Map(),
+      () => {},
+      'exp1',
+    );
+    assert.equal(exp.exportedFiles, 2);
+    assert.ok(existsSync(join(exp.destDir, '01_Welcome.mp4')) && existsSync(join(exp.destDir, '02_Pause_5s.mp3')), 'USB has clean 01_/02_ files for VLC');
+    assert.ok(existsSync(join(exp.destDir, 'Program_Notes.pdf')) && existsSync(join(exp.destDir, 'Program_Notes.docx')) && existsSync(join(exp.destDir, 'Attendance_Sheet.pdf')), 'USB has optional Program Notes & Attendance');
+    assert.ok(existsSync(join(exp.destDir, '_program_data/concert_package.json')), 'USB embeds lightweight Concert Mode handoff package');
+
+    // Mom plugs USB into her laptop -> auto-scan detects Dad's ready show!
+    const scanned = SUT.scanUsbForHandoffShows(momSettings, [{ path: usbStick, label: 'USB Drive' }]);
+    assert.equal(scanned.length, 1);
+    assert.equal(scanned[0].title, 'Evening with Mozart');
+    assert.equal(scanned[0].hasFullConcertPackage, true);
+    assert.equal(scanned[0].existingLocalDir, undefined);
+
+    // Mom imports 100% locally onto her laptop hard disk!
+    const imp1 = SUT.importReadyShowFromFolder(momSettings, scanned[0].sourceDir, 'copy', () => {}, 'imp1');
+    assert.equal(imp1.copiedMediaFiles, 2);
+    assert.equal(imp1.updatedExisting, false);
+    assert.equal(imp1.state.project.items[0].talkMarkers?.[0]?.note, 'Explain K.467', 'Mid-Track Talk Markers transferred');
+    assert.equal(imp1.state.project.items[0].speakingNotes, 'Smile and introduce Mozart', 'Private Speaking Notes transferred');
+    assert.ok(existsSync(join(imp1.state.dir, '_program_data/card_images/mozart.png')), 'Display Card photo transferred');
+    assert.ok(existsSync(join(imp1.state.dir, '01_Welcome.mp4')) && existsSync(join(imp1.state.dir, 'Program_Notes.pdf')), 'Media & Notes live locally on Mom disk');
+
+    // Dad edits Talk Marker and re-exports -> Mom's inspect detects existing local show & updates cleanly with safety checkpoint!
+    p1.talkMarkers[0].note = 'Explain K.467 (Updated!)';
+    SUT.exportToUsbDisk(dadShow.dir, dadShow.project, { targetDir: usbStick, subfolderName: '2026-12-30 - Evening with Mozart', includeM3u: false, includeOrderTxt: false, includeHandoutPdf: true, includeCuePdf: false, includeAttendancePdf: true, includeConcertPackage: true }, new Map(), () => {}, 'exp2');
+    const inspected2 = SUT.inspectHandoffFolder(momSettings, exp.destDir);
+    assert.equal(inspected2?.existingLocalDir, imp1.state.dir, 'detected matching show already on Mom laptop');
+    const imp2 = SUT.importReadyShowFromFolder(momSettings, exp.destDir, 'update', () => {}, 'imp2');
+    assert.equal(imp2.updatedExisting, true);
+    assert.equal(imp2.state.dir, imp1.state.dir);
+    assert.equal(imp2.state.project.items[0].talkMarkers?.[0]?.note, 'Explain K.467 (Updated!)');
+    assert.ok(imp2.state.history.length >= 2, 'saved safety rollback checkpoint before updating');
+
+    // Plain numbered USB folder (ONLY 01_Intro.mp3, 02_Finale.mp4 — NO _program_data/) also imports cleanly!
+    const plainUsb = join(sandbox, 'plain-usb-show');
+    mkdirSync(plainUsb, { recursive: true });
+    writeFileSync(join(plainUsb, '01_Opening_Speech.mp3'), 'PLAIN_MP3');
+    writeFileSync(join(plainUsb, '02_Grand_Finale.mp4'), 'PLAIN_MP4');
+    const impPlain = SUT.importReadyShowFromFolder(momSettings, plainUsb, 'copy', () => {}, 'imp3');
+    assert.equal(impPlain.copiedMediaFiles, 2);
+    assert.equal(impPlain.state.project.items.length, 2);
+    assert.equal(impPlain.state.project.items[0].title, 'Opening Speech');
+    assert.equal(impPlain.state.project.items[1].kind, 'mp4');
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

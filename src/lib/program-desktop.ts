@@ -263,6 +263,24 @@ export interface UsbExportOpts {
   includeHandoutPdf: boolean;
   includeCuePdf: boolean;
   includeAttendancePdf?: boolean;
+  /** Embed lightweight `_program_data` Concert Mode package so another laptop can import Talk Markers, Notes & Cards. Default: true. */
+  includeConcertPackage?: boolean;
+}
+
+export interface HandoffShowInfo {
+  sourceDir: string;
+  folderName: string;
+  title: string;
+  eventDate: string;
+  eventTime: string;
+  venue: string;
+  mediaFileCount: number;
+  hasFullConcertPackage: boolean;
+  hasProgramNotes: boolean;
+  hasAttendance: boolean;
+  exportedAt: string;
+  existingLocalDir?: string;
+  existingLocalTitle?: string;
 }
 
 export interface RemoteStatus {
@@ -1045,10 +1063,13 @@ export interface DesktopBridge {
   printDocument(dir: string, project: ProgramProject, opts: PrintOptions): Promise<{ printed: boolean }>;
   savePdfDocument(dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide', opts?: { layout?: HandoutLayout; paperSize?: PaperSize }): Promise<{ pdfPath: string }>;
 
-  // Delivery (USB Disk, Whole-Show Movie, Take-Home Pack)
+  // Delivery (USB Disk, Self-Contained Folder, Concert Laptop Handoff, Whole-Show Movie, Take-Home Pack)
   listRemovableDrives(): Promise<RemovableDrive[]>;
   chooseExportFolder(): Promise<string | null>;
   exportToUsb(dir: string, project: ProgramProject, opts: UsbExportOpts): Promise<{ exportedFiles: number; destDir: string }>;
+  scanUsbForHandoffShows(): Promise<HandoffShowInfo[]>;
+  inspectHandoffFolder(sourceDir: string): Promise<HandoffShowInfo | null>;
+  importReadyShowFromFolder(sourceDir: string, mode: 'update' | 'copy'): Promise<{ state: LoadedProjectState; copiedMediaFiles: number; updatedExisting: boolean }>;
   exportWholeShowMovie(dir: string, project: ProgramProject): Promise<{ moviePath: string; durationSec: number } | null>;
   exportAudienceTakeHomePack(dir: string, project: ProgramProject): Promise<{ destDir: string } | null>;
 
