@@ -195,6 +195,16 @@ function collectDurationsMap(dir: string, project: ProgramProject): Map<string, 
 function mimeForExt(p: string): string {
   const ext = extname(p).toLowerCase();
   const map: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.htm': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.wasm': 'application/wasm',
+    '.ttf': 'font/ttf',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ico': 'image/x-icon',
     '.mp3': 'audio/mpeg',
     '.mp4': 'video/mp4',
     '.wav': 'audio/wav',
@@ -210,6 +220,20 @@ function mimeForExt(p: string): string {
     '.pdf': 'application/pdf',
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function serveStaticAppAsset(absPath: string): Response {
+  if (!existsSync(absPath)) return new Response('Not found', { status: 404 });
+  const data = readFileSync(absPath);
+  return new Response(new Uint8Array(data), {
+    status: 200,
+    headers: {
+      'Content-Type': mimeForExt(absPath),
+      'Content-Length': String(data.byteLength),
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-cache',
+    },
+  });
 }
 
 function fromBase64Url(s: string): string {
@@ -238,6 +262,7 @@ function serveFileWithRange(req: Request, absPath: string): Response {
             'Accept-Ranges': 'bytes',
             'Content-Range': `bytes ${start}-${end}/${size}`,
             'Content-Length': String(end - start + 1),
+            'Access-Control-Allow-Origin': '*',
             'Cache-Control': 'no-cache',
           },
         });
@@ -252,6 +277,7 @@ function serveFileWithRange(req: Request, absPath: string): Response {
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
       'Content-Length': String(size),
+      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-cache',
     },
   });
@@ -618,7 +644,7 @@ function createMainWindow(): void {
     void phoneRemote.stop();
   });
 
-  mainWin.loadFile(rendererHtmlPath('index.html'));
+  void mainWin.loadURL('su-local://app/index.html');
 }
 
 app.on('second-instance', () => {
@@ -629,18 +655,21 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
-  // Custom local file protocol with HTTP Range seeking support (never exposes arbitrary filesystem paths)
+  // Custom local file protocol with HTTP Range seeking + same-origin renderer asset serving (fixes file:// Worker/WASM!)
   protocol.handle('su-local', (req) => {
     const u = new URL(req.url);
     if (u.hostname === 'app') {
-      const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+      const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'index.html';
       if (rel.startsWith('models/')) {
         const root = resolve(modelsDir());
         const target = resolve(join(root, rel.slice('models/'.length)));
         if (!target.startsWith(root)) return new Response('Forbidden', { status: 403 });
         return serveFileWithRange(req, target);
       }
-      return new Response('Not found', { status: 404 });
+      const distRoot = resolve(join(app.getAppPath(), 'dist-renderer'));
+      const target = resolve(join(distRoot, rel));
+      if (!target.startsWith(distRoot)) return new Response('Forbidden', { status: 403 });
+      return serveStaticAppAsset(target);
     }
     if (u.hostname === 'project') {
       const parts = u.pathname.replace(/^\/+/, '').split('/');
@@ -964,13 +993,32 @@ function registerIpcHandlers(): void {
 
   // ---- Native YouTube, FFmpeg, Card Baking, Volume Balance & Pre-Show Check ----
   ipcMain.handle('pb:fetchYouTubeMeta', async (_e, url: string) => {
-    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
-    return await fetchYouTubeMeta(getEffectiveTools(), url, settings.ytCookiesBrowser);
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'youtube', title: 'Checking YouTube video…', detail: 'Fetching title, thumbnail, and duration', pct: -1 });
+    try {
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      const meta = await fetchYouTubeMeta(getEffectiveTools(), url, settings.ytCookiesBrowser);
+      emitProgress({ jobId, kind: 'youtube', title: 'YouTube details loaded!', detail: meta.title, pct: 100, done: true });
+      return meta;
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'youtube', title: 'Could not read YouTube video', detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Failed' });
+      throw err;
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   ipcMain.handle('pb:resolveYouTubeStreamUrl', async (_e, url: string) => {
-    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
-    return await resolveYouTubeStreamUrl(getEffectiveTools(), url, settings.ytCookiesBrowser);
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'youtube', title: 'Opening direct video stream…', detail: 'Preparing built-in time picker playback', pct: -1 });
+    try {
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      const out = await resolveYouTubeStreamUrl(getEffectiveTools(), url, settings.ytCookiesBrowser);
+      emitProgress({ jobId, kind: 'youtube', title: 'Video stream ready!', detail: '', pct: 100, done: true });
+      return out;
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   ipcMain.handle('pb:buildYouTubeItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
@@ -1032,16 +1080,24 @@ function registerIpcHandlers(): void {
   ipcMain.handle('pb:buildSilenceItem', async (_e, dir: string, project: ProgramProject, itemId: string, seconds: number) => {
     const it = project.items.find((x) => x.id === itemId);
     if (!it) throw new Error('Pause panel not found.');
-    it.pauseSeconds = seconds;
-    ensureProgramScaffold(dir);
-    const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
-    const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
-    await buildNativeSilenceMp3(getEffectiveTools().ffmpeg, rawPath, seconds);
-    copyFileSync(rawPath, join(dir, plan.fileName));
-    it.diskFile = plan.fileName;
-    reconcileSerialFilesOnDisk(dir, project);
-    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
-    return buildLoadedState(dir, project, probeSec);
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'ffmpeg', title: `Creating ${seconds}s quiet pause…`, detail: it.title, pct: 35 });
+    try {
+      it.pauseSeconds = seconds;
+      ensureProgramScaffold(dir);
+      const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
+      const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
+      await buildNativeSilenceMp3(getEffectiveTools().ffmpeg, rawPath, seconds);
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Saving ${plan.fileName}…`, detail: `${seconds}s silence ready`, pct: 90 });
+      copyFileSync(rawPath, join(dir, plan.fileName));
+      it.diskFile = plan.fileName;
+      reconcileSerialFilesOnDisk(dir, project);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Pause ready (${plan.fileName})`, detail: `${seconds}s silence`, pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   ipcMain.handle('pb:bakeDisplayCardsForItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
@@ -1119,44 +1175,49 @@ function registerIpcHandlers(): void {
       filters: [{ name: 'Word Document', extensions: ['docx'] }],
     });
     if (res.canceled || !res.filePaths[0]) return null;
-    ensureProgramScaffold(dir);
-    const src = res.filePaths[0];
-    const originalName = basename(src);
-    // Archive exact original Word file safely inside _program_data/uploads/ AND copy to Program_Notes.docx
-    copyFileSync(src, join(dir, DATA_DIR, 'uploads', `original_handout_${safeFileStem(basename(src, '.docx'), 'handout')}.docx`));
-    copyFileSync(src, join(dir, 'Program_Notes.docx'));
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'print', title: 'Importing Word Handout…', detail: basename(res.filePaths[0]), pct: 35 });
+    try {
+      ensureProgramScaffold(dir);
+      const src = res.filePaths[0];
+      const originalName = basename(src);
+      copyFileSync(src, join(dir, DATA_DIR, 'uploads', `original_handout_${safeFileStem(basename(src, '.docx'), 'handout')}.docx`));
+      copyFileSync(src, join(dir, 'Program_Notes.docx'));
 
-    // Extract clean HTML + embedded photos via mammoth into _program_data/notes_images/
-    let imgCount = 0;
-    const converted = await mammoth.convertToHtml(
-      { path: src },
-      {
-        convertImage: mammoth.images.imgElement(async (image: any) => {
-          const buf = await image.read();
-          const ext = String(image.contentType || '').includes('png') ? 'png' : 'jpg';
-          const relFile = `word_img_${Date.now().toString(36)}_${++imgCount}.${ext}`;
-          writeFileSync(join(dir, DATA_DIR, 'notes_images', relFile), buf);
-          return { src: `notes-img://${encodeURIComponent(relFile)}` };
+      let imgCount = 0;
+      const converted = await mammoth.convertToHtml(
+        { path: src },
+        {
+          convertImage: mammoth.images.imgElement(async (image: any) => {
+            const buf = await image.read();
+            const ext = String(image.contentType || '').includes('png') ? 'png' : 'jpg';
+            const relFile = `word_img_${Date.now().toString(36)}_${++imgCount}.${ext}`;
+            writeFileSync(join(dir, DATA_DIR, 'notes_images', relFile), buf);
+            return { src: `notes-img://${encodeURIComponent(relFile)}` };
+          }),
+        },
+      );
+
+      const importedHtml = converted.value || '<p></p>';
+      project.notes = {
+        ...(project.notes || {
+          subtitle: '',
+          presenterName: '',
+          bodyHtml: '',
+          includeOrderOfProgram: true,
+          paperSize: 'A4',
+          layout: 'standard',
         }),
-      },
-    );
-
-    const importedHtml = converted.value || '<p></p>';
-    project.notes = {
-      ...(project.notes || {
-        subtitle: '',
-        presenterName: '',
-        bodyHtml: '',
-        includeOrderOfProgram: true,
-        paperSize: 'A4',
-        layout: 'standard',
-      }),
-      bodyHtml: importedHtml,
-      originalUploadedDocx: originalName,
-      updatedAt: new Date().toISOString(),
-    };
-    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
-    return { project, importedHtml, originalName };
+        bodyHtml: importedHtml,
+        originalUploadedDocx: originalName,
+        updatedAt: new Date().toISOString(),
+      };
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'print', title: `Imported "${originalName}"!`, detail: `${imgCount} embedded photo(s) preserved`, pct: 100, done: true });
+      return { project, importedHtml, originalName };
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   ipcMain.handle('pb:openProgramNotesInWord', async (_e, dir: string) => {
@@ -1200,19 +1261,30 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('pb:savePdfDocument', async (_e, dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide', opts) => {
-    ensureProgramScaffold(dir);
-    const built = buildPrintableHtmlForKind(dir, project, kind, opts);
-    const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
-    const pdfPath = join(dir, built.defaultPdfName);
-    atomicWriteFile(pdfPath, pdfBytes);
-    return { pdfPath };
+    const { jobId } = newJob();
+    const labelMap = { handout: 'Program Notes PDF', attendance: 'Attendance Sheet PDF', 'cue-sheet': 'Presenter Cue Sheet PDF', 'quick-guide': 'Quick Guide PDF' };
+    emitProgress({ jobId, kind: 'print', title: `Generating ${labelMap[kind]}…`, detail: 'Laying out pages', pct: 35 });
+    try {
+      ensureProgramScaffold(dir);
+      const built = buildPrintableHtmlForKind(dir, project, kind, opts);
+      emitProgress({ jobId, kind: 'print', title: `Rendering ${built.defaultPdfName}…`, detail: built.isBooklet ? 'Imposing Folded Booklet pages' : `${built.paperSize} format`, pct: 70 });
+      const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+      const pdfPath = join(dir, built.defaultPdfName);
+      atomicWriteFile(pdfPath, pdfBytes);
+      emitProgress({ jobId, kind: 'print', title: `Saved ${built.defaultPdfName}!`, detail: pdfPath, pct: 100, done: true });
+      return { pdfPath };
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   ipcMain.handle('pb:printDocument', async (_e, dir: string, project: ProgramProject, opts: PrintOptions) => {
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'print', title: `Preparing ${opts.copies || 1} cop${(opts.copies || 1) === 1 ? 'y' : 'ies'} for printing…`, detail: 'Building print-ready PDF', pct: 30 });
     const built = buildPrintableHtmlForKind(dir, project, opts.kind, { layout: opts.layout, paperSize: opts.paperSize });
-    // Always refresh the saved PDF in the self-contained project folder too!
     const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
     if (opts.kind !== 'quick-guide') atomicWriteFile(join(dir, built.defaultPdfName), pdfBytes);
+    emitProgress({ jobId, kind: 'print', title: 'Sending to printer…', detail: opts.deviceName || 'System print dialog', pct: 75 });
 
     const printWin = new BrowserWindow({
       show: false,
@@ -1240,8 +1312,10 @@ function registerIpcHandlers(): void {
           (ok) => resolveP(ok),
         );
       });
+      emitProgress({ jobId, kind: 'print', title: printed ? 'Sent to printer!' : 'Printing cancelled', detail: '', pct: 100, done: true });
       return { printed };
     } finally {
+      finishJob(jobId);
       if (!printWin.isDestroyed()) printWin.destroy();
       rmSync(tmpFile, { force: true });
     }
@@ -1293,11 +1367,19 @@ function registerIpcHandlers(): void {
       properties: ['openDirectory', 'createDirectory'],
     });
     if (res.canceled || !res.filePaths[0]) return null;
-    // Ensure fresh Program_Notes.pdf exists first
-    const built = buildPrintableHtmlForKind(dir, project, 'handout');
-    const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
-    atomicWriteFile(join(dir, 'Program_Notes.pdf'), pdfBytes);
-    return exportAudienceTakeHomePack(dir, project, res.filePaths[0]);
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'export', title: 'Creating Audience Take-Home Pack…', detail: 'Generating fresh Program_Notes.pdf', pct: 35 });
+    try {
+      const built = buildPrintableHtmlForKind(dir, project, 'handout');
+      const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+      atomicWriteFile(join(dir, 'Program_Notes.pdf'), pdfBytes);
+      emitProgress({ jobId, kind: 'export', title: 'Packaging Audience Take-Home Pack…', detail: 'Writing clickable listening list & handout', pct: 80 });
+      const out = exportAudienceTakeHomePack(dir, project, res.filePaths[0]);
+      emitProgress({ jobId, kind: 'export', title: 'Audience Take-Home Pack ready!', detail: out.destDir, pct: 100, done: true });
+      return out;
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   // ---- Concert Mode: Keep Awake, Dual-Screen Audience Stage & Phone Wi-Fi Remote ----
@@ -1336,7 +1418,7 @@ function registerIpcHandlers(): void {
     });
     stageWin.setMenuBarVisibility(false);
     stageWin.on('closed', () => { stageWin = null; });
-    await stageWin.loadFile(rendererHtmlPath('stage.html'));
+    await stageWin.loadURL('su-local://app/stage.html');
     return { dualScreen: true };
   });
 

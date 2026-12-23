@@ -24,10 +24,17 @@ const projsDir = join(sandbox, 'MusicPrograms');
 mkdirSync(join(userData, 'models'), { recursive: true });
 mkdirSync(projsDir, { recursive: true });
 
-// Link local self-hosted Kokoro model if available so real offline speech synthesis works inside E2E
+// Link local self-hosted Kokoro & Piper models if available so BOTH real offline TTS engines are verified inside E2E!
 const localKokoro = join(repoRoot, 'public/models/kokoro');
 if (existsSync(localKokoro)) {
   symlinkSync(localKokoro, join(userData, 'models/kokoro'));
+}
+const localPiperOnnx = join(repoRoot, 'public/models/piper/en_US-l2arctic-medium.onnx');
+const localPiperJson = join(repoRoot, 'public/models/piper/en_US-l2arctic-medium.onnx.json');
+if (existsSync(localPiperOnnx) && existsSync(localPiperJson)) {
+  mkdirSync(join(userData, 'models/piper'), { recursive: true });
+  symlinkSync(localPiperOnnx, join(userData, 'models/piper/en_US-lessac-high.onnx'));
+  symlinkSync(localPiperJson, join(userData, 'models/piper/en_US-lessac-high.onnx.json'));
 }
 
 const ffmpegBin = '/home/dastoor/.local/bin/ffmpeg';
@@ -91,6 +98,49 @@ try {
   // Verify live 16:9 Display Card TV preview iframe rendered inside the Beethoven sample panel
   const cardIframes = await win.locator('.tv-preview-frame iframe').count();
   ok(cardIframes >= 1, `rendered ${cardIframes} live Colorful Display Card TV preview(s)`);
+
+  // 1b. REAL END-TO-END KOKORO SPOKEN AUDIO SYNTHESIS INSIDE ELECTRON (verifies su-local://app/ Worker + WASM + inline progress bar!)
+  if (existsSync(localKokoro)) {
+    const createSpokenBtn = win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")');
+    await createSpokenBtn.click();
+    // Inline progress bar must appear immediately while synthesizing!
+    await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
+    ok(true, 'live inline progress bar appeared during Spoken Audio synthesis');
+    // Wait for Kokoro ONNX + LAME WASM + Display Card baking to finish and produce 01_... file on disk!
+    await win.waitForFunction(
+      () => !document.querySelector('article.panel-card.active [data-live-progress]')
+        && [...document.querySelectorAll('article.panel-card.active .badge.ok')].some((b) => /Ready/i.test(b.textContent || '')),
+      null,
+      { timeout: 60000 },
+    );
+    await win.waitForTimeout(400);
+    const pDirs = readdirSync(projsDir);
+    const pDir0 = join(projsDir, pDirs[0]);
+    const spokenBuilt = readdirSync(pDir0).filter((f) => /^01_.+\.(mp3|mp4)$/i.test(f));
+    ok(spokenBuilt.length === 1, `REAL Kokoro TTS synthesized & saved spoken file on disk (${spokenBuilt.join(', ')})`);
+  }
+
+  // 1c. REAL END-TO-END PIPER ONNX TTS SYNTHESIS INSIDE ELECTRON (verifies Piper local-disk engine + progress bar too!)
+  if (existsSync(localPiperOnnx)) {
+    await win.getByRole('button', { name: '+ Add Audio' }).click();
+    await win.waitForTimeout(300);
+    await win.locator('article.panel-card.active select').first().selectOption('piper_lessac');
+    await win.locator('article.panel-card.active .rte-area').fill('Welcome to our classical music evening.');
+    await win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")').click();
+    await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
+    await win.waitForFunction(
+      () => !document.querySelector('article.panel-card.active [data-live-progress]')
+        && [...document.querySelectorAll('article.panel-card.active .badge.ok')].some((b) => /Ready/i.test(b.textContent || '')),
+      null,
+      { timeout: 60000 },
+    );
+    const pDir0 = join(projsDir, readdirSync(projsDir)[0]);
+    const piperMp3 = readdirSync(pDir0).filter((f) => /^03_Audio_.*\.mp3$/i.test(f));
+    ok(piperMp3.length === 1, `REAL Piper ONNX TTS synthesized & saved plain MP3 on disk (${piperMp3.join(', ')})`);
+    // Remove test audio panel so subsequent Pause serial numbering checks stay exact
+    await win.locator('article.panel-card.active button:has-text("Remove")').click();
+    await win.waitForTimeout(300);
+  }
 
   // 2. Add a 5-second Pause panel & verify real file created on disk, then Move Up and verify serial prefix updates cleanly!
   await win.getByRole('button', { name: '+ Add Pause' }).click();

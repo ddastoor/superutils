@@ -43,8 +43,11 @@ export interface AppCtx {
   activeTab: ActiveTab;
   activeItemId: string | null;
   activeJob: ProgressEvent | null;
+  activeItemProgressId: string | null;
   savedLabel: string;
   render(): void;
+  setLocalProgress(ev: ProgressEvent | null, opts?: { itemId?: string | null; onCancel?: () => void }): void;
+  cancelActiveJob(): void;
   toast(msg: string, kind?: 'info' | 'ok' | 'err'): void;
   confirm(title: string, message: string, confirmLabel?: string, danger?: boolean): Promise<boolean>;
   saveProjectNow(checkpointLabel?: string): Promise<void>;
@@ -62,4 +65,30 @@ export interface AppCtx {
   openRehearsal(startIndex?: number): void;
   openConcertMode(startIndex?: number): void;
   triggerAutoGDriveBackup(reason: string): void;
+}
+
+/** Renders a reusable inline Oak & Gold live progress bar (updated smoothly in-place by main.ts). */
+export function renderInlineProgress(ev: ProgressEvent, onCancel?: () => void): HTMLElement {
+  const indet = ev.pct < 0 && !ev.done;
+  const pctClamped = Math.max(0, Math.min(100, Math.round(ev.pct)));
+  return el('div', { class: 'inline-progress', role: 'status', 'data-live-progress': '1' },
+    el('div', { class: 'inline-progress-text' },
+      el('strong', { 'data-lp-title': '1' }, ev.title),
+      el('span', { 'data-lp-detail': '1' }, ev.detail || ''),
+    ),
+    el('div', { class: 'progress-track' },
+      el('div', {
+        class: `progress-fill${indet ? ' indeterminate' : ''}`,
+        'data-lp-fill': '1',
+        style: indet ? '' : `width:${pctClamped}%`,
+      }),
+    ),
+    el('strong', { 'data-lp-pct': '1', style: indet ? 'display:none' : '' }, `${pctClamped}%`),
+    ev.cancellable && !ev.done && onCancel && el('button', {
+      type: 'button',
+      class: 'btn sm danger',
+      'data-lp-cancel': '1',
+      onclick: () => onCancel(),
+    }, 'Cancel'),
+  );
 }

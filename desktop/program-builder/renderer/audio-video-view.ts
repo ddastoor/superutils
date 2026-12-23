@@ -31,7 +31,7 @@ import {
 } from '../../../src/lib/program-desktop';
 import { computeContiguousSerialPlan, fmtMinSec } from '../../../src/lib/program-notes';
 import { renderDisplayCardsSection } from './card-editor';
-import { el, type AppCtx } from './app-ctx';
+import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 
 type FilterMode = 'all' | 'todo' | 'ready';
 
@@ -182,6 +182,13 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     }
 
     busyItemId = item.id;
+    const jobId = `tts_${Date.now().toString(36)}`;
+    const ac = new AbortController();
+    const jobTitle = testOneSentence ? `Testing Voice (${vSpec.label.split('—')[0].trim()})…` : `Creating Spoken Audio (${item.title})…`;
+    ctx.setLocalProgress(
+      { jobId, kind: 'tts', title: jobTitle, detail: 'Starting voice engine…', pct: 5, cancellable: true },
+      { itemId: item.id, onCancel: () => ac.abort() },
+    );
     ctx.render();
     try {
       const { synthesizeNarrationMp3 } = await import('../../../src/lib/program-media');
@@ -190,6 +197,13 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         speed: item.speed || 0.96,
         accentWarmth: item.accentWarmth ?? vSpec.blend?.weight ?? 0.16,
         baseUrl: ctx.bridge.modelBaseUrl,
+        signal: ac.signal,
+        onProgress: (frac, label) => {
+          ctx.setLocalProgress(
+            { jobId, kind: 'tts', title: jobTitle, detail: label, pct: Math.max(5, Math.min(99, Math.round(frac * 100))), cancellable: true },
+            { itemId: item.id, onCancel: () => ac.abort() },
+          );
+        },
         voiceOverride: {
           engine: vSpec.engine,
           lang: vSpec.lang,
@@ -199,21 +213,27 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         },
       });
       if (testOneSentence) {
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: 'Playing voice preview!', detail: vSpec.label.split('—')[0].trim(), pct: 100, done: true }, { itemId: null });
         const url = URL.createObjectURL(res.blob);
         const a = new Audio(url);
         a.onended = () => URL.revokeObjectURL(url);
         void a.play();
         ctx.toast(`Playing quick voice test (${vSpec.label.split('—')[0].trim()})`, 'ok');
       } else {
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Saving numbered MP3 into your program folder…', pct: 97 }, { itemId: item.id });
         const bytes = new Uint8Array(await res.blob.arrayBuffer());
         await ctx.saveProjectNow();
         ctx.loaded = await ctx.bridge.saveBuiltItemBytes(dir, item.id, bytes, 'mp3', true);
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: `Spoken audio ready (${fmtMinSec(res.durationSec)})!`, detail: item.title, pct: 100, done: true }, { itemId: null });
         ctx.toast(`Created spoken announcement (${fmtMinSec(res.durationSec)})!`, 'ok');
       }
     } catch (e: any) {
-      ctx.toast(e?.message || 'Could not create spoken voice.', 'err');
+      const msg = e?.message || 'Could not create spoken voice.';
+      ctx.setLocalProgress({ jobId, kind: 'tts', title: 'Voice creation stopped', detail: msg, pct: 100, done: true, error: msg }, { itemId: null });
+      ctx.toast(msg, 'err');
     } finally {
       busyItemId = null;
+      ctx.activeItemProgressId = null;
       ctx.render();
     }
   };
@@ -222,6 +242,10 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
   const buildYouTubePanel = async (item: ProgramItem) => {
     busyItemId = item.id;
     ytLoginNeededItems.delete(item.id);
+    ctx.setLocalProgress(
+      { jobId: `yt_pre_${Date.now()}`, kind: 'youtube', title: `Downloading "${item.title}"…`, detail: 'Connecting to YouTube…', pct: -1, cancellable: true },
+      { itemId: item.id },
+    );
     ctx.render();
     try {
       ctx.loaded = await ctx.bridge.buildYouTubeItem(dir, project, item.id);
@@ -236,6 +260,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       }
     } finally {
       busyItemId = null;
+      ctx.activeItemProgressId = null;
       ctx.render();
     }
   };
@@ -243,7 +268,12 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
   const buildAllPending = async () => {
     const pending = project.items.filter((it) => isPlayableKind(it.kind) && !isItemReady(it));
     if (!pending.length) { ctx.toast('All items in this program are already ready!', 'ok'); return; }
-    for (const it of pending) {
+    for (let i = 0; i < pending.length; i++) {
+      const it = pending[i];
+      ctx.setLocalProgress(
+        { jobId: `batch_${i}`, kind: 'ffmpeg', title: `Building item ${i + 1} of ${pending.length}: ${it.title}`, detail: 'Preparing…', pct: Math.round((i / pending.length) * 100) },
+        { itemId: it.id },
+      );
       if (it.kind === 'pause') {
         ctx.loaded = await ctx.bridge.buildSilenceItem(dir, project, it.id, it.pauseSeconds);
       } else if (it.kind === 'mp3' && it.mp3Source === 'tts' && richHtmlToNarration(it.ttsHtml)) {
@@ -254,6 +284,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, project, it.id);
       }
     }
+    ctx.setLocalProgress({ jobId: 'batch_done', kind: 'ffmpeg', title: `Finished all ${pending.length} pending items!`, detail: '', pct: 100, done: true }, { itemId: null });
     ctx.toast('Finished building pending items!', 'ok');
     ctx.render();
   };
@@ -438,14 +469,22 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           if (u && parseLink(u)?.kind === 'video') {
             void checkAlreadyPlayed(item);
             if (!ytMetaCache.has(u)) {
+              busyItemId = item.id;
+              ctx.activeItemProgressId = item.id;
+              ctx.render();
               try {
                 const meta = await ctx.bridge.fetchYouTubeMeta(u);
                 ytMetaCache.set(u, meta);
                 if (/^(Audio|Video)\s+\d+$/i.test(item.title)) {
                   item.title = meta.title.slice(0, 64);
                 }
-                scheduleSave(true);
+                scheduleSave(false);
               } catch { /* ignore preview fail; user can still build */ }
+              finally {
+                busyItemId = null;
+                ctx.activeItemProgressId = null;
+                ctx.render();
+              }
             }
           }
         },
@@ -649,9 +688,14 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
             onclick: async () => {
               item.pauseSeconds = sec;
               if (/^(Pause|Blank)/i.test(item.title)) item.title = `Pause ${sec}s`;
-              ctx.loaded = await ctx.bridge.buildSilenceItem(dir, project, item.id, sec);
-              ctx.toast(`Updated quiet pause to ${sec} seconds`, 'ok');
+              busyItemId = item.id;
+              ctx.activeItemProgressId = item.id;
               ctx.render();
+              try {
+                ctx.loaded = await ctx.bridge.buildSilenceItem(dir, project, item.id, sec);
+                ctx.toast(`Updated quiet pause to ${sec} seconds`, 'ok');
+              } catch (e: any) { ctx.toast(e?.message || 'Could not create pause.', 'err'); }
+              finally { busyItemId = null; ctx.activeItemProgressId = null; ctx.render(); }
             },
           }, `${sec} seconds`),
         ),
@@ -781,10 +825,20 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
               type: 'button',
               class: 'btn primary',
               onclick: async () => {
-                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp3');
-                if (res) {
-                  ctx.loaded = res.state;
-                  ctx.toast(`Loaded "${res.copiedFile}" into this program!`, 'ok');
+                busyItemId = item.id;
+                ctx.activeItemProgressId = item.id;
+                ctx.render();
+                try {
+                  const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp3');
+                  if (res) {
+                    ctx.loaded = res.state;
+                    ctx.toast(`Loaded "${res.copiedFile}" into this program!`, 'ok');
+                  }
+                } catch (e: any) {
+                  ctx.toast(e?.message || 'Could not load audio file.', 'err');
+                } finally {
+                  busyItemId = null;
+                  ctx.activeItemProgressId = null;
                   ctx.render();
                 }
               },
@@ -816,10 +870,20 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
               type: 'button',
               class: 'btn primary',
               onclick: async () => {
-                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp4');
-                if (res) {
-                  ctx.loaded = res.state;
-                  ctx.toast(`Loaded "${res.copiedFile}" into this program!`, 'ok');
+                busyItemId = item.id;
+                ctx.activeItemProgressId = item.id;
+                ctx.render();
+                try {
+                  const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp4');
+                  if (res) {
+                    ctx.loaded = res.state;
+                    ctx.toast(`Loaded "${res.copiedFile}" into this program!`, 'ok');
+                  }
+                } catch (e: any) {
+                  ctx.toast(e?.message || 'Could not load video file.', 'err');
+                } finally {
+                  busyItemId = null;
+                  ctx.activeItemProgressId = null;
                   ctx.render();
                 }
               },
@@ -828,6 +892,16 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           ),
         );
       }
+    }
+
+    // ---- Inline Live Progress Bar Right Inside This Panel Whenever Busy! ----
+    if (busyItemId === item.id || (ctx.activeItemProgressId === item.id && ctx.activeJob && !ctx.activeJob.done)) {
+      body.append(
+        renderInlineProgress(
+          ctx.activeJob || { jobId: 'working', kind: 'ffmpeg', title: `Working on "${item.title}"…`, detail: 'Please wait…', pct: -1 },
+          () => ctx.cancelActiveJob(),
+        ),
+      );
     }
 
     // ---- Built Preview Player + Visual "Listen & Mark Start / End / Talk Pause" ----

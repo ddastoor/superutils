@@ -1,5 +1,9 @@
 // Main Entrypoint for Program Builder Desktop ("Aged Oak & Classy Concert Hall" Shell).
+import { setIdle } from '../../../src/lifecycle';
 import { todayIsoDate, type ProgressEvent } from '../../../src/lib/program-desktop';
+
+// Desktop app is always an active studio (unlike SuperUtils Web's multi-tab router, never auto-terminate shared workers!)
+setIdle(false);
 import { fmtHumanDuration } from '../../../src/lib/program-notes';
 import { el, type ActiveTab, type AppCtx } from './app-ctx';
 import { renderAttendanceTab } from './attendance-view';
@@ -36,6 +40,56 @@ let stageMode: { mode: 'rehearsal' | 'concert'; startIndex?: number } | null = n
 let stageOverlayEl: HTMLElement | null = null;
 let updateBannerVersion: string | null = null;
 let updateBannerUrl = '';
+let localCancelFn: (() => void) | null = null;
+let clearProgressTimer: number | null = null;
+
+function buildActivityBar(job: ProgressEvent): HTMLElement {
+  const indet = job.pct < 0 && !job.done;
+  const pctClamped = Math.max(0, Math.min(100, Math.round(job.pct)));
+  return el('div', { class: 'activity-bar', role: 'status' },
+    el('div', { class: 'activity-info' },
+      el('div', { class: 'activity-title' }, job.title),
+      el('div', { class: 'activity-detail' }, job.detail || ''),
+    ),
+    el('div', { class: 'progress-track' },
+      el('div', { class: `progress-fill${indet ? ' indeterminate' : ''}`, style: indet ? '' : `width:${pctClamped}%` }),
+    ),
+    !indet && el('strong', null, `${pctClamped}%`),
+    job.cancellable && !job.done && el('button', {
+      type: 'button', class: 'btn sm danger', onclick: () => ctx.cancelActiveJob(),
+    }, 'Cancel'),
+  );
+}
+
+/** Updates top progress bar AND every inline `[data-live-progress]` bar smoothly without nuking DOM focus! */
+function syncProgressDom(job: ProgressEvent | null): void {
+  const slot = document.getElementById('pb-activity-slot');
+  if (slot) {
+    if (job) slot.replaceChildren(buildActivityBar(job));
+    else slot.replaceChildren();
+  }
+  if (!job) return;
+  const indet = job.pct < 0 && !job.done;
+  const pctClamped = Math.max(0, Math.min(100, Math.round(job.pct)));
+  document.querySelectorAll('[data-live-progress]').forEach((box) => {
+    const t = box.querySelector('[data-lp-title]');
+    const d = box.querySelector('[data-lp-detail]');
+    const f = box.querySelector('[data-lp-fill]') as HTMLElement | null;
+    const p = box.querySelector('[data-lp-pct]') as HTMLElement | null;
+    const c = box.querySelector('[data-lp-cancel]') as HTMLElement | null;
+    if (t) t.textContent = job.title;
+    if (d) d.textContent = job.detail || '';
+    if (f) {
+      f.classList.toggle('indeterminate', indet);
+      f.style.width = indet ? '' : `${pctClamped}%`;
+    }
+    if (p) {
+      p.style.display = indet ? 'none' : '';
+      p.textContent = `${pctClamped}%`;
+    }
+    if (c && job.done) c.style.display = 'none';
+  });
+}
 
 const ctx: AppCtx = {
   bridge,
@@ -46,7 +100,37 @@ const ctx: AppCtx = {
   activeTab: 'program',
   activeItemId: null,
   activeJob: null,
+  activeItemProgressId: null,
   savedLabel: 'All changes saved ✓',
+
+  setLocalProgress(ev: ProgressEvent | null, opts?: { itemId?: string | null; onCancel?: () => void }) {
+    if (clearProgressTimer) { window.clearTimeout(clearProgressTimer); clearProgressTimer = null; }
+    ctx.activeJob = ev;
+    localCancelFn = opts?.onCancel || null;
+    if (opts && 'itemId' in opts) ctx.activeItemProgressId = opts.itemId ?? null;
+    if (!ev) ctx.activeItemProgressId = null;
+    syncProgressDom(ev);
+    if (ev?.done) {
+      const doneId = ev.jobId;
+      clearProgressTimer = window.setTimeout(() => {
+        if (ctx.activeJob?.jobId === doneId) {
+          ctx.activeJob = null;
+          localCancelFn = null;
+          syncProgressDom(null);
+        }
+      }, 2600);
+    }
+  },
+
+  cancelActiveJob() {
+    if (localCancelFn) {
+      const fn = localCancelFn;
+      localCancelFn = null;
+      fn();
+    } else if (ctx.activeJob?.jobId) {
+      void bridge.cancelJob(ctx.activeJob.jobId);
+    }
+  },
 
   toast(msg: string, kind: 'info' | 'ok' | 'err' = 'info') {
     while (toastWrap.children.length >= 2) toastWrap.firstElementChild?.remove();
@@ -300,23 +384,8 @@ function render(): void {
     ),
   );
 
-  // ---- Persistent Visual Download / Activity Progress Strip ----
-  const job = ctx.activeJob;
-  const activityBar = job
-    ? el('div', { class: 'activity-bar', role: 'status' },
-        el('div', { class: 'activity-info' },
-          el('div', { class: 'activity-title' }, job.title),
-          el('div', { class: 'activity-detail' }, job.detail),
-        ),
-        el('div', { class: 'progress-track' },
-          el('div', { class: 'progress-fill', style: `width:${job.pct >= 0 ? job.pct : 45}%` }),
-        ),
-        job.pct >= 0 && el('strong', null, `${job.pct}%`),
-        job.cancellable && !job.done && el('button', {
-          type: 'button', class: 'btn sm danger', onclick: () => void bridge.cancelJob(job.jobId),
-        }, 'Cancel'),
-      )
-    : null;
+  // ---- Persistent Visual Download / Activity Progress Strip (updated in-place!) ----
+  const activitySlot = el('div', { id: 'pb-activity-slot' }, ctx.activeJob ? buildActivityBar(ctx.activeJob) : null);
 
   // ---- Gentle App Update Banner ----
   const updBanner = updateBannerVersion
@@ -334,21 +403,24 @@ function render(): void {
   else if (ctx.activeTab === 'attendance') mainArea.append(renderAttendanceTab(ctx));
   else mainArea.append(renderSettingsTab(ctx));
 
-  appRoot.replaceChildren(el('div', { class: 'shell' }, header, updBanner, activityBar, mainArea));
+  appRoot.replaceChildren(el('div', { class: 'shell' }, header, updBanner, activitySlot, mainArea));
 }
 
 // ------------------------------------------------------------------ Bootstrap
 
 bridge.onProgress((ev: ProgressEvent) => {
+  if (clearProgressTimer) { window.clearTimeout(clearProgressTimer); clearProgressTimer = null; }
+  localCancelFn = null;
   ctx.activeJob = ev;
-  render();
+  syncProgressDom(ev);
   if (ev.done) {
-    window.setTimeout(() => {
-      if (ctx.activeJob?.jobId === ev.jobId) {
+    const doneId = ev.jobId;
+    clearProgressTimer = window.setTimeout(() => {
+      if (ctx.activeJob?.jobId === doneId) {
         ctx.activeJob = null;
-        render();
+        syncProgressDom(null);
       }
-    }, 3200);
+    }, 2800);
   }
 });
 

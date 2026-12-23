@@ -301,8 +301,46 @@ body.oak-dark .activity-bar { background: #312316; color: #fdf4e3; }
   height: 100%;
   background: linear-gradient(90deg, #7d2632, #c99d52);
   border-radius: 999px;
-  transition: width 0.2s;
+  transition: width 0.2s ease;
 }
+.progress-fill.indeterminate {
+  width: 42% !important;
+  background: linear-gradient(90deg, #7d2632, #d4a656, #7d2632);
+  animation: pb-indeterminate 1.25s ease-in-out infinite;
+}
+@keyframes pb-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+
+.inline-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: #fdf2dc;
+  border: 1.5px solid var(--oak-brass);
+  color: #3a2315;
+}
+body.oak-dark .inline-progress {
+  background: #312316;
+  color: #fdf4e3;
+}
+.inline-progress .progress-track {
+  flex: 1 1 180px;
+  width: auto;
+}
+.inline-progress-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  flex: 1 1 220px;
+}
+.inline-progress-text strong { font-size: 0.96em; }
+.inline-progress-text span { font-size: 0.86em; color: var(--muted); }
 
 /* ---------------- Main Scroll Area & Shared Controls ---------------- */
 

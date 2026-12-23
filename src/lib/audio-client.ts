@@ -7,7 +7,11 @@ let worker: Worker | null = null, seq = 0;
 const pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
 export function audio<K extends keyof AudioEngine>(op: K, ...args: Parameters<AudioEngine[K]>): Promise<ReturnType<AudioEngine[K]>> {
   if (!worker) {
-    worker = trackWorker(new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' }), 'audio-worker', () => { pending.clear(); worker = null; });
+    worker = trackWorker(new Worker(new URL('../workers/audio.worker.ts', import.meta.url), { type: 'module' }), 'audio-worker', () => {
+      for (const p of pending.values()) p.rej(new Error('Audio encoder stopped.'));
+      pending.clear();
+      worker = null;
+    });
     worker.onmessage = (e) => { const p = pending.get(e.data.id); if (!p) return; pending.delete(e.data.id); e.data.error ? p.rej(new Error(e.data.error)) : p.res(e.data.result); };
     worker.onerror = (e) => { for (const p of pending.values()) p.rej(new Error(e.message || 'Audio engine failed')); pending.clear(); worker = null; };
   }

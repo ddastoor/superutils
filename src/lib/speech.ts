@@ -96,13 +96,14 @@ export function speechEngine(post: (m: any) => void) {
     return es;
   }
 
-  async function session(bytes: Uint8Array) {
+  async function session(bytes: Uint8Array, id?: number, what = 'voice engine') {
+    if (id !== undefined) post({ id, type: 'progress', what: `warming up ${what}`, loaded: 1, total: 1 });
     ort.env.wasm.numThreads = 1; // GitHub Pages cannot enable cross-origin isolation (no threads)
     ort.env.wasm.proxy = false;
     return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   }
 
-  const kokoroSession = (id: number) => (kokoro ||= fetchBytes(at('models/kokoro/model_quantized.onnx'), 'the natural voice engine (92 MB, once per visit)', id).then(session).catch((e) => { kokoro = null; throw e; }));
+  const kokoroSession = (id: number) => (kokoro ||= fetchBytes(at('models/kokoro/model_quantized.onnx'), 'the natural voice engine (92 MB, once per visit)', id).then((b) => session(b, id, 'natural voice engine')).catch((e) => { kokoro = null; throw e; }));
 
   const kokoroRawVoice = (v: string, id: number) => {
     let p = voices.get(v);
@@ -136,18 +137,22 @@ export function speechEngine(post: (m: any) => void) {
     if (!p) {
       p = (async () => {
         if (localKey) {
-          const cfg = await (await fetch(at(`models/piper/${localKey}.onnx.json`))).json() as PiperConfig;
+          const cfgRes = await fetch(at(`models/piper/${localKey}.onnx.json`));
+          if (!cfgRes.ok) throw new Error(`Could not load voice settings for ${v.voice} (${cfgRes.status}). Try re-downloading this voice in Voice Manager.`);
+          const cfg = await cfgRes.json() as PiperConfig;
           const onnxBytes = await fetchBytes(at(`models/piper/${localKey}.onnx`), `${v.voice} voice model`, id);
-          return { cfg, s: await session(onnxBytes) };
+          return { cfg, s: await session(onnxBytes, id, `${v.voice} voice engine`) };
         }
         if (remote) {
           const cfgBytes = await fetchCachedBytes(remote.configUrl, `${remote.cacheKey}.json`, `${spec!.label} settings`, id);
           const cfg = JSON.parse(new TextDecoder().decode(cfgBytes)) as PiperConfig;
           const onnxBytes = await fetchCachedBytes(remote.modelUrl, `${remote.cacheKey}.onnx`, `${spec!.label} (~${remote.mb} MB, saved in browser)`, id);
-          return { cfg, s: await session(onnxBytes) };
+          return { cfg, s: await session(onnxBytes, id, `${spec!.label} voice engine`) };
         }
-        const cfg = await (await fetch(at('models/piper/en_US-l2arctic-medium.onnx.json'))).json() as PiperConfig;
-        return { cfg, s: await session(await fetchBytes(at('models/piper/en_US-l2arctic-medium.onnx'), 'the Indian English voice model (77 MB, once per visit)', id)) };
+        const cfgRes = await fetch(at('models/piper/en_US-l2arctic-medium.onnx.json'));
+        if (!cfgRes.ok) throw new Error(`Could not load Indian English voice settings (${cfgRes.status}).`);
+        const cfg = await cfgRes.json() as PiperConfig;
+        return { cfg, s: await session(await fetchBytes(at('models/piper/en_US-l2arctic-medium.onnx'), 'the Indian English voice model (77 MB, once per visit)', id), id, 'Indian English voice engine') };
       })().catch((e) => {
         piperSessions.delete(key);
         throw e;

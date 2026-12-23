@@ -10,7 +10,7 @@ import {
   type DisplayCard,
 } from '../../../src/lib/program-desktop';
 import { fmtMinSec, renderDisplayCardDocument } from '../../../src/lib/program-notes';
-import { el, type AppCtx } from './app-ctx';
+import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 
 function makeDefaultCard(item: ProgramItem, idx: number): DisplayCard {
   const palette: CardThemeId[] = ['navy', 'burgundy', 'cream', 'emerald', 'amber', 'plum'];
@@ -342,12 +342,23 @@ export function renderDisplayCardsSection(
       }, isVideo ? '+ Add Colorful Side Card' : (cards.length ? `+ Add Card ${cards.length + 1} to Slideshow` : '+ Add First Colorful Card')),
     );
   }
+  const cardProgSlot = el('div');
   if (hasBuiltBaseMedia && projDir) {
     actRow.append(
       el('button', {
         type: 'button',
         class: 'btn ok',
-        onclick: async () => {
+        onclick: async (e: Event) => {
+          const btn = e.currentTarget as HTMLButtonElement;
+          btn.disabled = true;
+          cardProgSlot.replaceChildren(
+            renderInlineProgress({
+              jobId: `cards_${item.id}`, kind: 'ffmpeg',
+              title: isVideo ? 'Updating video side card…' : 'Creating colorful slideshow video (.mp4)…',
+              detail: 'Rendering high-resolution display cards…',
+              pct: 10, cancellable: true,
+            }, () => ctx.cancelActiveJob()),
+          );
           try {
             await ctx.saveProjectNow();
             ctx.loaded = await ctx.bridge.bakeDisplayCardsForItem(projDir, ctx.loaded!.project, item.id);
@@ -358,8 +369,11 @@ export function renderDisplayCardsSection(
               'ok',
             );
             ctx.render();
-          } catch (e: any) {
-            ctx.toast(e?.message || 'Could not apply display cards.', 'err');
+          } catch (err: any) {
+            ctx.toast(err?.message || 'Could not apply display cards.', 'err');
+          } finally {
+            cardProgSlot.replaceChildren();
+            btn.disabled = false;
           }
         },
       }, isVideo
@@ -368,7 +382,7 @@ export function renderDisplayCardsSection(
       ),
     );
   }
-  body.append(actRow);
+  body.append(actRow, cardProgSlot);
   details.append(body);
   return details;
 }

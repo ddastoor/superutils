@@ -142,7 +142,7 @@ export interface LoadedProjectState {
 
 export interface ProgressEvent {
   jobId: string;
-  kind: 'setup' | 'voice' | 'youtube' | 'ffmpeg' | 'usb' | 'movie' | 'balance' | 'gdrive' | 'yt-update';
+  kind: 'setup' | 'voice' | 'tts' | 'youtube' | 'ffmpeg' | 'usb' | 'movie' | 'balance' | 'gdrive' | 'yt-update' | 'print' | 'export';
   title: string;
   detail: string;
   pct: number; // 0..100, or -1 for indeterminate

@@ -12,7 +12,7 @@ import {
   type ToolingStatus,
   type YtBrowserCookies,
 } from '../../../src/lib/program-desktop';
-import { el, type AppCtx } from './app-ctx';
+import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 
 let cachedTooling: ToolingStatus | null = null;
 let cachedGDrive: GDriveStatus | null = null;
@@ -330,15 +330,24 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
       !hasBuiltIn && importJsonBtn('1. Import Google Credentials JSON…', 'btn primary'),
       !gd?.signedIn && el('button', {
         type: 'button', class: 'btn ok', disabled: !gd?.configured, onclick: async () => {
+          ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign in with Google in your browser…', detail: 'Complete sign-in in the browser tab that just opened', pct: -1 });
           try {
             cachedGDrive = await ctx.bridge.signInGDrive();
+            ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Connected to Google Drive!', detail: cachedGDrive.accountEmail || '', pct: 100, done: true });
             ctx.toast(`Connected to Google Drive (${cachedGDrive.accountEmail || 'ready'})!`, 'ok');
             ctx.render();
-          } catch (e: any) { ctx.toast(e?.message || 'Sign-in did not complete.', 'err'); }
+          } catch (e: any) {
+            ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign-in did not complete', detail: e?.message || '', pct: 100, done: true, error: e?.message });
+            ctx.toast(e?.message || 'Sign-in did not complete.', 'err');
+          }
         },
       }, hasBuiltIn ? 'Sign in with Google' : '2. Sign in with Google'),
       gd?.signedIn && el('button', {
-        type: 'button', class: 'btn ok', onclick: async () => {
+        type: 'button', class: 'btn ok', onclick: async (e: Event) => {
+          const btn = e.currentTarget as HTMLButtonElement;
+          btn.disabled = true;
+          const prog = renderInlineProgress({ jobId: 'gd_sync', kind: 'gdrive', title: 'Syncing with Google Drive…', detail: 'Checking changed files…', pct: -1, cancellable: true }, () => ctx.cancelActiveJob());
+          btn.closest('.card')?.append(prog);
           try {
             const res = await ctx.bridge.syncGDriveNow('manual');
             cachedGDrive = await ctx.bridge.getGDriveStatus();
@@ -355,6 +364,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             ctx.toast(`Synced! ${res.uploaded} uploaded, ${res.downloaded} downloaded, ${res.skipped} up to date.`, 'ok');
             ctx.render();
           } catch (e: any) { ctx.toast(e?.message || 'Google Drive sync failed.', 'err'); }
+          finally { prog.remove(); btn.disabled = false; }
         },
       }, 'Sync with Google Drive Now'),
       gd?.signedIn && el('button', {

@@ -69,6 +69,7 @@ export async function synthesizeNarrationMp3(
       localPiperKey?: string;
     };
     onProgress?: (pct: number, label: string) => void;
+    signal?: AbortSignal;
   },
 ): Promise<{ blob: Blob; durationSec: number }> {
   const webVoice = voiceById(opts.voiceId);
@@ -87,11 +88,29 @@ export async function synthesizeNarrationMp3(
   const parts: Float32Array[] = [];
   let sr = 24000;
 
+  if (opts.signal?.aborted) throw new Error('Voice creation cancelled.');
+  opts.onProgress?.(0.05, 'Starting voice engine…');
+
   await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      ttsHandlers.delete(id);
+      try { ttsWorker?.postMessage({ id, op: 'cancel' }); } catch { /* ignore */ }
+      reject(new Error('Voice creation cancelled.'));
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => {
+      ttsHandlers.delete(id);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
+
     ttsHandlers.set(id, (m) => {
       if (m.type === 'progress') {
-        const pct = m.total ? Math.min(0.6, (m.loaded / m.total) * 0.6) : 0.2;
-        opts.onProgress?.(pct, `Preparing ${m.what}… ${Math.round((m.loaded / Math.max(1, m.total)) * 100)}%`);
+        const isWarmup = String(m.what || '').startsWith('warming up');
+        const pct = isWarmup ? 0.58 : (m.total ? Math.min(0.55, 0.08 + (m.loaded / m.total) * 0.47) : 0.25);
+        const label = isWarmup
+          ? 'Warming up natural voice engine (first time takes a few seconds)…'
+          : `Loading ${m.what}… ${Math.round((m.loaded / Math.max(1, m.total)) * 100)}%`;
+        opts.onProgress?.(pct, label);
       } else if (m.type === 'ready') {
         opts.onProgress?.(0.62, `Speaking part 1 of ${m.parts}…`);
       } else if (m.type === 'chunk') {
@@ -100,29 +119,35 @@ export async function synthesizeNarrationMp3(
         const frac = 0.62 + 0.30 * ((m.index + 1) / Math.max(1, m.total));
         opts.onProgress?.(frac, `Speaking part ${m.index + 1} of ${m.total}…`);
       } else if (m.type === 'done') {
-        ttsHandlers.delete(id);
+        cleanup();
         resolve();
       } else if (m.type === 'error' || m.type === 'cancelled') {
-        ttsHandlers.delete(id);
+        cleanup();
         reject(new Error(m.error || 'Voice creation was stopped.'));
       }
     });
-    getTtsWorker().postMessage({
-      id,
-      op: 'speak',
-      base: opts.baseUrl || document.baseURI,
-      engine: resolved.engine,
-      voice: resolved.id,
-      lang: resolved.lang,
-      speaker: resolved.speaker,
-      speed: opts.speed,
-      accentWarmth: resolved.blend ? opts.accentWarmth : undefined,
-      blend: resolved.blend,
-      localPiperKey: resolved.localPiperKey,
-      text,
-    });
+    try {
+      getTtsWorker().postMessage({
+        id,
+        op: 'speak',
+        base: opts.baseUrl || document.baseURI,
+        engine: resolved.engine,
+        voice: resolved.id,
+        lang: resolved.lang,
+        speaker: resolved.speaker,
+        speed: opts.speed,
+        accentWarmth: resolved.blend ? opts.accentWarmth : undefined,
+        blend: resolved.blend,
+        localPiperKey: resolved.localPiperKey,
+        text,
+      });
+    } catch (err) {
+      cleanup();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 
+  if (opts.signal?.aborted) throw new Error('Voice creation cancelled.');
   if (!parts.length) throw new Error('No speech was produced. Please check the text and try again.');
   opts.onProgress?.(0.95, 'Saving spoken audio as MP3…');
   const totalLen = parts.reduce((sum, a) => sum + a.length, 0);

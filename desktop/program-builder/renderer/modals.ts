@@ -20,7 +20,7 @@ import {
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
 import { renderQuickGuideHtml } from '../../../src/lib/program-notes';
-import { el, type AppCtx } from './app-ctx';
+import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 
 export function showModal(title: string, body: HTMLElement, footerButtons: HTMLElement[], onClose?: () => void): () => void {
   const close = () => {
@@ -289,7 +289,12 @@ export function showVoiceManagerModal(ctx: AppCtx): void {
                 : el('button', {
                     type: 'button', class: 'btn sm primary', onclick: async (e: Event) => {
                       const b = e.currentTarget as HTMLButtonElement;
+                      const card = b.closest('.card');
                       b.disabled = true; b.textContent = 'Downloading…';
+                      const progBox = renderInlineProgress({
+                        jobId: `voice_${v.id}`, kind: 'voice', title: `Downloading ${v.label}…`, detail: `0 / ${v.mb} MB`, pct: 0, cancellable: true,
+                      }, () => ctx.cancelActiveJob());
+                      card?.after(progBox);
                       try {
                         await ctx.bridge.downloadVoice(v.id);
                         await ctx.refreshVoices();
@@ -297,6 +302,7 @@ export function showVoiceManagerModal(ctx: AppCtx): void {
                         renderList();
                         ctx.render();
                       } catch (err: any) {
+                        progBox.remove();
                         ctx.toast(err?.message || 'Download failed.', 'err');
                         b.disabled = false; b.textContent = `Download (${v.mb} MB)`;
                       }
@@ -341,10 +347,14 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
   }, el('option', { value: '' }, 'Loading printers…')) as HTMLSelectElement;
 
   const copiesDisplay = el('strong', { style: 'font-size:1.6em;min-width:54px;text-align:center' }, String(copies));
+  const printProgressSlot = el('div');
   const printBtn = el('button', {
     type: 'button', class: 'btn ok', style: 'font-size:1.05em',
     onclick: async () => {
       printBtn.disabled = true;
+      printProgressSlot.replaceChildren(
+        renderInlineProgress({ jobId: 'print_ui', kind: 'print', title: `Preparing ${copies} ${copies === 1 ? 'copy' : 'copies'}…`, detail: 'Rendering document…', pct: 25 }),
+      );
       try {
         const res = await ctx.bridge.printDocument(loaded?.dir || '', project!, {
           kind, deviceName: selectedPrinter, copies, paperSize, layout, duplex, useSystemDialog: false,
@@ -354,7 +364,7 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
           close();
         }
       } catch (e: any) { ctx.toast(e?.message || 'Printing failed.', 'err'); }
-      finally { printBtn.disabled = false; }
+      finally { printBtn.disabled = false; printProgressSlot.replaceChildren(); }
     },
   }, `Print ${copies} ${copies === 1 ? 'Copy' : 'Copies'} Now`) as HTMLButtonElement;
 
@@ -420,6 +430,7 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
         ),
       ),
     ),
+    printProgressSlot,
   );
 
   const sysBtn = el('button', {
@@ -491,9 +502,16 @@ export function showUsbExportModal(ctx: AppCtx): void {
     ),
   );
 
+  const usbProgSlot = el('div');
+  body.append(usbProgSlot);
+
   const copyBtn = el('button', {
     type: 'button', class: 'btn ok', onclick: async () => {
       if (!targetDir) { ctx.toast('Please choose a USB stick or destination folder first.', 'err'); return; }
+      copyBtn.disabled = true;
+      usbProgSlot.replaceChildren(
+        renderInlineProgress({ jobId: 'usb_ui', kind: 'export', title: 'Copying program to USB…', detail: targetDir, pct: 0, cancellable: true }, () => ctx.cancelActiveJob()),
+      );
       try {
         const res = await ctx.bridge.exportToUsb(loaded.dir, project, {
           targetDir,
@@ -508,8 +526,9 @@ export function showUsbExportModal(ctx: AppCtx): void {
         ctx.triggerAutoGDriveBackup('usb-delivery');
         close();
       } catch (e: any) { ctx.toast(e?.message || 'USB export failed.', 'err'); }
+      finally { copyBtn.disabled = false; usbProgSlot.replaceChildren(); }
     },
-  }, 'Copy Program to USB Now');
+  }, 'Copy Program to USB Now') as HTMLButtonElement;
 
   const close = showModal('Send Program to USB Disk', body, [copyBtn]);
 }
@@ -526,7 +545,9 @@ export function showWikiModal(
   const doSearch = async () => {
     const q = qIn.value.trim();
     if (!q) return;
-    resultsWrap.replaceChildren(el('span', { class: 'muted' }, 'Searching Wikipedia & Wikimedia Commons…'));
+    resultsWrap.replaceChildren(
+      renderInlineProgress({ jobId: 'wiki_search', kind: 'setup', title: `Searching Wikipedia for "${q}"…`, detail: 'Fetching biography & Wikimedia portrait', pct: -1 }),
+    );
     try {
       const hits: WikiSearchResult[] = await ctx.bridge.searchWikipedia(q);
       if (!hits.length) {
