@@ -2,9 +2,9 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**279 tabs** in 11 categories — 189 PC + mobile, 74 PC only, 16 mobile only.
+**280 tabs** in 11 categories — 190 PC + mobile, 74 PC only, 16 mobile only.
 
-## Images (30)
+## Images (31)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `batch` | Batch Images | **PC only** | Resize and convert many images at once. | many photos, resize many, bulk resize, bulk, batch, many, multiple, resize, … |
 | `heic` | HEIC → JPG | PC + mobile | Convert iPhone HEIC/HEIF photos to JPG or PNG. | heic to jpg, heic to png, heif to jpg, heic, heif, iphone, apple, convert, … |
 | `avifjxl` | AVIF / JPEG XL Converter | PC + mobile | Convert AVIF, JPEG XL (.jxl), JPG, PNG, WebP and HEIC photos locally with libavif & libjxl WebAssembly — lossy or lossless, batch ZIP export. | avif converter, jpeg xl converter, jxl converter, avif to jpg, avif to png, jpg to avif, png to avif, jxl to jpg, … |
+| `rawphoto` | RAW Photo Developer | PC + mobile | Develop camera RAW photos (DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2) in 16-bit LibRaw WebAssembly — exposure, white balance, highlights, shadows, histogram and JPG/PNG/WebP export. | raw photo developer, raw converter, camera raw, raw to jpg, raw to jpeg, raw to png, dng to jpg, cr2 to jpg, … |
 | `passport` | Passport Photo | PC + mobile | Take or upload a photo; white background; Indian & world sizes. | passport, visa, id photo, oci, pan, aadhaar, 35x45, 2x2, … |
 | `formphoto` | Photo & Signature Resizer | PC + mobile | Exact pixel size and KB limits for exam and job forms. | signature, photo, form, exam, ssc, upsc, ibps, neet, … |
 | `bgremove` | Background Remover | PC + mobile | Remove or replace the background of a portrait. | background, remove, transparent, png, cut out, replace, blur background, portrait, … |

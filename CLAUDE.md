@@ -486,6 +486,7 @@ themes).
 | `batch` | Batch Images | **PC** | `imgproc` resize + jSquash + zip.js |
 | `heic` | HEIC → JPG | both | libheif (C++ → wasm, libheif-js) + Little CMS (lcms-wasm: Display P3 → sRGB with the photo's profile) + jSquash |
 | `avifjxl` | AVIF / JPEG XL Converter | both | **BUILT** 22 Dec 2026 (potentials #7 — §3 "AVIF / JPEG XL Converter"): single-thread `@jsquash/avif` (libavif) + `@jsquash/jxl` (libjxl) WebAssembly in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP/Lanczos-3 + `fflate` ZIP |
+| `rawphoto` | RAW Photo Developer | both | **BUILT** 23 Dec 2026 (potentials #38 — §3 "RAW Photo Developer"): single-thread LibRaw 0.22.1 WebAssembly (`@colorhythm/libraw-wasm`, 1,274 cameras) + our 6.2 KB `rawtone.wasm` 16-bit linear tone mapper & histogram in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP |
 | `passport` | Passport Photo | both | MediaPipe Face Landmarker (eyes/chin/tilt) + selfie multiclass (person mask, crown via `p_mask_top`) → layout to head-height / eye-height rules (`src/lib/passport.ts`) → crop region only at full res → guided-filter matte + required colour → one homography warp (`p_warp_quad_fill`) → 300 dpi JPEG, digital-upload JPEG (px/KB limits), 4×6 in / A4 sheets |
 | `formphoto` | Photo & Signature Resizer | both | presets (`src/lib/form-specs.ts`: IBPS/SBI/RBI, SSC, UPSC, NTA, PAN — px + KB ranges, all editable, "confirm with the notification"), face auto-framing (BlazeFace), paper clean-up (`imgproc` ink), resize @jsquash/resize, DPI (`metacore`), MozJPEG best quality ≤ max, JPEG comment padding up to the min (`metacore` `m_jpeg_pad`); KB read strictly (max × 1,000, min × 1,024 bytes) |
 | `bgremove` | Background Remover | both | MediaPipe selfie-multiclass (6 categories) → person mask in C (`p_person_mask`: hair+skin+clothes, accessories only next to the person) → `imgproc` guided-filter matte at full res → transparent PNG / colour / blur / another photo (`p_composite_img`) |
@@ -4465,6 +4466,34 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### RAW Photo Developer — BUILT (potentials #38; group 7 "Media and file formats" — 23 Dec 2026)
+(`rawphoto` in `src/tools/rawphoto.ts` + `.css`, pure zero-DOM RAW format sniffer, develop parameter/preset model,
+EXIF formatters & synthetic 16-bit RGGB Bayer CFA Adobe DNG sample generator in `src/lib/rawphoto.ts`, dedicated
+lazy Web Worker `src/workers/rawphoto.worker.ts` + lifecycle-tracked client `src/lib/rawphoto-client.ts` combining
+single-threaded **`@colorhythm/libraw-wasm@1.1.1`** (LibRaw 0.22.1 C++ → WebAssembly, `853 KB`, MIT wrapper +
+LGPL-2.1/CDDL-1.0, 1,274 cameras, zero `SharedArrayBuffer`, zero CDN) with our own compact **6.2 KB C99
+`wasm/rawtone/rawtone.c` → `src/wasm/bin/rawtone.wasm`** (Zig `0.17.1`, zero deps, `src/wasm/rawtone.ts`) for
+real-time 16-bit linear light tone grading, box downsampling & 4×64-bin RGB/Luma histogram; reuses existing
+`imgio.ts` MozJPEG / OxiPNG / WebP WASM for full-resolution export; unit `tests/unit/rawphoto.test.mjs` 61, e2e
+`tests/e2e/rawphoto.e2e.mjs` 28.)
+- **PC + mobile** (`platform: 'both'`, in **Images** beside `avifjxl`): opens camera RAW photos (`.dng`, `.cr2`, `.cr3`,
+  `.crw`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.orf`, `.rw2`, `.pef`, `.srw`, `.rwl`, `.3fr`, `.x3f`, `.mrw`,
+  `.erf`, `.dcr`, `.kdc`, `.iiq`, `.mos`, `.raw`) + 2 built-in 16-bit Bayer DNG samples (*Sunset HDR* and *Color Chart*),
+  extracts camera EXIF (Make, Model, Lens, ISO, Shutter, Aperture, Focal Length, CFA pattern, sensor black/white levels)
+  and embedded JPEG preview (when present), decodes 16-bit linear RGB in LibRaw (Camera/Auto/Daylight WB, Clip/Unclip/
+  Blend/Rebuild highlight recovery, AHD/DHT/Linear demosaic, FBDD chroma denoise, sRGB/Adobe RGB/ProPhoto color spaces,
+  optional Fast Half-Size preview), grades interactively in `rawtone.wasm` (6 presets + Exposure `-4..+4 EV`, Contrast,
+  Highlights, Shadows, Whites, Blacks, Temperature, Tint, Vibrance, Saturation, 3×3 Luma Unsharp Mask, Filmic highlight
+  rolloff, Developed vs Original RAW A/B toggle, live 64-bin RGB/Luma histogram & clipping readout), and exports full
+  sensor resolution (auto-upgrading half-size preview on export!) to **JPEG (MozJPEG)**, **PNG (OxiPNG)**, or **WebP**.
+  **+0.96 MB added** (`libraw.wasm` 853 KB + `rawtone.wasm` 6.2 KB + lazy worker/tab; `dist/` **690.3 MB / 671 MiB** of
+  1 GB; zero WASM loaded on open).
+- **Verified:** unit `rawphoto` 61/61 (direct `rawtone.wasm` IEC sRGB, linear EV, WB Temp/Tint, Filmic shoulder,
+  Highlights/Shadows, Monochrome, Vibrance, Sharpen, `downsample16`, histogram totals + real LibRaw 0.22.1 WASM decode
+  of synthetic 16-bit Bayer DNGs incl. EXIF, half-size, ColorChart RGB accuracy & corrupt errors; `3,489/3,489` across
+  5 suites); e2e `rawphoto` 28/28 + `shell` 72 + `scroll-focus` 10 + **full 280-tab site-wide sweeps** (`lazy`
+  **1,375/1,375**, `camera` **66/66**, `touch-targets` **4/4**); 8-viewport light & dark responsive audit **16/16**.
 
 ### Lottie Viewer & Converter — BUILT (potentials #57; group 7 "Media and file formats" — 23 Dec 2026)
 (`lottie` in `src/tools/lottie.ts` + `.css`, pure zero-DOM Lottie JSON & dotLottie v1/v2 ZIP parser, inspector,

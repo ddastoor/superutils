@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@biomejs/wasm-web": "^2.6.8",
+    "@colorhythm/libraw-wasm": "^1.1.1",
     "@dprint/formatter": "^0.6.0",
     "@dprint/json": "^0.26.0",
     "@expo-google-fonts/literata": "0.4.3",

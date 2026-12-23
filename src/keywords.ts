@@ -12,6 +12,7 @@ export const KEYWORDS: Record<string, string> = {
   'batch': 'many photos, resize many, bulk resize, bulk, batch, many, multiple, resize, convert, jpg, png, webp, avif, compress, folder, zip',
   'heic': 'heic to jpg, heic to png, heif to jpg, heic, heif, iphone, apple, convert, jpg, jpeg, png, photo',
   'avifjxl': 'avif converter, jpeg xl converter, jxl converter, avif to jpg, avif to png, jpg to avif, png to avif, jxl to jpg, jxl to png, jpg to jxl, png to jxl, webp to avif, heic to avif, convert avif, convert jxl, open jxl file, open avif file, libavif, libjxl, lossless jxl, next gen image format',
+  'rawphoto': 'raw photo developer, raw converter, camera raw, raw to jpg, raw to jpeg, raw to png, dng to jpg, cr2 to jpg, cr3 to jpg, nef to jpg, arw to jpg, raf to jpg, orf to jpg, rw2 to jpg, pef to jpg, open dng, open cr2, open nef, open arw, libraw, dcraw, lightroom alternative, raw editor, develop raw, exposure ev, white balance, highlight recovery, bayer raw, camera raw viewer',
   'passport': 'passport, visa, id photo, oci, pan, aadhaar, 35x45, 2x2, white background, camera, selfie, print, 4x6, india',
   'formphoto': 'signature, photo, form, exam, ssc, upsc, ibps, neet, jee, gate, railway, kb, pixels, resize, compress, 20kb, 50kb, application',
   'bgremove': 'background, remove, transparent, png, cut out, replace, blur background, portrait, person',
