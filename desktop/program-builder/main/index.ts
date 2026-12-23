@@ -1,0 +1,1392 @@
+// Electron Main Process for Program Builder Desktop (Windows & Linux).
+// Security: contextIsolation=true, nodeIntegration=false, sandbox=true, narrow IPC, no shell:true spawns.
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  powerSaveBlocker,
+  protocol,
+  safeStorage,
+  screen,
+  session,
+  shell,
+} from 'electron';
+import { execSync } from 'node:child_process';
+import {
+  copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, extname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import mammoth from 'mammoth';
+import {
+  effectiveOutputExt,
+  isPlayableKind,
+  parseProject,
+  safeFileStem,
+  serializeProject,
+  type ProgramProject,
+} from '../../../src/lib/program';
+import type {
+  AppUpdateInfo,
+  HandoutLayout,
+  PaperSize,
+  PrintOptions,
+  ProgressEvent,
+  RemovableDrive,
+  UsbExportOpts,
+} from '../../../src/lib/program-desktop';
+import {
+  buildProgramNotesDocx,
+  computeCardSlideSchedule,
+  computeContiguousSerialPlan,
+  renderAttendanceSheetHtml,
+  renderDisplayCardDocument,
+  renderPresenterCueSheetHtml,
+  renderProgramHandoutHtml,
+  renderQuickGuideHtml,
+} from '../../../src/lib/program-notes';
+import { imposeBookletPdf } from './booklet-pdf';
+import { fetchJson } from './downloader';
+import { GDriveSyncService, type SecretCodec } from './gdrive-sync';
+import {
+  atomicWriteFile,
+  buildLoadedState,
+  createNewProject,
+  DATA_DIR,
+  duplicateProject,
+  ensureProgramScaffold,
+  exportAudienceTakeHomePack,
+  exportToUsbDisk,
+  findAlreadyPlayed,
+  importRegularGuestsFromPastShow,
+  listProjects,
+  loadSettings,
+  openExistingProject,
+  projectJsonPath,
+  reconcileSerialFilesOnDisk,
+  registerExtraProjectDir,
+  renameProjectFolder,
+  restoreCheckpoint,
+  restoreStashedItem,
+  reuseItemFromPastShow,
+  saveBuiltItemBytes,
+  saveExistingProject,
+  saveSettings,
+  searchPastShows,
+  stashDeletedItem,
+} from './projects';
+import { PhoneRemoteServer } from './remote-server';
+import {
+  ensureNodeRuntimeShim,
+  getToolingStatus,
+  getToolPaths,
+  installFfmpegPair,
+  installYtDlp,
+  updateYtDlpNow,
+} from './tooling';
+import { deleteDesktopVoice, downloadDesktopVoice, ensureCoreKokoro, listVoicesWithStatus } from './voice-store';
+import { downloadWikiImageToProject, searchWikipedia } from './wikipedia';
+import {
+  bakeMp3SlideshowToMp4,
+  bakeMp4WithRightSideCard,
+  balanceVolumeWholeShow,
+  buildNativeSilenceMp3,
+  buildUploadRawOutput,
+  buildYouTubeRawOutput,
+  exportWholeShowMovie,
+  fetchYouTubeMeta,
+  probeMediaFile,
+  resolveYouTubeStreamUrl,
+  runPreShowCheck,
+} from './youtube-ffmpeg';
+
+// Allow isolated test userData override for automated headless Electron E2E tests
+if (process.env.PROGRAM_BUILDER_USER_DATA) {
+  app.setPath('userData', resolve(process.env.PROGRAM_BUILDER_USER_DATA));
+}
+
+// Register custom scheme BEFORE app.whenReady so fetch() & HTML5 Range video/audio seeking work natively!
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'su-local',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
+  },
+]);
+
+const gotLock = process.env.PROGRAM_BUILDER_NO_SINGLE_LOCK ? true : app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+let mainWin: BrowserWindow | null = null;
+let stageWin: BrowserWindow | null = null;
+let powerBlockerId: number | null = null;
+const keepAwakeReasons = new Set<string>();
+const activeJobs = new Map<string, AbortController>();
+let jobSeq = 0;
+
+function newJob(): { jobId: string; controller: AbortController } {
+  const jobId = `job_${++jobSeq}_${Date.now().toString(36)}`;
+  const controller = new AbortController();
+  activeJobs.set(jobId, controller);
+  return { jobId, controller };
+}
+
+function finishJob(jobId: string): void {
+  activeJobs.delete(jobId);
+}
+
+function emitProgress(ev: ProgressEvent): void {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('pb:progress', ev);
+  }
+}
+
+function updateSleepBlocker(): void {
+  const need = keepAwakeReasons.size > 0 || activeJobs.size > 0;
+  if (need && powerBlockerId === null) {
+    powerBlockerId = powerSaveBlocker.start('prevent-display-sleep');
+  } else if (!need && powerBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId);
+    powerBlockerId = null;
+  }
+}
+
+function defaultProjectsRoot(): string {
+  if (process.env.PROGRAM_BUILDER_PROJECTS_DIR) return resolve(process.env.PROGRAM_BUILDER_PROJECTS_DIR);
+  return join(app.getPath('documents'), 'Program Builder');
+}
+
+function userDataDir(): string {
+  return app.getPath('userData');
+}
+
+function modelsDir(): string {
+  return join(userDataDir(), 'models');
+}
+
+function getEffectiveTools() {
+  const tools = getToolPaths(userDataDir());
+  // Allow E2E tests on Linux/CI to point at pre-provisioned system ffmpeg/ffprobe without 180 MB download
+  if (process.env.PROGRAM_BUILDER_FFMPEG && !existsSync(tools.ffmpeg)) tools.ffmpeg = process.env.PROGRAM_BUILDER_FFMPEG;
+  if (process.env.PROGRAM_BUILDER_FFPROBE && !existsSync(tools.ffprobe)) tools.ffprobe = process.env.PROGRAM_BUILDER_FFPROBE;
+  return tools;
+}
+
+function probeSec(absPath: string): number {
+  const t = getEffectiveTools();
+  if (!existsSync(t.ffprobe)) return 0;
+  return probeMediaFile(t.ffprobe, absPath).durationSec;
+}
+
+function collectDurationsMap(dir: string, project: ProgramProject): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const it of project.items) {
+    if (it.kind === 'pause') { map.set(it.id, it.pauseSeconds); continue; }
+    if (it.diskFile && existsSync(join(dir, it.diskFile))) {
+      map.set(it.id, probeSec(join(dir, it.diskFile)));
+    }
+  }
+  return map;
+}
+
+function mimeForExt(p: string): string {
+  const ext = extname(p).toLowerCase();
+  const map: Record<string, string> = {
+    '.mp3': 'audio/mpeg',
+    '.mp4': 'video/mp4',
+    '.wav': 'audio/wav',
+    '.m4a': 'audio/mp4',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml',
+    '.onnx': 'application/octet-stream',
+    '.bin': 'application/octet-stream',
+    '.json': 'application/json',
+    '.pdf': 'application/pdf',
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+function fromBase64Url(s: string): string {
+  const pad = s.length % 4 ? '='.repeat(4 - (s.length % 4)) : '';
+  return Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+
+function serveFileWithRange(req: Request, absPath: string): Response {
+  if (!existsSync(absPath)) return new Response('Not found', { status: 404 });
+  const st = statSync(absPath);
+  const size = st.size;
+  const contentType = mimeForExt(absPath);
+  const rangeHeader = req.headers.get('range');
+
+  if (rangeHeader) {
+    const m = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+    if (m) {
+      const start = m[1] ? Number(m[1]) : 0;
+      const end = m[2] ? Math.min(size - 1, Number(m[2])) : size - 1;
+      if (start <= end && start < size) {
+        const nodeStream = createReadStream(absPath, { start, end });
+        return new Response(Readable.toWeb(nodeStream) as ReadableStream, {
+          status: 206,
+          headers: {
+            'Content-Type': contentType,
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes ${start}-${end}/${size}`,
+            'Content-Length': String(end - start + 1),
+            'Cache-Control': 'no-cache',
+          },
+        });
+      }
+    }
+  }
+
+  const nodeStream = createReadStream(absPath);
+  return new Response(Readable.toWeb(nodeStream) as ReadableStream, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(size),
+      'Cache-Control': 'no-cache',
+    },
+  });
+}
+
+// ------------------------------------------------------------------ Offscreen Card PNG & PDF / Print Helpers
+
+async function renderHtmlToPng(html: string, width: number, height: number, outPngPath: string): Promise<void> {
+  const win = new BrowserWindow({
+    show: false,
+    width,
+    height,
+    useContentSize: true,
+    backgroundColor: '#10203a',
+    webPreferences: {
+      offscreen: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  try {
+    const tmpHtml = join(tmpdir(), `pb-card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.html`);
+    writeFileSync(tmpHtml, html, 'utf8');
+    try {
+      await win.loadFile(tmpHtml);
+      await new Promise((r) => setTimeout(r, 140));
+      const img = await win.webContents.capturePage({ x: 0, y: 0, width, height });
+      writeFileSync(outPngPath, img.toPNG());
+    } finally {
+      rmSync(tmpHtml, { force: true });
+    }
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+async function renderHtmlToPdfBytes(html: string, paperSize: PaperSize, isBooklet: boolean): Promise<Uint8Array> {
+  const win = new BrowserWindow({
+    show: false,
+    width: 960,
+    height: 1200,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  try {
+    const tmpHtml = join(tmpdir(), `pb-doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.html`);
+    writeFileSync(tmpHtml, html, 'utf8');
+    try {
+      await win.loadFile(tmpHtml);
+      await new Promise((r) => setTimeout(r, 150));
+      const rawPdf = await win.webContents.printToPDF({
+        printBackground: true,
+        preferCSSPageSize: true,
+        pageSize: isBooklet ? (paperSize === 'Letter' ? { width: 5.5, height: 8.5 } : 'A5') : paperSize,
+      });
+      if (isBooklet) return await imposeBookletPdf(new Uint8Array(rawPdf), paperSize);
+      return new Uint8Array(rawPdf);
+    } finally {
+      rmSync(tmpHtml, { force: true });
+    }
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+function buildPrintableHtmlForKind(
+  dir: string,
+  project: ProgramProject,
+  kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide',
+  opts?: { layout?: HandoutLayout; paperSize?: PaperSize },
+): { html: string; isBooklet: boolean; paperSize: PaperSize; defaultPdfName: string } {
+  const paperSize: PaperSize = opts?.paperSize || project.notes?.paperSize || 'A4';
+  const layout: HandoutLayout = opts?.layout || project.notes?.layout || 'standard';
+  const durations = collectDurationsMap(dir, project);
+  const resolveImageUrl = (relFile: string) => {
+    const full = join(dir, DATA_DIR, 'notes_images', basename(relFile));
+    if (!existsSync(full)) return '';
+    const b64 = readFileSync(full).toString('base64');
+    return `data:${mimeForExt(full)};base64,${b64}`;
+  };
+
+  if (kind === 'attendance') {
+    return {
+      html: renderAttendanceSheetHtml(project, paperSize),
+      isBooklet: false,
+      paperSize,
+      defaultPdfName: 'Attendance_Sheet.pdf',
+    };
+  }
+  if (kind === 'cue-sheet') {
+    return {
+      html: renderPresenterCueSheetHtml(project, durations, paperSize),
+      isBooklet: false,
+      paperSize,
+      defaultPdfName: 'Presenter_Cue_Sheet.pdf',
+    };
+  }
+  if (kind === 'quick-guide') {
+    return {
+      html: renderQuickGuideHtml(),
+      isBooklet: false,
+      paperSize: 'A4',
+      defaultPdfName: 'Program_Builder_Quick_Guide.pdf',
+    };
+  }
+  return {
+    html: renderProgramHandoutHtml(project, { layout, paperSize, durations, resolveImageUrl }),
+    isBooklet: layout === 'booklet',
+    paperSize,
+    defaultPdfName: 'Program_Notes.pdf',
+  };
+}
+
+/** Applies or clears Colorful Display Cards on an item's built output (keeping untouched raw media in `_program_data/raw_outputs/`!). */
+async function compositeDisplayCardsForItem(
+  dir: string,
+  project: ProgramProject,
+  itemId: string,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const it = project.items.find((x) => x.id === itemId);
+  if (!it || !isPlayableKind(it.kind)) return;
+  const tools = getEffectiveTools();
+  const plan = computeContiguousSerialPlan(project.items, true).get(itemId);
+  if (!plan) return;
+  const finalPath = join(dir, plan.fileName);
+
+  const cards = (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile));
+  const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
+  const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp4`);
+
+  const resolveCardImgDataUri = (imgFile?: string): string | undefined => {
+    if (!imgFile) return undefined;
+    const full = join(dir, DATA_DIR, 'card_images', basename(imgFile));
+    if (!existsSync(full)) return undefined;
+    return `data:${mimeForExt(full)};base64,${readFileSync(full).toString('base64')}`;
+  };
+
+  if (it.kind === 'mp3') {
+    if (!existsSync(rawMp3)) {
+      if (it.diskFile && extname(it.diskFile).toLowerCase() === '.mp3' && existsSync(join(dir, it.diskFile))) {
+        copyFileSync(join(dir, it.diskFile), rawMp3);
+      } else {
+        throw new Error('Build or create the audio for this panel before applying display cards.');
+      }
+    }
+    if (!cards.length) {
+      // Zero cards -> plain .mp3 restored instantaneously from raw_outputs!
+      if (it.diskFile && it.diskFile !== plan.fileName) rmSync(join(dir, it.diskFile), { force: true });
+      copyFileSync(rawMp3, finalPath);
+      it.diskFile = plan.fileName;
+      reconcileSerialFilesOnDisk(dir, project);
+      return;
+    }
+
+    // 1+ cards on MP3 -> render crisp 1920x1080 PNGs and bake universal MP4 slideshow!
+    const audioDur = probeMediaFile(tools.ffprobe, rawMp3).durationSec || 10;
+    const schedule = computeCardSlideSchedule(cards, audioDur, it.cardAdvanceMode || 'auto');
+    const workDir = mkdtempSync(join(tmpdir(), 'pb-cards-'));
+    try {
+      const slidePngs: Array<{ pngPath: string; durationSec: number }> = [];
+      for (let i = 0; i < schedule.length; i++) {
+        emit({
+          jobId,
+          kind: 'ffmpeg',
+          title: `Preparing display cards for "${it.title}"`,
+          detail: `Rendering card ${i + 1} of ${schedule.length}…`,
+          pct: Math.round(((i + 1) / (schedule.length + 2)) * 35),
+          cancellable: true,
+        });
+        const pngPath = join(workDir, `card_${i}.png`);
+        const html = renderDisplayCardDocument(schedule[i].card, {
+          mode: 'fullscreen',
+          programTitle: project.title,
+          itemTitle: it.title,
+          artist: it.artist,
+          serialLabel: plan.serialLabel,
+          slideIndex: i,
+          slideTotal: schedule.length,
+          imageSrc: resolveCardImgDataUri(schedule[i].card.imageFile),
+        });
+        await renderHtmlToPng(html, 1920, 1080, pngPath);
+        slidePngs.push({ pngPath, durationSec: schedule[i].durationSec });
+      }
+
+      if (it.diskFile && it.diskFile !== plan.fileName) rmSync(join(dir, it.diskFile), { force: true });
+      await bakeMp3SlideshowToMp4(tools, rawMp3, slidePngs, finalPath, emit, jobId, it.title, signal);
+      it.diskFile = plan.fileName;
+      reconcileSerialFilesOnDisk(dir, project);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+    return;
+  }
+
+  if (it.kind === 'mp4') {
+    if (!existsSync(rawMp4)) {
+      if (it.diskFile && existsSync(join(dir, it.diskFile))) {
+        copyFileSync(join(dir, it.diskFile), rawMp4);
+      } else {
+        throw new Error('Build or upload the video for this panel before adding a side card.');
+      }
+    }
+    const wantSideCard = Boolean(it.showVideoSideCard) && cards.length > 0;
+    if (!wantSideCard) {
+      // Restore crisp full-screen video instantly without re-downloading YouTube!
+      copyFileSync(rawMp4, finalPath);
+      it.diskFile = plan.fileName;
+      reconcileSerialFilesOnDisk(dir, project);
+      return;
+    }
+
+    const workDir = mkdtempSync(join(tmpdir(), 'pb-sidecard-'));
+    try {
+      const pngPath = join(workDir, 'sidecard.png');
+      const html = renderDisplayCardDocument(cards[0], {
+        mode: 'sidepane',
+        programTitle: project.title,
+        itemTitle: it.title,
+        artist: it.artist,
+        serialLabel: plan.serialLabel,
+        imageSrc: resolveCardImgDataUri(cards[0].imageFile),
+      });
+      await renderHtmlToPng(html, 576, 1080, pngPath);
+      await bakeMp4WithRightSideCard(tools, rawMp4, pngPath, finalPath, emit, jobId, it.title, signal);
+      it.diskFile = plan.fileName;
+      reconcileSerialFilesOnDisk(dir, project);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Removable USB Drive Detection
+
+function detectRemovableDrives(): RemovableDrive[] {
+  const drives: RemovableDrive[] = [];
+  if (process.platform === 'win32') {
+    try {
+      const out = execSync(
+        'powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk -Filter \'DriveType=2\' | Select-Object DeviceID,VolumeName,FreeSpace | ConvertTo-Json -Compress"',
+        { encoding: 'utf8', timeout: 5000, windowsHide: true },
+      ).trim();
+      if (out) {
+        const arr = JSON.parse(out);
+        const list = Array.isArray(arr) ? arr : [arr];
+        for (const d of list) {
+          if (d?.DeviceID) {
+            drives.push({
+              path: `${d.DeviceID}\\`,
+              label: `${d.VolumeName || 'USB Drive'} (${d.DeviceID})`,
+              freeBytes: Number(d.FreeSpace || 0) || undefined,
+            });
+          }
+        }
+      }
+    } catch { /* fallback to folder picker */ }
+  } else {
+    const user = process.env.USER || '';
+    for (const root of [`/media/${user}`, `/run/media/${user}`, '/media', '/mnt']) {
+      if (!existsSync(root)) continue;
+      try {
+        for (const ent of readdirSync(root, { withFileTypes: true })) {
+          if (ent.isDirectory()) {
+            const p = join(root, ent.name);
+            if (!drives.some((x) => x.path === p)) drives.push({ path: p, label: `USB / Drive: ${ent.name}` });
+          }
+        }
+      } catch { /* ignore */ }
+    }
+  }
+  return drives;
+}
+
+// ------------------------------------------------------------------ Google Drive & Phone Remote Singletons
+
+function createOsSecretCodec(): SecretCodec {
+  return {
+    encrypt(plain: string) {
+      if (safeStorage.isEncryptionAvailable()) {
+        return 'enc:' + safeStorage.encryptString(plain).toString('base64');
+      }
+      return 'b64:' + Buffer.from(plain, 'utf8').toString('base64');
+    },
+    decrypt(cipher: string) {
+      if (cipher.startsWith('enc:') && safeStorage.isEncryptionAvailable()) {
+        return safeStorage.decryptString(Buffer.from(cipher.slice(4), 'base64'));
+      }
+      if (cipher.startsWith('b64:')) return Buffer.from(cipher.slice(4), 'base64').toString('utf8');
+      return Buffer.from(cipher, 'base64').toString('utf8');
+    },
+  };
+}
+
+let gdrive: GDriveSyncService | null = null;
+const phoneRemote = new PhoneRemoteServer((cmd) => {
+  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('pb:remoteCmd', cmd);
+});
+
+function getGDrive(): GDriveSyncService {
+  if (!gdrive) {
+    gdrive = new GDriveSyncService({
+      userDataDir: userDataDir(),
+      secretCodec: createOsSecretCodec(),
+      openBrowser: (url) => { void shell.openExternal(url); },
+    });
+  }
+  return gdrive;
+}
+
+// ------------------------------------------------------------------ Window Creation & App Lifecycle
+
+function rendererHtmlPath(file: 'index.html' | 'stage.html'): string {
+  return join(app.getAppPath(), 'dist-renderer', file);
+}
+
+function createMainWindow(): void {
+  const preloadPath = join(__dirname, 'preload.cjs');
+  const iconPath = join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+  mainWin = new BrowserWindow({
+    width: 1380,
+    height: 880,
+    minWidth: 960,
+    minHeight: 640,
+    title: 'Program Builder',
+    backgroundColor: '#fbf7ef',
+    icon: existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: {
+      preload: preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+
+  mainWin.setMenuBarVisibility(false);
+
+  // Confirm gently before closing while a download/encode/sync is still active
+  mainWin.on('close', (e) => {
+    if (activeJobs.size > 0 && !process.env.PROGRAM_BUILDER_E2E) {
+      const choice = dialog.showMessageBoxSync(mainWin!, {
+        type: 'question',
+        buttons: ['Keep App Open', 'Stop & Close'],
+        defaultId: 0,
+        cancelId: 0,
+        title: 'A task is still finishing',
+        message: 'A download or video build is still running.',
+        detail: 'Closing right now will stop it. Are you sure you want to close Program Builder?',
+      });
+      if (choice === 0) {
+        e.preventDefault();
+        return;
+      }
+      for (const ac of activeJobs.values()) ac.abort();
+    }
+    if (stageWin && !stageWin.isDestroyed()) stageWin.close();
+    void phoneRemote.stop();
+  });
+
+  mainWin.loadFile(rendererHtmlPath('index.html'));
+}
+
+app.on('second-instance', () => {
+  if (mainWin) {
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.focus();
+  }
+});
+
+app.whenReady().then(() => {
+  // Custom local file protocol with HTTP Range seeking support (never exposes arbitrary filesystem paths)
+  protocol.handle('su-local', (req) => {
+    const u = new URL(req.url);
+    if (u.hostname === 'app') {
+      const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+      if (rel.startsWith('models/')) {
+        const root = resolve(modelsDir());
+        const target = resolve(join(root, rel.slice('models/'.length)));
+        if (!target.startsWith(root)) return new Response('Forbidden', { status: 403 });
+        return serveFileWithRange(req, target);
+      }
+      return new Response('Not found', { status: 404 });
+    }
+    if (u.hostname === 'project') {
+      const parts = u.pathname.replace(/^\/+/, '').split('/');
+      const dirB64 = parts.shift() || '';
+      const rel = parts.map(decodeURIComponent).join('/');
+      if (!dirB64 || !rel) return new Response('Bad Request', { status: 400 });
+      const projDir = resolve(fromBase64Url(dirB64));
+      const target = resolve(join(projDir, rel));
+      if (!target.startsWith(projDir)) return new Response('Forbidden', { status: 403 });
+      return serveFileWithRange(req, target);
+    }
+    return new Response('Not found', { status: 404 });
+  });
+
+  // Supply clean Referer header on embedded YouTube IFrame requests so YouTube never throws Error 153
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['https://*.youtube.com/*', 'https://*.youtube-nocookie.com/*'] },
+    (details, callback) => {
+      details.requestHeaders['Referer'] = 'https://ddastoor.github.io/';
+      details.requestHeaders['Origin'] = 'https://ddastoor.github.io';
+      callback({ requestHeaders: details.requestHeaders });
+    },
+  );
+
+  registerIpcHandlers();
+  createMainWindow();
+
+  // Optional quiet background yt-dlp check on startup (skipped in E2E)
+  const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+  if (settings.autoUpdateYtDlp && !process.env.PROGRAM_BUILDER_E2E) {
+    const st = getToolingStatus(userDataDir());
+    if (st.ytDlpInstalled) {
+      setTimeout(() => {
+        const { jobId, controller } = newJob();
+        updateYtDlpNow(userDataDir(), emitProgress, jobId, controller.signal)
+          .catch(() => {})
+          .finally(() => finishJob(jobId));
+      }, 6000);
+    }
+  }
+});
+
+app.on('window-all-closed', () => {
+  void phoneRemote.stop();
+  if (powerBlockerId !== null && powerSaveBlocker.isStarted(powerBlockerId)) {
+    powerSaveBlocker.stop(powerBlockerId);
+  }
+  app.quit();
+});
+
+// ------------------------------------------------------------------ IPC Handlers
+
+function registerIpcHandlers(): void {
+  ipcMain.on('pb:appVersionSync', (e) => { e.returnValue = app.getVersion(); });
+
+  ipcMain.handle('pb:cancelJob', (_e, jobId: string) => {
+    const ac = activeJobs.get(jobId);
+    if (ac) { ac.abort(); activeJobs.delete(jobId); updateSleepBlocker(); }
+  });
+
+  // ---- Tooling & First-Run Setup ----
+  ipcMain.handle('pb:getToolingStatus', () => {
+    const st = getToolingStatus(userDataDir());
+    if (process.env.PROGRAM_BUILDER_E2E_READY === '1') {
+      return { ...st, ready: true, missing: [], ffmpegInstalled: true, ffprobeInstalled: true, ytDlpInstalled: true, kokoroInstalled: true };
+    }
+    return st;
+  });
+
+  ipcMain.handle('pb:runFirstRunSetup', async () => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const st = getToolingStatus(userDataDir());
+      if (!st.ytDlpInstalled) await installYtDlp(userDataDir(), emitProgress, jobId, controller.signal);
+      if (!st.ffmpegInstalled || !st.ffprobeInstalled) await installFfmpegPair(userDataDir(), emitProgress, jobId, controller.signal);
+      if (!st.kokoroInstalled) await ensureCoreKokoro(modelsDir(), emitProgress, jobId, controller.signal);
+      ensureNodeRuntimeShim(userDataDir());
+      emitProgress({ jobId, kind: 'setup', title: 'Studio is ready!', detail: 'All tools and starter voices are installed on your computer.', pct: 100, done: true });
+      return getToolingStatus(userDataDir());
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:updateYtDlp', async () => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      return await updateYtDlpNow(userDataDir(), emitProgress, jobId, controller.signal);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:openToolsFolder', async () => {
+    mkdirSync(userDataDir(), { recursive: true });
+    await shell.openPath(userDataDir());
+  });
+
+  ipcMain.handle('pb:openExternalUrl', async (_e, url: string) => {
+    if (/^https?:\/\//i.test(url)) await shell.openExternal(url);
+  });
+
+  ipcMain.handle('pb:checkAppUpdate', async (): Promise<AppUpdateInfo> => {
+    const cur = app.getVersion();
+    const downloadUrl = process.platform === 'win32'
+      ? 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Windows-Setup.exe'
+      : 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Linux.AppImage';
+    try {
+      const meta = await fetchJson<{ version?: string }>('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json');
+      const latest = String(meta?.version || cur);
+      return { currentVersion: cur, latestVersion: latest, updateAvailable: latest !== cur, downloadUrl };
+    } catch {
+      return { currentVersion: cur, latestVersion: cur, updateAvailable: false, downloadUrl };
+    }
+  });
+
+  // ---- English-Only Local Voice Store ----
+  ipcMain.handle('pb:listVoices', () => listVoicesWithStatus(modelsDir()));
+  ipcMain.handle('pb:downloadVoice', async (_e, voiceId: string) => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      return await downloadDesktopVoice(modelsDir(), voiceId, emitProgress, jobId, controller.signal);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+  ipcMain.handle('pb:deleteVoice', (_e, voiceId: string) => {
+    deleteDesktopVoice(modelsDir(), voiceId);
+  });
+
+  // ---- Settings & Named Projects Registry ----
+  ipcMain.handle('pb:getSettings', () => loadSettings(userDataDir(), defaultProjectsRoot()));
+  ipcMain.handle('pb:saveSettings', (_e, patch) => saveSettings(userDataDir(), defaultProjectsRoot(), patch));
+
+  ipcMain.handle('pb:chooseProjectsFolder', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose where your Music Programs are saved',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    saveSettings(userDataDir(), defaultProjectsRoot(), { projectsDir: res.filePaths[0] });
+    return res.filePaths[0];
+  });
+
+  ipcMain.handle('pb:listProjects', () => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return listProjects(settings);
+  });
+
+  ipcMain.handle('pb:createProject', (_e, opts) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const state = createNewProject(settings, opts);
+    saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: state.dir });
+    return state;
+  });
+
+  ipcMain.handle('pb:openProject', (_e, dir: string) => {
+    const state = openExistingProject(dir, probeSec);
+    registerExtraProjectDir(userDataDir(), defaultProjectsRoot(), state.dir);
+    return state;
+  });
+
+  ipcMain.handle('pb:browseAndOpenProject', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Open any Program Folder on your computer',
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const state = openExistingProject(res.filePaths[0], probeSec);
+    registerExtraProjectDir(userDataDir(), defaultProjectsRoot(), state.dir);
+    return state;
+  });
+
+  ipcMain.handle('pb:saveProject', (_e, dir: string, project: ProgramProject, checkpointLabel?: string) => {
+    return saveExistingProject(dir, project, checkpointLabel, probeSec);
+  });
+
+  ipcMain.handle('pb:renameProjectFolder', (_e, dir: string, newTitle: string, eventDate?: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const state = renameProjectFolder(dir, newTitle, eventDate, settings, probeSec);
+    registerExtraProjectDir(userDataDir(), defaultProjectsRoot(), state.dir);
+    return state;
+  });
+
+  ipcMain.handle('pb:duplicateProject', (_e, dir: string, newTitle: string, eventDate: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const state = duplicateProject(dir, newTitle, eventDate, settings, probeSec);
+    saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: state.dir });
+    return state;
+  });
+
+  ipcMain.handle('pb:deleteProject', (_e, dir: string) => {
+    if (existsSync(projectJsonPath(dir))) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    if (resolve(settings.lastProjectDir || '') === resolve(dir)) {
+      saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: '' });
+    }
+  });
+
+  ipcMain.handle('pb:restoreCheckpoint', (_e, dir: string, cpId: string) => restoreCheckpoint(dir, cpId, probeSec));
+  ipcMain.handle('pb:openProjectFolderInOs', async (_e, dir: string) => { await shell.openPath(dir); });
+
+  ipcMain.handle('pb:exportSuprogramJson', async (_e, dir: string) => {
+    const loaded = openExistingProject(dir, probeSec);
+    const res = await dialog.showSaveDialog(mainWin!, {
+      title: 'Export Portable Program File',
+      defaultPath: `${safeFileStem(loaded.project.title, 'My_Program')}.suprogram.json`,
+      filters: [{ name: 'SuperUtils Program', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    writeFileSync(res.filePath, serializeProject(loaded.project), 'utf8');
+    return res.filePath;
+  });
+
+  ipcMain.handle('pb:importSuprogramJson', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Import Portable .suprogram.json File',
+      properties: ['openFile'],
+      filters: [{ name: 'Program File', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const { project } = parseProject(readFileSync(res.filePaths[0], 'utf8'));
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const created = createNewProject(settings, {
+      title: project.title,
+      eventDate: project.eventDate || new Date().toISOString().slice(0, 10),
+      eventTime: project.eventTime,
+      venue: project.venue,
+    });
+    const saved = saveExistingProject(created.dir, project, 'Imported from .suprogram.json', probeSec);
+    saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: saved.dir });
+    return saved;
+  });
+
+  // ---- Built Media, Uploads, Undo Trash & Reconcile ----
+  ipcMain.handle('pb:saveBuiltItemBytes', async (_e, dir: string, itemId: string, bytes: Uint8Array, ext: 'mp3' | 'mp4', isRaw = true) => {
+    const loaded = openExistingProject(dir, probeSec);
+    const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as any);
+    let state = saveBuiltItemBytes(dir, loaded.project, itemId, buf, ext, isRaw, probeSec);
+    // If this MP3 panel has colorful display cards, automatically bake universal slideshow MP4!
+    const it = state.project.items.find((x) => x.id === itemId);
+    if (it && it.kind === 'mp3' && (it.displayCards?.length || 0) > 0 && isRaw) {
+      const { jobId, controller } = newJob();
+      try {
+        await compositeDisplayCardsForItem(dir, state.project, itemId, emitProgress, jobId, controller.signal);
+        atomicWriteFile(projectJsonPath(dir), serializeProject(state.project));
+        state = buildLoadedState(dir, state.project, probeSec);
+      } finally {
+        finishJob(jobId);
+      }
+    }
+    return state;
+  });
+
+  ipcMain.handle('pb:importUploadedMediaForItem', async (_e, dir: string, itemId: string, kind: 'mp3' | 'mp4') => {
+    const filters = kind === 'mp4'
+      ? [{ name: 'Video Files', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi'] }]
+      : [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac'] }];
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: kind === 'mp4' ? 'Choose a Video File from your computer' : 'Choose an Audio File from your computer',
+      properties: ['openFile'],
+      filters,
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    ensureProgramScaffold(dir);
+    const src = res.filePaths[0];
+    const ext = extname(src).toLowerCase() || (kind === 'mp4' ? '.mp4' : '.mp3');
+    const copiedFile = `${itemId}_${safeFileStem(basename(src, ext), kind, 36)}${ext}`;
+    const dstUpload = join(dir, DATA_DIR, 'uploads', copiedFile);
+    copyFileSync(src, dstUpload);
+
+    const loaded = openExistingProject(dir, probeSec);
+    const it = loaded.project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Panel not found.');
+    it.uploadedMediaFile = copiedFile;
+    if (kind === 'mp3') it.mp3Source = 'upload'; else it.mp4Source = 'upload';
+    atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
+
+    // Auto-build immediately (instant copy if no polish, or FFmpeg convert/card bake if needed)
+    const { jobId, controller } = newJob();
+    try {
+      const raw = await buildUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
+      const plan = computeContiguousSerialPlan(loaded.project.items, true).get(itemId);
+      if (plan) {
+        if ((it.kind === 'mp3' && (it.displayCards?.length || 0) > 0) || (it.kind === 'mp4' && it.showVideoSideCard && (it.displayCards?.length || 0) > 0)) {
+          await compositeDisplayCardsForItem(dir, loaded.project, itemId, emitProgress, jobId, controller.signal);
+        } else {
+          copyFileSync(raw.rawPath, join(dir, plan.fileName));
+          it.diskFile = plan.fileName;
+          reconcileSerialFilesOnDisk(dir, loaded.project);
+        }
+      }
+      atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
+      const state = buildLoadedState(dir, loaded.project, probeSec);
+      return { state, copiedFile, durationSec: raw.durationSec };
+    } finally {
+      finishJob(jobId);
+    }
+  });
+
+  ipcMain.handle('pb:stashDeletedItem', (_e, dir: string, itemId: string) => {
+    const loaded = openExistingProject(dir, probeSec);
+    stashDeletedItem(dir, loaded.project, itemId);
+  });
+
+  ipcMain.handle('pb:restoreStashedItem', (_e, dir: string, itemId: string, project: ProgramProject) => {
+    return restoreStashedItem(dir, itemId, project, probeSec);
+  });
+
+  ipcMain.handle('pb:reconcileSerialFiles', (_e, dir: string, project: ProgramProject) => {
+    return saveExistingProject(dir, project, undefined, probeSec);
+  });
+
+  // ---- Native YouTube, FFmpeg, Card Baking, Volume Balance & Pre-Show Check ----
+  ipcMain.handle('pb:fetchYouTubeMeta', async (_e, url: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return await fetchYouTubeMeta(getEffectiveTools(), url, settings.ytCookiesBrowser);
+  });
+
+  ipcMain.handle('pb:resolveYouTubeStreamUrl', async (_e, url: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return await resolveYouTubeStreamUrl(getEffectiveTools(), url, settings.ytCookiesBrowser);
+  });
+
+  ipcMain.handle('pb:buildYouTubeItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Panel not found.');
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildYouTubeRawOutput(getEffectiveTools(), dir, it, settings.ytCookiesBrowser, emitProgress, jobId, controller.signal);
+      const hasCards = (it.displayCards?.length || 0) > 0;
+      const needsComposite = (it.kind === 'mp3' && hasCards) || (it.kind === 'mp4' && Boolean(it.showVideoSideCard) && hasCards);
+      if (needsComposite) {
+        await compositeDisplayCardsForItem(dir, project, itemId, emitProgress, jobId, controller.signal);
+      } else {
+        const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
+        if (it.diskFile && it.diskFile !== plan.fileName) rmSync(join(dir, it.diskFile), { force: true });
+        copyFileSync(raw.rawPath, join(dir, plan.fileName));
+        it.diskFile = plan.fileName;
+        reconcileSerialFilesOnDisk(dir, project);
+      }
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'youtube', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildAudioOrVideoUploadItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Panel not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
+      const hasCards = (it.displayCards?.length || 0) > 0;
+      const needsComposite = (it.kind === 'mp3' && hasCards) || (it.kind === 'mp4' && Boolean(it.showVideoSideCard) && hasCards);
+      if (needsComposite) {
+        await compositeDisplayCardsForItem(dir, project, itemId, emitProgress, jobId, controller.signal);
+      } else {
+        const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
+        copyFileSync(raw.rawPath, join(dir, plan.fileName));
+        it.diskFile = plan.fileName;
+        reconcileSerialFilesOnDisk(dir, project);
+      }
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildSilenceItem', async (_e, dir: string, project: ProgramProject, itemId: string, seconds: number) => {
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Pause panel not found.');
+    it.pauseSeconds = seconds;
+    ensureProgramScaffold(dir);
+    const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
+    const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
+    await buildNativeSilenceMp3(getEffectiveTools().ffmpeg, rawPath, seconds);
+    copyFileSync(rawPath, join(dir, plan.fileName));
+    it.diskFile = plan.fileName;
+    reconcileSerialFilesOnDisk(dir, project);
+    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+    return buildLoadedState(dir, project, probeSec);
+  });
+
+  ipcMain.handle('pb:bakeDisplayCardsForItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      await compositeDisplayCardsForItem(dir, project, itemId, emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      const it = project.items.find((x) => x.id === itemId);
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Display cards updated for "${it?.title || 'item'}"`, detail: it?.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:balanceVolumeWholeShow', async (_e, dir: string, project: ProgramProject) => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      await balanceVolumeWholeShow(getEffectiveTools(), dir, project, emitProgress, jobId, controller.signal);
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:runPreShowCheck', (_e, dir: string, project: ProgramProject) => {
+    return runPreShowCheck(getEffectiveTools(), dir, project);
+  });
+
+  // ---- Cross-Program History & Reuse ----
+  ipcMain.handle('pb:findAlreadyPlayed', (_e, currentDir: string, query) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return findAlreadyPlayed(settings, currentDir, query);
+  });
+
+  ipcMain.handle('pb:searchPastShows', (_e, currentDir: string, query: string) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return searchPastShows(settings, currentDir, query);
+  });
+
+  ipcMain.handle('pb:reuseItemFromPastShow', (_e, targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string) => {
+    return reuseItemFromPastShow(targetDir, targetProject, sourceDir, sourceItemId, probeSec);
+  });
+
+  ipcMain.handle('pb:importRegularGuestsFromPastShow', (_e, _targetDir: string, sourceDir: string) => {
+    return importRegularGuestsFromPastShow(sourceDir);
+  });
+
+  // ---- Program Notes (Overall Word .docx Editor, Assets, Wikipedia, Multi-Copy Print & PDF) ----
+  ipcMain.handle('pb:saveProgramNotesDocx', (_e, dir: string, project: ProgramProject) => {
+    ensureProgramScaffold(dir);
+    const imgs = new Map<string, Uint8Array>();
+    const imgDir = join(dir, DATA_DIR, 'notes_images');
+    if (existsSync(imgDir)) {
+      for (const f of readdirSync(imgDir)) {
+        try { imgs.set(f, new Uint8Array(readFileSync(join(imgDir, f)))); } catch { /* ignore */ }
+      }
+    }
+    const docxBytes = buildProgramNotesDocx(project, { durations: collectDurationsMap(dir, project), images: imgs });
+    const docxPath = join(dir, 'Program_Notes.docx');
+    atomicWriteFile(docxPath, docxBytes);
+    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+    return { docxPath };
+  });
+
+  ipcMain.handle('pb:uploadExistingWordHandout', async (_e, dir: string, project: ProgramProject) => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Upload Your Microsoft Word Handout (.docx)',
+      properties: ['openFile'],
+      filters: [{ name: 'Word Document', extensions: ['docx'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    ensureProgramScaffold(dir);
+    const src = res.filePaths[0];
+    const originalName = basename(src);
+    // Archive exact original Word file safely inside _program_data/uploads/ AND copy to Program_Notes.docx
+    copyFileSync(src, join(dir, DATA_DIR, 'uploads', `original_handout_${safeFileStem(basename(src, '.docx'), 'handout')}.docx`));
+    copyFileSync(src, join(dir, 'Program_Notes.docx'));
+
+    // Extract clean HTML + embedded photos via mammoth into _program_data/notes_images/
+    let imgCount = 0;
+    const converted = await mammoth.convertToHtml(
+      { path: src },
+      {
+        convertImage: mammoth.images.imgElement(async (image: any) => {
+          const buf = await image.read();
+          const ext = String(image.contentType || '').includes('png') ? 'png' : 'jpg';
+          const relFile = `word_img_${Date.now().toString(36)}_${++imgCount}.${ext}`;
+          writeFileSync(join(dir, DATA_DIR, 'notes_images', relFile), buf);
+          return { src: `notes-img://${encodeURIComponent(relFile)}` };
+        }),
+      },
+    );
+
+    const importedHtml = converted.value || '<p></p>';
+    project.notes = {
+      ...(project.notes || {
+        subtitle: '',
+        presenterName: '',
+        bodyHtml: '',
+        includeOrderOfProgram: true,
+        paperSize: 'A4',
+        layout: 'standard',
+      }),
+      bodyHtml: importedHtml,
+      originalUploadedDocx: originalName,
+      updatedAt: new Date().toISOString(),
+    };
+    atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+    return { project, importedHtml, originalName };
+  });
+
+  ipcMain.handle('pb:openProgramNotesInWord', async (_e, dir: string) => {
+    const p = join(dir, 'Program_Notes.docx');
+    if (!existsSync(p)) {
+      const loaded = openExistingProject(dir, probeSec);
+      const docxBytes = buildProgramNotesDocx(loaded.project);
+      atomicWriteFile(p, docxBytes);
+    }
+    await shell.openPath(p);
+  });
+
+  ipcMain.handle('pb:pickAndStoreImage', async (_e, dir: string, bucket: 'card_images' | 'notes_images') => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose a Photo from your computer',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    ensureProgramScaffold(dir);
+    const src = res.filePaths[0];
+    const ext = extname(src).toLowerCase() || '.jpg';
+    const relFile = `${safeFileStem(basename(src, ext), 'photo', 32)}_${Date.now().toString(36)}${ext}`;
+    copyFileSync(src, join(dir, DATA_DIR, bucket, relFile));
+    const dirB64 = Buffer.from(dir, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    return { relFile, url: `su-local://project/${dirB64}/${DATA_DIR}/${bucket}/${encodeURIComponent(relFile)}` };
+  });
+
+  ipcMain.handle('pb:searchWikipedia', (_e, query: string) => searchWikipedia(query));
+
+  ipcMain.handle('pb:downloadWikiImage', async (_e, dir: string, bucket: 'card_images' | 'notes_images', imageUrl: string, suggestedStem: string) => {
+    const { relFile } = await downloadWikiImageToProject(dir, bucket, imageUrl, suggestedStem);
+    const dirB64 = Buffer.from(dir, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    return { relFile, url: `su-local://project/${dirB64}/${DATA_DIR}/${bucket}/${encodeURIComponent(relFile)}` };
+  });
+
+  ipcMain.handle('pb:listPrinters', async () => {
+    if (!mainWin || mainWin.isDestroyed()) return [];
+    const list = await mainWin.webContents.getPrintersAsync();
+    return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: Boolean(p.isDefault) }));
+  });
+
+  ipcMain.handle('pb:savePdfDocument', async (_e, dir: string, project: ProgramProject, kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide', opts) => {
+    ensureProgramScaffold(dir);
+    const built = buildPrintableHtmlForKind(dir, project, kind, opts);
+    const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+    const pdfPath = join(dir, built.defaultPdfName);
+    atomicWriteFile(pdfPath, pdfBytes);
+    return { pdfPath };
+  });
+
+  ipcMain.handle('pb:printDocument', async (_e, dir: string, project: ProgramProject, opts: PrintOptions) => {
+    const built = buildPrintableHtmlForKind(dir, project, opts.kind, { layout: opts.layout, paperSize: opts.paperSize });
+    // Always refresh the saved PDF in the self-contained project folder too!
+    const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+    if (opts.kind !== 'quick-guide') atomicWriteFile(join(dir, built.defaultPdfName), pdfBytes);
+
+    const printWin = new BrowserWindow({
+      show: false,
+      width: 960,
+      height: 1200,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    const tmpFile = join(tmpdir(), `pb-print-${Date.now()}.${built.isBooklet ? 'pdf' : 'html'}`);
+    try {
+      if (built.isBooklet) writeFileSync(tmpFile, pdfBytes);
+      else writeFileSync(tmpFile, built.html, 'utf8');
+      await printWin.loadFile(tmpFile);
+      await new Promise((r) => setTimeout(r, 180));
+      const printed = await new Promise<boolean>((resolveP) => {
+        printWin.webContents.print(
+          {
+            silent: !opts.useSystemDialog && Boolean(opts.deviceName),
+            printBackground: true,
+            deviceName: opts.deviceName || '',
+            copies: Math.max(1, Math.min(200, Math.round(opts.copies || 1))),
+            collate: true,
+            duplexMode: opts.duplex || 'simplex',
+            pageSize: opts.paperSize,
+          },
+          (ok) => resolveP(ok),
+        );
+      });
+      return { printed };
+    } finally {
+      if (!printWin.isDestroyed()) printWin.destroy();
+      rmSync(tmpFile, { force: true });
+    }
+  });
+
+  // ---- Delivery (USB Disk, Whole-Show Movie, Take-Home Pack) ----
+  ipcMain.handle('pb:listRemovableDrives', () => detectRemovableDrives());
+
+  ipcMain.handle('pb:chooseExportFolder', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose USB Stick or Destination Folder',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('pb:exportToUsb', async (_e, dir: string, project: ProgramProject, opts: UsbExportOpts) => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      return exportToUsbDisk(dir, project, opts, collectDurationsMap(dir, project), emitProgress, jobId, controller.signal);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:exportWholeShowMovie', async (_e, dir: string, project: ProgramProject) => {
+    const defaultName = `${safeFileStem(project.title, 'Music_Program')}_Full_Show.mp4`;
+    const res = await dialog.showSaveDialog(mainWin!, {
+      title: 'Save Whole Show as One Continuous Movie (.mp4)',
+      defaultPath: join(dir, defaultName),
+      filters: [{ name: 'MP4 Movie', extensions: ['mp4'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      return await exportWholeShowMovie(getEffectiveTools(), dir, project, res.filePath, emitProgress, jobId, controller.signal);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:exportAudienceTakeHomePack', async (_e, dir: string, project: ProgramProject) => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose where to save the Audience Take-Home Pack',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    // Ensure fresh Program_Notes.pdf exists first
+    const built = buildPrintableHtmlForKind(dir, project, 'handout');
+    const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
+    atomicWriteFile(join(dir, 'Program_Notes.pdf'), pdfBytes);
+    return exportAudienceTakeHomePack(dir, project, res.filePaths[0]);
+  });
+
+  // ---- Concert Mode: Keep Awake, Dual-Screen Audience Stage & Phone Wi-Fi Remote ----
+  ipcMain.handle('pb:setKeepAwake', (_e, active: boolean, reason = 'concert') => {
+    if (active) keepAwakeReasons.add(reason);
+    else keepAwakeReasons.delete(reason);
+    updateSleepBlocker();
+  });
+
+  ipcMain.handle('pb:getDisplayCount', () => screen.getAllDisplays().length);
+
+  ipcMain.handle('pb:openAudienceStageWindow', async () => {
+    const displays = screen.getAllDisplays();
+    const primary = screen.getPrimaryDisplay();
+    const external = displays.find((d) => d.id !== primary.id);
+    if (!external) return { dualScreen: false };
+
+    if (stageWin && !stageWin.isDestroyed()) {
+      stageWin.focus();
+      return { dualScreen: true };
+    }
+    stageWin = new BrowserWindow({
+      x: external.bounds.x,
+      y: external.bounds.y,
+      width: external.bounds.width,
+      height: external.bounds.height,
+      fullscreen: true,
+      frame: false,
+      backgroundColor: '#0e0a08',
+      webPreferences: {
+        preload: join(__dirname, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    stageWin.setMenuBarVisibility(false);
+    stageWin.on('closed', () => { stageWin = null; });
+    await stageWin.loadFile(rendererHtmlPath('stage.html'));
+    return { dualScreen: true };
+  });
+
+  ipcMain.handle('pb:sendStageState', (_e, payload: any) => {
+    if (stageWin && !stageWin.isDestroyed()) {
+      stageWin.webContents.send('pb:stageState', payload);
+    }
+  });
+
+  ipcMain.handle('pb:closeAudienceStageWindow', () => {
+    if (stageWin && !stageWin.isDestroyed()) stageWin.close();
+    stageWin = null;
+  });
+
+  ipcMain.handle('pb:startPhoneRemote', () => phoneRemote.start());
+  ipcMain.handle('pb:stopPhoneRemote', () => phoneRemote.stop());
+  ipcMain.handle('pb:updatePhoneRemoteState', (_e, payload) => { phoneRemote.updateState(payload); });
+
+  // ---- Google Drive Two-Way Sync ----
+  ipcMain.handle('pb:getGDriveStatus', () => getGDrive().getStatus());
+  ipcMain.handle('pb:importGDriveCredentialsJson', async () => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Select your Google Cloud OAuth Desktop JSON (client_secret_*.json)',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON File', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    return getGDrive().importCredentialsFile(res.filePaths[0]);
+  });
+  ipcMain.handle('pb:saveGDriveCredentials', (_e, cid: string, secret: string) => getGDrive().saveCredentials(cid, secret));
+  ipcMain.handle('pb:signInGDrive', () => getGDrive().signIn());
+  ipcMain.handle('pb:signOutGDrive', () => getGDrive().signOut());
+  ipcMain.handle('pb:syncGDriveNow', async () => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      return await getGDrive().syncAll(settings, emitProgress, jobId, controller.signal);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+  ipcMain.handle('pb:resolveGDriveConflict', async (_e, folderName: string, choice: 'keep-local' | 'keep-remote' | 'keep-both') => {
+    const { jobId } = newJob();
+    try {
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      await getGDrive().resolveConflict(folderName, choice, settings, emitProgress, jobId);
+    } finally {
+      finishJob(jobId);
+    }
+  });
+}

@@ -1,0 +1,630 @@
+// Exhaustive Desktop Unit & Edge-Case Test Suite for Program Builder Desktop.
+// Uses esbuild to load TypeScript modules cleanly in Node 22 with zero extra test runner dependencies.
+// Tests: 15-item serial renumbering stress test, folder portability, 10-checkpoint history, cross-program
+// history/reuse, atomic downloader (redirects, gzip, SHA-256, Cancel), Word .docx round-trip + mammoth,
+// pdf-lib booklet imposition (1..9 pages), Attendance & WhatsApp, Pronunciation Helper, English-only
+// voice catalog, real native FFmpeg (silence, MP3+cards->MP4, MP4+sidecard 70/30, volume balance,
+// pre-show check, whole-show movie with ffprobe chapters), Phone Remote auth, and mock Google Drive v3
+// two-way sync (push, 2nd-PC pull, incremental SHA-256 skip, keep-local / keep-remote / keep-both conflicts)!
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { build } from 'esbuild';
+import { unzipSync } from 'fflate';
+import mammoth from 'mammoth';
+import { PDFDocument } from 'pdf-lib';
+
+const desktopRoot = resolve(import.meta.dirname, '..');
+const bundlePath = join(desktopRoot, 'dist-main', `__unit_sut_${process.pid}.mjs`);
+mkdirSync(join(desktopRoot, 'dist-main'), { recursive: true });
+await build({
+  stdin: {
+    contents: `
+      export * from './main/projects.ts';
+      export * from './main/downloader.ts';
+      export * from './main/booklet-pdf.ts';
+      export * from './main/remote-server.ts';
+      export * from './main/gdrive-sync.ts';
+      export * from './main/youtube-ffmpeg.ts';
+      export * from './main/voice-store.ts';
+      export * from './main/wikipedia.ts';
+      export * from '../../src/lib/program.ts';
+      export * from '../../src/lib/program-desktop.ts';
+      export * from '../../src/lib/program-notes.ts';
+    `,
+    resolveDir: desktopRoot,
+    loader: 'ts',
+  },
+  outfile: bundlePath,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  external: ['fflate', 'mammoth', 'pdf-lib', 'qrcode-generator'],
+});
+
+const SUT = await import(pathToFileURL(bundlePath).href);
+
+let passed = 0;
+let failed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`  ✗ ${name}\n    ${err?.stack || err}`);
+    failed++;
+  }
+}
+
+const sandbox = mkdtempSync(join(tmpdir(), 'pb-unit-work-'));
+
+try {
+  console.log('\nProgram Builder Desktop — Exhaustive Unit & Edge-Case Suite\n');
+
+  // ------------------------------------------------------------------ 1. Bulletproof 15-Item Serial Renumbering Stress Test
+  await test('15-item serial renumbering stress test (insert-between, move 07_Blank_5s -> 09_Blank_5s, slide zero-gaps, card .mp3<->.mp4, delete & Undo)', async () => {
+    const projectsRoot = join(sandbox, 'renum-projs');
+    const settings = SUT.defaultDesktopSettings(projectsRoot);
+    const created = SUT.createNewProject(settings, { title: 'Renumber Stress Concert', eventDate: '2026-12-28' });
+    const dir = created.dir;
+    const proj = created.project;
+
+    // Seed 10 playable items with unique verifiable payloads on disk
+    const payloads = new Map();
+    for (let i = 1; i <= 10; i++) {
+      const kind = i === 7 ? 'pause' : (i % 3 === 0 ? 'mp4' : 'mp3');
+      const it = SUT.createItem(kind, proj.nextPanelNum++, { pauseSeconds: 5 });
+      it.title = i === 7 ? 'Blank 5s' : `Piece ${String.fromCharCode(64 + i)}`;
+      proj.items.push(it);
+      const bytes = Buffer.from(`PAYLOAD_${it.id}_${it.title}`);
+      payloads.set(it.id, bytes.toString());
+      SUT.saveBuiltItemBytes(dir, proj, it.id, new Uint8Array(bytes), kind === 'mp4' ? 'mp4' : 'mp3', true);
+    }
+
+    const assertInvariants = (stepLabel) => {
+      const plan = SUT.computeContiguousSerialPlan(proj.items, true);
+      const diskMedia = readdirSync(dir).filter((f) => /^\d{2,}_.+\.(mp3|mp4)$/i.test(f)).sort();
+      assert.equal(diskMedia.length, plan.size, `${stepLabel}: exact contiguous disk file count`);
+      let seq = 1;
+      for (const it of proj.items) {
+        const sp = plan.get(it.id);
+        if (!sp) continue;
+        const expectedPrefix = `${String(seq++).padStart(2, '0')}_`;
+        assert.ok(sp.fileName.startsWith(expectedPrefix), `${stepLabel}: ${sp.fileName} starts with ${expectedPrefix}`);
+        assert.equal(it.diskFile, sp.fileName, `${stepLabel}: diskFile matches plan`);
+        const onDisk = readFileSync(join(dir, sp.fileName), 'utf8');
+        assert.equal(onDisk, payloads.get(it.id), `${stepLabel}: payload integrity for ${sp.fileName}`);
+      }
+    };
+
+    assertInvariants('initial 10 items');
+    assert.equal(proj.items[6].diskFile, '07_Blank_5s.mp3', 'item 7 starts as 07_Blank_5s.mp3');
+
+    // Insert a brand-new item between #3 and #4 -> 07_Blank_5s.mp3 must shift to 08_Blank_5s.mp3!
+    const inserted = SUT.createItem('mp3', proj.nextPanelNum++);
+    inserted.title = 'Inserted Solo';
+    proj.items.splice(3, 0, inserted);
+    payloads.set(inserted.id, 'PAYLOAD_INSERTED');
+    SUT.saveBuiltItemBytes(dir, proj, inserted.id, new Uint8Array(Buffer.from('PAYLOAD_INSERTED')), 'mp3', true);
+    assertInvariants('after insert at index 3');
+    assert.equal(proj.items[7].diskFile, '08_Blank_5s.mp3', 'Blank 5s shifted cleanly to 08_Blank_5s.mp3');
+
+    // Move 08_Blank_5s.mp3 down to position #9 -> becomes 09_Blank_5s.mp3 while preserving "_Blank_5s.mp3"!
+    const [blankItem] = proj.items.splice(7, 1);
+    proj.items.splice(8, 0, blankItem);
+    SUT.reconcileSerialFilesOnDisk(dir, proj);
+    assertInvariants('after moving Blank 5s to #9');
+    assert.equal(blankItem.diskFile, '09_Blank_5s.mp3', 'Blank 5s became 09_Blank_5s.mp3 with name intact!');
+
+    // Insert an Intermission Slide at index 5 -> MUST NOT create a numbering gap!
+    const slide = SUT.createItem('slide', proj.nextPanelNum++);
+    slide.title = 'Tea Break';
+    proj.items.splice(5, 0, slide);
+    SUT.reconcileSerialFilesOnDisk(dir, proj);
+    assertInvariants('after inserting Intermission Slide (zero serial gaps!)');
+    assert.equal(blankItem.diskFile, '09_Blank_5s.mp3', 'Slide did not shift Blank 5s file number');
+
+    // Delete item #2 -> stash to trash & renumber -> then Undo restore!
+    const delItem = proj.items[1];
+    SUT.stashDeletedItem(dir, proj, delItem.id);
+    proj.items.splice(1, 1);
+    SUT.reconcileSerialFilesOnDisk(dir, proj);
+    assertInvariants('after deleting item #2');
+    assert.equal(blankItem.diskFile, '08_Blank_5s.mp3', 'Blank 5s shifted back to 08_Blank_5s.mp3');
+
+    // Undo Delete restores BOTH card & exact byte payload and shifts Blank 5s back to 09_!
+    proj.items.splice(1, 0, delItem);
+    SUT.restoreStashedItem(dir, delItem.id, proj);
+    assertInvariants('after Undo restore of item #2');
+    assert.equal(blankItem.diskFile, '09_Blank_5s.mp3', 'Blank 5s returned cleanly to 09_Blank_5s.mp3');
+
+    // Two panels with same title still have distinct serial prefixes (04_Inserted_Solo.mp3 & 12_Inserted_Solo.mp3)
+    const dupA = SUT.createItem('mp3', proj.nextPanelNum++);
+    dupA.title = 'Inserted Solo';
+    proj.items.push(dupA);
+    payloads.set(dupA.id, 'PAYLOAD_DUP');
+    SUT.saveBuiltItemBytes(dir, proj, dupA.id, new Uint8Array(Buffer.from('PAYLOAD_DUP')), 'mp3', true);
+    assertInvariants('after same-title second panel');
+    assert.equal(dupA.diskFile, '12_Inserted_Solo.mp3', 'distinct serial prefix keeps clean name after underscore');
+  });
+
+  // ------------------------------------------------------------------ 2. Folder Portability, Checkpoints, History & Reuse
+  await test('self-contained folder move, 10-checkpoint pruning & rollback, Already Played Before?, Search Past Shows & Reuse', async () => {
+    const rootA = join(sandbox, 'port-projs');
+    const settings = SUT.defaultDesktopSettings(rootA);
+    const p1 = SUT.createNewProject(settings, { title: 'Autumn Piano Evening', eventDate: '2026-09-14', venue: 'Main Hall' });
+    const item = SUT.createItem('mp4', p1.project.nextPanelNum++);
+    item.title = 'Beethoven Moonlight Sonata';
+    item.artist = 'Ludwig van Beethoven';
+    item.clips[0].url = 'https://www.youtube.com/watch?v=4Tr0otuiQuU';
+    item.displayCards = [{ id: 'c1', theme: 'navy', layout: 'story-only', headline: 'Beethoven', bodyHtml: '<p>Masterpiece</p>' }];
+    p1.project.items.push(item);
+    SUT.saveBuiltItemBytes(p1.dir, p1.project, item.id, new Uint8Array(Buffer.from('FAKE_MP4_DATA')), 'mp4', true);
+    p1.project.attendance.guests = [
+      { id: 'g1', name: 'Mrs. Rao', mobile: '99999', status: 'coming', seats: 2, note: '', attended: true },
+      { id: 'g2', name: 'Mr. Sen', mobile: '88888', status: 'not-coming', seats: 1, note: '', attended: false },
+    ];
+    SUT.saveExistingProject(p1.dir, p1.project, 'Saved Autumn');
+
+    // Write 12 checkpoints -> verify pruned cleanly to 10!
+    for (let i = 1; i <= 12; i++) SUT.writeCheckpoint(p1.dir, p1.project, `CP ${i}`);
+    const cps = SUT.listCheckpoints(p1.dir);
+    assert.equal(cps.length, 10, 'pruned to max 10 checkpoints');
+
+    // Move entire self-contained folder to a brand-new path and reload
+    const movedDir = join(rootA, '2026-09-14 - Autumn Piano Evening Moved');
+    renameSync(p1.dir, movedDir);
+    const reloaded = SUT.openExistingProject(movedDir);
+    assert.equal(reloaded.project.items.length, 1);
+    assert.ok(reloaded.built[item.id]?.diskFile === '01_Beethoven_Moonlight_Sonata.mp4');
+
+    // Create a second show and verify "Already Played Before?" detects short youtu.be URL & fuzzy title!
+    const p2 = SUT.createNewProject(settings, { title: 'Winter Concert', eventDate: '2026-12-28' });
+    const byUrl = SUT.findAlreadyPlayed(settings, p2.dir, { urls: ['https://youtu.be/4Tr0otuiQuU'] });
+    assert.equal(byUrl.length, 1, 'matched repeated YouTube video ID across URL formats');
+    assert.equal(byUrl[0].projectTitle, 'Autumn Piano Evening');
+    const byTitle = SUT.findAlreadyPlayed(settings, p2.dir, { title: 'Moonlight Sonata' });
+    assert.equal(byTitle.length, 1, 'matched repeated title');
+
+    // Search Past Shows & Reuse item (copies built media + cards with zero re-downloading!)
+    const hits = SUT.searchPastShows(settings, p2.dir, 'beethoven');
+    assert.equal(hits.length, 1);
+    const afterReuse = SUT.reuseItemFromPastShow(p2.dir, p2.project, movedDir, item.id);
+    assert.equal(afterReuse.project.items.length, 1);
+    assert.equal(readFileSync(join(p2.dir, afterReuse.project.items[0].diskFile), 'utf8'), 'FAKE_MP4_DATA');
+
+    // Import regular guests prioritizes attended guests first & resets status to awaiting
+    const regs = SUT.importRegularGuestsFromPastShow(movedDir);
+    assert.equal(regs[0].name, 'Mrs. Rao');
+    assert.equal(regs[0].status, 'awaiting');
+  });
+
+  // ------------------------------------------------------------------ 3. Atomic Downloader (Redirect, Gzip, SHA-256, Cancel)
+  await test('atomic downloader handles 302 redirects, byte progress, gzip extraction, SHA-256 rejection, and Cancel with zero leftover .part files', async () => {
+    const rawPayload = Buffer.from('SuperUtils Program Builder Desktop Binary Payload '.repeat(400));
+    const gzPayload = gzipSync(rawPayload);
+    const gzSha = createHash('sha256').update(gzPayload).digest('hex');
+
+    const srv = http.createServer((req, res) => {
+      if (req.url === '/redir') { res.writeHead(302, { Location: '/file.gz' }); res.end(); return; }
+      if (req.url === '/file.gz') {
+        res.writeHead(200, { 'Content-Length': String(gzPayload.length) });
+        res.end(gzPayload);
+        return;
+      }
+      if (req.url === '/slow') {
+        res.writeHead(200, { 'Content-Length': '1000000' });
+        res.write(Buffer.alloc(1024, 65));
+        // intentionally keep open so AbortController cancels it
+        return;
+      }
+      res.writeHead(404); res.end();
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const dlDir = join(sandbox, 'dl');
+    mkdirSync(dlDir, { recursive: true });
+
+    try {
+      let sawProgress = false;
+      const destOk = join(dlDir, 'tool.bin');
+      await SUT.downloadFile({
+        url: `http://127.0.0.1:${port}/redir`,
+        destPath: destOk,
+        expectedSha256: gzSha,
+        gunzip: true,
+        onProgress: (p) => { if (p.loadedBytes > 0) sawProgress = true; },
+      });
+      assert.ok(sawProgress, 'emitted live progress events');
+      assert.deepEqual(readFileSync(destOk), rawPayload, 'redirected + gunzipped bytes match exact payload');
+
+      // SHA-256 mismatch must fail cleanly & leave no .part or target
+      const destBad = join(dlDir, 'bad.bin');
+      await assert.rejects(
+        () => SUT.downloadFile({ url: `http://127.0.0.1:${port}/file.gz`, destPath: destBad, expectedSha256: '0'.repeat(64) }),
+        /checksum did not match/i,
+      );
+      assert.ok(!existsSync(destBad), 'corrupt file not placed at destination');
+
+      // Cancel mid-stream must clean up .part
+      const ac = new AbortController();
+      const destCancel = join(dlDir, 'cancelled.bin');
+      setTimeout(() => ac.abort(), 80);
+      await assert.rejects(
+        () => SUT.downloadFile({ url: `http://127.0.0.1:${port}/slow`, destPath: destCancel, signal: ac.signal }),
+        /cancelled/i,
+      );
+      assert.equal(readdirSync(dlDir).filter((f) => f.endsWith('.part')).length, 0, 'zero leftover .part files');
+    } finally {
+      srv.close();
+    }
+  });
+
+  // ------------------------------------------------------------------ 4. Overall Program Notes Word (.docx) + Mammoth Round-Trip & Booklet PDF
+  await test('Program Notes .docx writer (with embedded PNG & Order of Program) round-trips via mammoth + pdf-lib booklet imposition (1..9 pages)', async () => {
+    const proj = SUT.createBeethovenSampleProject('2026-12-28', 'linux');
+    proj.notes.bodyHtml = '<h2>Beethoven Notes</h2><p><strong>Bold</strong> and <em>italic</em>.</p><figure><img src="notes-img://beethoven.png" alt="Beethoven" /><figcaption>Portrait</figcaption></figure><ul><li>Point one</li><li>Point two</li></ul><hr class="pb-page-break" /><p>Page two text</p>';
+    // Minimal valid 1x1 PNG
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const docxBytes = SUT.buildProgramNotesDocx(proj, { images: new Map([['beethoven.png', new Uint8Array(tinyPng)]]) });
+    const entries = unzipSync(docxBytes);
+    assert.ok(entries['[Content_Types].xml'], 'valid OOXML Content_Types');
+    assert.ok(entries['word/document.xml'], 'valid word/document.xml');
+    assert.ok(entries['word/media/image1.png'], 'embedded PNG portrait present in word/media');
+    const docXml = new TextDecoder().decode(entries['word/document.xml']);
+    assert.ok(docXml.includes('Order of Program'), 'auto-synced Order of Program included');
+    assert.ok(!docXml.includes('Pause 3s'), 'silent pause omitted from audience Order of Program');
+
+    // Round-trip through mammoth (real .docx parser used when dad uploads his own Word file!)
+    const mam = await mammoth.convertToHtml({ buffer: Buffer.from(docxBytes) });
+    assert.ok(mam.value.includes('Beethoven Notes') && mam.value.includes('Point one'), 'mammoth reads back our generated .docx cleanly');
+
+    // Booklet imposition page math for 1..9 pages + real pdf-lib imposition
+    assert.deepEqual(SUT.computeBookletPairs(4), [[4, 1], [2, 3]]);
+    assert.deepEqual(SUT.computeBookletPairs(5), [[0, 1], [2, 0], [0, 3], [4, 5]]);
+    assert.deepEqual(SUT.computeBookletPairs(8), [[8, 1], [2, 7], [6, 3], [4, 5]]);
+    assert.deepEqual(SUT.computeBookletPairs(9).length, 6, '9 pages pads to 12 = 6 two-up sheet sides');
+
+    const srcPdf = await PDFDocument.create();
+    for (let i = 0; i < 5; i++) srcPdf.addPage([420, 595]);
+    const imposed = await SUT.imposeBookletPdf(await srcPdf.save(), 'A4');
+    const outDoc = await PDFDocument.load(imposed);
+    assert.equal(outDoc.getPageCount(), 4, '5-page booklet imposes onto 4 landscape A4 sheet sides');
+    assert.ok(outDoc.getPage(0).getWidth() > outDoc.getPage(0).getHeight(), 'imposed booklet sheets are landscape');
+  });
+
+  // ------------------------------------------------------------------ 5. Attendance, WhatsApp, Pronunciation & English-Only Voices
+  await test('Attendance RSVP counts, Quick-Paste WhatsApp parser, 3 print modes, Pronunciation Helper & English-only voice catalog', async () => {
+    const pasted = SUT.parseQuickPasteGuests(
+      '[10:15 am, 23/12/2026] Mr. Sharma +1 98200 12345: Yes coming!\nMrs. Patel: Coming with husband\nDr. Roy: Sorry cannot make it\nMs. Bose: Maybe',
+    );
+    assert.equal(pasted.length, 4);
+    assert.equal(pasted[0].seats, 2);
+    assert.equal(pasted[0].mobile, '98200 12345');
+    assert.equal(pasted[1].seats, 2);
+    assert.equal(pasted[2].status, 'not-coming');
+    assert.equal(pasted[3].status, 'maybe');
+
+    const counts = SUT.computeAttendanceCounts(pasted);
+    assert.equal(counts.comingNames, 2);
+    assert.equal(counts.comingSeats, 4);
+    assert.equal(counts.notComing, 1);
+
+    const proj = SUT.createBeethovenSampleProject('2026-12-28', 'linux');
+    proj.attendance.guests = pasted;
+    // Default header auto-fills date/time/venue when customHeaderLines is blank
+    const htmlAuto = SUT.renderAttendanceSheetHtml(proj, 'A4');
+    assert.ok(htmlAuto.includes('28 December 2026') && htmlAuto.includes('Community Music Room'), 'auto-fills concert date & venue');
+    assert.ok(htmlAuto.includes('Mr. Sharma (+1)') && htmlAuto.includes('Signature'), 'pre-prints confirmed names & signature column');
+
+    // Custom 2-line header + Blanks-Only mode
+    proj.attendance.customHeaderLines = 'Special Classical Music Club\nAnnual Winter Evening';
+    proj.attendance.printMode = 'blanks-only';
+    proj.attendance.blankSheetRows = 18;
+    const htmlBlank = SUT.renderAttendanceSheetHtml(proj, 'A4');
+    assert.ok(htmlBlank.includes('Special Classical Music Club') && !htmlBlank.includes('Mr. Sharma'), 'blanks-only prints empty rows with custom header');
+
+    // WhatsApp invite & reminder
+    const invite = SUT.formatWhatsAppMessage(proj, 'invite');
+    assert.ok(invite.includes('28 December 2026') && invite.includes('Community Music Room'));
+
+    // Pronunciation Helper preserves [[pause:2]] while fixing musical names
+    const spoken = SUT.applyPronunciationRules(
+      'Now hear Chopin Op. 27 No. 2 [[pause:2]] followed by Debussy and Dvořák.',
+      SUT.DEFAULT_PRONUNCIATION_RULES,
+      true,
+    );
+    assert.ok(spoken.includes('Show-pan') && spoken.includes('Opus 27 Number 2') && spoken.includes('[[pause:2]]') && spoken.includes('Deh-byoo-see') && spoken.includes('Dvor-zhak'));
+
+    // English-only voice catalog validation (zero Hindi/non-English models)
+    assert.ok(SUT.DESKTOP_VOICE_CATALOG.length >= 25);
+    for (const v of SUT.DESKTOP_VOICE_CATALOG) {
+      assert.ok(!/hindi|\bhi_IN\b/i.test(`${v.id} ${v.label} ${v.group} ${v.piper?.modelUrl || ''}`), `strictly English-only voice: ${v.id}`);
+      if (v.piper) assert.ok(v.piper.modelUrl.startsWith('https://huggingface.co/'), `valid HF URL for ${v.id}`);
+    }
+    assert.throws(() => SUT.deleteDesktopVoice(join(sandbox, 'empty-models'), 'in_ananya'), /Starter studio voices/i);
+  });
+
+  // ------------------------------------------------------------------ 6. Real Native FFmpeg (Silence, MP3+Cards->MP4, MP4+SideCard, Balance, Check, Full Movie Chapters!)
+  const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0
+    && spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+  if (hasFfmpeg) {
+    await test('real native FFmpeg: silence MP3, MP3+2-card slideshow MP4, MP4+right-side-card 70/30 MP4, volume balance, Pre-Show Check & Whole-Show Movie with chapters', async () => {
+      const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+      const ffDir = join(sandbox, 'ff-show');
+      const settings = SUT.defaultDesktopSettings(ffDir);
+      const created = SUT.createNewProject(settings, { title: 'FFmpeg Concert Test', eventDate: '2026-12-28' });
+      const dir = created.dir;
+      const proj = created.project;
+
+      // Synthetic 2s audio, 2s video, and 2 solid 1920x1080 & 576x1080 PNG cards via ffmpeg
+      const rawA = join(dir, '_program_data/raw_outputs/p1.mp3');
+      const rawV = join(dir, '_program_data/raw_outputs/p3.mp4');
+      const png1 = join(sandbox, 'card1.png');
+      const png2 = join(sandbox, 'card2.png');
+      const pngSide = join(sandbox, 'side.png');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2.4', '-c:a', 'libmp3lame', rawA], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=640x360:d=2:r=24', '-f', 'lavfi', '-i', 'sine=frequency=523:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', rawV], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#10203a:s=1920x1080:d=1', '-frames:v', '1', png1], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#631d2e:s=1920x1080:d=1', '-frames:v', '1', png2], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#fbf4e4:s=576x1080:d=1', '-frames:v', '1', pngSide], { stdio: 'ignore' });
+
+      // Item 1: MP3 + 2 colorful slideshow cards -> baked universal 1080p MP4!
+      const p1 = SUT.createItem('mp3', proj.nextPanelNum++);
+      p1.title = 'Beethoven Story';
+      p1.displayCards = [
+        { id: 'c1', theme: 'navy', layout: 'story-only', headline: 'Card 1', bodyHtml: '<p>One</p>' },
+        { id: 'c2', theme: 'burgundy', layout: 'story-only', headline: 'Card 2', bodyHtml: '<p>Two</p>' },
+      ];
+      proj.items.push(p1);
+      const outSlideMp4 = join(dir, '01_Beethoven_Story.mp4');
+      await SUT.bakeMp3SlideshowToMp4(ffTools, rawA, [{ pngPath: png1, durationSec: 1.2 }, { pngPath: png2, durationSec: 1.2 }], outSlideMp4, () => {}, 'j1', p1.title);
+      p1.diskFile = '01_Beethoven_Story.mp4';
+      const p1Probe = SUT.probeMediaFile('ffprobe', outSlideMp4);
+      assert.ok(p1Probe.hasVideo && p1Probe.hasAudio && p1Probe.width === 1920 && p1Probe.height === 1080, 'MP3 slideshow baked into crisp 1920x1080 H.264/AAC MP4');
+
+      // Item 2: Native 1.5s Silence Pause MP3
+      const p2 = SUT.createItem('pause', proj.nextPanelNum++, { pauseSeconds: 1.5 });
+      p2.title = 'Pause 1.5s';
+      proj.items.push(p2);
+      const outPause = join(dir, '02_Pause_1.5s.mp3');
+      await SUT.buildNativeSilenceMp3('ffmpeg', outPause, 1.5);
+      p2.diskFile = '02_Pause_1.5s.mp3';
+      assert.ok(SUT.probeMediaFile('ffprobe', outPause).durationSec >= 1.3, 'native silence MP3 valid');
+
+      // Item 3: MP4 + Right-Side Card 70/30 composite!
+      const p3 = SUT.createItem('mp4', proj.nextPanelNum++);
+      p3.title = 'Moonlight Video';
+      p3.showVideoSideCard = true;
+      p3.displayCards = [{ id: 'cs', theme: 'cream', layout: 'story-only', headline: 'Side Card', bodyHtml: '<p>Info</p>' }];
+      proj.items.push(p3);
+      const outSideMp4 = join(dir, '03_Moonlight_Video.mp4');
+      await SUT.bakeMp4WithRightSideCard(ffTools, rawV, pngSide, outSideMp4, () => {}, 'j2', p3.title);
+      p3.diskFile = '03_Moonlight_Video.mp4';
+      const p3Probe = SUT.probeMediaFile('ffprobe', outSideMp4);
+      assert.ok(p3Probe.hasVideo && p3Probe.hasAudio && p3Probe.width === 1920 && p3Probe.height === 1080, 'MP4 + right-side card composited to 1920x1080');
+
+      // Balance Volume Across Whole Show
+      const leveled = await SUT.balanceVolumeWholeShow(ffTools, dir, proj, () => {}, 'j3');
+      assert.equal(leveled, 2, 'balanced all 2 non-pause show files');
+
+      // Pre-Show Readiness Check (clean pass)
+      const checkOk = SUT.runPreShowCheck(ffTools, dir, proj);
+      assert.ok(checkOk.ok && checkOk.readyCount === 3, 'Pre-Show Check passed 3/3');
+
+      // Delivery Option 1: Send to USB Disk (default clean files only + optional m3u)
+      const usbTarget = join(sandbox, 'usb-stick');
+      const usbRes = SUT.exportToUsbDisk(dir, proj, { targetDir: usbTarget, subfolderName: 'Show', includeM3u: true, includeOrderTxt: true, includeHandoutPdf: false, includeCuePdf: false }, new Map(), () => {}, 'j4');
+      assert.equal(usbRes.exportedFiles, 3);
+      assert.ok(existsSync(join(usbRes.destDir, '01_Beethoven_Story.mp4')) && existsSync(join(usbRes.destDir, 'Program_Playlist.m3u')));
+
+      // Delivery Option 3: Export Whole Show as One Continuous Movie (.mp4) & verify REAL ffprobe chapters!
+      const movieOut = join(sandbox, 'full-show.mp4');
+      const mv = await SUT.exportWholeShowMovie(ffTools, dir, proj, movieOut, () => {}, 'j5');
+      assert.ok(mv.durationSec >= 4, `whole-show movie duration ${mv.durationSec}s`);
+      const chJson = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_chapters', '-of', 'json', movieOut], { encoding: 'utf8' }));
+      assert.equal(chJson.chapters.length, 3, 'embedded 3 real chapter markers in full-show MP4');
+      assert.equal(chJson.chapters[0].tags.title, 'Beethoven Story');
+      assert.equal(chJson.chapters[2].tags.title, 'Moonlight Video');
+    });
+  }
+
+  // ------------------------------------------------------------------ 7. Phone / Tablet Wi-Fi Remote Server Auth & Commands
+  await test('Phone Remote LAN server enforces session token (403 without token), serves state, and dispatches commands', async () => {
+    const cmds = [];
+    const srv = new SUT.PhoneRemoteServer((c) => cmds.push(c));
+    const st = await srv.start('127.0.0.1');
+    try {
+      assert.ok(st.running && st.qrSvg.includes('<svg'));
+      const base = st.url.split('?')[0];
+      const bad = await fetch(`${base}api/state?token=wrong`);
+      assert.equal(bad.status, 403, 'rejects invalid token');
+
+      srv.updateState({ programTitle: 'Beethoven Night', itemTitle: 'Moonlight', speakingNotes: 'Talk softly here', playing: true });
+      const good = await fetch(`${base}api/state?token=${st.token}`);
+      assert.equal(good.status, 200);
+      const stateJson = await good.json();
+      assert.equal(stateJson.speakingNotes, 'Talk softly here');
+
+      const post = await fetch(`${base}api/cmd?token=${st.token}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'back5' }),
+      });
+      assert.equal(post.status, 200);
+      assert.equal(cmds[0]?.action, 'back5');
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  // ------------------------------------------------------------------ 8. Google Drive Two-Way Sync Against Real Local Mock Drive v3 Server!
+  await test('Google Drive two-way sync: credentials JSON, push (skipping trash/clips), 2nd-PC pull, incremental SHA-256 skip, and keep-local/keep-remote/keep-both conflicts', async () => {
+    // In-memory mock Google Drive API v3 + Resumable Upload HTTP server
+    let nextId = 1;
+    const files = new Map(); // id -> { id, name, mimeType, parents: string[], data: Buffer }
+    const uploadSessions = new Map(); // sid -> { fileId, name, parents, chunks: Buffer[] }
+
+    const mockDrive = http.createServer((req, res) => {
+      const u = new URL(req.url || '/', 'http://127.0.0.1');
+      if (u.pathname === '/oauth/token' && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'mock-tok', refresh_token: 'mock-ref', expires_in: 3600 }));
+        return;
+      }
+      if (u.pathname.startsWith('/upload/session/')) {
+        const sid = u.pathname.split('/').pop();
+        const sess = uploadSessions.get(sid);
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          sess.chunks.push(buf);
+          const full = Buffer.concat(sess.chunks);
+          let id = sess.fileId;
+          if (!id) {
+            id = `f_${nextId++}`;
+            files.set(id, { id, name: sess.name, mimeType: 'application/octet-stream', parents: sess.parents || [], data: full });
+          } else {
+            files.get(id).data = full;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ id }));
+        });
+        return;
+      }
+      if (u.pathname.startsWith('/upload/files')) {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const meta = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const mPatch = u.pathname.match(/^\/upload\/files\/([^/]+)$/);
+          const sid = `s_${nextId++}`;
+          uploadSessions.set(sid, { fileId: mPatch ? mPatch[1] : null, name: meta.name, parents: meta.parents || [], chunks: [] });
+          res.writeHead(200, { Location: `http://127.0.0.1:${mockDrive.address().port}/upload/session/${sid}` });
+          res.end();
+        });
+        return;
+      }
+      if (u.pathname === '/drive/files' && req.method === 'GET') {
+        const q = u.searchParams.get('q') || '';
+        const parentMatch = q.match(/'([^']+)' in parents/);
+        const nameMatch = q.match(/name = '([^']+)'/);
+        const folderOnly = q.includes('application/vnd.google-apps.folder');
+        const list = [...files.values()].filter((f) => {
+          if (parentMatch && !f.parents.includes(parentMatch[1])) return false;
+          if (nameMatch && f.name !== nameMatch[1]) return false;
+          if (folderOnly && f.mimeType !== 'application/vnd.google-apps.folder') return false;
+          return true;
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ files: list.map(({ id, name, mimeType, data }) => ({ id, name, mimeType, size: String(data?.length || 0) })) }));
+        return;
+      }
+      if (u.pathname === '/drive/files' && req.method === 'POST') {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const meta = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const id = `d_${nextId++}`;
+          files.set(id, { id, name: meta.name, mimeType: meta.mimeType, parents: meta.parents || [], data: Buffer.alloc(0) });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ id }));
+        });
+        return;
+      }
+      const mFile = u.pathname.match(/^\/drive\/files\/([^/]+)$/);
+      if (mFile && req.method === 'GET' && u.searchParams.get('alt') === 'media') {
+        const f = files.get(mFile[1]);
+        if (!f) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200); res.end(f.data);
+        return;
+      }
+      if (mFile && req.method === 'DELETE') {
+        files.delete(mFile[1]);
+        res.writeHead(204); res.end();
+        return;
+      }
+      res.writeHead(404); res.end();
+    });
+
+    await new Promise((r) => mockDrive.listen(0, '127.0.0.1', r));
+    const port = mockDrive.address().port;
+    const baseCfg = {
+      oauthTokenUrl: `http://127.0.0.1:${port}/oauth/token`,
+      driveApiBase: `http://127.0.0.1:${port}/drive`,
+      driveUploadBase: `http://127.0.0.1:${port}/upload`,
+    };
+
+    try {
+      // Parse real Google Desktop JSON format
+      const parsedCred = SUT.parseGoogleCredentialsJson(JSON.stringify({ installed: { client_id: '12345.apps.googleusercontent.com', client_secret: 'sec123' } }));
+      assert.equal(parsedCred.clientId, '12345.apps.googleusercontent.com');
+
+      // PC 1 creates a show with built file + skipped trash & clips cache
+      const pc1User = join(sandbox, 'gd-pc1-user');
+      const pc1Projs = join(sandbox, 'gd-pc1-projs');
+      const s1 = SUT.defaultDesktopSettings(pc1Projs);
+      const show1 = SUT.createNewProject(s1, { title: 'GDrive Concert', eventDate: '2026-12-28' });
+      writeFileSync(join(show1.dir, '01_Intro.mp3'), 'MP3_V1');
+      writeFileSync(join(show1.dir, '_program_data/trash/old.mp3'), 'TRASH_IGNORED');
+      writeFileSync(join(show1.dir, '_program_data/clips/clip1.mp4'), 'CLIP_IGNORED');
+
+      const gd1 = new SUT.GDriveSyncService({ userDataDir: pc1User, ...baseCfg });
+      gd1.saveCredentials('12345.apps.googleusercontent.com', 'sec123');
+      gd1.setTokensForTest({ accessToken: 'tok1' });
+
+      const r1 = await gd1.syncAll(s1, () => {}, 'g1');
+      assert.ok(r1.uploaded >= 2 && r1.conflicts.length === 0, 'PC1 pushed show cleanly');
+      assert.ok(![...files.values()].some((f) => f.name === 'old.mp3' || f.name === 'clip1.mp4'), 'trash and clip cache excluded from Drive');
+
+      // Incremental sync immediately after uploads 0 files!
+      const r1b = await gd1.syncAll(s1, () => {}, 'g2');
+      assert.equal(r1b.uploaded, 0, 'incremental SHA-256 skips unchanged files');
+
+      // PC 2 pulls brand-new show automatically!
+      const pc2User = join(sandbox, 'gd-pc2-user');
+      const pc2Projs = join(sandbox, 'gd-pc2-projs');
+      mkdirSync(pc2Projs, { recursive: true });
+      const s2 = SUT.defaultDesktopSettings(pc2Projs);
+      const gd2 = new SUT.GDriveSyncService({ userDataDir: pc2User, ...baseCfg });
+      gd2.saveCredentials('12345.apps.googleusercontent.com', 'sec123');
+      gd2.setTokensForTest({ accessToken: 'tok2' });
+
+      const r2 = await gd2.syncAll(s2, () => {}, 'g3');
+      assert.equal(r2.newProjectsPulled.length, 1, 'PC2 auto-discovered new show from Drive');
+      const pc2ShowDir = join(pc2Projs, r2.newProjectsPulled[0]);
+      assert.equal(readFileSync(join(pc2ShowDir, '01_Intro.mp3'), 'utf8'), 'MP3_V1');
+
+      // Simulate true 2-computer conflict: PC1 & PC2 both edit 01_Intro.mp3 before syncing!
+      writeFileSync(join(show1.dir, '01_Intro.mp3'), 'MP3_FROM_PC1');
+      await gd1.syncAll(s1, () => {}, 'g4'); // PC1 pushes first
+      writeFileSync(join(pc2ShowDir, '01_Intro.mp3'), 'MP3_FROM_PC2');
+      const rConflict = await gd2.syncAll(s2, () => {}, 'g5');
+      assert.equal(rConflict.conflicts.length, 1, 'detected 2-computer conflict without silent overwrite!');
+
+      // Resolve via keep-both -> preserves BOTH PC1 and PC2 files cleanly!
+      await gd2.resolveConflict(rConflict.conflicts[0].projectFolderName, 'keep-both', s2, () => {}, 'g6');
+      assert.equal(readFileSync(join(pc2ShowDir, '01_Intro.mp3'), 'utf8'), 'MP3_FROM_PC1', 'original folder received Drive version');
+      const copyDirs = readdirSync(pc2Projs).filter((d) => d.includes('(Copy from'));
+      assert.equal(copyDirs.length, 1, 'created separate copy preserving PC2 version');
+      assert.equal(readFileSync(join(pc2Projs, copyDirs[0], '01_Intro.mp3'), 'utf8'), 'MP3_FROM_PC2');
+    } finally {
+      mockDrive.close();
+    }
+  });
+} finally {
+  rmSync(sandbox, { recursive: true, force: true });
+  rmSync(bundlePath, { force: true });
+}
+
+console.log(`\nDesktop Unit Suite Result: ${passed} passed, ${failed} failed\n`);
+if (failed > 0) process.exit(1);

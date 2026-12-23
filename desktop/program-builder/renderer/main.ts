@@ -1,0 +1,403 @@
+// Main Entrypoint for Program Builder Desktop ("Aged Oak & Classy Concert Hall" Shell).
+import { todayIsoDate, type ProgressEvent } from '../../../src/lib/program-desktop';
+import { fmtHumanDuration } from '../../../src/lib/program-notes';
+import { el, type ActiveTab, type AppCtx } from './app-ctx';
+import { renderAttendanceTab } from './attendance-view';
+import { renderAudioVideoTab } from './audio-video-view';
+import {
+  showModal,
+  showMyProgramsModal,
+  showPrintModal,
+  showQuickGuideModal,
+  showReuseModal,
+  showSetupModal,
+  showUsbExportModal,
+  showVoiceManagerModal,
+  showWikiModal,
+} from './modals';
+import { renderNotesTab } from './notes-view';
+import { mountStageOverlay } from './rehearsal-concert';
+import { renderSettingsTab } from './settings-view';
+
+const appRoot = document.getElementById('app')!;
+const _rawBridge = window.programDesktop;
+
+if (!_rawBridge) {
+  appRoot.innerHTML = '<div style="padding:40px;font-family:system-ui"><h2>Program Builder Desktop</h2><p>Desktop bridge not available.</p></div>';
+  throw new Error('window.programDesktop bridge missing');
+}
+const bridge = _rawBridge;
+
+const toastWrap = el('div', { class: 'toast-wrap', role: 'status', 'aria-live': 'polite' });
+document.body.append(toastWrap);
+
+let deliverMenuOpen = false;
+let stageMode: { mode: 'rehearsal' | 'concert'; startIndex?: number } | null = null;
+let stageOverlayEl: HTMLElement | null = null;
+let updateBannerVersion: string | null = null;
+let updateBannerUrl = '';
+
+const ctx: AppCtx = {
+  bridge,
+  settings: null as any,
+  loaded: null,
+  voices: [],
+  voicesTotalBytes: 0,
+  activeTab: 'program',
+  activeItemId: null,
+  activeJob: null,
+  savedLabel: 'All changes saved ✓',
+
+  toast(msg: string, kind: 'info' | 'ok' | 'err' = 'info') {
+    while (toastWrap.children.length >= 2) toastWrap.firstElementChild?.remove();
+    const t = el('div', { class: `toast ${kind}` }, msg);
+    toastWrap.append(t);
+    window.setTimeout(() => t.remove(), 3400);
+  },
+
+  confirm(title: string, message: string, confirmLabel = 'Confirm', danger = false): Promise<boolean> {
+    return new Promise((resolve) => {
+      let resolved = false;
+      const done = (v: boolean) => { if (!resolved) { resolved = true; close(); resolve(v); } };
+      const body = el('p', { style: 'margin:0;white-space:pre-line;line-height:1.55' }, message);
+      const cancelBtn = el('button', { type: 'button', class: 'btn', onclick: () => done(false) }, 'Cancel');
+      const okBtn = el('button', { type: 'button', class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, confirmLabel);
+      const close = showModal(title, body, [cancelBtn, okBtn], () => { if (!resolved) { resolved = true; resolve(false); } });
+    });
+  },
+
+  async saveProjectNow(checkpointLabel?: string) {
+    if (!ctx.loaded) return;
+    ctx.savedLabel = 'Saving…';
+    try {
+      ctx.loaded = await bridge.saveProject(ctx.loaded.dir, ctx.loaded.project, checkpointLabel);
+      ctx.savedLabel = 'All changes saved ✓';
+      const pill = document.querySelector('[data-saved-pill]');
+      if (pill) pill.textContent = ctx.savedLabel;
+    } catch (e: any) {
+      ctx.savedLabel = 'Save error';
+      ctx.toast(e?.message || 'Could not save program.', 'err');
+    }
+  },
+
+  async refreshVoices() {
+    const res = await bridge.listVoices();
+    ctx.voices = res.voices;
+    ctx.voicesTotalBytes = res.totalBytes;
+  },
+
+  openMyProgramsModal: () => showMyProgramsModal(ctx),
+  openVoiceManagerModal: () => showVoiceManagerModal(ctx),
+  openPrintModal: (kind) => showPrintModal(ctx, kind),
+  openWikiModal: (opts) => showWikiModal(ctx, opts),
+  openReuseModal: () => showReuseModal(ctx),
+  openUsbExportModal: () => showUsbExportModal(ctx),
+  openQuickGuideModal: () => showQuickGuideModal(ctx),
+
+  openRehearsal(startIndex?: number) {
+    if (!ctx.loaded) return;
+    stageMode = { mode: 'rehearsal', startIndex };
+    mountStage();
+  },
+
+  openConcertMode(startIndex?: number) {
+    if (!ctx.loaded) return;
+    stageMode = { mode: 'concert', startIndex };
+    mountStage();
+  },
+
+  triggerAutoGDriveBackup(reason: string) {
+    if (!ctx.settings?.gdriveAutoSync) return;
+    void bridge.getGDriveStatus().then((st) => {
+      if (st.signedIn && !st.syncing) {
+        void bridge.syncGDriveNow(reason).catch(() => {});
+      }
+    });
+  },
+
+  render,
+};
+
+function mountStage() {
+  stageOverlayEl?.remove();
+  stageOverlayEl = null;
+  if (!stageMode || !ctx.loaded) return;
+  stageOverlayEl = mountStageOverlay(ctx, {
+    mode: stageMode.mode,
+    startIndex: stageMode.startIndex,
+    onClose: (editItemId?: string) => {
+      stageOverlayEl?.remove();
+      stageOverlayEl = null;
+      stageMode = null;
+      if (editItemId) {
+        ctx.activeTab = 'program';
+        ctx.activeItemId = editItemId;
+      }
+      render();
+    },
+  });
+  document.body.append(stageOverlayEl);
+}
+
+function applyThemeAndScale() {
+  const s = ctx.settings;
+  if (!s) return;
+  document.body.classList.toggle('oak-dark', s.theme === 'dark');
+  document.body.classList.toggle('oak-light', s.theme !== 'dark');
+  document.body.classList.remove('scale-normal', 'scale-large', 'scale-xlarge');
+  document.body.classList.add(`scale-${s.textScale || 'normal'}`);
+}
+
+function render(): void {
+  applyThemeAndScale();
+  const s = ctx.settings;
+  const loaded = ctx.loaded;
+  const project = loaded?.project;
+
+  const totalSec = loaded
+    ? Object.values(loaded.built).reduce((acc, b) => acc + (b.durationSec || 0), 0)
+    : 0;
+  const targetSec = (project?.targetDurationMin || 0) * 60;
+  const overTarget = targetSec > 0 && totalSec > targetSec;
+
+  // ---- Aged Oak Top Header ----
+  const tabs: Array<[ActiveTab, string]> = [
+    ['program', 'Audio & Video'],
+    ['notes', 'Program Notes'],
+    ['attendance', 'Attendance'],
+    ['settings', 'Settings'],
+  ];
+
+  const deliverWrap = el('div', { class: 'menu-wrap' },
+    el('button', {
+      type: 'button',
+      class: 'oak-btn gold',
+      onclick: () => { deliverMenuOpen = !deliverMenuOpen; render(); },
+    }, 'Deliver / USB ▾'),
+    deliverMenuOpen && el('div', { class: 'menu-pop' },
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal(); render(); },
+      }, el('strong', null, '1. Send Program to USB Disk'), el('span', null, 'Copies clean 01_, 02_, 03_ files for any laptop / VLC / TV')),
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: async () => {
+          deliverMenuOpen = false; render();
+          if (!loaded) return;
+          try {
+            const res = await bridge.exportWholeShowMovie(loaded.dir, loaded.project);
+            if (res) {
+              ctx.toast(`Saved full-show movie (${fmtHumanDuration(res.durationSec)}) with chapters!`, 'ok');
+              ctx.triggerAutoGDriveBackup('whole-show-movie');
+            }
+          } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
+        },
+      }, el('strong', null, '2. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: async () => {
+          deliverMenuOpen = false; render();
+          if (!loaded) return;
+          try {
+            const res = await bridge.exportAudienceTakeHomePack(loaded.dir, loaded.project);
+            if (res) {
+              ctx.toast(`Saved Audience Take-Home Pack to "${res.destDir}"!`, 'ok');
+              ctx.triggerAutoGDriveBackup('take-home-pack');
+            }
+          } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
+        },
+      }, el('strong', null, '3. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
+    ),
+  );
+
+  const header = el('header', { class: 'oak-header' },
+    el('div', { class: 'oak-row' },
+      el('div', { class: 'brand-wrap' },
+        el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openMyProgramsModal() }, '☰ My Programs'),
+        el('span', { class: 'brand-title' }, 'Program Builder'),
+        el('span', { class: 'saved-pill', 'data-saved-pill': '1' }, ctx.savedLabel),
+      ),
+      el('nav', { class: 'oak-tabs', role: 'tablist', 'aria-label': 'Main views' },
+        ...tabs.map(([id, lbl]) =>
+          el('button', {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(ctx.activeTab === id),
+            class: `oak-tab ${ctx.activeTab === id ? 'on' : ''}`,
+            onclick: () => { deliverMenuOpen = false; ctx.activeTab = id; render(); },
+          }, lbl),
+        ),
+      ),
+      el('div', { class: 'row' },
+        el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openRehearsal() }, 'Rehearse'),
+        el('button', { type: 'button', class: 'oak-btn stage', onclick: () => ctx.openConcertMode() }, '▶ Concert Mode'),
+        deliverWrap,
+        el('button', {
+          type: 'button', class: 'oak-btn', title: 'Switch between calm Simple View and All Features',
+          onclick: async () => { ctx.settings = await bridge.saveSettings({ simpleMode: !s.simpleMode }); render(); },
+        }, s?.simpleMode ? 'Simple View' : 'All Features'),
+        el('button', {
+          type: 'button', class: 'oak-btn', title: 'Cycle text size (Normal / Large / Extra Large)',
+          onclick: async () => {
+            const next = s.textScale === 'normal' ? 'large' : s.textScale === 'large' ? 'xlarge' : 'normal';
+            ctx.settings = await bridge.saveSettings({ textScale: next });
+            render();
+          },
+        }, s?.textScale === 'xlarge' ? 'A++' : s?.textScale === 'large' ? 'A+' : 'A'),
+        el('button', {
+          type: 'button', class: 'oak-btn', title: 'Switch Daylight Concert Hall / Evening Dark Oak',
+          onclick: async () => { ctx.settings = await bridge.saveSettings({ theme: s.theme === 'dark' ? 'light' : 'dark' }); render(); },
+        }, s?.theme === 'dark' ? '☀' : '☾'),
+        el('button', { type: 'button', class: 'oak-btn', title: '1-Page Printable Quick Guide', onclick: () => ctx.openQuickGuideModal() }, '?'),
+      ),
+    ),
+    // Live Program Metadata Row (Editable Title, Concert Date, Time, Venue + Runtime Counter!)
+    project && el('div', { class: 'meta-strip' },
+      el('input', {
+        class: 'meta-input title',
+        'aria-label': 'Program title',
+        placeholder: 'Program Title (e.g. Evening with Beethoven)',
+        value: project.title,
+        onchange: async (e: Event) => {
+          const val = (e.target as HTMLInputElement).value.trim();
+          if (val && loaded) {
+            ctx.loaded = await bridge.renameProjectFolder(loaded.dir, val, project.eventDate);
+            ctx.toast(`Renamed program to "${val}"`, 'ok');
+            render();
+          }
+        },
+      }),
+      el('input', {
+        class: 'meta-input date',
+        type: 'date',
+        'aria-label': 'Concert date',
+        value: project.eventDate || todayIsoDate(),
+        onchange: async (e: Event) => {
+          project.eventDate = (e.target as HTMLInputElement).value;
+          await ctx.saveProjectNow();
+        },
+      }),
+      el('input', {
+        class: 'meta-input time',
+        'aria-label': 'Concert time',
+        placeholder: 'Time (6:30 PM)',
+        value: project.eventTime || '',
+        onchange: async (e: Event) => {
+          project.eventTime = (e.target as HTMLInputElement).value;
+          await ctx.saveProjectNow();
+        },
+      }),
+      el('input', {
+        class: 'meta-input venue',
+        'aria-label': 'Concert venue',
+        placeholder: 'Venue / Hall',
+        value: project.venue || '',
+        onchange: async (e: Event) => {
+          project.venue = (e.target as HTMLInputElement).value;
+          await ctx.saveProjectNow();
+        },
+      }),
+      el('span', { class: `runtime-pill ${overTarget ? 'over' : ''}` },
+        `${project.items.length} items${totalSec > 0 ? ` · ${fmtHumanDuration(totalSec)}` : ''}${overTarget ? ` (over ${project.targetDurationMin}m goal)` : ''}`,
+      ),
+    ),
+  );
+
+  // ---- Persistent Visual Download / Activity Progress Strip ----
+  const job = ctx.activeJob;
+  const activityBar = job
+    ? el('div', { class: 'activity-bar', role: 'status' },
+        el('div', { class: 'activity-info' },
+          el('div', { class: 'activity-title' }, job.title),
+          el('div', { class: 'activity-detail' }, job.detail),
+        ),
+        el('div', { class: 'progress-track' },
+          el('div', { class: 'progress-fill', style: `width:${job.pct >= 0 ? job.pct : 45}%` }),
+        ),
+        job.pct >= 0 && el('strong', null, `${job.pct}%`),
+        job.cancellable && !job.done && el('button', {
+          type: 'button', class: 'btn sm danger', onclick: () => void bridge.cancelJob(job.jobId),
+        }, 'Cancel'),
+      )
+    : null;
+
+  // ---- Gentle App Update Banner ----
+  const updBanner = updateBannerVersion
+    ? el('div', { class: 'activity-bar' },
+        el('strong', null, `New Program Builder desktop version (${updateBannerVersion}) is available!`),
+        el('button', { type: 'button', class: 'btn sm primary', onclick: () => void bridge.openExternalUrl(updateBannerUrl) }, 'Download Update'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => { updateBannerVersion = null; render(); } }, 'Later'),
+      )
+    : null;
+
+  // ---- Active Tab Content ----
+  const mainArea = el('main', { class: 'main-area' });
+  if (ctx.activeTab === 'program') mainArea.append(renderAudioVideoTab(ctx));
+  else if (ctx.activeTab === 'notes') mainArea.append(renderNotesTab(ctx));
+  else if (ctx.activeTab === 'attendance') mainArea.append(renderAttendanceTab(ctx));
+  else mainArea.append(renderSettingsTab(ctx));
+
+  appRoot.replaceChildren(el('div', { class: 'shell' }, header, updBanner, activityBar, mainArea));
+}
+
+// ------------------------------------------------------------------ Bootstrap
+
+bridge.onProgress((ev: ProgressEvent) => {
+  ctx.activeJob = ev;
+  render();
+  if (ev.done) {
+    window.setTimeout(() => {
+      if (ctx.activeJob?.jobId === ev.jobId) {
+        ctx.activeJob = null;
+        render();
+      }
+    }, 3200);
+  }
+});
+
+async function boot() {
+  ctx.settings = await bridge.getSettings();
+  await ctx.refreshVoices();
+
+  // Open last program, or existing program, or seed the friendly Sample Concert ("Evening with Beethoven")!
+  const existing = await bridge.listProjects();
+  if (ctx.settings.lastProjectDir && existing.some((p) => p.dir === ctx.settings.lastProjectDir)) {
+    ctx.loaded = await bridge.openProject(ctx.settings.lastProjectDir);
+  } else if (existing.length > 0) {
+    ctx.loaded = await bridge.openProject(existing[0].dir);
+  } else {
+    ctx.loaded = await bridge.createProject({
+      title: 'Sample Concert — Evening with Beethoven',
+      eventDate: todayIsoDate(),
+      seedSample: true,
+    });
+  }
+  ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+  render();
+
+  // Check if one-time automatic studio setup is needed (yt-dlp, ffmpeg, Core Kokoro)
+  const toolStatus = await bridge.getToolingStatus();
+  if (!toolStatus.ready) {
+    showSetupModal(ctx, toolStatus, () => render());
+  }
+
+  // Gentle background update check + automatic startup Google Drive sync
+  void bridge.checkAppUpdate().then((u) => {
+    if (u.updateAvailable) { updateBannerVersion = u.latestVersion; updateBannerUrl = u.downloadUrl; render(); }
+  }).catch(() => {});
+
+  if (ctx.settings.gdriveAutoSync) {
+    void bridge.getGDriveStatus().then((st) => {
+      if (st.signedIn) {
+        void bridge.syncGDriveNow('startup').then(async (res) => {
+          if (res.newProjectsPulled.length) {
+            ctx.toast(`Pulled ${res.newProjectsPulled.length} program(s) from Google Drive!`, 'ok');
+          }
+          if (ctx.loaded) {
+            ctx.loaded = await bridge.openProject(ctx.loaded.dir);
+            render();
+          }
+        }).catch(() => {});
+      }
+    });
+  }
+}
+
+void boot();

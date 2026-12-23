@@ -1,0 +1,277 @@
+// Tab 3 ("Attendance") — Live WhatsApp RSVP Guest Tracker, Regular Guests Importer,
+// Quick-Paste Names, Copy WhatsApp Invite/Reminder, Post-Concert Attended checkboxes,
+// and Printable Sign-In Attendance Sheet (Name | Mobile Number | Signature) with multi-copy print!
+import {
+  computeAttendanceCounts,
+  defaultAttendanceData,
+  formatWhatsAppMessage,
+  parseQuickPasteGuests,
+  type AttendanceGuest,
+  type AttendancePrintMode,
+  type GuestStatus,
+} from '../../../src/lib/program-desktop';
+import { el, type AppCtx } from './app-ctx';
+
+let quickPasteOpen = false;
+let importPickerOpen = false;
+
+export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
+  const loaded = ctx.loaded;
+  if (!loaded) return el('div', { class: 'card' }, 'Loading program…');
+  const project = loaded.project;
+  const dir = loaded.dir;
+  const att = (project.attendance ||= defaultAttendanceData());
+  const counts = computeAttendanceCounts(att.guests);
+
+  let timer: number | null = null;
+  const saveAtt = (reRender = false) => {
+    if (reRender) ctx.render();
+    if (timer) window.clearTimeout(timer);
+    timer = window.setTimeout(() => { void ctx.saveProjectNow(); }, 400);
+  };
+
+  const root = el('div', { class: 'col' });
+
+  // ---- Live Headcount & Actions Bar ----
+  root.append(
+    el('div', { class: 'card col' },
+      el('div', { class: 'row-between' },
+        el('div', { class: 'row' },
+          el('span', { class: 'badge ok', style: 'font-size:0.96em;padding:6px 14px' }, `Coming: ${counts.comingSeats} seats (${counts.comingNames} names)`),
+          el('span', { class: 'badge warn' }, `Maybe: ${counts.maybeSeats}`),
+          el('span', { class: 'badge' }, `Awaiting Reply: ${counts.awaiting}`),
+          el('span', { class: 'badge err' }, `Not Coming: ${counts.notComing}`),
+          counts.attendedSeats > 0 && el('span', { class: 'badge ok' }, `Attended: ${counts.attendedSeats}`),
+        ),
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'btn ok', onclick: () => ctx.openPrintModal('attendance') }, 'Print Attendance Sheet…'),
+          el('button', {
+            type: 'button', class: 'btn', onclick: async () => {
+              const res = await ctx.bridge.savePdfDocument(dir, project, 'attendance', { paperSize: project.notes?.paperSize || ctx.settings.defaultPaperSize });
+              ctx.toast(`Saved Attendance_Sheet.pdf inside this program folder!`, 'ok');
+              ctx.triggerAutoGDriveBackup('attendance-pdf');
+            },
+          }, 'Save Attendance PDF'),
+        ),
+      ),
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button', class: 'btn primary', onclick: () => {
+            att.guests.push({ id: `g_${Date.now().toString(36)}`, name: '', mobile: '', status: 'coming', seats: 1, note: '', attended: false });
+            saveAtt(true);
+          },
+        }, '+ Add Guest'),
+        el('button', {
+          type: 'button', class: 'btn', onclick: () => { quickPasteOpen = !quickPasteOpen; ctx.render(); },
+        }, 'Quick-Paste from WhatsApp…'),
+        el('button', {
+          type: 'button', class: 'btn', onclick: () => { importPickerOpen = !importPickerOpen; ctx.render(); },
+        }, 'Import Regular Guests from Past Program…'),
+        el('button', {
+          type: 'button', class: 'btn', onclick: async () => {
+            await navigator.clipboard.writeText(formatWhatsAppMessage(project, 'invite'));
+            ctx.toast('Copied WhatsApp Invite! Paste it right into your WhatsApp group.', 'ok');
+          },
+        }, 'Copy WhatsApp Invite'),
+        el('button', {
+          type: 'button', class: 'btn', onclick: async () => {
+            await navigator.clipboard.writeText(formatWhatsAppMessage(project, 'reminder'));
+            ctx.toast('Copied WhatsApp Reminder!', 'ok');
+          },
+        }, 'Copy WhatsApp Reminder'),
+        counts.comingNames > 0 && el('button', {
+          type: 'button', class: 'btn sm', onclick: () => {
+            for (const g of att.guests) if (g.status === 'coming') g.attended = true;
+            ctx.toast('Marked all confirmed guests as Attended!', 'ok');
+            saveAtt(true);
+          },
+        }, 'Mark Confirmed as Attended'),
+      ),
+    ),
+  );
+
+  // ---- Quick-Paste Drawer ----
+  if (quickPasteOpen) {
+    const pasteArea = el('textarea', {
+      class: 'textarea',
+      placeholder: 'Paste names or WhatsApp messages (one per line), e.g.:\nMr. Mehta +1 9820011223\nMrs. Deshmukh: Coming with husband\nDr. Rao: Sorry cannot make it this Sunday',
+    }) as HTMLTextAreaElement;
+    root.append(
+      el('div', { class: 'card col', style: 'background:var(--surface-2)' },
+        el('strong', null, 'Quick-Paste Guests from WhatsApp or a List'),
+        pasteArea,
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn primary', onclick: () => {
+              const added = parseQuickPasteGuests(pasteArea.value, 'coming');
+              if (!added.length) { ctx.toast('Paste at least one name first.', 'err'); return; }
+              att.guests.push(...added);
+              quickPasteOpen = false;
+              ctx.toast(`Added ${added.length} guest${added.length === 1 ? '' : 's'}!`, 'ok');
+              saveAtt(true);
+            },
+          }, 'Add Pasted Guests'),
+          el('button', { type: 'button', class: 'btn', onclick: () => { quickPasteOpen = false; ctx.render(); } }, 'Cancel'),
+        ),
+      ),
+    );
+  }
+
+  // ---- Import Regular Guests Picker ----
+  if (importPickerOpen) {
+    const pickerCard = el('div', { class: 'card col', style: 'background:var(--surface-2)' },
+      el('div', { class: 'row-between' },
+        el('strong', null, 'Choose a Past Program to Import Regular Guests (loaded as "Awaiting Reply")'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => { importPickerOpen = false; ctx.render(); } }, 'Close'),
+      ),
+    );
+    const listWrap = el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Loading past programs…'));
+    pickerCard.append(listWrap);
+    void ctx.bridge.listProjects().then((projs) => {
+      const others = projs.filter((p) => p.dir !== dir);
+      listWrap.replaceChildren(
+        ...(others.length
+          ? others.map((p) =>
+              el('button', {
+                type: 'button', class: 'btn sm', onclick: async () => {
+                  const imported = await ctx.bridge.importRegularGuestsFromPastShow(dir, p.dir);
+                  const existingNames = new Set(att.guests.map((g) => g.name.toLowerCase().trim()));
+                  const fresh = imported.filter((g) => !existingNames.has(g.name.toLowerCase().trim()));
+                  att.guests.push(...fresh);
+                  importPickerOpen = false;
+                  ctx.toast(fresh.length ? `Imported ${fresh.length} regular guests as "Awaiting Reply"!` : 'All guests from that program are already in this list.', 'ok');
+                  saveAtt(true);
+                },
+              }, `${p.title}${p.eventDate ? ` (${p.eventDate})` : ''}`),
+            )
+          : [el('span', { class: 'muted' }, 'No past programs found yet.')]),
+      );
+    });
+    root.append(pickerCard);
+  }
+
+  // ---- Attendance Sheet Print Header & Options ----
+  root.append(
+    el('div', { class: 'card col' },
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Printed Attendance Sheet Layout (Name · Mobile Number · Signature)'),
+      el('div', { class: 'row' },
+        el('div', { class: 'col', style: 'flex:1;min-width:280px;gap:6px' },
+          el('label', { style: 'font-weight:700' }, 'Optional 2-Line Header Sentence (leave blank to auto-print Concert Title, Date, Time & Venue):'),
+          el('textarea', {
+            class: 'textarea', style: 'min-height:70px',
+            placeholder: `${project.title}\n${project.eventDate || 'Concert Date'}${project.eventTime ? ` at ${project.eventTime}` : ''}${project.venue ? ` · ${project.venue}` : ''}`,
+            value: att.customHeaderLines || '',
+            oninput: (e: Event) => { att.customHeaderLines = (e.target as HTMLTextAreaElement).value; saveAtt(false); },
+          }),
+        ),
+        el('div', { class: 'col', style: 'flex:1;min-width:280px;gap:6px' },
+          el('label', { style: 'font-weight:700' }, 'Optional 2-Line Summary / Note under the Header:'),
+          el('textarea', {
+            class: 'textarea', style: 'min-height:70px',
+            placeholder: 'e.g. Welcome! Please sign beside your name and share your mobile number for next month’s invitation.',
+            value: att.summaryLines || '',
+            oninput: (e: Event) => { att.summaryLines = (e.target as HTMLTextAreaElement).value; saveAtt(false); },
+          }),
+        ),
+      ),
+      el('div', { class: 'row' },
+        el('strong', null, 'Print Mode:'),
+        el('select', {
+          class: 'select',
+          onchange: (e: Event) => { att.printMode = (e.target as HTMLSelectElement).value as AttendancePrintMode; saveAtt(true); },
+        },
+          el('option', { value: 'confirmed-plus-blanks', selected: att.printMode === 'confirmed-plus-blanks' }, 'Pre-Printed Confirmed Names + Extra Blank Walk-In Rows'),
+          el('option', { value: 'blanks-only', selected: att.printMode === 'blanks-only' }, 'Blank Sheet Only (Everyone writes their own name)'),
+          el('option', { value: 'confirmed-only', selected: att.printMode === 'confirmed-only' }, 'Pre-Printed Confirmed Names Only'),
+        ),
+        att.printMode === 'confirmed-plus-blanks' && el('label', { class: 'row' },
+          'Extra blank rows:',
+          el('input', {
+            class: 'input', type: 'number', min: 0, max: 60, style: 'width:86px', value: att.extraBlankRows,
+            oninput: (e: Event) => { att.extraBlankRows = Math.max(0, Number((e.target as HTMLInputElement).value) || 0); saveAtt(false); },
+          }),
+        ),
+        att.printMode === 'blanks-only' && el('label', { class: 'row' },
+          'Total blank rows:',
+          el('input', {
+            class: 'input', type: 'number', min: 5, max: 120, style: 'width:86px', value: att.blankSheetRows,
+            oninput: (e: Event) => { att.blankSheetRows = Math.max(5, Number((e.target as HTMLInputElement).value) || 30); saveAtt(false); },
+          }),
+        ),
+      ),
+    ),
+  );
+
+  // ---- Editable Guest RSVP Table ----
+  const tbl = el('table', { class: 'att-table' },
+    el('thead', null,
+      el('tr', null,
+        el('th', null, 'Guest Name'),
+        el('th', null, 'Mobile Number'),
+        el('th', { style: 'width:84px' }, 'Seats'),
+        el('th', null, 'RSVP Status'),
+        el('th', null, 'Note'),
+        el('th', { style: 'width:94px' }, 'Attended'),
+        el('th', { style: 'width:76px' }, ''),
+      ),
+    ),
+  );
+  const tbody = el('tbody');
+  att.guests.forEach((g: AttendanceGuest, gi: number) => {
+    const statuses: Array<[GuestStatus, string]> = [
+      ['coming', 'Coming'],
+      ['maybe', 'Maybe'],
+      ['awaiting', 'Awaiting'],
+      ['not-coming', 'Not Coming'],
+    ];
+    tbody.append(
+      el('tr', null,
+        el('td', null, el('input', {
+          class: 'input', style: 'width:100%;min-width:150px', placeholder: 'Guest name', value: g.name,
+          oninput: (e: Event) => { g.name = (e.target as HTMLInputElement).value; saveAtt(false); },
+        })),
+        el('td', null, el('input', {
+          class: 'input', style: 'width:100%;min-width:130px', placeholder: 'Optional mobile', value: g.mobile,
+          oninput: (e: Event) => { g.mobile = (e.target as HTMLInputElement).value; saveAtt(false); },
+        })),
+        el('td', null, el('input', {
+          class: 'input', type: 'number', min: 1, max: 15, style: 'width:72px', value: g.seats || 1,
+          oninput: (e: Event) => { g.seats = Math.max(1, Number((e.target as HTMLInputElement).value) || 1); saveAtt(true); },
+        })),
+        el('td', null,
+          el('div', { class: 'status-pills' },
+            ...statuses.map(([st, lbl]) =>
+              el('button', {
+                type: 'button',
+                class: `status-pill ${g.status === st ? `on ${st}` : ''}`,
+                onclick: () => { g.status = st; saveAtt(true); },
+              }, lbl),
+            ),
+          ),
+        ),
+        el('td', null, el('input', {
+          class: 'input', style: 'width:100%;min-width:120px', placeholder: 'Optional note', value: g.note || '',
+          oninput: (e: Event) => { g.note = (e.target as HTMLInputElement).value; saveAtt(false); },
+        })),
+        el('td', { style: 'text-align:center' }, el('input', {
+          type: 'checkbox', style: 'width:22px;height:22px;cursor:pointer', checked: Boolean(g.attended),
+          title: 'Check after the concert to record actual attendance',
+          onchange: (e: Event) => { g.attended = (e.target as HTMLInputElement).checked; saveAtt(true); },
+        })),
+        el('td', null, el('button', {
+          type: 'button', class: 'btn sm danger', onclick: () => { att.guests.splice(gi, 1); saveAtt(true); },
+        }, '✕')),
+      ),
+    );
+  });
+  if (!att.guests.length) {
+    tbody.append(
+      el('tr', null, el('td', { colspan: '7', class: 'muted', style: 'text-align:center;padding:24px' },
+        'No guests added yet. Click "+ Add Guest", "Quick-Paste from WhatsApp", or "Import Regular Guests" above—or choose "Blank Sheet Only" to print an empty sign-in table!',
+      )),
+    );
+  }
+  tbl.append(tbody);
+  root.append(el('div', { style: 'overflow-x:auto' }, tbl));
+  return root;
+}

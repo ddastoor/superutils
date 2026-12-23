@@ -4513,6 +4513,30 @@ unit `tests/unit/program.test.mjs` 62, e2e `tests/e2e/program.e2e.mjs` 30.)
   0 violations) + `tts` 16 + `tts-offline` 56 + `shell` 72 + `other-device` 51 + `scroll-focus` 10 + full 287-tab sweeps
   (`lazy` 1,405/1,405, `camera` 66/66, `touch-targets` 4/4, `no-external` CSP 100% pass); 8-viewport responsive audit
   `program` + `tts` light & dark **32/32**.
+- **Isolated Companion Electron Desktop App (`desktop/program-builder/`, `v1.39.0`, 23 Dec 2026 — Windows NSIS custom-path `.exe` + Linux `.AppImage` & `.deb`):**
+  - Lives in `desktop/program-builder/` with its own isolated `package.json`, `electron-builder.yml`, Vite renderer, and
+    dedicated GitHub Actions workflow `.github/workflows/program-builder-desktop.yml` publishing to permanent rolling
+    GitHub Release tag `program-builder-desktop` (**0 bytes** added to SuperUtils `dist/` / GitHub Pages; zero new CSP
+    hosts; web Program Builder adds only clean `<a>` links in its top strip).
+  - Features the **Aged Oak & Classy Concert Hall** UI (Daylight Parchment + Aged Oak header / Evening Smoked Oak dark
+    mode, `17px / 20px / 22px` slightly-bold `Noto Sans` + `Literata`, wide oak scrollbars, `Simple View` ⇄ `All Features`),
+    one-time auto-setup downloading & verifying `yt-dlp`, `ffmpeg`/`ffprobe`, and Core Kokoro with live MB progress bars,
+    curated English-only on-demand Hugging Face Voice Manager, 100% self-contained per-program folders (`_program_data/` +
+    contiguous `01_…`/`02_…` files with two-phase atomic disk renumbering & 10-checkpoint Undo History), optional embedded
+    YouTube `Watch & Pick Times` mini-player (+ `yt-dlp` stream fallback), Colorful Audience Display Cards (MP3 multi-card
+    slideshow auto-baked to universal 1080p `.mp4`; MP4 max-1 right-hand side card baked 70/30 when ON), unified embedded
+    Word-style overall `Program_Notes.docx` editor (`mammoth` `.docx` import + `fflate` `.docx` save + Wikipedia/Wikimedia
+    composer search + `pdf-lib` Folded Booklet + multi-copy Print Box), dedicated **Attendance** WhatsApp RSVP tracker &
+    printable `Attendance_Sheet.pdf`, **Rehearsal Mode**, **Concert Mode** (single + automatic Dual-Screen Projector, Lobby
+    Welcome + Thank You Curtain, smooth Pause/Resume fades, Back 5s, Talk Markers, `powerSaveBlocker`, LAN Phone Remote QR),
+    4 Delivery options (USB Disk, Concert Mode, Whole-Show Movie `.mp4` with chapters, Audience Take-Home Pack), Pronunciation
+    Helper, `Already Played Before?` history check, and two-way Google Drive sync (`drive.file` PKCE OAuth, `safeStorage`,
+    incremental SHA-256 resumable transfers, 3-choice conflict resolution, and `GOOGLE-DRIVE-SETUP.md`).
+  - Verified: `desktop/program-builder/tests/unit.mjs` **8/8** (15-item renumbering stress test, real native FFmpeg card
+    baking & whole-show chapters, `.docx`/mammoth round-trip, `pdf-lib` booklet imposition, Phone Remote, mock Google Drive
+    v3 two-way sync + conflicts), `desktop/program-builder/tests/e2e.mjs` **29/29** via `xvfb-run` + Playwright `_electron.launch()`,
+    real Linux `.AppImage` + `.deb` packaging, and SuperUtils web zero-impact checks (`dist/` 724 MiB, unit `3,885/3,885`,
+    E2E `102/102`, 8-viewport responsive `16/16`).
 
 ### Typst Studio — BUILT (potentials #104 — 23 Dec 2026)
 (`typst` in `src/tools/typst.ts` + `.css`, pure zero-DOM core `src/lib/typst.ts`, dedicated lazy Web Worker

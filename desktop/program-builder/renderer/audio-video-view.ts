@@ -1,0 +1,1201 @@
+// Tab 1 ("Audio & Video") — Self-contained numbered panels (01_intro.mp3, 07_Pause_5s.mp3, ...),
+// sticky Left Program Order rail with Insert-Between & Move Up/Down, spoken announcements with
+// ultra-thin studio voices & Pronunciation Helper, native zero-terminal YouTube clips with optional
+// embedded "Watch & Pick Times" player (+ yt-dlp stream fallback), visual Mark Start/End trimmer,
+// Colorful Display Cards, Speaking Notes & Pause Markers, Already Played Before? whisper badge,
+// Pre-Show Check, and Balance Volume Across Whole Show.
+import {
+  countNarrationWords,
+  createItem,
+  effectiveClipUrl,
+  estimateNarrationSeconds,
+  isPlayableKind,
+  makeClipRow,
+  PAUSE_PRESETS,
+  richHtmlToNarration,
+  type ClipMode,
+  type ItemKind,
+  type ProgramItem,
+  type SoundPreset,
+  type VideoLook,
+  type VideoResolution,
+  type VideoTransition,
+} from '../../../src/lib/program';
+import { parseLink } from '../../../src/lib/ytclip';
+import {
+  applyPronunciationRules,
+  DESKTOP_ACCENT_WARMTHS,
+  desktopVoiceById,
+  type PastShowMatch,
+  type YtVideoMeta,
+} from '../../../src/lib/program-desktop';
+import { computeContiguousSerialPlan, fmtMinSec } from '../../../src/lib/program-notes';
+import { renderDisplayCardsSection } from './card-editor';
+import { el, type AppCtx } from './app-ctx';
+
+type FilterMode = 'all' | 'todo' | 'ready';
+
+// Ephemeral UI state persisted across re-renders within the session
+let filterMode: FilterMode = 'all';
+let insertSlotOpen: number | null = null;
+let undoDeleted: { item: ProgramItem; index: number } | null = null;
+let busyItemId: string | null = null;
+let showCheckMenuOpen = false;
+const ytMetaCache = new Map<string, YtVideoMeta>();
+const ytPickerOpen = new Set<string>(); // key = `${itemId}:${clipIdx}`
+const ytFallbackStream = new Map<string, string>(); // videoId -> direct mp4 stream URL
+const alreadyPlayedCache = new Map<string, PastShowMatch[]>(); // itemId -> matches
+const ytLoginNeededItems = new Set<string>();
+
+function fmtSecClock(s: number): string {
+  const n = Math.max(0, Math.floor(Number(s) || 0));
+  const m = Math.floor(n / 60);
+  const rem = n % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function makePauseChipHtml(seconds: number): string {
+  return ` <span class="pb-inline-pause" data-pause="${seconds}" contenteditable="false">${seconds}s pause</span> `;
+}
+
+export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
+  const loaded = ctx.loaded;
+  if (!loaded) return el('div', { class: 'card' }, 'Loading program…');
+  const project = loaded.project;
+  const dir = loaded.dir;
+  const simple = ctx.settings.simpleMode;
+  const serialPlan = computeContiguousSerialPlan(project.items, true);
+
+  let saveTimer: number | null = null;
+  const scheduleSave = (reRender = false) => {
+    if (reRender) ctx.render();
+    if (saveTimer) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => { void ctx.saveProjectNow(); }, 450);
+  };
+
+  const isItemReady = (it: ProgramItem): boolean => {
+    if (it.kind === 'slide') return true;
+    return Boolean(loaded.built[it.id]);
+  };
+
+  const checkAlreadyPlayed = async (item: ProgramItem) => {
+    const urls = (item.clips || []).map((c) => c.url).filter(Boolean);
+    if (!urls.length && (item.title || '').trim().length < 5) return;
+    try {
+      const hits = await ctx.bridge.findAlreadyPlayed(dir, { urls, title: item.title });
+      alreadyPlayedCache.set(item.id, hits);
+      if (hits.length) ctx.render();
+    } catch { /* non-fatal */ }
+  };
+
+  const addItem = async (kind: ItemKind, atIndex?: number) => {
+    const s = ctx.settings;
+    const it = createItem(kind, project.nextPanelNum++, {
+      voiceId: s.defaultVoiceId || 'in_ananya',
+      speed: s.defaultSpeed || 0.96,
+      accentWarmth: s.defaultAccentWarmth ?? 0.16,
+      pauseSeconds: s.defaultPauseSeconds || 5,
+    });
+    it.audioPolish.evenVolume = s.defaultEvenVolume;
+    it.audioPolish.fadeInOut = s.defaultFadeInOut;
+    it.videoPolish.evenVolume = s.defaultEvenVolume;
+    it.videoPolish.fadeInOut = s.defaultFadeInOut;
+    it.videoPolish.resolution = s.defaultVideoResolution;
+    it.videoPolish.transition = s.defaultTransition;
+
+    const idx = atIndex !== undefined ? Math.max(0, Math.min(project.items.length, atIndex)) : project.items.length;
+    project.items.splice(idx, 0, it);
+    ctx.activeItemId = it.id;
+    insertSlotOpen = null;
+    undoDeleted = null;
+    if (filterMode === 'ready') filterMode = 'all';
+
+    // Immediately reconcile serial numbers on disk (e.g. inserting at #3 shifts #3..#9 -> #4..#10 cleanly!)
+    ctx.loaded = await ctx.bridge.saveProject(dir, project, `Added "${it.title}"`);
+    ctx.render();
+
+    if (kind === 'pause') {
+      try {
+        ctx.loaded = await ctx.bridge.buildSilenceItem(dir, ctx.loaded.project, it.id, it.pauseSeconds);
+        ctx.toast(`Created ${it.pauseSeconds}s quiet pause!`, 'ok');
+        ctx.render();
+      } catch (e: any) {
+        ctx.toast(e?.message || 'Could not create pause file.', 'err');
+      }
+    }
+    window.setTimeout(() => {
+      document.querySelector(`[data-panel-id="${it.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+  };
+
+  const moveItem = async (idx: number, delta: -1 | 1) => {
+    const next = idx + delta;
+    if (next < 0 || next >= project.items.length) return;
+    const [moved] = project.items.splice(idx, 1);
+    project.items.splice(next, 0, moved);
+    ctx.loaded = await ctx.bridge.saveProject(dir, project, `Moved "${moved.title}"`);
+    ctx.render();
+    const spec = computeContiguousSerialPlan(ctx.loaded.project.items, true).get(moved.id);
+    if (spec) ctx.toast(`Moved to ${spec.fileName}`, 'info');
+  };
+
+  const removeItem = async (idx: number) => {
+    const item = project.items[idx];
+    if (!item) return;
+    await ctx.bridge.stashDeletedItem(dir, item.id);
+    project.items.splice(idx, 1);
+    undoDeleted = { item, index: idx };
+    if (ctx.activeItemId === item.id) ctx.activeItemId = project.items[Math.min(idx, project.items.length - 1)]?.id || null;
+    ctx.loaded = await ctx.bridge.saveProject(dir, project, `Removed "${item.title}"`);
+    ctx.render();
+  };
+
+  const restoreUndo = async () => {
+    if (!undoDeleted) return;
+    const { item, index } = undoDeleted;
+    undoDeleted = null;
+    project.items.splice(Math.min(index, project.items.length), 0, item);
+    ctx.activeItemId = item.id;
+    ctx.loaded = await ctx.bridge.restoreStashedItem(dir, item.id, project);
+    ctx.toast(`Restored "${item.title}"`, 'ok');
+    ctx.render();
+  };
+
+  // ---- Spoken TTS Synthesis (using shared Kokoro/Piper WASM worker backed by local disk models!) ----
+  const synthesizeSpoken = async (item: ProgramItem, testOneSentence = false) => {
+    const rawNarration = richHtmlToNarration(item.ttsHtml);
+    const narration = testOneSentence
+      ? (rawNarration.split(/[.!?\n]/).find((s) => s.trim().length > 4)?.trim() || 'Good evening, dear friends. Welcome to our music appreciation gathering.')
+      : rawNarration;
+    if (!narration.trim()) {
+      ctx.toast('Please type or upload some words for this spoken announcement first.', 'err');
+      return;
+    }
+
+    const spokenText = applyPronunciationRules(narration, ctx.settings.pronunciationRules, ctx.settings.pronunciationEnabled);
+    const vSpec = desktopVoiceById(item.voiceId) || desktopVoiceById('in_ananya')!;
+    const vStatus = ctx.voices.find((v) => v.id === vSpec.id);
+    if (vStatus && !vStatus.installed) {
+      ctx.toast(`"${vSpec.label}" is not downloaded yet—opening Voice Manager…`, 'info');
+      ctx.openVoiceManagerModal();
+      return;
+    }
+
+    busyItemId = item.id;
+    ctx.render();
+    try {
+      const { synthesizeNarrationMp3 } = await import('../../../src/lib/program-media');
+      const res = await synthesizeNarrationMp3(spokenText, {
+        voiceId: vSpec.id,
+        speed: item.speed || 0.96,
+        accentWarmth: item.accentWarmth ?? vSpec.blend?.weight ?? 0.16,
+        baseUrl: ctx.bridge.modelBaseUrl,
+        voiceOverride: {
+          engine: vSpec.engine,
+          lang: vSpec.lang,
+          speaker: vSpec.speaker,
+          blend: vSpec.blend,
+          localPiperKey: vSpec.piper?.key,
+        },
+      });
+      if (testOneSentence) {
+        const url = URL.createObjectURL(res.blob);
+        const a = new Audio(url);
+        a.onended = () => URL.revokeObjectURL(url);
+        void a.play();
+        ctx.toast(`Playing quick voice test (${vSpec.label.split('—')[0].trim()})`, 'ok');
+      } else {
+        const bytes = new Uint8Array(await res.blob.arrayBuffer());
+        await ctx.saveProjectNow();
+        ctx.loaded = await ctx.bridge.saveBuiltItemBytes(dir, item.id, bytes, 'mp3', true);
+        ctx.toast(`Created spoken announcement (${fmtMinSec(res.durationSec)})!`, 'ok');
+      }
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not create spoken voice.', 'err');
+    } finally {
+      busyItemId = null;
+      ctx.render();
+    }
+  };
+
+  // ---- Build YouTube / Upload / Batch ----
+  const buildYouTubePanel = async (item: ProgramItem) => {
+    busyItemId = item.id;
+    ytLoginNeededItems.delete(item.id);
+    ctx.render();
+    try {
+      ctx.loaded = await ctx.bridge.buildYouTubeItem(dir, project, item.id);
+      ctx.toast(`Built "${item.title}" successfully!`, 'ok');
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      if (msg.includes('YOUTUBE_LOGIN_NEEDED')) {
+        ytLoginNeededItems.add(item.id);
+        ctx.toast('YouTube asked for sign-in—use the 1-click Edge/Chrome button in this card.', 'err');
+      } else {
+        ctx.toast(msg, 'err');
+      }
+    } finally {
+      busyItemId = null;
+      ctx.render();
+    }
+  };
+
+  const buildAllPending = async () => {
+    const pending = project.items.filter((it) => isPlayableKind(it.kind) && !isItemReady(it));
+    if (!pending.length) { ctx.toast('All items in this program are already ready!', 'ok'); return; }
+    for (const it of pending) {
+      if (it.kind === 'pause') {
+        ctx.loaded = await ctx.bridge.buildSilenceItem(dir, project, it.id, it.pauseSeconds);
+      } else if (it.kind === 'mp3' && it.mp3Source === 'tts' && richHtmlToNarration(it.ttsHtml)) {
+        await synthesizeSpoken(it, false);
+      } else if ((it.kind === 'mp4' && it.mp4Source === 'youtube') || (it.kind === 'mp3' && it.mp3Source === 'youtube')) {
+        if (effectiveClipUrl(it.clips, 0)) await buildYouTubePanel(it);
+      } else if (it.uploadedMediaFile) {
+        ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, project, it.id);
+      }
+    }
+    ctx.toast('Finished building pending items!', 'ok');
+    ctx.render();
+  };
+
+  // ---- Optional Embedded YouTube "Watch & Pick Times" Mini-Player ----
+  function renderYtTimePicker(item: ProgramItem, clipIdx: number, rawUrl: string): HTMLElement {
+    const link = parseLink(rawUrl);
+    const key = `${item.id}:${clipIdx}`;
+    const open = ytPickerOpen.has(key);
+    const row = item.clips[clipIdx];
+
+    const wrap = el('div', { class: 'col', style: 'gap:8px;margin-top:6px' });
+    wrap.append(
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button',
+          class: `btn sm ${open ? 'primary' : ''}`,
+          disabled: !link || link.kind !== 'video',
+          onclick: () => {
+            if (open) ytPickerOpen.delete(key); else ytPickerOpen.add(key);
+            ctx.render();
+          },
+        }, open ? '▾ Hide Video Time Picker' : '▸ Watch & Pick Times (Optional)'),
+      ),
+    );
+    if (!open || !link || link.kind !== 'video') return wrap;
+
+    const vidId = link.id;
+    const directStream = ytFallbackStream.get(vidId);
+    const pickerBox = el('div', { class: 'yt-picker-box' });
+    const timeReadout = el('span', { class: 'badge ok' }, 'Current time: 0:00');
+    let liveTimeSec = 0;
+
+    let setStartBtn: HTMLButtonElement;
+    let setEndBtn: HTMLButtonElement;
+    let addMarkerBtn: HTMLButtonElement;
+
+    const updateTimeUi = (sec: number) => {
+      liveTimeSec = Math.max(0, sec);
+      const lbl = fmtSecClock(liveTimeSec);
+      timeReadout.textContent = `Current time: ${lbl}`;
+      setStartBtn.textContent = `Set Clip Start (${lbl})`;
+      setEndBtn.textContent = `Set Clip End (${lbl})`;
+      addMarkerBtn.textContent = `+ Add Talk Pause (${lbl})`;
+    };
+
+    const playerHost = el('div', { class: 'yt-embed-wrap' });
+    let seekBy: (delta: number) => void = () => {};
+
+    if (directStream) {
+      // Native HTML5 <video> fallback (works even on music-label videos that disable iframe embedding!)
+      const v = el('video', { src: directStream, controls: true, preload: 'metadata' }) as HTMLVideoElement;
+      v.ontimeupdate = () => updateTimeUi(v.currentTime || 0);
+      v.onpause = () => updateTimeUi(v.currentTime || 0);
+      seekBy = (d) => { v.currentTime = Math.max(0, (v.currentTime || 0) + d); updateTimeUi(v.currentTime); };
+      playerHost.append(v);
+    } else {
+      // Embedded YouTube IFrame Player with postMessage currentTime listener
+      const ifr = el('iframe', {
+        src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vidId)}?enablejsapi=1&rel=0&modestbranding=1`,
+        allow: 'autoplay; encrypted-media; picture-in-picture',
+        allowfullscreen: true,
+      }) as HTMLIFrameElement;
+      const sendYt = (func: string, args: any[] = []) => {
+        ifr.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+      };
+      const onMsg = (ev: MessageEvent) => {
+        if (typeof ev.data !== 'string' || !ev.data.includes('currentTime')) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          const t = msg?.info?.currentTime;
+          if (typeof t === 'number' && Number.isFinite(t)) updateTimeUi(t);
+        } catch { /* ignore */ }
+      };
+      window.addEventListener('message', onMsg);
+      ifr.onload = () => {
+        ifr.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: key }), '*');
+      };
+      seekBy = (d) => {
+        const target = Math.max(0, liveTimeSec + d);
+        sendYt('seekTo', [target, true]);
+        updateTimeUi(target);
+      };
+      playerHost.append(ifr);
+    }
+
+    setStartBtn = el('button', {
+      type: 'button',
+      class: 'btn sm primary',
+      onclick: () => {
+        row.mode = 'range';
+        row.startText = fmtSecClock(liveTimeSec);
+        ctx.toast(`Set Clip ${clipIdx + 1} Start Time to ${row.startText}`, 'ok');
+        scheduleSave(true);
+      },
+    }, 'Set Clip Start (0:00)') as HTMLButtonElement;
+
+    setEndBtn = el('button', {
+      type: 'button',
+      class: 'btn sm primary',
+      onclick: () => {
+        row.mode = 'range';
+        row.endText = fmtSecClock(liveTimeSec);
+        ctx.toast(`Set Clip ${clipIdx + 1} End Time to ${row.endText}`, 'ok');
+        scheduleSave(true);
+      },
+    }, 'Set Clip End (0:00)') as HTMLButtonElement;
+
+    addMarkerBtn = el('button', {
+      type: 'button',
+      class: 'btn sm',
+      onclick: () => {
+        const list = (item.talkMarkers ||= []);
+        list.push({ id: `tm_${Date.now().toString(36)}`, timeSec: Math.round(liveTimeSec), note: 'Pause & explain to audience' });
+        ctx.toast(`Added Concert Talk Pause Marker at ${fmtSecClock(liveTimeSec)}`, 'ok');
+        scheduleSave(true);
+      },
+    }, '+ Add Talk Pause (0:00)') as HTMLButtonElement;
+
+    const fallbackBtn = el('button', {
+      type: 'button',
+      class: 'btn sm',
+      title: 'Use this if YouTube says "Video unavailable" inside the embedded player',
+      onclick: async () => {
+        try {
+          ctx.toast('Loading direct playable stream…', 'info');
+          const res = await ctx.bridge.resolveYouTubeStreamUrl(rawUrl);
+          ytFallbackStream.set(vidId, res.streamUrl);
+          ctx.render();
+        } catch (e: any) {
+          ctx.toast(e?.message || 'Could not load direct stream.', 'err');
+        }
+      },
+    }, directStream ? 'Reload Direct Stream' : 'Video blocked? Stream Directly');
+
+    pickerBox.append(
+      playerHost,
+      el('div', { class: 'row' },
+        timeReadout,
+        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(-5) }, '−5s'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(-1) }, '−1s'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(1) }, '+1s'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => seekBy(5) }, '+5s'),
+      ),
+      el('div', { class: 'row' }, setStartBtn, setEndBtn, addMarkerBtn, fallbackBtn),
+    );
+    wrap.append(pickerBox);
+    return wrap;
+  }
+
+  // ---- YouTube Source Section (Zero Terminal!) ----
+  function renderYouTubeSection(item: ProgramItem): HTMLElement {
+    const box = el('div', { class: 'col' });
+    const firstUrl = effectiveClipUrl(item.clips, 0);
+    const firstMeta = firstUrl ? ytMetaCache.get(firstUrl) : undefined;
+
+    if (firstMeta) {
+      box.append(
+        el('div', { class: 'yt-preview-box' },
+          el('img', { src: firstMeta.thumbnailUrl, alt: '' }),
+          el('div', { class: 'col', style: 'gap:3px;flex:1' },
+            el('strong', null, firstMeta.title),
+            el('span', { class: 'muted' }, `${firstMeta.channel || 'YouTube'} · Length: ${fmtMinSec(firstMeta.durationSec)}`),
+          ),
+        ),
+      );
+    }
+
+    item.clips.forEach((row, cIdx) => {
+      const effUrl = effectiveClipUrl(item.clips, cIdx);
+      const clipCard = el('div', { class: 'card col', style: 'padding:12px 14px;background:var(--surface-2)' });
+
+      const urlIn = el('input', {
+        class: 'input',
+        style: 'flex:1;min-width:240px',
+        placeholder: cIdx === 0 ? 'Paste YouTube video link here (e.g. https://www.youtube.com/watch?v=...)' : 'Leave blank to use the same YouTube link above, or paste another link',
+        value: row.url,
+        onchange: async (e: Event) => {
+          row.url = (e.target as HTMLInputElement).value.trim();
+          scheduleSave(false);
+          const u = effectiveClipUrl(item.clips, cIdx);
+          if (u && parseLink(u)?.kind === 'video') {
+            void checkAlreadyPlayed(item);
+            if (!ytMetaCache.has(u)) {
+              try {
+                const meta = await ctx.bridge.fetchYouTubeMeta(u);
+                ytMetaCache.set(u, meta);
+                if (/^(Audio|Video)\s+\d+$/i.test(item.title)) {
+                  item.title = meta.title.slice(0, 64);
+                }
+                scheduleSave(true);
+              } catch { /* ignore preview fail; user can still build */ }
+            }
+          }
+        },
+      });
+
+      const modeSel = el('select', {
+        class: 'select',
+        onchange: (e: Event) => {
+          row.mode = (e.target as HTMLSelectElement).value as ClipMode;
+          scheduleSave(true);
+        },
+      },
+        el('option', { value: 'whole', selected: row.mode === 'whole' }, 'Whole YouTube video'),
+        el('option', { value: 'from-start', selected: row.mode === 'from-start' }, 'First N seconds from start'),
+        el('option', { value: 'range', selected: row.mode === 'range' }, 'Specific Start → End time'),
+      );
+
+      clipCard.append(
+        el('div', { class: 'row-between' },
+          el('strong', null, item.clips.length > 1 ? `YouTube Clip ${cIdx + 1}` : 'YouTube Link & Section'),
+          item.clips.length > 1 && el('button', {
+            type: 'button', class: 'btn sm danger', onclick: () => { item.clips.splice(cIdx, 1); scheduleSave(true); },
+          }, 'Remove Clip'),
+        ),
+        el('div', { class: 'row' }, urlIn),
+        el('div', { class: 'row' },
+          modeSel,
+          row.mode === 'from-start' && el('label', { class: 'row' },
+            'Seconds:',
+            el('input', {
+              class: 'input', type: 'number', min: 1, max: 7200, style: 'width:110px', value: row.firstSeconds,
+              oninput: (e: Event) => { row.firstSeconds = Math.max(1, Number((e.target as HTMLInputElement).value) || 60); scheduleSave(false); },
+            }),
+          ),
+          row.mode === 'range' && el('div', { class: 'row' },
+            el('label', { class: 'row' }, 'Start:',
+              el('input', {
+                class: 'input', style: 'width:110px', placeholder: '0:30', value: row.startText,
+                oninput: (e: Event) => { row.startText = (e.target as HTMLInputElement).value; scheduleSave(false); },
+              }),
+            ),
+            el('label', { class: 'row' }, 'End:',
+              el('input', {
+                class: 'input', style: 'width:110px', placeholder: '2:45', value: row.endText,
+                oninput: (e: Event) => { row.endText = (e.target as HTMLInputElement).value; scheduleSave(false); },
+              }),
+            ),
+          ),
+        ),
+        renderYtTimePicker(item, cIdx, effUrl),
+      );
+      box.append(clipCard);
+    });
+
+    const isBusy = busyItemId === item.id;
+    box.append(
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button', class: 'btn sm', onclick: () => {
+            item.clips.push(makeClipRow(`${item.id}_c${item.clips.length + 1}`, { url: '' }));
+            scheduleSave(true);
+          },
+        }, '+ Add Another Clip to Join Together'),
+        el('button', {
+          type: 'button',
+          class: 'btn ok',
+          disabled: isBusy,
+          onclick: () => void buildYouTubePanel(item),
+        }, isBusy ? 'Downloading & Building…' : (item.kind === 'mp4' ? 'Download & Build Video' : 'Download & Build Audio')),
+      ),
+    );
+
+    if (ytLoginNeededItems.has(item.id)) {
+      const browserName = ctx.bridge.platform === 'windows' ? 'Microsoft Edge' : 'Google Chrome';
+      const browserVal = ctx.bridge.platform === 'windows' ? 'edge' : 'chrome';
+      box.append(
+        el('div', { class: 'whisper-banner row-between' },
+          el('span', null, `YouTube asked to confirm sign-in for this video. Turn on ${browserName} login and retry?`),
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            onclick: async () => {
+              ctx.settings = await ctx.bridge.saveSettings({ ytCookiesBrowser: browserVal });
+              ytLoginNeededItems.delete(item.id);
+              await buildYouTubePanel(item);
+            },
+          }, `Use my ${browserName} Login & Retry`),
+        ),
+      );
+    }
+
+    return box;
+  }
+
+  // ---- Render Individual Self-Contained Panel Card ----
+  function renderPanelCard(item: ProgramItem, idx: number): HTMLElement {
+    const plan = serialPlan.get(item.id);
+    const fileLabel = plan ? plan.fileName : 'Intermission / Live Talk Slide';
+    const serialBadge = plan ? plan.serialLabel : 'SLIDE';
+    const built = loaded!.built[item.id];
+    const expanded = ctx.activeItemId === item.id;
+
+    // Collapsed view: crisp single row showing exact NN_filename + status + Move Up/Down + Open!
+    if (!expanded) {
+      return el('article', { class: 'card panel-card', 'data-panel-id': item.id },
+        el('div', { class: 'panel-head' },
+          el('div', { class: 'row', style: 'flex:1;min-width:0' },
+            el('span', { class: `rail-num ${item.kind === 'slide' ? 'slide' : ''}` }, serialBadge),
+            el('div', { class: 'col', style: 'gap:2px;min-width:0' },
+              el('strong', { style: 'font-size:1.06em' }, fileLabel),
+              el('span', { class: 'muted' }, [item.title, item.artist, built?.durationSec ? fmtMinSec(built.durationSec) : ''].filter(Boolean).join(' · ')),
+            ),
+          ),
+          el('div', { class: 'row' },
+            built ? el('span', { class: 'badge ok' }, 'Ready ✓') : item.kind === 'slide' ? el('span', { class: 'badge ok' }, 'Slide Ready') : el('span', { class: 'badge warn' }, 'Needs Build'),
+            el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, onclick: () => void moveItem(idx, -1) }, '↑ Up'),
+            el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, onclick: () => void moveItem(idx, 1) }, '↓ Down'),
+            el('button', { type: 'button', class: 'btn sm primary', onclick: () => { ctx.activeItemId = item.id; ctx.render(); } }, 'Edit Panel'),
+          ),
+        ),
+      );
+    }
+
+    // Expanded Self-Contained Panel Editor
+    const card = el('article', { class: 'card panel-card active', 'data-panel-id': item.id });
+
+    // Prominent Top Header: LIVE SERIAL FILENAME (`01_intro.mp3`, `07_Pause_5s.mp3`, etc.)!
+    card.append(
+      el('div', { class: 'panel-head', style: 'border-bottom:1.5px solid var(--border);padding-bottom:12px' },
+        el('div', { class: 'row' },
+          el('span', { class: `rail-num ${item.kind === 'slide' ? 'slide' : ''}`, style: 'font-size:1.05em;padding:5px 11px' }, serialBadge),
+          el('div', { class: 'col', style: 'gap:2px' },
+            el('strong', { 'data-panel-filename': item.id, style: 'font-size:1.15em;color:var(--accent)' }, fileLabel),
+            el('span', { class: 'muted' }, item.kind === 'slide' ? 'Displays cleanly during Concert Mode (never breaks 01_/02_ numbering)' : 'Serial prefix updates automatically whenever you reorder or insert panels'),
+          ),
+        ),
+        el('div', { class: 'row' },
+          built ? el('span', { class: 'badge ok' }, `Ready ✓${built.durationSec ? ` · ${fmtMinSec(built.durationSec)}` : ''}`) : (item.kind !== 'slide' && el('span', { class: 'badge warn' }, 'Needs Build')),
+          el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, onclick: () => void moveItem(idx, -1) }, '↑ Move Up'),
+          el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, onclick: () => void moveItem(idx, 1) }, '↓ Move Down'),
+          el('button', { type: 'button', class: 'btn sm danger', onclick: () => void removeItem(idx) }, 'Remove'),
+        ),
+      ),
+    );
+
+    const body = el('div', { class: 'panel-body' });
+
+    // Title (the name after the underscore!) & Optional Composer/Artist
+    const titleInput = el('input', {
+      class: 'input',
+      style: 'flex:2;min-width:220px;font-weight:700',
+      placeholder: 'Name after the number (e.g. Intro, Moonlight Sonata, Blank 5s)',
+      value: item.title,
+      oninput: (e: Event) => {
+        item.title = (e.target as HTMLInputElement).value;
+        // Live update the header filename immediately!
+        const livePlan = computeContiguousSerialPlan(project.items, true).get(item.id);
+        const fnEl = card.querySelector(`[data-panel-filename="${item.id}"]`);
+        if (fnEl && livePlan) fnEl.textContent = livePlan.fileName;
+        scheduleSave(false);
+      },
+      onblur: () => {
+        void checkAlreadyPlayed(item);
+        void ctx.saveProjectNow();
+      },
+    });
+    const artistInput = item.kind !== 'pause'
+      ? el('input', {
+          class: 'input',
+          style: 'flex:1;min-width:180px',
+          placeholder: item.kind === 'slide' ? 'Subtitle (e.g. Refreshments for 10 min)' : 'Composer / Artist (optional)',
+          value: item.kind === 'slide' ? (item.slideSubtitle || '') : (item.artist || ''),
+          oninput: (e: Event) => {
+            const val = (e.target as HTMLInputElement).value;
+            if (item.kind === 'slide') item.slideSubtitle = val; else item.artist = val;
+            scheduleSave(false);
+          },
+        })
+      : null;
+
+    body.append(el('div', { class: 'row' }, el('strong', null, 'Name:'), titleInput, artistInput));
+
+    // "Already Played Before?" whisper badge
+    const pastHits = alreadyPlayedCache.get(item.id) || [];
+    if (pastHits.length > 0) {
+      const h0 = pastHits[0];
+      body.append(
+        el('div', { class: 'whisper-banner' },
+          `Note: You played "${h0.itemTitle}" before in "${h0.projectTitle}"${h0.eventDate ? ` (${h0.eventDate})` : ''}.`,
+        ),
+      );
+    }
+
+    // ---- Kind-Specific Source Editor ----
+    if (item.kind === 'pause') {
+      const presetRow = el('div', { class: 'row' },
+        ...PAUSE_PRESETS.map((sec) =>
+          el('button', {
+            type: 'button',
+            class: `btn sm ${item.pauseSeconds === sec ? 'primary' : ''}`,
+            onclick: async () => {
+              item.pauseSeconds = sec;
+              if (/^(Pause|Blank)/i.test(item.title)) item.title = `Pause ${sec}s`;
+              ctx.loaded = await ctx.bridge.buildSilenceItem(dir, project, item.id, sec);
+              ctx.toast(`Updated quiet pause to ${sec} seconds`, 'ok');
+              ctx.render();
+            },
+          }, `${sec} seconds`),
+        ),
+        el('label', { class: 'row' },
+          'Custom:',
+          el('input', {
+            class: 'input', type: 'number', min: 1, max: 600, style: 'width:92px', value: item.pauseSeconds,
+            onchange: async (e: Event) => {
+              const sec = Math.max(1, Math.min(600, Number((e.target as HTMLInputElement).value) || 5));
+              item.pauseSeconds = sec;
+              if (/^(Pause|Blank)/i.test(item.title)) item.title = `Pause ${sec}s`;
+              ctx.loaded = await ctx.bridge.buildSilenceItem(dir, project, item.id, sec);
+              ctx.toast(`Updated quiet pause to ${sec} seconds`, 'ok');
+              ctx.render();
+            },
+          }),
+          'sec',
+        ),
+      );
+      body.append(presetRow);
+    } else if (item.kind === 'mp3') {
+      // Audio Source Tabs
+      const srcTabs = el('div', { class: 'row' },
+        ...([
+          ['tts', 'Read Text Aloud (Voice)'],
+          ['youtube', 'Sound from YouTube'],
+          ['upload', 'Ready-Made Audio File'],
+        ] as const).map(([src, lbl]) =>
+          el('button', {
+            type: 'button',
+            class: `btn sm ${item.mp3Source === src ? 'primary' : ''}`,
+            onclick: () => { item.mp3Source = src; scheduleSave(true); },
+          }, lbl),
+        ),
+      );
+      body.append(srcTabs);
+
+      if (item.mp3Source === 'tts') {
+        const installedVoices = ctx.voices.filter((v) => v.installed);
+        const voiceOptions = installedVoices.length ? installedVoices : ctx.voices.filter((v) => v.starter);
+        const voiceSel = el('select', {
+          class: 'select',
+          style: 'flex:1;min-width:260px',
+          onchange: (e: Event) => { item.voiceId = (e.target as HTMLSelectElement).value; scheduleSave(true); },
+        },
+          ...voiceOptions.map((v) =>
+            el('option', { value: v.id, selected: item.voiceId === v.id }, v.label),
+          ),
+        );
+        const curV = desktopVoiceById(item.voiceId);
+        const warmthSel = curV?.blend
+          ? el('select', {
+              class: 'select',
+              onchange: (e: Event) => { item.accentWarmth = Number((e.target as HTMLSelectElement).value); scheduleSave(false); },
+            },
+              ...DESKTOP_ACCENT_WARMTHS.map(([val, lbl]) =>
+                el('option', { value: val, selected: Math.abs((item.accentWarmth ?? 0.16) - Number(val)) < 0.03 }, `Accent: ${lbl}`),
+              ),
+            )
+          : null;
+
+        const speedSel = el('select', {
+          class: 'select',
+          onchange: (e: Event) => { item.speed = Number((e.target as HTMLSelectElement).value); scheduleSave(false); },
+        },
+          ...([0.85, 0.92, 0.96, 1.0, 1.08, 1.15] as const).map((sp) =>
+            el('option', { value: String(sp), selected: Math.abs((item.speed || 0.96) - sp) < 0.02 }, `Pace: ${sp === 0.96 ? 'Calm Concert (0.96×)' : `${sp}×`}`),
+          ),
+        );
+
+        body.append(
+          el('div', { class: 'row' },
+            voiceSel,
+            warmthSel,
+            speedSel,
+            el('button', { type: 'button', class: 'btn sm', disabled: busyItemId === item.id, onclick: () => void synthesizeSpoken(item, true) }, '▶ Test Voice'),
+            el('button', { type: 'button', class: 'btn sm', onclick: () => ctx.openVoiceManagerModal() }, 'Get More Voices…'),
+          ),
+        );
+
+        // Rich Text Announcement Editor + Inline Speech Pauses
+        const rte = el('div', {
+          class: 'rte-area',
+          contenteditable: 'true',
+          html: item.ttsHtml || '',
+          oninput: () => {
+            item.ttsHtml = rte.innerHTML;
+            const n = richHtmlToNarration(item.ttsHtml);
+            paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, item.speed))} (${countNarrationWords(n)} words)`;
+            scheduleSave(false);
+          },
+        });
+        const execRte = (c: string) => { rte.focus(); document.execCommand(c); item.ttsHtml = rte.innerHTML; scheduleSave(false); };
+        const insertPause = (sec: number) => {
+          rte.focus();
+          document.execCommand('insertHTML', false, makePauseChipHtml(sec));
+          item.ttsHtml = rte.innerHTML;
+          scheduleSave(false);
+        };
+        const nar0 = richHtmlToNarration(item.ttsHtml);
+        const paceInfo = el('span', { class: 'muted' }, `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(nar0, item.speed))} (${countNarrationWords(nar0)} words)`);
+
+        const rteBar = el('div', { class: 'rte-bar' },
+          el('button', { type: 'button', class: 'btn sm', onclick: () => execRte('bold') }, el('strong', null, 'B')),
+          el('button', { type: 'button', class: 'btn sm', onclick: () => execRte('italic') }, el('em', null, 'I')),
+          el('span', { class: 'muted', style: 'margin-left:6px' }, 'Add breath pause:'),
+          ...([0.5, 1, 2, 3] as const).map((s) => el('button', { type: 'button', class: 'btn sm', onclick: () => insertPause(s) }, `+ ${s}s`)),
+        );
+        body.append(el('div', null, rteBar, rte));
+        body.append(
+          el('div', { class: 'row-between' },
+            paceInfo,
+            el('button', {
+              type: 'button',
+              class: 'btn ok',
+              disabled: busyItemId === item.id,
+              onclick: () => void synthesizeSpoken(item, false),
+            }, busyItemId === item.id ? 'Creating Spoken Audio…' : 'Create Spoken Announcement'),
+          ),
+        );
+      } else if (item.mp3Source === 'youtube') {
+        body.append(renderYouTubeSection(item));
+      } else {
+        body.append(
+          el('div', { class: 'row' },
+            el('button', {
+              type: 'button',
+              class: 'btn primary',
+              onclick: async () => {
+                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp3');
+                if (res) {
+                  ctx.loaded = res.state;
+                  ctx.toast(`Loaded "${res.copiedFile}" into this program!`, 'ok');
+                  ctx.render();
+                }
+              },
+            }, item.uploadedMediaFile ? 'Choose Different Audio File…' : 'Choose Audio File (.mp3 / .wav)…'),
+            item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Saved in folder: ${item.uploadedMediaFile}`),
+          ),
+        );
+      }
+    } else if (item.kind === 'mp4') {
+      const srcTabs = el('div', { class: 'row' },
+        ...([
+          ['youtube', 'Video from YouTube'],
+          ['upload', 'Ready-Made Video File'],
+        ] as const).map(([src, lbl]) =>
+          el('button', {
+            type: 'button',
+            class: `btn sm ${item.mp4Source === src ? 'primary' : ''}`,
+            onclick: () => { item.mp4Source = src; scheduleSave(true); },
+          }, lbl),
+        ),
+      );
+      body.append(srcTabs);
+      if (item.mp4Source === 'youtube') {
+        body.append(renderYouTubeSection(item));
+      } else {
+        body.append(
+          el('div', { class: 'row' },
+            el('button', {
+              type: 'button',
+              class: 'btn primary',
+              onclick: async () => {
+                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp4');
+                if (res) {
+                  ctx.loaded = res.state;
+                  ctx.toast(`Loaded "${res.copiedFile}" into this program!`, 'ok');
+                  ctx.render();
+                }
+              },
+            }, item.uploadedMediaFile ? 'Choose Different Video File…' : 'Choose Video File (.mp4)…'),
+            item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Saved in folder: ${item.uploadedMediaFile}`),
+          ),
+        );
+      }
+    }
+
+    // ---- Built Preview Player + Visual "Listen & Mark Start / End / Talk Pause" ----
+    if (built && item.kind !== 'slide') {
+      const mediaUrl = ctx.bridge.getProjectMediaUrl(dir, built.diskFile);
+      const isVidFile = /\.mp4$/i.test(built.diskFile);
+      const player = el(isVidFile ? 'video' : 'audio', {
+        src: mediaUrl,
+        controls: true,
+        style: isVidFile ? 'width:100%;max-width:560px;max-height:315px;border-radius:10px;background:#000' : 'width:100%;max-width:560px',
+      }) as HTMLMediaElement;
+
+      const previewBox = el('div', { class: 'card col', style: 'padding:12px 14px;background:var(--surface-2)' },
+        el('div', { class: 'row-between' },
+          el('strong', null, `Ready File Preview: ${built.diskFile}`),
+          el('span', { class: 'muted' }, `${fmtMinSec(built.durationSec)} · ${(built.sizeBytes / 1048576).toFixed(1)} MB`),
+        ),
+        player,
+      );
+
+      if (!simple && item.kind !== 'pause') {
+        previewBox.append(
+          el('div', { class: 'row' },
+            el('button', {
+              type: 'button', class: 'btn sm', onclick: () => {
+                const list = (item.talkMarkers ||= []);
+                list.push({ id: `tm_${Date.now().toString(36)}`, timeSec: Math.round(player.currentTime || 0), note: 'Pause & explain to audience' });
+                ctx.toast(`Marked Talk Pause at ${fmtSecClock(player.currentTime || 0)}`, 'ok');
+                scheduleSave(true);
+              },
+            }, '+ Mark Talk Pause Here'),
+            item.kind === 'mp4' && item.mp4Source === 'upload' && el('button', {
+              type: 'button', class: 'btn sm', onclick: () => {
+                item.videoPolish.trimStartSec = Math.round(player.currentTime || 0);
+                item.videoPolishEnabled = true;
+                ctx.toast(`Marked Trim Start at ${fmtSecClock(item.videoPolish.trimStartSec)}`, 'ok');
+                scheduleSave(true);
+              },
+            }, 'Mark Trim Start Here'),
+            item.kind === 'mp4' && item.mp4Source === 'upload' && el('button', {
+              type: 'button', class: 'btn sm', onclick: () => {
+                item.videoPolish.trimEndSec = Math.round(player.currentTime || 0);
+                item.videoPolishEnabled = true;
+                ctx.toast(`Marked Trim End at ${fmtSecClock(item.videoPolish.trimEndSec)}`, 'ok');
+                scheduleSave(true);
+              },
+            }, 'Mark Trim End Here'),
+          ),
+        );
+      }
+      body.append(previewBox);
+    }
+
+    // ---- Optional Sections (Cleanly tucked away in Simple View or collapsible in All Features!) ----
+    if (item.kind === 'mp3' || item.kind === 'mp4') {
+      // 1. Colorful Audience Display Card(s)
+      if (!simple || (item.displayCards?.length || 0) > 0) {
+        body.append(renderDisplayCardsSection(ctx, item, serialBadge, Boolean(built), (rr) => scheduleSave(rr)));
+      }
+
+      // 2. Private Speaking Notes & Mid-Track Pause Markers
+      const markers = (item.talkMarkers ||= []);
+      if (!simple || Boolean(item.speakingNotes?.trim()) || markers.length > 0) {
+        const notesDet = el('details', { class: 'collapsible', open: Boolean(item.speakingNotes?.trim()) || markers.length > 0 },
+          el('summary', null,
+            el('span', null, `Optional: My Private Speaking Notes & Pause Markers${markers.length ? ` (${markers.length} marker${markers.length === 1 ? '' : 's'})` : ''}`),
+            el('span', { class: 'muted' }, 'Printed only on your Presenter Cue Sheet'),
+          ),
+        );
+        const nBody = el('div', { class: 'collapsible-body' },
+          el('textarea', {
+            class: 'textarea',
+            placeholder: 'Private notes just for you (appears on your 16pt Presenter Cue Sheet, Rehearsal Mode, and Phone Remote—never printed on the audience handout).',
+            value: item.speakingNotes || '',
+            oninput: (e: Event) => { item.speakingNotes = (e.target as HTMLTextAreaElement).value; scheduleSave(false); },
+          }),
+          el('div', { class: 'col', style: 'gap:8px' },
+            el('strong', null, 'Mid-Track Auto-Pause / Talk Markers (Concert Mode gently pauses right on cue!):'),
+            ...markers.map((mk, mi) =>
+              el('div', { class: 'row' },
+                el('input', {
+                  class: 'input', style: 'width:105px', value: fmtSecClock(mk.timeSec),
+                  onchange: (e: Event) => {
+                    const p = (e.target as HTMLInputElement).value.trim().split(':').map(Number);
+                    mk.timeSec = p.length === 2 ? p[0] * 60 + p[1] : Math.max(0, Number(p[0]) || 0);
+                    scheduleSave(false);
+                  },
+                }),
+                el('input', {
+                  class: 'input', style: 'flex:1', placeholder: 'What you plan to explain here…', value: mk.note,
+                  oninput: (e: Event) => { mk.note = (e.target as HTMLInputElement).value; scheduleSave(false); },
+                }),
+                el('button', { type: 'button', class: 'btn sm danger', onclick: () => { markers.splice(mi, 1); scheduleSave(true); } }, 'Remove'),
+              ),
+            ),
+            el('button', {
+              type: 'button', class: 'btn sm', onclick: () => {
+                markers.push({ id: `tm_${Date.now().toString(36)}`, timeSec: 60, note: '' });
+                scheduleSave(true);
+              },
+            }, '+ Add Mid-Track Pause Marker'),
+          ),
+        );
+        notesDet.append(nBody);
+        body.append(notesDet);
+      }
+
+      // 3. Optional Sound / Video Polish & Transitions
+      if (!simple) {
+        const polDet = el('details', { class: 'collapsible' },
+          el('summary', null, el('span', null, 'Optional: Sound / Video Polish & Transitions'), el('span', { class: 'muted' }, 'Volume, fades, picture quality')),
+        );
+        const pBody = el('div', { class: 'collapsible-body' });
+        if (item.kind === 'mp3') {
+          pBody.append(
+            el('div', { class: 'row' },
+              el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: item.audioPolish.evenVolume, onchange: (e: Event) => { item.audioPolish.evenVolume = (e.target as HTMLInputElement).checked; item.audioPolishEnabled = true; scheduleSave(false); } }), 'Even out volume'),
+              el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: item.audioPolish.fadeInOut, onchange: (e: Event) => { item.audioPolish.fadeInOut = (e.target as HTMLInputElement).checked; item.audioPolishEnabled = true; scheduleSave(false); } }), 'Gentle fade in & out'),
+              el('select', {
+                class: 'select',
+                onchange: (e: Event) => { item.audioPolish.soundPreset = (e.target as HTMLSelectElement).value as SoundPreset; item.audioPolishEnabled = true; scheduleSave(false); },
+              },
+                el('option', { value: 'none', selected: item.audioPolish.soundPreset === 'none' }, 'Sound tone: Natural'),
+                el('option', { value: 'warm', selected: item.audioPolish.soundPreset === 'warm' }, 'Sound tone: Warm Concert'),
+                el('option', { value: 'voice', selected: item.audioPolish.soundPreset === 'voice' }, 'Sound tone: Clear Voice'),
+                el('option', { value: 'music', selected: item.audioPolish.soundPreset === 'music' }, 'Sound tone: Full Music'),
+              ),
+            ),
+          );
+        } else {
+          pBody.append(
+            el('div', { class: 'row' },
+              el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: item.videoPolish.evenVolume, onchange: (e: Event) => { item.videoPolish.evenVolume = (e.target as HTMLInputElement).checked; item.videoPolishEnabled = true; scheduleSave(false); } }), 'Even out volume'),
+              el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: item.videoPolish.fadeInOut, onchange: (e: Event) => { item.videoPolish.fadeInOut = (e.target as HTMLInputElement).checked; item.videoPolishEnabled = true; scheduleSave(false); } }), 'Gentle fade in & out'),
+              el('select', {
+                class: 'select',
+                onchange: (e: Event) => { item.videoPolish.resolution = (e.target as HTMLSelectElement).value as VideoResolution; item.videoPolishEnabled = true; scheduleSave(false); },
+              },
+                el('option', { value: '720', selected: item.videoPolish.resolution === '720' }, 'Picture: Clear HD (720p)'),
+                el('option', { value: '1080', selected: item.videoPolish.resolution === '1080' }, 'Picture: Full HD (1080p)'),
+                el('option', { value: 'keep', selected: item.videoPolish.resolution === 'keep' }, 'Picture: Keep Original'),
+              ),
+              el('select', {
+                class: 'select',
+                onchange: (e: Event) => { item.videoPolish.transition = (e.target as HTMLSelectElement).value as VideoTransition; item.videoPolishEnabled = true; scheduleSave(false); },
+              },
+                el('option', { value: 'crossfade', selected: item.videoPolish.transition === 'crossfade' }, 'Clip join: Smooth blend'),
+                el('option', { value: 'fadeblack', selected: item.videoPolish.transition === 'fadeblack' }, 'Clip join: Fade through black'),
+                el('option', { value: 'cut', selected: item.videoPolish.transition === 'cut' }, 'Clip join: Clean cut'),
+              ),
+              el('select', {
+                class: 'select',
+                onchange: (e: Event) => { item.videoPolish.look = (e.target as HTMLSelectElement).value as VideoLook; item.videoPolishEnabled = true; scheduleSave(false); },
+              },
+                el('option', { value: 'none', selected: item.videoPolish.look === 'none' }, 'Look: Original'),
+                el('option', { value: 'warm', selected: item.videoPolish.look === 'warm' }, 'Look: Warm Hall'),
+                el('option', { value: 'bright', selected: item.videoPolish.look === 'bright' }, 'Look: Crisp & Bright'),
+                el('option', { value: 'cinema', selected: item.videoPolish.look === 'cinema' }, 'Look: Concert Cinema'),
+              ),
+            ),
+          );
+        }
+        polDet.append(pBody);
+        body.append(polDet);
+      }
+
+      if (simple) {
+        body.append(
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            style: 'align-self:flex-start',
+            onclick: async () => {
+              ctx.settings = await ctx.bridge.saveSettings({ simpleMode: false });
+              ctx.render();
+            },
+          }, 'More options (Display Cards, Pause Markers, Polish) ▸'),
+        );
+      }
+    } else if (item.kind === 'slide') {
+      body.append(
+        el('textarea', {
+          class: 'textarea',
+          placeholder: 'Optional speaking note for yourself during this live talk or tea intermission…',
+          value: item.speakingNotes || '',
+          oninput: (e: Event) => { item.speakingNotes = (e.target as HTMLTextAreaElement).value; scheduleSave(false); },
+        }),
+      );
+    }
+
+    card.append(body);
+    return card;
+  }
+
+  // ---- Insert-Between Helper Bar ----
+  function renderInsertBar(atIdx: number): HTMLElement {
+    const isOpen = insertSlotOpen === atIdx;
+    const wrap = el('div', { class: 'insert-slot' });
+    if (!isOpen) {
+      wrap.append(
+        el('button', {
+          type: 'button',
+          class: 'insert-btn',
+          onclick: () => { insertSlotOpen = atIdx; ctx.render(); },
+        }, '+ Insert Panel Here'),
+      );
+      return wrap;
+    }
+    wrap.append(
+      el('div', { class: 'row card', style: 'padding:8px 12px' },
+        el('span', { class: 'muted' }, 'Insert here:'),
+        el('button', { type: 'button', class: 'btn sm primary', onclick: () => void addItem('mp3', atIdx) }, '+ Audio (MP3)'),
+        el('button', { type: 'button', class: 'btn sm primary', onclick: () => void addItem('mp4', atIdx) }, '+ Video (MP4)'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => void addItem('pause', atIdx) }, '+ Quiet Pause'),
+        !simple && el('button', { type: 'button', class: 'btn sm', onclick: () => void addItem('slide', atIdx) }, '+ Intermission Slide'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => { insertSlotOpen = null; ctx.render(); } }, 'Cancel'),
+      ),
+    );
+    return wrap;
+  }
+
+  // ---- Main Tab Layout ----
+  const root = el('div', { class: 'col' });
+
+  // Top Action Toolbar
+  const pendingCount = project.items.filter((it) => isPlayableKind(it.kind) && !isItemReady(it)).length;
+  const checkMenuWrap = el('div', { class: 'menu-wrap' },
+    el('button', {
+      type: 'button',
+      class: 'btn',
+      onclick: () => { showCheckMenuOpen = !showCheckMenuOpen; ctx.render(); },
+    }, 'Check & Balance Show ▾'),
+    showCheckMenuOpen && el('div', { class: 'menu-pop' },
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: async () => {
+          showCheckMenuOpen = false;
+          const report = await ctx.bridge.runPreShowCheck(dir, project);
+          const summary = report.ok
+            ? `All ${report.readyCount} files verified and ready (${fmtMinSec(report.totalDurationSec)} total)!`
+            : `${report.readyCount} of ${report.totalPlayable} ready — ${report.issues.filter((i) => i.level === 'error').length} item(s) need attention.`;
+          ctx.toast(summary, report.ok ? 'ok' : 'err');
+          await ctx.confirm(
+            'Pre-Show Readiness Check',
+            report.issues.map((i) => `${i.level === 'ok' ? '✓' : i.level === 'warn' ? '!' : '✗'} ${i.serial ? `${i.serial}. ` : ''}${i.title}: ${i.message}`).join('\n'),
+            'Got It',
+          );
+          ctx.render();
+        },
+      }, el('strong', null, 'Pre-Show Readiness Check'), el('span', null, 'Verify every 01_–30_ file plays cleanly before guests arrive')),
+      el('button', {
+        type: 'button', class: 'menu-item', onclick: async () => {
+          showCheckMenuOpen = false;
+          try {
+            ctx.loaded = await ctx.bridge.balanceVolumeWholeShow(dir, project);
+            ctx.toast('Volume balanced evenly across the entire show!', 'ok');
+            ctx.render();
+          } catch (e: any) { ctx.toast(e?.message || 'Volume balance failed.', 'err'); }
+        },
+      }, el('strong', null, 'Balance Volume Across Whole Show'), el('span', null, 'Make spoken intros, YouTube songs & uploads match hall loudness')),
+    ),
+  );
+
+  root.append(
+    el('div', { class: 'av-toolbar' },
+      el('div', { class: 'row' },
+        el('button', { type: 'button', class: 'btn primary', onclick: () => void addItem('mp3') }, '+ Add Audio (MP3)'),
+        el('button', { type: 'button', class: 'btn primary', onclick: () => void addItem('mp4') }, '+ Add Video (MP4)'),
+        el('button', { type: 'button', class: 'btn', onclick: () => void addItem('pause') }, '+ Add Pause'),
+        !simple && el('button', { type: 'button', class: 'btn', onclick: () => void addItem('slide') }, '+ Talk / Intermission Slide'),
+        el('button', { type: 'button', class: 'btn', onclick: () => ctx.openReuseModal() }, 'Reuse from Past Show…'),
+      ),
+      el('div', { class: 'row' },
+        pendingCount > 0 && el('button', { type: 'button', class: 'btn ok', onclick: () => void buildAllPending() }, `Build All Pending (${pendingCount})`),
+        checkMenuWrap,
+      ),
+    ),
+  );
+
+  if (undoDeleted) {
+    root.append(
+      el('div', { class: 'whisper-banner row-between' },
+        el('span', null, `Removed "${undoDeleted.item.title}" and updated all file numbers cleanly.`),
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'btn sm primary', onclick: () => void restoreUndo() }, 'Undo Remove'),
+          el('button', { type: 'button', class: 'btn sm', onclick: () => { undoDeleted = null; ctx.render(); } }, 'Dismiss'),
+        ),
+      ),
+    );
+  }
+
+  if (!project.items.length) {
+    root.append(
+      el('div', { class: 'card col', style: 'align-items:center;text-align:center;padding:42px 24px' },
+        el('h2', { style: 'font-family:var(--font-serif);margin:0' }, 'Your Concert Program Starts Here'),
+        el('p', { class: 'muted', style: 'max-width:560px;margin:0' },
+          'Add your spoken announcements, YouTube videos or songs, ready-made MP3/MP4 files, and quiet pauses in the order you want them played. Every file is numbered automatically (01_, 02_, 03_…).',
+        ),
+        el('div', { class: 'row', style: 'margin-top:8px' },
+          el('button', { type: 'button', class: 'btn primary', onclick: () => void addItem('mp3') }, '+ Add First Audio / Announcement'),
+          el('button', { type: 'button', class: 'btn primary', onclick: () => void addItem('mp4') }, '+ Add First Video'),
+          el('button', { type: 'button', class: 'btn', onclick: () => ctx.openReuseModal() }, 'Reuse from a Past Program'),
+        ),
+      ),
+    );
+    return root;
+  }
+
+  // Two-column layout: Sticky Left Program Order Rail + Right Panel Cards
+  const totalPlayable = project.items.filter((it) => isPlayableKind(it.kind)).length;
+  const readyPlayable = project.items.filter((it) => isPlayableKind(it.kind) && isItemReady(it)).length;
+  const todoPlayable = totalPlayable - readyPlayable;
+
+  const rail = el('aside', { class: 'card rail', 'aria-label': 'Program order list' },
+    el('div', { class: 'row-between' },
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Program Order'),
+      el('span', { class: 'muted' }, `${readyPlayable}/${totalPlayable} ready`),
+    ),
+    el('div', { class: 'rail-filters' },
+      ...([
+        ['all', `All (${project.items.length})`],
+        ['todo', `Needs Build (${todoPlayable})`],
+        ['ready', `Ready (${readyPlayable})`],
+      ] as Array<[FilterMode, string]>).map(([m, lbl]) =>
+        el('button', {
+          type: 'button',
+          class: `rail-pill ${filterMode === m ? 'on' : ''}`,
+          onclick: () => { filterMode = m; ctx.render(); },
+        }, lbl),
+      ),
+    ),
+  );
+
+  project.items.forEach((it) => {
+    const ready = isItemReady(it);
+    if (filterMode === 'todo' && ready) return;
+    if (filterMode === 'ready' && !ready) return;
+    const spec = serialPlan.get(it.id);
+    const built = loaded.built[it.id];
+    rail.append(
+      el('button', {
+        type: 'button',
+        class: `rail-item ${ctx.activeItemId === it.id ? 'active' : ''}`,
+        onclick: () => {
+          ctx.activeItemId = it.id;
+          ctx.render();
+          document.querySelector(`[data-panel-id="${it.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        },
+      },
+        el('span', { class: `rail-num ${it.kind === 'slide' ? 'slide' : ''}` }, spec ? spec.serialLabel : 'SLIDE'),
+        el('div', { class: 'rail-text' },
+          el('div', { class: 'rail-name' }, spec ? spec.fileName : it.title),
+          el('div', { class: 'rail-sub' }, built?.durationSec ? fmtMinSec(built.durationSec) : (it.kind === 'slide' ? 'Intermission Slide' : 'Needs Build')),
+        ),
+        el('span', { class: `badge ${ready ? 'ok' : 'warn'}` }, ready ? '✓' : '…'),
+      ),
+    );
+  });
+
+  const stack = el('div', { class: 'panel-stack' });
+  if (filterMode === 'all') stack.append(renderInsertBar(0));
+  project.items.forEach((it, idx) => {
+    const ready = isItemReady(it);
+    if (filterMode === 'todo' && ready) return;
+    if (filterMode === 'ready' && !ready) return;
+    stack.append(renderPanelCard(it, idx));
+    if (filterMode === 'all') stack.append(renderInsertBar(idx + 1));
+  });
+
+  root.append(el('div', { class: 'av-grid' }, rail, stack));
+  return root;
+}

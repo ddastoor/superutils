@@ -603,7 +603,36 @@ export const mount: Mount = (root) => {
       ),
     );
 
+    const DESKTOP_REL = 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop';
+    const desktopStrip = h('div', { class: 'pb-desktop-bar' },
+      h('div', { class: 'pb-desktop-copy' },
+        h('strong', null, 'Want the 1-Click Desktop App (No Command Line)?'),
+        h('span', { class: 'small muted' }, 'Includes automatic YouTube clips, Concert Mode, Rehearsal, Word Program Notes, Attendance Sheet & Google Drive backup.'),
+      ),
+      h('div', { class: 'pb-row-wrap' },
+        h('a', {
+          class: ['btn', 'btn-sm', project.os === 'windows' ? 'btn-primary' : 'btn-secondary', 'pb-dl-link'],
+          href: `${DESKTOP_REL}/Program-Builder-Windows-Setup.exe`,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        }, 'Download for Windows (.exe)'),
+        h('a', {
+          class: ['btn', 'btn-sm', project.os === 'linux' ? 'btn-primary' : 'btn-secondary', 'pb-dl-link'],
+          href: `${DESKTOP_REL}/Program-Builder-Linux.AppImage`,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        }, 'Download for Linux (.AppImage)'),
+        h('a', {
+          class: ['btn', 'btn-sm', 'btn-ghost', 'pb-dl-link'],
+          href: `${DESKTOP_REL}/Program-Builder-Linux.deb`,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        }, 'Linux (.deb)'),
+      ),
+    );
+
     return h('div', { class: 'pb-top' },
+      desktopStrip,
       h('div', { class: 'pb-top-row' },
         titleIn,
         h('div', { class: 'pb-row-wrap' },

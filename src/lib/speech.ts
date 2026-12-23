@@ -10,7 +10,7 @@ import { bindEspeak, type Espeak } from '../wasm/espeak';
 import espeakUrl from '../wasm/bin/espeak.wasm?url';
 import { chunks, tokenize, sentences } from './kokoro';
 import { sentencePhonemes, phonemeIds, type PiperConfig } from './piper';
-import { voiceById, blendStyle, splitSpeechPauses, type RemotePiperModel, type SpeechSegment } from './voices';
+import { voiceById, blendStyle, splitSpeechPauses, type RemotePiperModel, type SpeechSegment, type VoiceBlend } from './voices';
 export { blendStyle, splitSpeechPauses, type SpeechSegment };
 
 export interface SpeechVoice {
@@ -18,8 +18,12 @@ export interface SpeechVoice {
   voice: string;
   lang: 'a' | 'b';
   speaker: number;
-  /** Optional runtime override for Kokoro blended Indian voices (0.15–0.75) */
+  /** Optional runtime override for Kokoro blended Indian voices (0.05–0.75) */
   accentWarmth?: number;
+  /** Optional desktop blend override (for extra studio voices stored on local disk). */
+  blend?: VoiceBlend;
+  /** Optional desktop local-disk Piper model key (loads `models/piper/<key>.onnx` from `base`). */
+  localPiperKey?: string;
 }
 
 /** What is said in one run of the network: a sentence (Piper) or sentences merged up to the model's length (Kokoro). */
@@ -112,12 +116,13 @@ export function speechEngine(post: (m: any) => void) {
 
   async function kokoroStyle(v: SpeechVoice, id: number): Promise<Float32Array> {
     const spec = voiceById(v.voice);
-    if (spec?.blend) {
+    const blend = v.blend || spec?.blend;
+    if (blend) {
       const [baseVec, accentVec] = await Promise.all([
-        kokoroRawVoice(spec.blend.base, id),
-        kokoroRawVoice(spec.blend.accent, id),
+        kokoroRawVoice(blend.base, id),
+        kokoroRawVoice(blend.accent, id),
       ]);
-      return blendStyle(baseVec, accentVec, v.accentWarmth ?? spec.blend.weight);
+      return blendStyle(baseVec, accentVec, v.accentWarmth ?? blend.weight);
     }
     return kokoroRawVoice(v.voice, id);
   }
@@ -125,10 +130,16 @@ export function speechEngine(post: (m: any) => void) {
   function piperSessionFor(v: SpeechVoice, id: number): Promise<{ s: ort.InferenceSession; cfg: PiperConfig }> {
     const spec = voiceById(v.voice);
     const remote: RemotePiperModel | undefined = spec?.remote;
-    const key = remote ? remote.cacheKey : 'local-l2arctic';
+    const localKey = v.localPiperKey;
+    const key = localKey ? `desktop-local:${localKey}` : remote ? remote.cacheKey : 'local-l2arctic';
     let p = piperSessions.get(key);
     if (!p) {
       p = (async () => {
+        if (localKey) {
+          const cfg = await (await fetch(at(`models/piper/${localKey}.onnx.json`))).json() as PiperConfig;
+          const onnxBytes = await fetchBytes(at(`models/piper/${localKey}.onnx`), `${v.voice} voice model`, id);
+          return { cfg, s: await session(onnxBytes) };
+        }
         if (remote) {
           const cfgBytes = await fetchCachedBytes(remote.configUrl, `${remote.cacheKey}.json`, `${spec!.label} settings`, id);
           const cfg = JSON.parse(new TextDecoder().decode(cfgBytes)) as PiperConfig;

@@ -60,11 +60,24 @@ export async function synthesizeNarrationMp3(
     voiceId: string;
     speed: number;
     accentWarmth: number;
+    baseUrl?: string;
+    voiceOverride?: {
+      engine: 'kokoro' | 'piper';
+      lang: 'a' | 'b';
+      speaker: number;
+      blend?: { base: string; accent: string; weight: number };
+      localPiperKey?: string;
+    };
     onProgress?: (pct: number, label: string) => void;
   },
 ): Promise<{ blob: Blob; durationSec: number }> {
-  const voice = voiceById(opts.voiceId);
-  if (!voice || voice.engine === 'system') {
+  const webVoice = voiceById(opts.voiceId);
+  const resolved = opts.voiceOverride
+    ? { id: opts.voiceId, ...opts.voiceOverride }
+    : webVoice && webVoice.engine !== 'system'
+      ? { id: webVoice.id, engine: webVoice.engine, lang: webVoice.lang, speaker: webVoice.speaker, blend: webVoice.blend, localPiperKey: undefined }
+      : null;
+  if (!resolved) {
     throw new Error('Please pick a downloadable voice (such as Ananya, Meera, Vikram, or Heart) so it can be saved as an MP3.');
   }
   const text = narration.trim();
@@ -97,13 +110,15 @@ export async function synthesizeNarrationMp3(
     getTtsWorker().postMessage({
       id,
       op: 'speak',
-      base: document.baseURI,
-      engine: voice.engine,
-      voice: voice.id,
-      lang: voice.lang,
-      speaker: voice.speaker,
+      base: opts.baseUrl || document.baseURI,
+      engine: resolved.engine,
+      voice: resolved.id,
+      lang: resolved.lang,
+      speaker: resolved.speaker,
       speed: opts.speed,
-      accentWarmth: voice.blend ? opts.accentWarmth : undefined,
+      accentWarmth: resolved.blend ? opts.accentWarmth : undefined,
+      blend: resolved.blend,
+      localPiperKey: resolved.localPiperKey,
       text,
     });
   });

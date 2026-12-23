@@ -16,3 +16,7 @@ wasm/textkit/target/
 wasm/article/target/
 wasm/subsync/target/
 __pycache__/
+desktop/program-builder/dist-main/
+desktop/program-builder/dist-renderer/
+desktop/program-builder/release/
+desktop/program-builder/renderer/public/fonts/

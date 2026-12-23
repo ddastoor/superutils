@@ -1,0 +1,279 @@
+// Tab 2 ("Program Notes") — Unified Embedded Microsoft Word-Style Overall Handout Editor!
+// - Always saves as a real `Program_Notes.docx` right inside the self-contained project folder
+// - 1-click "Upload Existing Word File (.docx)" (imports text & photos via mammoth while archiving original)
+// - 1-click "Open in Microsoft Word" button
+// - Built-in Wikipedia / Wikimedia Commons composer biography & portrait search
+// - Auto-synced Order of Program block + "Speak Selected Text in Program" shortcut
+// - 3 print layouts (Standard A4/Letter, Large-Print 14pt, Folded Booklet 2-up) + Multi-Copy Print & Presenter Cue Sheet
+import { createItem } from '../../../src/lib/program';
+import {
+  computeAttendanceCounts,
+  defaultProgramNotes,
+  type HandoutLayout,
+  type PaperSize,
+} from '../../../src/lib/program-desktop';
+import { buildOrderOfProgramHtml } from '../../../src/lib/program-notes';
+import { el, type AppCtx } from './app-ctx';
+
+export function renderNotesTab(ctx: AppCtx): HTMLElement {
+  const loaded = ctx.loaded;
+  if (!loaded) return el('div', { class: 'card' }, 'Loading program…');
+  const project = loaded.project;
+  const dir = loaded.dir;
+  const notes = (project.notes ||= defaultProgramNotes(
+    ctx.settings.defaultPresenterName,
+    ctx.settings.defaultPaperSize,
+    ctx.settings.defaultHandoutLayout,
+  ));
+
+  let docxTimer: number | null = null;
+  const scheduleDocxSave = () => {
+    notes.updatedAt = new Date().toISOString();
+    if (docxTimer) window.clearTimeout(docxTimer);
+    docxTimer = window.setTimeout(async () => {
+      try {
+        await ctx.bridge.saveProgramNotesDocx(dir, project);
+        ctx.savedLabel = 'Saved Program_Notes.docx ✓';
+      } catch { /* retry on next save */ }
+    }, 650);
+  };
+
+  // Resolve `notes-img://file` -> `su-local://project/...` for live editing display, and swap back on save!
+  const toDisplayHtml = (stored: string) =>
+    (stored || '').replace(/src=["']notes-img:\/\/([^"']+)["']/gi, (_m, f) =>
+      `src="${ctx.bridge.getProjectMediaUrl(dir, `_program_data/notes_images/${decodeURIComponent(f)}`)}" data-notes-img="${f}"`,
+    );
+
+  const fromDisplayHtml = (domHtml: string) => {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = domHtml;
+    for (const img of tmp.querySelectorAll('img[data-notes-img]')) {
+      const f = img.getAttribute('data-notes-img') || '';
+      img.setAttribute('src', `notes-img://${f}`);
+      img.removeAttribute('data-notes-img');
+    }
+    return tmp.innerHTML;
+  };
+
+  const attCounts = computeAttendanceCounts(project.attendance?.guests || []);
+  const root = el('div', { class: 'col' });
+
+  // ---- Top Action Bar: Upload Word / Open in Word / Print Copies / PDF / Cue Sheet ----
+  root.append(
+    el('div', { class: 'card row-between' },
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button',
+          class: 'btn primary',
+          onclick: async () => {
+            try {
+              const res = await ctx.bridge.uploadExistingWordHandout(dir, project);
+              if (!res) return;
+              project.notes = res.project.notes;
+              ctx.toast(`Imported "${res.originalName}" and saved inside this program folder!`, 'ok');
+              ctx.render();
+            } catch (e: any) { ctx.toast(e?.message || 'Could not open Word document.', 'err'); }
+          },
+        }, 'Upload Existing Word File (.docx)…'),
+        el('button', {
+          type: 'button',
+          class: 'btn',
+          onclick: async () => {
+            await ctx.bridge.saveProgramNotesDocx(dir, project);
+            await ctx.bridge.openProgramNotesInWord(dir);
+          },
+        }, 'Open in Microsoft Word'),
+      ),
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button',
+          class: 'btn ok',
+          onclick: async () => {
+            await ctx.bridge.saveProgramNotesDocx(dir, project);
+            ctx.openPrintModal('handout');
+          },
+        }, `Print Handout${attCounts.comingSeats > 0 ? ` (${attCounts.suggestedCopies} copies suggested)` : ' (Choose Copies)…'}`),
+        el('button', {
+          type: 'button',
+          class: 'btn',
+          onclick: async () => {
+            await ctx.bridge.saveProgramNotesDocx(dir, project);
+            await ctx.bridge.savePdfDocument(dir, project, 'handout', { layout: notes.layout, paperSize: notes.paperSize });
+            ctx.toast('Saved Program_Notes.pdf inside this program folder!', 'ok');
+            ctx.triggerAutoGDriveBackup('handout-pdf');
+          },
+        }, 'Save Handout PDF'),
+        el('button', {
+          type: 'button',
+          class: 'btn',
+          onclick: () => ctx.openPrintModal('cue-sheet'),
+        }, 'Print My 16pt Presenter Cue Sheet'),
+      ),
+    ),
+  );
+
+  // ---- Cover Details & Print Layout Bar ----
+  const coverCard = el('div', { class: 'card col' },
+    el('div', { class: 'row-between' },
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.1em' }, 'Handout Cover & Print Layout'),
+      notes.originalUploadedDocx && el('span', { class: 'badge ok' }, `Imported from: ${notes.originalUploadedDocx}`),
+    ),
+    el('div', { class: 'row' },
+      el('input', {
+        class: 'input', style: 'flex:2;min-width:240px', placeholder: 'Subtitle / Theme (e.g. A Celebration of Romantic Piano)',
+        value: notes.subtitle || '',
+        oninput: (e: Event) => { notes.subtitle = (e.target as HTMLInputElement).value; scheduleDocxSave(); },
+      }),
+      el('input', {
+        class: 'input', style: 'flex:1;min-width:200px', placeholder: 'Presented by (your name)',
+        value: notes.presenterName || '',
+        oninput: (e: Event) => { notes.presenterName = (e.target as HTMLInputElement).value; scheduleDocxSave(); },
+      }),
+    ),
+    el('div', { class: 'row' },
+      el('label', { class: 'row', style: 'cursor:pointer' },
+        el('input', {
+          type: 'checkbox',
+          checked: notes.includeOrderOfProgram,
+          onchange: (e: Event) => { notes.includeOrderOfProgram = (e.target as HTMLInputElement).checked; scheduleDocxSave(); ctx.render(); },
+        }),
+        'Include Auto-Synced Order of Program',
+      ),
+      el('select', {
+        class: 'select',
+        onchange: (e: Event) => { notes.layout = (e.target as HTMLSelectElement).value as HandoutLayout; scheduleDocxSave(); },
+      },
+        el('option', { value: 'standard', selected: notes.layout === 'standard' }, 'Layout: Standard Full-Page'),
+        el('option', { value: 'large-print', selected: notes.layout === 'large-print' }, 'Layout: Large-Print (14pt Senior-Friendly)'),
+        el('option', { value: 'booklet', selected: notes.layout === 'booklet' }, 'Layout: Folded Booklet (2-up Brochure)'),
+      ),
+      el('select', {
+        class: 'select',
+        onchange: (e: Event) => { notes.paperSize = (e.target as HTMLSelectElement).value as PaperSize; scheduleDocxSave(); },
+      },
+        el('option', { value: 'A4', selected: notes.paperSize === 'A4' }, 'Paper: A4'),
+        el('option', { value: 'Letter', selected: notes.paperSize === 'Letter' }, 'Paper: US Letter'),
+      ),
+      el('button', {
+        type: 'button', class: 'btn sm', onclick: async () => {
+          const picked = await ctx.bridge.pickAndStoreImage(dir, 'notes_images');
+          if (!picked) return;
+          notes.coverImageFile = picked.relFile;
+          scheduleDocxSave();
+          ctx.render();
+        },
+      }, notes.coverImageFile ? 'Change Cover Photo…' : '+ Cover Photo…'),
+      notes.coverImageFile && el('button', {
+        type: 'button', class: 'btn sm danger', onclick: () => { delete notes.coverImageFile; scheduleDocxSave(); ctx.render(); },
+      }, 'Remove Cover Photo'),
+    ),
+  );
+  root.append(coverCard);
+
+  // ---- Auto-Synced Order of Program Preview Strip ----
+  if (notes.includeOrderOfProgram) {
+    const durMap = new Map<string, number>();
+    for (const [id, info] of Object.entries(loaded.built)) durMap.set(id, info.durationSec);
+    const oopHtml = buildOrderOfProgramHtml(project, durMap);
+    if (oopHtml) {
+      root.append(
+        el('div', { class: 'card', style: 'background:var(--surface-2)' },
+          el('div', { class: 'row-between', style: 'margin-bottom:8px' },
+            el('strong', null, 'Auto-Synced Order of Program (updates automatically whenever you reorder Audio & Video)'),
+            el('span', { class: 'badge ok' }, 'Always in sync ✓'),
+          ),
+          el('div', { html: oopHtml }),
+        ),
+      );
+    }
+  }
+
+  // ---- Embedded Word-Style Page Editor ----
+  const editor = el('div', {
+    class: 'rte-area word-page',
+    contenteditable: 'true',
+    html: toDisplayHtml(notes.bodyHtml || ''),
+    oninput: () => {
+      notes.bodyHtml = fromDisplayHtml(editor.innerHTML);
+      scheduleDocxSave();
+    },
+  });
+
+  const cmd = (c: string, val?: string) => {
+    editor.focus();
+    document.execCommand(c, false, val);
+    notes.bodyHtml = fromDisplayHtml(editor.innerHTML);
+    scheduleDocxSave();
+  };
+
+  const wordBar = el('div', { class: 'rte-bar', style: 'position:sticky;top:0;z-index:10' },
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('formatBlock', 'h2') }, 'Heading'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('formatBlock', 'h3') }, 'Subheading'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('formatBlock', 'p') }, 'Normal'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('bold') }, el('strong', null, 'B')),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('italic') }, el('em', null, 'I')),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('underline') }, el('u', null, 'U')),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('justifyLeft') }, 'Left'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('justifyCenter') }, 'Center'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('insertUnorderedList') }, '• Bullets'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('insertOrderedList') }, '1. List'),
+    el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('formatBlock', 'blockquote') }, '“ Quote'),
+    el('button', {
+      type: 'button', class: 'btn sm', onclick: () => {
+        cmd('insertHTML', '<hr class="pb-page-break" />');
+        ctx.toast('Inserted Page Break', 'info');
+      },
+    }, 'Page Break'),
+    el('button', {
+      type: 'button', class: 'btn sm', onclick: async () => {
+        const picked = await ctx.bridge.pickAndStoreImage(dir, 'notes_images');
+        if (!picked) return;
+        cmd('insertHTML', `<figure><img src="${picked.url}" data-notes-img="${encodeURIComponent(picked.relFile)}" alt="" /><figcaption>Photo caption</figcaption></figure><p></p>`);
+        ctx.toast('Inserted photo into Program Notes!', 'ok');
+      },
+    }, '+ Insert Photo…'),
+    el('button', {
+      type: 'button', class: 'btn sm primary', onclick: () => {
+        ctx.openWikiModal({
+          bucket: 'notes_images',
+          onInsert: ({ title, extract, relFile, url }) => {
+            const imgHtml = relFile && url
+              ? `<figure><img src="${url}" data-notes-img="${encodeURIComponent(relFile)}" alt="${title}" /><figcaption>${title} (Wikimedia Commons)</figcaption></figure>`
+              : '';
+            cmd('insertHTML', `<h2>${title}</h2>${imgHtml}<p>${extract}</p><p></p>`);
+            ctx.toast(`Inserted "${title}" into Program Notes!`, 'ok');
+          },
+        });
+      },
+    }, 'Research on Wikipedia & Wikimedia…'),
+    el('button', {
+      type: 'button', class: 'btn sm', onclick: async () => {
+        const sel = window.getSelection()?.toString().trim() || '';
+        const text = sel || editor.innerText.trim().slice(0, 600);
+        if (!text) { ctx.toast('Select a paragraph or write some notes first.', 'err'); return; }
+        const it = createItem('mp3', project.nextPanelNum++, {
+          voiceId: ctx.settings.defaultVoiceId || 'in_ananya',
+          speed: ctx.settings.defaultSpeed || 0.96,
+          accentWarmth: ctx.settings.defaultAccentWarmth ?? 0.16,
+        });
+        it.title = 'Spoken Note from Handout';
+        it.mp3Source = 'tts';
+        it.ttsHtml = `<p>${text.replace(/</g, '&lt;')}</p>`;
+        project.items.push(it);
+        ctx.loaded = await ctx.bridge.saveProject(dir, project, 'Created spoken note from Program Notes');
+        ctx.activeTab = 'program';
+        ctx.activeItemId = it.id;
+        ctx.toast('Created a Spoken Announcement panel from your note!', 'ok');
+        ctx.render();
+      },
+    }, 'Speak This in Program →'),
+  );
+
+  root.append(
+    el('div', { class: 'card col', style: 'padding:0;overflow:hidden;background:var(--surface-2)' },
+      wordBar,
+      el('div', { style: 'padding:12px 18px 26px' }, editor),
+    ),
+  );
+  return root;
+}

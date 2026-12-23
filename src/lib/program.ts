@@ -5,8 +5,15 @@
 // & import (with bundled Windows .bat & Linux .sh scripts, never raw MP3/MP4 blobs), and .m3u playlists.
 import { unzipSync } from 'fflate';
 import { escText } from './richtext';
+import type {
+  TalkMarker,
+  DisplayCard,
+  CardAdvanceMode,
+  ProgramNotesData,
+  AttendanceData,
+} from './program-desktop';
 
-export type ItemKind = 'mp3' | 'mp4' | 'pause';
+export type ItemKind = 'mp3' | 'mp4' | 'pause' | 'slide';
 export type Mp3Source = 'tts' | 'youtube' | 'upload';
 export type Mp4Source = 'youtube' | 'upload';
 export type ClipMode = 'whole' | 'from-start' | 'range';
@@ -81,6 +88,19 @@ export interface ProgramItem {
   stitchOnPc: boolean;
   // Pause fields
   pauseSeconds: number;
+  // Optional Desktop / Concert Hall extensions (backward-compatible; ignored on web when unset)
+  artist?: string;
+  speakingNotes?: string;
+  talkMarkers?: TalkMarker[];
+  displayCards?: DisplayCard[];
+  cardAdvanceMode?: CardAdvanceMode;
+  showVideoSideCard?: boolean;
+  /** Live Talk / Intermission slide subtitle (used when kind === 'slide'). */
+  slideSubtitle?: string;
+  /** Exact current filename on disk inside the self-contained program folder. */
+  diskFile?: string;
+  /** Relative filename inside `_program_data/uploads/` when user uploaded a local MP3/MP4. */
+  uploadedMediaFile?: string;
 }
 
 export interface ProgramProject {
@@ -89,6 +109,13 @@ export interface ProgramProject {
   largeText: boolean;
   nextPanelNum: number;
   items: ProgramItem[];
+  // Optional Desktop metadata & companions (backward-compatible)
+  eventDate?: string;
+  eventTime?: string;
+  venue?: string;
+  targetDurationMin?: number;
+  notes?: ProgramNotesData;
+  attendance?: AttendanceData;
 }
 
 export interface BundledScriptsSnapshot {
@@ -157,9 +184,11 @@ export function createItem(
   const title =
     kind === 'pause'
       ? `Pause ${defaults.pauseSeconds ?? 5}s`
-      : kind === 'mp4'
-        ? `Video ${panelNum}`
-        : `Audio ${panelNum}`;
+      : kind === 'slide'
+        ? 'Tea Intermission'
+        : kind === 'mp4'
+          ? `Video ${panelNum}`
+          : `Audio ${panelNum}`;
   return {
     id,
     kind,
@@ -216,6 +245,75 @@ export function createExampleProject(os: TargetOS = 'windows'): ProgramProject {
   };
 }
 
+/** Pre-built Sample Concert ("Evening with Beethoven") for friendly Day-1 Desktop onboarding. */
+export function createBeethovenSampleProject(eventDate: string, os: TargetOS = 'windows'): ProgramProject {
+  const p1 = createItem('mp3', 1, { voiceId: 'in_ananya', speed: 0.96, accentWarmth: 0.16 });
+  p1.title = 'Welcome to Evening with Beethoven';
+  p1.artist = 'Opening Announcement';
+  p1.mp3Source = 'tts';
+  p1.ttsHtml = '<p><strong>Good evening, dear friends.</strong> <span class="pb-inline-pause" data-pause="1.5" contenteditable="false">1.5s pause</span> Welcome to our special listening evening celebrating Ludwig van Beethoven. Please relax as we begin with his timeless Moonlight Sonata.</p>';
+  p1.speakingNotes = 'Greet everyone warmly. Remind guests to switch phones to silent before pressing Next.';
+  p1.displayCards = [
+    {
+      id: 'dc_beeth_1',
+      theme: 'navy',
+      layout: 'story-only',
+      headline: 'Ludwig van Beethoven (1770–1827)',
+      bodyHtml: '<p>Born in Bonn and celebrated in Vienna, Beethoven bridged the Classical and Romantic eras—composing his greatest masterpieces even after losing his hearing.</p>',
+    },
+    {
+      id: 'dc_beeth_2',
+      theme: 'burgundy',
+      layout: 'story-only',
+      headline: 'Tonight\'s Listening Journey',
+      bodyHtml: '<p>Listen closely for the gentle rippling triplets in the opening movement—a sound that inspired the nickname <em>Moonlight Sonata</em>.</p>',
+    },
+  ];
+  p1.cardAdvanceMode = 'auto';
+
+  const p2 = createItem('pause', 2, { pauseSeconds: 3 });
+  p2.title = 'Pause 3s';
+
+  const p3 = createItem('slide', 3);
+  p3.title = 'Tea & Conversation Intermission';
+  p3.slideSubtitle = 'Part Two begins shortly — please enjoy refreshments';
+  p3.speakingNotes = 'Take a 10-minute tea break here. Press Spacebar or Next when guests are seated again.';
+
+  return {
+    title: 'Sample Concert — Evening with Beethoven',
+    os,
+    largeText: false,
+    nextPanelNum: 4,
+    eventDate,
+    eventTime: '6:30 PM',
+    venue: 'Community Music Room',
+    targetDurationMin: 60,
+    items: [p1, p2, p3],
+    notes: {
+      subtitle: 'A Sample Music Appreciation Evening (Try Rehearse, Concert Mode & Print!)',
+      presenterName: 'Your Name Here',
+      bodyHtml: '<h2>About Ludwig van Beethoven</h2><p><strong>Ludwig van Beethoven</strong> (1770–1827) remains one of the most admired composers in the history of Western music. His works span the transition from the Classical period to the Romantic era.</p><blockquote>"Music is a higher revelation than all wisdom and philosophy."</blockquote><h3>Listening Guide</h3><ul><li>Notice the calm, hushed mood of the opening triplets.</li><li>Feel how the melody enters delicately above the harmony.</li></ul>',
+      includeOrderOfProgram: true,
+      paperSize: 'A4',
+      layout: 'standard',
+    },
+    attendance: {
+      customHeaderLines: '',
+      summaryLines: 'Please sign beside your name and add your mobile number for future concert invitations.',
+      printMode: 'confirmed-plus-blanks',
+      extraBlankRows: 6,
+      blankSheetRows: 30,
+      guests: [
+        { id: 'sg1', name: 'Mr. & Mrs. Mehta', mobile: '98200 11223', status: 'coming', seats: 2, note: 'Front row', attended: false },
+        { id: 'sg2', name: 'Dr. Kulkarni', mobile: '98200 44556', status: 'coming', seats: 1, note: '', attended: false },
+        { id: 'sg3', name: 'Mrs. Deshmukh', mobile: '98200 77889', status: 'coming', seats: 1, note: 'Bringing a friend', attended: false },
+        { id: 'sg4', name: 'Mr. Rao', mobile: '', status: 'maybe', seats: 1, note: 'Will confirm Friday', attended: false },
+        { id: 'sg5', name: 'Ms. Nair', mobile: '', status: 'awaiting', seats: 1, note: '', attended: false },
+      ],
+    },
+  };
+}
+
 /** Sanitizes a human label into a clean FAT32/Windows/Linux-safe filename stem using underscores. */
 export function safeFileStem(raw: string, fallback = 'Item', maxLen = 48): string {
   const cleaned = String(raw || '')
@@ -229,19 +327,44 @@ export function safeFileStem(raw: string, fallback = 'Item', maxLen = 48): strin
   return cleaned || fallback;
 }
 
+export function isPlayableKind(kind: ItemKind): boolean {
+  return kind !== 'slide';
+}
+
 export function itemExt(item: Pick<ProgramItem, 'kind'>): 'mp3' | 'mp4' {
   return item.kind === 'mp4' ? 'mp4' : 'mp3';
 }
 
+/**
+ * Effective output extension on disk:
+ * - MP4 panels always output `.mp4`
+ * - Pause panels always output `.mp3`
+ * - MP3 panels stay `.mp3` when they have 0 display cards, and automatically become universal `.mp4`
+ *   slideshow videos in Desktop mode whenever ≥1 colorful display card is attached!
+ */
+export function effectiveOutputExt(
+  item: Pick<ProgramItem, 'kind' | 'displayCards'>,
+  desktopMode = false,
+): 'mp3' | 'mp4' {
+  if (item.kind === 'mp4') return 'mp4';
+  if (item.kind === 'mp3' && desktopMode && (item.displayCards?.length || 0) > 0) return 'mp4';
+  return 'mp3';
+}
+
 /** Live serial output filename: "01_Welcome_Note.mp3", "02_Pause_5s.mp3", "03_Opening_Melody.mp4". */
-export function itemFilename(index: number, total: number, item: Pick<ProgramItem, 'kind' | 'title' | 'pauseSeconds'>): string {
+export function itemFilename(
+  index: number,
+  total: number,
+  item: Pick<ProgramItem, 'kind' | 'title' | 'pauseSeconds' | 'displayCards'>,
+  desktopMode = false,
+): string {
   const digits = Math.max(2, String(Math.max(1, total)).length);
   const num = String(index + 1).padStart(digits, '0');
   const rawTitle = item.kind === 'pause' && (!item.title || /^Pause/i.test(item.title))
     ? `Pause_${formatPauseTag(item.pauseSeconds)}`
     : item.title;
   const stem = safeFileStem(rawTitle, item.kind === 'mp4' ? 'Video' : item.kind === 'pause' ? 'Pause' : 'Audio');
-  return `${num}_${stem}.${itemExt(item)}`;
+  return `${num}_${stem}.${effectiveOutputExt(item, desktopMode)}`;
 }
 
 export function formatPauseTag(sec: number): string {
@@ -494,23 +617,32 @@ export function extractUploadedDocumentToHtml(bytes: Uint8Array, fileName: strin
 // ------------------------------------------------------------------ Stateless Project JSON & M3U
 
 export function serializeProject(project: ProgramProject, scripts?: BundledScriptsSnapshot): string {
+  const projOut: ProgramProject = {
+    title: project.title,
+    os: project.os,
+    largeText: project.largeText,
+    nextPanelNum: project.nextPanelNum,
+    items: project.items.map((it) => ({
+      ...it,
+      audioPolish: { ...it.audioPolish },
+      videoPolish: { ...it.videoPolish, titleCard: { ...it.videoPolish.titleCard } },
+      clips: it.clips.map((c) => ({ ...c })),
+      ...(it.talkMarkers ? { talkMarkers: it.talkMarkers.map((m) => ({ ...m })) } : {}),
+      ...(it.displayCards ? { displayCards: it.displayCards.map((d) => ({ ...d })) } : {}),
+    })),
+    ...(project.eventDate !== undefined ? { eventDate: project.eventDate } : {}),
+    ...(project.eventTime !== undefined ? { eventTime: project.eventTime } : {}),
+    ...(project.venue !== undefined ? { venue: project.venue } : {}),
+    ...(project.targetDurationMin !== undefined ? { targetDurationMin: project.targetDurationMin } : {}),
+    ...(project.notes ? { notes: { ...project.notes } } : {}),
+    ...(project.attendance ? { attendance: { ...project.attendance, guests: project.attendance.guests.map((g) => ({ ...g })) } } : {}),
+  };
   const payload: SerializedProjectFile = {
     app: 'SuperUtils',
     kind: 'program',
     version: 1,
     savedAt: new Date().toISOString(),
-    project: {
-      title: project.title,
-      os: project.os,
-      largeText: project.largeText,
-      nextPanelNum: project.nextPanelNum,
-      items: project.items.map((it) => ({
-        ...it,
-        audioPolish: { ...it.audioPolish },
-        videoPolish: { ...it.videoPolish, titleCard: { ...it.videoPolish.titleCard } },
-        clips: it.clips.map((c) => ({ ...c })),
-      })),
-    },
+    project: projOut,
     ...(scripts ? { scripts } : {}),
   };
   return JSON.stringify(payload, null, 2) + '\n';
@@ -533,7 +665,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
   for (let i = 0; i < p.items.length; i++) {
     const it = p.items[i];
     if (!it || typeof it !== 'object') continue;
-    const kind: ItemKind = it.kind === 'mp4' || it.kind === 'pause' ? it.kind : 'mp3';
+    const kind: ItemKind = it.kind === 'mp4' || it.kind === 'pause' || it.kind === 'slide' ? it.kind : 'mp3';
     const numMatch = typeof it.id === 'string' ? it.id.match(/^p(\d+)$/) : null;
     const num = numMatch ? Number(numMatch[1]) : i + 1;
     if (num > maxNum) maxNum = num;
@@ -558,7 +690,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ttsHtml: typeof it.ttsHtml === 'string' ? it.ttsHtml : '',
       voiceId: typeof it.voiceId === 'string' && it.voiceId ? it.voiceId : base.voiceId,
       speed: Number.isFinite(Number(it.speed)) ? Math.max(0.5, Math.min(2, Number(it.speed))) : 1,
-      accentWarmth: Number.isFinite(Number(it.accentWarmth)) ? Math.max(0.15, Math.min(0.75, Number(it.accentWarmth))) : 0.3,
+      accentWarmth: Number.isFinite(Number(it.accentWarmth)) ? Math.max(0.05, Math.min(0.75, Number(it.accentWarmth))) : 0.3,
       audioPolish: { ...defaultAudioPolish(), ...(it.audioPolish && typeof it.audioPolish === 'object' ? it.audioPolish : {}) },
       audioPolishEnabled: Boolean(it.audioPolishEnabled),
       mp4Source: it.mp4Source === 'upload' ? 'upload' : 'youtube',
@@ -574,6 +706,41 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       clips,
       stitchOnPc: Boolean(it.stitchOnPc),
       pauseSeconds: Number.isFinite(Number(it.pauseSeconds)) ? Math.max(0.5, Math.min(600, Number(it.pauseSeconds))) : 5,
+      ...(typeof it.artist === 'string' ? { artist: it.artist.slice(0, 100) } : {}),
+      ...(typeof it.speakingNotes === 'string' ? { speakingNotes: it.speakingNotes } : {}),
+      ...(Array.isArray(it.talkMarkers)
+        ? {
+            talkMarkers: it.talkMarkers
+              .filter((m: any) => m && Number.isFinite(Number(m.timeSec)))
+              .map((m: any, mi: number) => ({
+                id: typeof m.id === 'string' ? m.id : `tm_${mi + 1}`,
+                timeSec: Math.max(0, Number(m.timeSec)),
+                note: typeof m.note === 'string' ? m.note.slice(0, 200) : '',
+              })),
+          }
+        : {}),
+      ...(Array.isArray(it.displayCards)
+        ? {
+            displayCards: it.displayCards
+              .filter((d: any) => d && typeof d === 'object')
+              .slice(0, kind === 'mp4' ? 1 : 30)
+              .map((d: any, di: number) => ({
+                id: typeof d.id === 'string' ? d.id : `dc_${di + 1}`,
+                theme: ['navy', 'burgundy', 'cream', 'emerald', 'amber', 'plum'].includes(d.theme) ? d.theme : 'navy',
+                layout: ['photo-left', 'photo-right', 'top-banner', 'story-only'].includes(d.layout) ? d.layout : 'photo-left',
+                headline: typeof d.headline === 'string' ? d.headline.slice(0, 120) : '',
+                bodyHtml: typeof d.bodyHtml === 'string' ? d.bodyHtml : '',
+                ...(typeof d.imageFile === 'string' && d.imageFile ? { imageFile: d.imageFile } : {}),
+                ...(typeof d.imageCaption === 'string' && d.imageCaption ? { imageCaption: d.imageCaption.slice(0, 140) } : {}),
+                ...(Number.isFinite(Number(d.startSec)) ? { startSec: Math.max(0, Number(d.startSec)) } : {}),
+              })),
+          }
+        : {}),
+      ...(it.cardAdvanceMode === 'timed' || it.cardAdvanceMode === 'manual' ? { cardAdvanceMode: it.cardAdvanceMode } : {}),
+      ...(typeof it.showVideoSideCard === 'boolean' ? { showVideoSideCard: it.showVideoSideCard } : {}),
+      ...(typeof it.slideSubtitle === 'string' ? { slideSubtitle: it.slideSubtitle.slice(0, 160) } : {}),
+      ...(typeof it.diskFile === 'string' && it.diskFile ? { diskFile: it.diskFile } : {}),
+      ...(typeof it.uploadedMediaFile === 'string' && it.uploadedMediaFile ? { uploadedMediaFile: it.uploadedMediaFile } : {}),
     });
   }
   const nextPanelNum = Math.max(maxNum + 1, Number.isFinite(Number(p.nextPanelNum)) ? Number(p.nextPanelNum) : maxNum + 1);
@@ -584,21 +751,29 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       largeText: Boolean(p.largeText),
       nextPanelNum,
       items,
+      ...(typeof p.eventDate === 'string' ? { eventDate: p.eventDate.slice(0, 20) } : {}),
+      ...(typeof p.eventTime === 'string' ? { eventTime: p.eventTime.slice(0, 30) } : {}),
+      ...(typeof p.venue === 'string' ? { venue: p.venue.slice(0, 120) } : {}),
+      ...(Number.isFinite(Number(p.targetDurationMin)) ? { targetDurationMin: Math.max(0, Number(p.targetDurationMin)) } : {}),
+      ...(p.notes && typeof p.notes === 'object' ? { notes: p.notes } : {}),
+      ...(p.attendance && typeof p.attendance === 'object' && Array.isArray(p.attendance.guests) ? { attendance: p.attendance } : {}),
     },
     scripts: raw.scripts && typeof raw.scripts === 'object' ? raw.scripts : undefined,
   };
 }
 
-/** Builds a clean M3U playlist referencing the exact serial-numbered filenames in order. */
+/** Builds a clean M3U playlist referencing the exact serial-numbered playable filenames in order. */
 export function buildM3uPlaylist(
   items: readonly ProgramItem[],
   durations?: ReadonlyMap<string, number>,
+  desktopMode = false,
 ): string {
+  const playable = items.filter((it) => isPlayableKind(it.kind));
   const lines = ['#EXTM3U'];
-  items.forEach((it, idx) => {
+  playable.forEach((it, idx) => {
     const dur = Math.round(durations?.get(it.id) ?? (it.kind === 'pause' ? it.pauseSeconds : -1));
     lines.push(`#EXTINF:${dur},${it.title || `Item ${idx + 1}`}`);
-    lines.push(itemFilename(idx, items.length, it));
+    lines.push(itemFilename(idx, playable.length, it, desktopMode));
   });
   return lines.join('\n') + '\n';
 }

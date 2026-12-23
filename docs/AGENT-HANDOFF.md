@@ -2,7 +2,7 @@
 
 On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
 **Completed on 21 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full one-time `214`-unit + `301`-e2e baseline audit, new 8-viewport responsive audit (`tests/responsive-audit.mjs`) + **8 real mobile/tablet/a11y fixes** (`v1.0.0`, `f44bb5b`), **Tasks `#23–#24` (YouTube Clip, `v1.1.0`)**, and **ALL 9 FFmpeg Creator Sets `★ A–D` + `E–I` (`#25–#33`, 100 jobs, `v1.2.0`–`v1.10.0`)**.
-**Exact next step:** Owner-requested **Program Builder** (`#/program`, Media, PC only — `v1.38.0`) + shared subtle Indian English TTS voices upgrade 100% COMPLETE & verified incl. full 287-tab site-wide sweeps (**287 tabs**, `dist/` 746.3 MB / 724 MiB of 1 GB; ≈ 253.7 MB room). Await owner's next request or pick from `docs/potentials.md`. (`todo.md` has zero open items.)
+**Exact next step:** **Program Builder Desktop App** (`desktop/program-builder/`, Electron Windows NSIS custom-path `.exe` + Linux `.AppImage`/`.deb`, `v1.39.0`) + clean web Download strip on `#/program` are **100% COMPLETE & verified** (**287 web tabs**, `dist/` 724 MiB — 0 bytes added to GitHub Pages; ≈ 253.7 MB room). Await owner's feedback after trying the Windows/Linux installers or next pick from `docs/potentials.md`. (`todo.md` has zero open items.)
 `CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---

@@ -2,11 +2,12 @@
 // Runtime Web running Kokoro-82M (US, UK & subtle blended Indian English voices, 24 kHz) or Piper (local L2-ARCTIC or
 // optional browser-cached Hugging Face Indian English voices, 22.05 kHz). Supports inline [[pause:N]] silence markers.
 import { speechEngine, PIECE_GAP, splitSpeechPauses } from '../lib/speech';
+import type { VoiceBlend } from '../lib/voices';
 import { chunks } from '../lib/kokoro';
 import { sentencePhonemes } from '../lib/piper';
 
 type Msg =
-  | { id: number; op: 'speak'; base: string; engine: 'kokoro' | 'piper'; voice: string; lang: 'a' | 'b'; speaker: number; speed: number; accentWarmth?: number; text: string }
+  | { id: number; op: 'speak'; base: string; engine: 'kokoro' | 'piper'; voice: string; lang: 'a' | 'b'; speaker: number; speed: number; accentWarmth?: number; blend?: VoiceBlend; localPiperKey?: string; text: string }
   | { id: number; op: 'cancel' }
   | { id: number; op: 'phonemes'; base: string; engine: 'kokoro' | 'piper'; lang: 'a' | 'b'; text: string };
 
@@ -32,7 +33,15 @@ async function run(m: Exclude<Msg, { op: 'cancel' }>) {
       return;
     }
     const t0 = performance.now();
-    const v = { engine: m.engine, voice: m.voice, lang: m.lang, speaker: m.speaker, accentWarmth: m.accentWarmth };
+    const v = {
+      engine: m.engine,
+      voice: m.voice,
+      lang: m.lang,
+      speaker: m.speaker,
+      accentWarmth: m.accentWarmth,
+      blend: m.blend,
+      localPiperKey: m.localPiperKey,
+    };
     const segments = splitSpeechPauses(m.text);
 
     // Build flat timeline of speech pieces and explicit inline pause gaps

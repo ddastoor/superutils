@@ -1,0 +1,65 @@
+// Shared renderer context, DOM helper, and friendly modal/toast primitives for Program Builder Desktop.
+import type {
+  DesktopBridge,
+  DesktopSettings,
+  LoadedProjectState,
+  ProgressEvent,
+  VoiceStatusEntry,
+} from '../../../src/lib/program-desktop';
+
+export type ActiveTab = 'program' | 'notes' | 'attendance' | 'settings';
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs?: Record<string, any> | null,
+  ...children: Array<Node | string | number | false | null | undefined>
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') node.className = String(v);
+      else if (k === 'style' && typeof v === 'string') node.setAttribute('style', v);
+      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'open') (node as any)[k] = Boolean(v);
+      else if (k === 'value') (node as any).value = String(v);
+      else if (k === 'html') node.innerHTML = String(v);
+      else node.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  for (const ch of children) {
+    if (ch === undefined || ch === null || ch === false) continue;
+    node.append(typeof ch === 'string' || typeof ch === 'number' ? document.createTextNode(String(ch)) : ch);
+  }
+  return node;
+}
+
+export interface AppCtx {
+  bridge: DesktopBridge;
+  settings: DesktopSettings;
+  loaded: LoadedProjectState | null;
+  voices: VoiceStatusEntry[];
+  voicesTotalBytes: number;
+  activeTab: ActiveTab;
+  activeItemId: string | null;
+  activeJob: ProgressEvent | null;
+  savedLabel: string;
+  render(): void;
+  toast(msg: string, kind?: 'info' | 'ok' | 'err'): void;
+  confirm(title: string, message: string, confirmLabel?: string, danger?: boolean): Promise<boolean>;
+  saveProjectNow(checkpointLabel?: string): Promise<void>;
+  refreshVoices(): Promise<void>;
+  openMyProgramsModal(): void;
+  openVoiceManagerModal(): void;
+  openPrintModal(kind: 'handout' | 'attendance' | 'cue-sheet' | 'quick-guide'): void;
+  openWikiModal(opts: {
+    bucket: 'card_images' | 'notes_images';
+    onInsert: (res: { title: string; extract: string; relFile?: string; url?: string }) => void;
+  }): void;
+  openReuseModal(): void;
+  openUsbExportModal(): void;
+  openQuickGuideModal(): void;
+  openRehearsal(startIndex?: number): void;
+  openConcertMode(startIndex?: number): void;
+  triggerAutoGDriveBackup(reason: string): void;
+}

@@ -1,0 +1,38 @@
+appId: io.github.ddastoor.programbuilder
+productName: Program Builder
+copyright: Copyright © 2026 Program Builder
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist-main/**/*
+  - dist-renderer/**/*
+  - package.json
+  - "!node_modules/**/*"
+asar: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Program-Builder-Windows-Setup.exe
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Program Builder
+  runAfterFinish: true
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  category: AudioVideo
+  icon: build/icon.png
+  artifactName: Program-Builder-Linux.${ext}
+  maintainer: ddastoor <ddastoor@users.noreply.github.com>
+  synopsis: Music & Concert Program Studio with Program Notes and Attendance Tracker

@@ -1,0 +1,374 @@
+// Colorful Audience Display Card(s) Editor for Program Builder Desktop.
+// - MP4 panels: max 1 optional card shown in a 30% right-hand side pane (baked into output MP4 when ON!).
+// - MP3 panels: 0, 1, or N cards forming a full-screen slideshow (auto-baked into universal 1080p MP4!).
+import type { ProgramItem } from '../../../src/lib/program';
+import {
+  CARD_THEMES,
+  type CardAdvanceMode,
+  type CardLayout,
+  type CardThemeId,
+  type DisplayCard,
+} from '../../../src/lib/program-desktop';
+import { fmtMinSec, renderDisplayCardDocument } from '../../../src/lib/program-notes';
+import { el, type AppCtx } from './app-ctx';
+
+function makeDefaultCard(item: ProgramItem, idx: number): DisplayCard {
+  const palette: CardThemeId[] = ['navy', 'burgundy', 'cream', 'emerald', 'amber', 'plum'];
+  return {
+    id: `dc_${Date.now().toString(36)}_${idx}`,
+    theme: palette[idx % palette.length],
+    layout: 'photo-left',
+    headline: idx === 0 ? (item.title || 'Concert Note') : `Part ${idx + 1}`,
+    bodyHtml: '<p>Write a short, engaging story or listening note for the audience here.</p>',
+  };
+}
+
+export function renderDisplayCardsSection(
+  ctx: AppCtx,
+  item: ProgramItem,
+  serialLabel: string,
+  hasBuiltBaseMedia: boolean,
+  onMutate: (reRender?: boolean) => void,
+): HTMLElement {
+  const isVideo = item.kind === 'mp4';
+  const cards = (item.displayCards ||= []);
+  const projDir = ctx.loaded?.dir || '';
+
+  const details = el('details', { class: 'collapsible', open: cards.length > 0 });
+  const summaryTitle = isVideo
+    ? (cards.length ? `Colorful Side Card beside Video (${item.showVideoSideCard ? 'Shown on right' : 'Hidden — Full-Screen'})` : 'Optional: Add a Colorful Side Card beside this Video')
+    : (cards.length ? `Colorful Audience Slideshow (${cards.length} card${cards.length === 1 ? '' : 's'} → builds as universal .mp4)` : 'Optional: Add Colorful Audience Display Cards (Slideshow)');
+
+  details.append(
+    el('summary', null,
+      el('span', null, summaryTitle),
+      el('span', { class: 'muted' }, cards.length ? 'Click to fold' : 'Click to open'),
+    ),
+  );
+
+  const body = el('div', { class: 'collapsible-body' });
+
+  if (isVideo) {
+    body.append(
+      el('p', { class: 'muted', style: 'margin:0' },
+        'For videos, you can add one optional colorful card beside the video (so the audience isn’t distracted by a slideshow). Turning it off restores full-screen video instantly without re-downloading.',
+      ),
+    );
+    const toggleRow = el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' },
+      el('input', {
+        type: 'checkbox',
+        checked: Boolean(item.showVideoSideCard),
+        onchange: (e: Event) => {
+          item.showVideoSideCard = (e.target as HTMLInputElement).checked;
+          if (item.showVideoSideCard && cards.length === 0) cards.push(makeDefaultCard(item, 0));
+          onMutate(true);
+        },
+      }),
+      'Show colorful side card on the right of this video (also baked into USB/VLC .mp4)',
+    );
+    body.append(toggleRow);
+  } else {
+    body.append(
+      el('p', { class: 'muted', style: 'margin:0' },
+        'Add 1 or more colorful story cards (with a photo & short notes) to display full-screen while this audio plays. Whenever cards are added, this file automatically saves as a tiny universal .mp4 video so it works on any USB stick, TV, or VLC—as well as Concert Mode!',
+      ),
+    );
+
+    if (cards.length > 1) {
+      const modeSel = el('select', {
+        class: 'select',
+        value: item.cardAdvanceMode || 'auto',
+        onchange: (e: Event) => {
+          item.cardAdvanceMode = (e.target as HTMLSelectElement).value as CardAdvanceMode;
+          onMutate(true);
+        },
+      },
+        el('option', { value: 'auto', selected: (item.cardAdvanceMode || 'auto') === 'auto' }, 'Auto-space evenly across the audio (Recommended)'),
+        el('option', { value: 'timed', selected: item.cardAdvanceMode === 'timed' }, 'Show each card at a specific time (e.g. 1:15)'),
+        el('option', { value: 'manual', selected: item.cardAdvanceMode === 'manual' }, 'Manual advance in Concert Mode (USB MP4 spaces evenly)'),
+      );
+      body.append(el('div', { class: 'row' }, el('strong', null, 'How cards advance:'), modeSel));
+    }
+  }
+
+  // Render each card editor
+  cards.forEach((card, cIdx) => {
+    const cardBox = el('div', { class: 'card col', style: 'padding:14px 16px' });
+
+    const headActs = el('div', { class: 'row' },
+      !isVideo && cIdx > 0 && el('button', {
+        type: 'button', class: 'btn sm', onclick: () => {
+          const [m] = cards.splice(cIdx, 1);
+          cards.splice(cIdx - 1, 0, m);
+          onMutate(true);
+        },
+      }, 'Move Up'),
+      !isVideo && cIdx < cards.length - 1 && el('button', {
+        type: 'button', class: 'btn sm', onclick: () => {
+          const [m] = cards.splice(cIdx, 1);
+          cards.splice(cIdx + 1, 0, m);
+          onMutate(true);
+        },
+      }, 'Move Down'),
+      el('button', {
+        type: 'button', class: 'btn sm', onclick: () => {
+          // Copy this card straight into Overall Program Notes!
+          const proj = ctx.loaded?.project;
+          if (!proj) return;
+          if (!proj.notes) return;
+          proj.notes.bodyHtml += `\n<h3>${card.headline || item.title}</h3>\n${card.bodyHtml || ''}`;
+          ctx.toast('Copied this card into Program Notes!', 'ok');
+          void ctx.saveProjectNow();
+        },
+      }, 'Copy to Program Notes'),
+      el('button', {
+        type: 'button', class: 'btn sm danger', onclick: () => {
+          cards.splice(cIdx, 1);
+          if (isVideo && cards.length === 0) item.showVideoSideCard = false;
+          onMutate(true);
+        },
+      }, 'Remove Card'),
+    );
+
+    cardBox.append(
+      el('div', { class: 'row-between' },
+        el('strong', null, isVideo ? 'Right-Hand Video Side Card' : `Slideshow Card ${cIdx + 1} of ${cards.length}`),
+        headActs,
+      ),
+    );
+
+    // Optional per-card start timestamp when mode === 'timed'
+    if (!isVideo && item.cardAdvanceMode === 'timed') {
+      const startIn = el('input', {
+        class: 'input',
+        style: 'width:130px',
+        placeholder: 'e.g. 1:15',
+        value: card.startSec !== undefined ? fmtMinSec(card.startSec) : (cIdx === 0 ? '0:00' : ''),
+        onchange: (e: Event) => {
+          const raw = (e.target as HTMLInputElement).value.trim();
+          const parts = raw.split(':').map(Number);
+          if (parts.length === 2 && !parts.some(Number.isNaN)) card.startSec = parts[0] * 60 + parts[1];
+          else if (!Number.isNaN(Number(raw))) card.startSec = Math.max(0, Number(raw));
+          onMutate(false);
+        },
+      });
+      cardBox.append(el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Show this card starting at:'), startIn));
+    }
+
+    // 6 Curated Concert Theme Swatches
+    const swatches = el('div', { class: 'theme-swatches' },
+      ...CARD_THEMES.map((t) =>
+        el('button', {
+          type: 'button',
+          class: `theme-swatch ${card.theme === t.id ? 'on' : ''}`,
+          style: `background:${t.bg};color:${t.ink};`,
+          onclick: () => { card.theme = t.id; onMutate(true); },
+        }, t.name),
+      ),
+    );
+    cardBox.append(el('div', { class: 'col', style: 'gap:6px' }, el('span', { class: 'muted' }, 'Concert Card Theme:'), swatches));
+
+    // Layout picker (for fullscreen MP3 cards)
+    if (!isVideo) {
+      const layouts: Array<[CardLayout, string]> = [
+        ['photo-left', 'Photo Left + Story'],
+        ['photo-right', 'Story + Photo Right'],
+        ['top-banner', 'Top Banner + Story'],
+        ['story-only', 'Story Only (No Photo)'],
+      ];
+      cardBox.append(
+        el('div', { class: 'row' },
+          el('span', { class: 'muted' }, 'Layout:'),
+          ...layouts.map(([id, lbl]) =>
+            el('button', {
+              type: 'button',
+              class: `btn sm ${card.layout === id ? 'primary' : ''}`,
+              onclick: () => { card.layout = id; onMutate(true); },
+            }, lbl),
+          ),
+        ),
+      );
+    }
+
+    // Headline + Photo buttons
+    const previewIframe = el('iframe', { sandbox: 'allow-same-origin' });
+    const updatePreview = () => {
+      const imgUrl = card.imageFile && projDir
+        ? ctx.bridge.getProjectMediaUrl(projDir, `_program_data/card_images/${card.imageFile}`)
+        : undefined;
+      previewIframe.srcdoc = renderDisplayCardDocument(card, {
+        mode: isVideo ? 'sidepane' : 'fullscreen',
+        programTitle: ctx.loaded?.project.title,
+        itemTitle: item.title,
+        artist: item.artist,
+        serialLabel,
+        slideIndex: cIdx,
+        slideTotal: cards.length,
+        imageSrc: imgUrl,
+      });
+    };
+
+    const headInput = el('input', {
+      class: 'input',
+      style: 'flex:1;min-width:220px',
+      placeholder: 'Card headline (e.g. Ludwig van Beethoven)',
+      value: card.headline || '',
+      oninput: (e: Event) => {
+        card.headline = (e.target as HTMLInputElement).value;
+        updatePreview();
+        onMutate(false);
+      },
+    });
+    cardBox.append(el('div', { class: 'row' }, el('strong', null, 'Headline:'), headInput));
+
+    // Photo controls
+    const photoRow = el('div', { class: 'row' },
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        onclick: async () => {
+          if (!projDir) return;
+          const picked = await ctx.bridge.pickAndStoreImage(projDir, 'card_images');
+          if (!picked) return;
+          card.imageFile = picked.relFile;
+          if (card.layout === 'story-only') card.layout = 'photo-left';
+          onMutate(true);
+        },
+      }, card.imageFile ? 'Change Photo…' : 'Upload Photo…'),
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        onclick: () => {
+          ctx.openWikiModal({
+            bucket: 'card_images',
+            onInsert: ({ title, extract, relFile }) => {
+              if (!card.headline.trim()) card.headline = title;
+              if (relFile) {
+                card.imageFile = relFile;
+                card.imageCaption = title;
+                if (card.layout === 'story-only') card.layout = 'photo-left';
+              }
+              if (extract && (!card.bodyHtml || card.bodyHtml.includes('Write a short'))) {
+                card.bodyHtml = `<p>${extract.slice(0, 340)}${extract.length > 340 ? '…' : ''}</p>`;
+              }
+              onMutate(true);
+            },
+          });
+        },
+      }, 'Search Composer Photo (Wikipedia)…'),
+      card.imageFile && el('button', {
+        type: 'button', class: 'btn sm danger', onclick: () => { delete card.imageFile; delete card.imageCaption; onMutate(true); },
+      }, 'Remove Photo'),
+      card.imageFile && el('span', { class: 'badge ok' }, `Photo: ${card.imageFile}`),
+    );
+    cardBox.append(photoRow);
+
+    if (card.imageFile) {
+      cardBox.append(
+        el('input', {
+          class: 'input',
+          placeholder: 'Optional photo caption (e.g. Portrait of Beethoven, 1820)',
+          value: card.imageCaption || '',
+          oninput: (e: Event) => {
+            card.imageCaption = (e.target as HTMLInputElement).value;
+            updatePreview();
+            onMutate(false);
+          },
+        }),
+      );
+    }
+
+    // Rich Text Editor for card story
+    const rte = el('div', {
+      class: 'rte-area',
+      contenteditable: 'true',
+      style: 'min-height:110px',
+      html: card.bodyHtml || '',
+      oninput: () => {
+        card.bodyHtml = rte.innerHTML;
+        updatePreview();
+        onMutate(false);
+      },
+    });
+    const cmd = (c: string, v?: string) => {
+      rte.focus();
+      document.execCommand(c, false, v);
+      card.bodyHtml = rte.innerHTML;
+      updatePreview();
+      onMutate(false);
+    };
+    const rteBar = el('div', { class: 'rte-bar' },
+      el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('bold') }, el('strong', null, 'B')),
+      el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('italic') }, el('em', null, 'I')),
+      el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('insertUnorderedList') }, '• Bullets'),
+      el('button', { type: 'button', class: 'btn sm', onclick: () => cmd('formatBlock', 'blockquote') }, '“ Quote'),
+    );
+    cardBox.append(el('div', null, rteBar, rte));
+
+    // Live TV Preview (scaled cleanly from 1920×1080 or 576×1080)
+    const previewWrap = el('div', {
+      class: 'tv-preview-frame',
+      style: isVideo ? 'max-width:240px;aspect-ratio:576/1080;' : '',
+    }, previewIframe);
+    const scaleFactor = isVideo ? 240 / 576 : 500 / 1920;
+    previewIframe.style.width = isVideo ? '576px' : '1920px';
+    previewIframe.style.height = '1080px';
+    previewIframe.style.transform = `scale(${scaleFactor})`;
+    updatePreview();
+
+    cardBox.append(
+      el('div', { class: 'col', style: 'gap:6px' },
+        el('span', { class: 'muted' }, isVideo ? 'Live Right-Side Card Preview:' : 'Live 16:9 TV Screen Preview:'),
+        previewWrap,
+      ),
+    );
+
+    body.append(cardBox);
+  });
+
+  // Footer buttons: Add card + Bake cards onto output MP4
+  const actRow = el('div', { class: 'row' });
+  if (!isVideo || cards.length === 0) {
+    actRow.append(
+      el('button', {
+        type: 'button',
+        class: 'btn',
+        onclick: () => {
+          if (isVideo && cards.length >= 1) return;
+          cards.push(makeDefaultCard(item, cards.length));
+          if (isVideo) item.showVideoSideCard = true;
+          onMutate(true);
+        },
+      }, isVideo ? '+ Add Colorful Side Card' : (cards.length ? `+ Add Card ${cards.length + 1} to Slideshow` : '+ Add First Colorful Card')),
+    );
+  }
+  if (hasBuiltBaseMedia && projDir) {
+    actRow.append(
+      el('button', {
+        type: 'button',
+        class: 'btn ok',
+        onclick: async () => {
+          try {
+            await ctx.saveProjectNow();
+            ctx.loaded = await ctx.bridge.bakeDisplayCardsForItem(projDir, ctx.loaded!.project, item.id);
+            ctx.toast(
+              isVideo
+                ? (item.showVideoSideCard && cards.length ? 'Side card baked onto video!' : 'Restored full-screen video!')
+                : (cards.length ? 'Colorful slideshow video (.mp4) built!' : 'Restored plain .mp3 audio!'),
+              'ok',
+            );
+            ctx.render();
+          } catch (e: any) {
+            ctx.toast(e?.message || 'Could not apply display cards.', 'err');
+          }
+        },
+      }, isVideo
+        ? (item.showVideoSideCard && cards.length ? 'Apply Side Card to Video (.mp4)' : 'Restore Full-Screen Video')
+        : (cards.length ? 'Update Slideshow Video (.mp4)' : 'Restore Plain .mp3'),
+      ),
+    );
+  }
+  body.append(actRow);
+  details.append(body);
+  return details;
+}

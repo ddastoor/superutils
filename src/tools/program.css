@@ -93,6 +93,28 @@
   margin-top: 8px;
 }
 
+.pb-desktop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.pb-desktop-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 240px;
+  flex: 1 1 300px;
+}
+.pb-dl-link {
+  text-decoration: none;
+}
+
 /* Undo Banner */
 .pb-undo-bar {
   display: flex;

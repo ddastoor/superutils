@@ -1,0 +1,122 @@
+name: Build Program Builder Desktop (Windows & Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/program-builder/**'
+      - 'src/tools/program.ts'
+      - 'src/tools/program.css'
+      - 'src/lib/program*.ts'
+      - 'src/lib/voices.ts'
+      - 'src/lib/speech.ts'
+      - 'src/workers/tts.worker.ts'
+      - '.github/workflows/program-builder-desktop.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: program-builder-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install shared workspace & copy offline fonts
+        run: npm ci && node scripts/vendor.mjs
+      - name: Install desktop dependencies
+        working-directory: desktop/program-builder
+        run: npm install --no-audit --no-fund
+      - name: Build desktop renderer & main process
+        working-directory: desktop/program-builder
+        run: npm run build
+      - name: Run exhaustive desktop unit & mock-sync suite
+        working-directory: desktop/program-builder
+        run: npm run test:unit
+      - name: Package Linux AppImage & deb
+        working-directory: desktop/program-builder
+        run: npx electron-builder --linux AppImage --x64 --publish never && node scripts/pack-deb.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: |
+            desktop/program-builder/release/Program-Builder-Linux.AppImage
+            desktop/program-builder/release/Program-Builder-Linux.deb
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install shared workspace & copy offline fonts
+        run: npm ci && node scripts/vendor.mjs
+      - name: Install desktop dependencies
+        working-directory: desktop/program-builder
+        run: npm install --no-audit --no-fund
+      - name: Build desktop renderer & main process
+        working-directory: desktop/program-builder
+        run: npm run build
+      - name: Run exhaustive desktop unit & mock-sync suite
+        working-directory: desktop/program-builder
+        run: npm run test:unit
+      - name: Package Windows NSIS custom-path installer (.exe)
+        working-directory: desktop/program-builder
+        run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: desktop/program-builder/release/Program-Builder-Windows-Setup.exe
+
+  publish-release:
+    needs: [build-linux, build-windows]
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt & latest.json
+        run: |
+          VERSION=$(node -p "require('./desktop/program-builder/package.json').version")
+          cd release-assets
+          sha256sum Program-Builder-* > SHA256SUMS.txt
+          cat > latest.json <<EOF
+          {
+            "version": "${VERSION}",
+            "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "commit": "${GITHUB_SHA}"
+          }
+          EOF
+          ls -lh
+      - name: Publish to rolling release tag program-builder-desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="program-builder-desktop"
+          VERSION=$(node -p "require('./desktop/program-builder/package.json').version")
+          NOTES="### Program Builder Desktop v${VERSION} (Windows & Linux)
+
+          Dedicated zero-terminal concert & music program studio for Windows and Linux:
+          - **Windows Installer (\`Program-Builder-Windows-Setup.exe\`):** Choose \`C:\\Program Files\\Program Builder\\\` or any custom folder; creates Desktop & Start Menu shortcuts. *(First run: click More info → Run anyway if Windows SmartScreen prompts for an unsigned installer.)*
+          - **Linux (\`Program-Builder-Linux.AppImage\` & \`.deb\`):** Ready to run on Ubuntu/Debian and any x86_64 Linux desktop.
+          - **One-time automatic setup:** Downloads & verifies \`yt-dlp\`, \`ffmpeg\`/\`ffprobe\`, and the starter offline English studio voices with live progress bars.
+          - **Full feature set:** Aged Oak Concert Hall theme, self-contained per-program folders with automatic \`01_\`/\`02_\` serial renumbering, Colorful Display Cards (auto-baked to universal MP4 for USB/VLC), embedded Word \`Program_Notes.docx\` editor with multi-copy print & Wikipedia portrait search, Attendance RSVP tracker & sign-in sheet, Rehearsal Mode, Single & Dual-Screen Concert Mode with Phone Remote, Whole-Show Movie export, and two-way Google Drive sync."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --target main --title "Program Builder Desktop v${VERSION} (Windows & Linux)" --notes "$NOTES"
+          else
+            gh release create "$TAG" --target main --title "Program Builder Desktop v${VERSION} (Windows & Linux)" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" release-assets/* --clobber

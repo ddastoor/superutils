@@ -1,0 +1,132 @@
+// Strict sandboxed Electron preload exposing a narrow, typed `window.programDesktop` API.
+import { contextBridge, ipcRenderer } from 'electron';
+import type { DesktopBridge, ProgressEvent } from '../../../src/lib/program-desktop';
+
+function toBase64Url(s: string): string {
+  return Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+const appVersion = String(ipcRenderer.sendSync('pb:appVersionSync') || '1.0.0');
+
+const bridge: DesktopBridge = {
+  isDesktop: true,
+  platform: process.platform === 'win32' ? 'windows' : 'linux',
+  appVersion,
+  modelBaseUrl: 'su-local://app/',
+
+  onProgress(cb: (ev: ProgressEvent) => void) {
+    const listener = (_e: unknown, ev: ProgressEvent) => cb(ev);
+    ipcRenderer.on('pb:progress', listener);
+    return () => ipcRenderer.removeListener('pb:progress', listener);
+  },
+  cancelJob: (jobId) => ipcRenderer.invoke('pb:cancelJob', jobId),
+
+  getToolingStatus: () => ipcRenderer.invoke('pb:getToolingStatus'),
+  runFirstRunSetup: () => ipcRenderer.invoke('pb:runFirstRunSetup'),
+  updateYtDlp: () => ipcRenderer.invoke('pb:updateYtDlp'),
+  openToolsFolder: () => ipcRenderer.invoke('pb:openToolsFolder'),
+  checkAppUpdate: () => ipcRenderer.invoke('pb:checkAppUpdate'),
+  openExternalUrl: (url) => ipcRenderer.invoke('pb:openExternalUrl', url),
+
+  listVoices: () => ipcRenderer.invoke('pb:listVoices'),
+  downloadVoice: (voiceId) => ipcRenderer.invoke('pb:downloadVoice', voiceId),
+  deleteVoice: (voiceId) => ipcRenderer.invoke('pb:deleteVoice', voiceId),
+
+  getSettings: () => ipcRenderer.invoke('pb:getSettings'),
+  saveSettings: (patch) => ipcRenderer.invoke('pb:saveSettings', patch),
+  chooseProjectsFolder: () => ipcRenderer.invoke('pb:chooseProjectsFolder'),
+  listProjects: () => ipcRenderer.invoke('pb:listProjects'),
+  createProject: (opts) => ipcRenderer.invoke('pb:createProject', opts),
+  openProject: (dir) => ipcRenderer.invoke('pb:openProject', dir),
+  browseAndOpenProject: () => ipcRenderer.invoke('pb:browseAndOpenProject'),
+  saveProject: (dir, project, checkpointLabel) => ipcRenderer.invoke('pb:saveProject', dir, project, checkpointLabel),
+  renameProjectFolder: (dir, newTitle, eventDate) => ipcRenderer.invoke('pb:renameProjectFolder', dir, newTitle, eventDate),
+  duplicateProject: (dir, newTitle, eventDate) => ipcRenderer.invoke('pb:duplicateProject', dir, newTitle, eventDate),
+  deleteProject: (dir) => ipcRenderer.invoke('pb:deleteProject', dir),
+  restoreCheckpoint: (dir, checkpointId) => ipcRenderer.invoke('pb:restoreCheckpoint', dir, checkpointId),
+  openProjectFolderInOs: (dir) => ipcRenderer.invoke('pb:openProjectFolderInOs', dir),
+  exportSuprogramJson: (dir) => ipcRenderer.invoke('pb:exportSuprogramJson', dir),
+  importSuprogramJson: () => ipcRenderer.invoke('pb:importSuprogramJson'),
+
+  saveBuiltItemBytes: (dir, itemId, bytes, ext, isRaw) =>
+    ipcRenderer.invoke('pb:saveBuiltItemBytes', dir, itemId, bytes, ext, isRaw),
+  importUploadedMediaForItem: (dir, itemId, kind) =>
+    ipcRenderer.invoke('pb:importUploadedMediaForItem', dir, itemId, kind),
+  stashDeletedItem: (dir, itemId) => ipcRenderer.invoke('pb:stashDeletedItem', dir, itemId),
+  restoreStashedItem: (dir, itemId, project) => ipcRenderer.invoke('pb:restoreStashedItem', dir, itemId, project),
+  reconcileSerialFiles: (dir, project) => ipcRenderer.invoke('pb:reconcileSerialFiles', dir, project),
+  getProjectMediaUrl: (dir, relPath) => {
+    const cleanRel = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const encoded = cleanRel.split('/').map(encodeURIComponent).join('/');
+    return `su-local://project/${toBase64Url(dir)}/${encoded}`;
+  },
+
+  fetchYouTubeMeta: (url) => ipcRenderer.invoke('pb:fetchYouTubeMeta', url),
+  resolveYouTubeStreamUrl: (url) => ipcRenderer.invoke('pb:resolveYouTubeStreamUrl', url),
+  buildYouTubeItem: (dir, project, itemId) => ipcRenderer.invoke('pb:buildYouTubeItem', dir, project, itemId),
+  buildAudioOrVideoUploadItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildAudioOrVideoUploadItem', dir, project, itemId),
+  buildSilenceItem: (dir, project, itemId, seconds) =>
+    ipcRenderer.invoke('pb:buildSilenceItem', dir, project, itemId, seconds),
+  bakeDisplayCardsForItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:bakeDisplayCardsForItem', dir, project, itemId),
+  balanceVolumeWholeShow: (dir, project) => ipcRenderer.invoke('pb:balanceVolumeWholeShow', dir, project),
+  runPreShowCheck: (dir, project) => ipcRenderer.invoke('pb:runPreShowCheck', dir, project),
+
+  findAlreadyPlayed: (currentDir, query) => ipcRenderer.invoke('pb:findAlreadyPlayed', currentDir, query),
+  searchPastShows: (currentDir, query) => ipcRenderer.invoke('pb:searchPastShows', currentDir, query),
+  reuseItemFromPastShow: (targetDir, targetProject, sourceDir, sourceItemId) =>
+    ipcRenderer.invoke('pb:reuseItemFromPastShow', targetDir, targetProject, sourceDir, sourceItemId),
+  importRegularGuestsFromPastShow: (targetDir, sourceDir) =>
+    ipcRenderer.invoke('pb:importRegularGuestsFromPastShow', targetDir, sourceDir),
+
+  saveProgramNotesDocx: (dir, project) => ipcRenderer.invoke('pb:saveProgramNotesDocx', dir, project),
+  uploadExistingWordHandout: (dir, project) => ipcRenderer.invoke('pb:uploadExistingWordHandout', dir, project),
+  openProgramNotesInWord: (dir) => ipcRenderer.invoke('pb:openProgramNotesInWord', dir),
+  pickAndStoreImage: (dir, bucket) => ipcRenderer.invoke('pb:pickAndStoreImage', dir, bucket),
+  searchWikipedia: (query) => ipcRenderer.invoke('pb:searchWikipedia', query),
+  downloadWikiImage: (dir, bucket, imageUrl, suggestedStem) =>
+    ipcRenderer.invoke('pb:downloadWikiImage', dir, bucket, imageUrl, suggestedStem),
+  listPrinters: () => ipcRenderer.invoke('pb:listPrinters'),
+  printDocument: (dir, project, opts) => ipcRenderer.invoke('pb:printDocument', dir, project, opts),
+  savePdfDocument: (dir, project, kind, opts) => ipcRenderer.invoke('pb:savePdfDocument', dir, project, kind, opts),
+
+  listRemovableDrives: () => ipcRenderer.invoke('pb:listRemovableDrives'),
+  chooseExportFolder: () => ipcRenderer.invoke('pb:chooseExportFolder'),
+  exportToUsb: (dir, project, opts) => ipcRenderer.invoke('pb:exportToUsb', dir, project, opts),
+  exportWholeShowMovie: (dir, project) => ipcRenderer.invoke('pb:exportWholeShowMovie', dir, project),
+  exportAudienceTakeHomePack: (dir, project) => ipcRenderer.invoke('pb:exportAudienceTakeHomePack', dir, project),
+
+  setKeepAwake: (active, reason) => ipcRenderer.invoke('pb:setKeepAwake', active, reason),
+  getDisplayCount: () => ipcRenderer.invoke('pb:getDisplayCount'),
+  openAudienceStageWindow: () => ipcRenderer.invoke('pb:openAudienceStageWindow'),
+  sendStageState: (payload) => ipcRenderer.invoke('pb:sendStageState', payload),
+  closeAudienceStageWindow: () => ipcRenderer.invoke('pb:closeAudienceStageWindow'),
+  startPhoneRemote: () => ipcRenderer.invoke('pb:startPhoneRemote'),
+  stopPhoneRemote: () => ipcRenderer.invoke('pb:stopPhoneRemote'),
+  updatePhoneRemoteState: (payload) => ipcRenderer.invoke('pb:updatePhoneRemoteState', payload),
+  onPhoneRemoteCommand(cb) {
+    const listener = (_e: unknown, cmd: { action: string; index?: number }) => cb(cmd);
+    ipcRenderer.on('pb:remoteCmd', listener);
+    return () => ipcRenderer.removeListener('pb:remoteCmd', listener);
+  },
+
+  getGDriveStatus: () => ipcRenderer.invoke('pb:getGDriveStatus'),
+  importGDriveCredentialsJson: () => ipcRenderer.invoke('pb:importGDriveCredentialsJson'),
+  saveGDriveCredentials: (clientId, clientSecret) => ipcRenderer.invoke('pb:saveGDriveCredentials', clientId, clientSecret),
+  signInGDrive: () => ipcRenderer.invoke('pb:signInGDrive'),
+  signOutGDrive: () => ipcRenderer.invoke('pb:signOutGDrive'),
+  syncGDriveNow: (reason) => ipcRenderer.invoke('pb:syncGDriveNow', reason),
+  resolveGDriveConflict: (folderName, choice) => ipcRenderer.invoke('pb:resolveGDriveConflict', folderName, choice),
+};
+
+contextBridge.exposeInMainWorld('programDesktop', bridge);
+
+// Also expose a minimal receiver hook for the secondary Dual-Screen Audience Stage window
+contextBridge.exposeInMainWorld('programStage', {
+  onStageState(cb: (payload: any) => void) {
+    const listener = (_e: unknown, payload: any) => cb(payload);
+    ipcRenderer.on('pb:stageState', listener);
+    return () => ipcRenderer.removeListener('pb:stageState', listener);
+  },
+});
