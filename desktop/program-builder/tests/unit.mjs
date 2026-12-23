@@ -213,11 +213,30 @@ try {
     const gzPayload = gzipSync(rawPayload);
     const gzSha = createHash('sha256').update(gzPayload).digest('hex');
 
+    let stallHits = 0;
     const srv = http.createServer((req, res) => {
       if (req.url === '/redir') { res.writeHead(302, { Location: '/file.gz' }); res.end(); return; }
       if (req.url === '/file.gz') {
         res.writeHead(200, { 'Content-Length': String(gzPayload.length) });
         res.end(gzPayload);
+        return;
+      }
+      if (req.url === '/flaky-stall') {
+        stallHits++;
+        if (stallHits === 1) {
+          // Stall mid-stream on attempt 1 so downloader inactivity timeout + retry triggers!
+          res.writeHead(200, { 'Content-Length': String(rawPayload.length) });
+          res.write(rawPayload.subarray(0, 64));
+          return;
+        }
+        res.writeHead(200, { 'Content-Length': String(rawPayload.length) });
+        res.end(rawPayload);
+        return;
+      }
+      if (req.url === '/truncated') {
+        res.writeHead(200, { 'Content-Length': '50000' });
+        res.write(Buffer.alloc(100, 66));
+        res.socket?.destroy();
         return;
       }
       if (req.url === '/slow') {
@@ -259,10 +278,29 @@ try {
       const destCancel = join(dlDir, 'cancelled.bin');
       setTimeout(() => ac.abort(), 80);
       await assert.rejects(
-        () => SUT.downloadFile({ url: `http://127.0.0.1:${port}/slow`, destPath: destCancel, signal: ac.signal }),
+        () => SUT.downloadFile({ url: `http://127.0.0.1:${port}/slow`, destPath: destCancel, signal: ac.signal, maxRetries: 1 }),
         /cancelled/i,
       );
       assert.equal(readdirSync(dlDir).filter((f) => f.endsWith('.part')).length, 0, 'zero leftover .part files');
+
+      // Stalled connection times out & auto-retries -> succeeds cleanly on attempt 2!
+      const destFlaky = join(dlDir, 'flaky.bin');
+      await SUT.downloadFile({
+        url: `http://127.0.0.1:${port}/flaky-stall`,
+        destPath: destFlaky,
+        inactivityTimeoutMs: 250,
+        maxRetries: 3,
+      });
+      assert.equal(stallHits, 2, 'recovered automatically from stalled download on retry 2');
+      assert.deepEqual(readFileSync(destFlaky), rawPayload, 'retried download bytes match exact payload');
+
+      // Truncated connection (EOF before Content-Length) must be rejected & leave no corrupt file!
+      const destTrunc = join(dlDir, 'trunc.bin');
+      await assert.rejects(
+        () => SUT.downloadFile({ url: `http://127.0.0.1:${port}/truncated`, destPath: destTrunc, maxRetries: 1 }),
+        /dropped|ended early|aborted|reset|socket/i,
+      );
+      assert.ok(!existsSync(destTrunc), 'truncated download never renamed into final destination');
     } finally {
       srv.close();
     }
@@ -344,10 +382,15 @@ try {
     );
     assert.ok(spoken.includes('Show-pan') && spoken.includes('Opus 27 Number 2') && spoken.includes('[[pause:2]]') && spoken.includes('Deh-byoo-see') && spoken.includes('Dvor-zhak'));
 
-    // English-only voice catalog validation (zero Hindi/non-English models)
+    // English-only voice catalog validation + every starter voice's files exist in STARTER_KOKORO_VOICES!
     assert.ok(SUT.DESKTOP_VOICE_CATALOG.length >= 25);
+    const starterBinSet = new Set(SUT.STARTER_KOKORO_VOICES);
     for (const v of SUT.DESKTOP_VOICE_CATALOG) {
       assert.ok(!/hindi|\bhi_IN\b/i.test(`${v.id} ${v.label} ${v.group} ${v.piper?.modelUrl || ''}`), `strictly English-only voice: ${v.id}`);
+      if (v.starter && v.engine === 'kokoro') {
+        const files = v.kokoroFiles?.length ? v.kokoroFiles : [v.id];
+        for (const f of files) assert.ok(starterBinSet.has(f), `starter voice ${v.id} file ${f}.bin included in STARTER_KOKORO_VOICES`);
+      }
       if (v.piper) assert.ok(v.piper.modelUrl.startsWith('https://huggingface.co/'), `valid HF URL for ${v.id}`);
     }
     assert.throws(() => SUT.deleteDesktopVoice(join(sandbox, 'empty-models'), 'in_ananya'), /Starter studio voices/i);

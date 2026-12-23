@@ -301,6 +301,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       el('div', { class: 'row' },
         el('button', {
           type: 'button',
+          'data-yt-picker-btn': '1',
           class: `btn sm ${open ? 'primary' : ''}`,
           disabled: !link || link.kind !== 'video',
           onclick: () => {
@@ -462,6 +463,12 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         style: 'flex:1;min-width:240px',
         placeholder: cIdx === 0 ? 'Paste YouTube video link here (e.g. https://www.youtube.com/watch?v=...)' : 'Leave blank to use the same YouTube link above, or paste another link',
         value: row.url,
+        oninput: (e: Event) => {
+          row.url = (e.target as HTMLInputElement).value.trim();
+          const btn = clipCard.querySelector('[data-yt-picker-btn]') as HTMLButtonElement | null;
+          if (btn) btn.disabled = !parseLink(effectiveClipUrl(item.clips, cIdx));
+          scheduleSave(false);
+        },
         onchange: async (e: Event) => {
           row.url = (e.target as HTMLInputElement).value.trim();
           scheduleSave(false);
@@ -959,7 +966,8 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     if (item.kind === 'mp3' || item.kind === 'mp4') {
       // 1. Colorful Audience Display Card(s)
       if (!simple || (item.displayCards?.length || 0) > 0) {
-        body.append(renderDisplayCardsSection(ctx, item, serialBadge, Boolean(built), (rr) => scheduleSave(rr)));
+        const hasBaseMedia = Boolean(built || loaded!.rawBuilt?.[item.id]);
+        body.append(renderDisplayCardsSection(ctx, item, serialBadge, hasBaseMedia, (rr) => scheduleSave(rr)));
       }
 
       // 2. Private Speaking Notes & Mid-Track Pause Markers

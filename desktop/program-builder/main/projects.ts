@@ -253,15 +253,24 @@ export function buildLoadedState(
 ): LoadedProjectState {
   ensureProgramScaffold(dir);
   const built: LoadedProjectState['built'] = {};
+  const rawBuilt: NonNullable<LoadedProjectState['rawBuilt']> = {};
   const clipsOnDisk: LoadedProjectState['clipsOnDisk'] = {};
 
   for (const it of project.items) {
+    const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp3`);
+    const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
+    const rawAbs = existsSync(rawMp4) ? rawMp4 : existsSync(rawMp3) ? rawMp3 : undefined;
+    const rawFile = rawAbs ? basename(rawAbs) : undefined;
+    if (rawAbs && rawFile) {
+      rawBuilt[it.id] = {
+        rawFile,
+        durationSec: it.kind === 'pause' ? it.pauseSeconds : (probeDuration ? probeDuration(rawAbs) : 0),
+        sizeBytes: statSync(rawAbs).size,
+      };
+    }
     if (it.diskFile && existsSync(join(dir, it.diskFile))) {
       const full = join(dir, it.diskFile);
       const sizeBytes = statSync(full).size;
-      const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp3`);
-      const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
-      const rawFile = existsSync(rawMp4) ? `${it.id}.mp4` : existsSync(rawMp3) ? `${it.id}.mp3` : undefined;
       const dur = it.kind === 'pause' ? it.pauseSeconds : (probeDuration ? probeDuration(full) : 0);
       built[it.id] = { diskFile: it.diskFile, rawFile, durationSec: dur, sizeBytes };
     }
@@ -282,6 +291,7 @@ export function buildLoadedState(
     folderName: basename(dir),
     project,
     built,
+    rawBuilt,
     clipsOnDisk,
     history: listCheckpoints(dir),
   };

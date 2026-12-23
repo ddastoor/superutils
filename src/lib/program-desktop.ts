@@ -135,6 +135,8 @@ export interface LoadedProjectState {
   project: ProgramProject;
   /** Map of itemId -> { diskFile, rawFile, durationSec, sizeBytes } for items already built on disk. */
   built: Record<string, { diskFile: string; rawFile?: string; durationSec: number; sizeBytes: number }>;
+  /** Map of itemId -> raw base audio/video filename inside `_program_data/raw_outputs/` (even while cards await re-bake). */
+  rawBuilt?: Record<string, { rawFile: string; durationSec: number; sizeBytes: number }>;
   /** Map of itemId -> array of downloaded raw clip filenames inside `_program_data/clips/`. */
   clipsOnDisk: Record<string, string[]>;
   history: Array<{ id: string; savedAt: string; label: string }>;

@@ -1,6 +1,6 @@
 {
   "name": "program-builder-desktop",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Program Builder Desktop — Concert & Music Appreciation Program Studio for Windows and Linux",
   "author": "ddastoor",
   "homepage": "https://ddastoor.github.io/superutils/#/program",
@@ -14,7 +14,8 @@
     "pack:linux": "npm run build && electron-builder --linux AppImage --x64 && node scripts/pack-deb.mjs",
     "pack:win": "npm run build && electron-builder --win nsis --x64",
     "test:unit": "node tests/unit.mjs",
-    "test:e2e": "xvfb-run -a --server-args='-screen 0 1440x900x24' node tests/e2e.mjs"
+    "test:e2e": "xvfb-run -a --server-args='-screen 0 1440x900x24' node tests/e2e.mjs",
+    "test:e2e:voices": "xvfb-run -a --server-args='-screen 0 1440x900x24' node tests/e2e-voices.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.3",

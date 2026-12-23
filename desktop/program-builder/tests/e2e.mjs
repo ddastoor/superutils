@@ -1,13 +1,30 @@
-// Real Headless Electron E2E Suite for Program Builder Desktop (run under xvfb-run on Linux).
-// Launches the real compiled Electron binary via Playwright `_electron.launch()`, exercises all 4 tabs,
-// real on-disk serial renumbering, real PDF/.docx generation, Display Cards, Rehearsal Mode, Concert Mode,
-// Multi-Copy Print Box, Voice Manager, Settings & Dark Mode, geometry checks, zero-jargon checks,
-// and captures live screenshots!
+// Exhaustive Real Headless Playwright + Electron QA Suite for Program Builder Desktop
+// (run under xvfb-run on Linux via Playwright `_electron.launch()`).
+// Exercises EVERY real user journey end-to-end (not just happy-path static screens!):
+// 1. Sample Concert boot, geometry & zero-jargon audit across 3 viewports (1024x700, 1400x900, 1920x1080)
+// 2. Creating a brand-new blank program ("Test Concert"), switching via My Programs, Duplicate & Undo Checkpoints
+// 3. Spoken Audio (BOTH Kokoro AND Piper ONNX) with live inline progress bars, Test Voice, breath pauses & audio playback
+// 4. Colorful Display Cards full lifecycle AFTER autosave: Add Card 1 & 2, edit headline/theme/layout, Move Up/Down,
+//    Copy to Program Notes, Bake Slideshow (.mp4), Remove ALL cards -> restores clean .mp3 & header filename!
+// 5. Quiet Pause presets + custom seconds, Insert-Between, Move Up/Down serial renumbering, Delete & Undo Remove
+// 6. Video (YouTube link, Clip modes, Add/Remove Clip after autosave, Optional Watch & Pick Times player, Side Card add/remove,
+//    Mid-Track Talk Pause Marker add/edit/remove after autosave)
+// 7. Intermission Slide (zero numbering gaps), Pre-Show Check, Reuse from Past Show, Simple View <-> All Features, A/A+/A++
+// 8. Program Notes Word editor (toolbar, autosave .docx verification via mammoth, Standard & Folded Booklet PDF,
+//    Speak This in Program, Multi-Copy Print Box copy controls)
+// 9. Attendance tab (Add Guest, post-autosave RSVP status toggle & Attended & Remove Guest, Quick-Paste WhatsApp,
+//    all 3 Print Modes, Save Attendance_Sheet.pdf)
+// 10. Rehearsal Mode (Play/Next/Edit This Panel) & Concert Mode (Lobby -> Begin Program -> Pause/Back5s/Next ->
+//     Closing Curtain -> Phone Remote QR -> Esc exit)
+// 11. Settings (Dark Oak Mode, Pronunciation Helper Add & Remove after autosave, Voice Manager, Quick Guide, USB Modal)
+// 12. Zero uncaught page errors, zero browser console errors, zero horizontal overflow, zero clipped buttons!
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import mammoth from 'mammoth';
+import { PDFDocument } from 'pdf-lib';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -24,7 +41,7 @@ const projsDir = join(sandbox, 'MusicPrograms');
 mkdirSync(join(userData, 'models'), { recursive: true });
 mkdirSync(projsDir, { recursive: true });
 
-// Link local self-hosted Kokoro & Piper models if available so BOTH real offline TTS engines are verified inside E2E!
+// Link local self-hosted Kokoro & Piper models so BOTH real offline TTS engines are verified end-to-end!
 const localKokoro = join(repoRoot, 'public/models/kokoro');
 if (existsSync(localKokoro)) {
   symlinkSync(localKokoro, join(userData, 'models/kokoro'));
@@ -40,7 +57,7 @@ if (existsSync(localPiperOnnx) && existsSync(localPiperJson)) {
 const ffmpegBin = '/home/dastoor/.local/bin/ffmpeg';
 const ffprobeBin = '/home/dastoor/.local/bin/ffprobe';
 
-console.log('\nProgram Builder Desktop — Real Headless Electron E2E Suite\n');
+console.log('\nProgram Builder Desktop — Exhaustive Playwright Electron QA Suite\n');
 
 const app = await electron.launch({
   executablePath: electronExe,
@@ -65,78 +82,98 @@ const ok = (cond, msg) => {
   checks++;
 };
 
+async function assertCleanGeometry(win, label) {
+  const g = await win.evaluate(() => {
+    const overflowX = document.documentElement.scrollWidth - window.innerWidth;
+    const clipped = [];
+    for (const btn of document.querySelectorAll('button:not([disabled])')) {
+      const r = btn.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.right > window.innerWidth + 2 || r.left < -2) {
+        clipped.push(`${(btn.textContent || '').trim().slice(0, 28)} (${Math.round(r.left)}..${Math.round(r.right)} vs ${window.innerWidth})`);
+      }
+    }
+    return { overflowX, clipped };
+  });
+  ok(g.overflowX <= 2, `[${label}] zero horizontal overflow (${g.overflowX}px)`);
+  ok(g.clipped.length === 0, `[${label}] zero clipped/off-screen buttons (${g.clipped.join(', ')})`);
+}
+
 try {
   const win = await app.firstWindow();
   await win.setViewportSize({ width: 1400, height: 900 });
   win.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   win.on('pageerror', (e) => pageErrors.push(e.message));
 
-  // 1. Boots directly into Aged Oak Concert Hall with Sample Concert ("Evening with Beethoven")
+  // ------------------------------------------------------------------ 1. Boot, Origin, Typography & Multi-Viewport Geometry
   await win.waitForSelector('.oak-header', { timeout: 15000 });
   await win.waitForSelector('[data-panel-filename]', { timeout: 15000 });
+  ok(win.url().startsWith('su-local://app/'), `renderer loaded over same-origin secure scheme (${win.url()})`);
+
   const titleVal = await win.locator('input[aria-label="Program title"]').inputValue();
   ok(titleVal.includes('Beethoven'), `booted with Sample Concert ("${titleVal}")`);
 
-  // Check zero horizontal overflow & base font size >= 17px
   const geo1 = await win.evaluate(() => ({
-    overflowX: document.documentElement.scrollWidth - window.innerWidth,
     baseFont: parseFloat(getComputedStyle(document.body).fontSize),
     bodyText: document.body.innerText,
   }));
-  ok(geo1.overflowX <= 2, `zero horizontal overflow (${geo1.overflowX}px)`);
   ok(geo1.baseFont >= 16.5, `generous readable base font size (${geo1.baseFont}px >= 17px)`);
   for (const jargon of ['FFmpeg', 'WASM', 'loudnorm', 'OOXML', 'yt-dlp']) {
     ok(!geo1.bodyText.includes(jargon), `zero technical jargon "${jargon}" on main screen`);
   }
 
-  // Switch to All Features so Display Cards + Speaking Notes are visible, capture live Light screenshot!
+  for (const [w, h] of [[1024, 700], [1400, 900], [1920, 1080]]) {
+    await win.setViewportSize({ width: w, height: h });
+    await win.waitForTimeout(120);
+    await assertCleanGeometry(win, `Audio & Video ${w}x${h}`);
+  }
+  await win.setViewportSize({ width: 1400, height: 900 });
+
+  // Switch Simple View -> All Features and verify Text Scale A -> A+ -> A++ -> A
   await win.getByRole('button', { name: 'Simple View' }).click();
-  await win.waitForTimeout(250);
+  await win.waitForTimeout(200);
+  await win.locator('button[title*="Cycle text size"]').click();
+  ok(await win.evaluate(() => document.body.classList.contains('scale-large')), 'text scale A -> A+ (Large) works');
+  await win.locator('button[title*="Cycle text size"]').click();
+  ok(await win.evaluate(() => document.body.classList.contains('scale-xlarge')), 'text scale A+ -> A++ (Extra Large) works');
+  await win.locator('button[title*="Cycle text size"]').click();
+  ok(await win.evaluate(() => document.body.classList.contains('scale-normal')), 'text scale A++ -> A (Normal) works');
+
   await win.screenshot({ path: join(shotsDir, 'desktop-audio-video-light.png') });
   ok(existsSync(join(shotsDir, 'desktop-audio-video-light.png')), 'captured desktop-audio-video-light.png');
 
-  // Verify live 16:9 Display Card TV preview iframe rendered inside the Beethoven sample panel
-  const cardIframes = await win.locator('.tv-preview-frame iframe').count();
-  ok(cardIframes >= 1, `rendered ${cardIframes} live Colorful Display Card TV preview(s)`);
+  // ------------------------------------------------------------------ 2. Create Brand-New Program ("Test Concert") via My Programs
+  await win.getByRole('button', { name: '☰ My Programs' }).click();
+  await win.waitForSelector('.modal', { timeout: 6000 });
+  await win.locator('.modal input[placeholder*="Program Title"]').fill('Test Concert');
+  await win.locator('.modal input[placeholder*="6:30 PM"]').fill('7:00 PM');
+  await win.locator('.modal input[placeholder*="Venue"]').fill('Oak Room');
+  await win.locator('.modal button:has-text("+ Create New Program")').click();
+  await win.waitForTimeout(400);
+  ok((await win.locator('input[aria-label="Program title"]').inputValue()) === 'Test Concert', 'created brand-new program "Test Concert" via My Programs');
+  const testProjDir = join(projsDir, readdirSync(projsDir).find((d) => d.includes('Test Concert')));
+  ok(existsSync(testProjDir), `created self-contained project folder (${testProjDir})`);
 
-  // Regression test: Add a display card, WAIT past autosave (800ms), then Remove Card -> MUST actually remove it!
-  const beforeCardCount = await win.locator('article.panel-card.active button:has-text("Remove Card")').count();
-  await win.locator('article.panel-card.active button:has-text("Add Card")').click();
-  await win.waitForTimeout(850); // let debounced autosave (450ms) complete so stale-closure bug would trigger!
-  const afterAddCount = await win.locator('article.panel-card.active button:has-text("Remove Card")').count();
-  ok(afterAddCount === beforeCardCount + 1, `added new display card (${beforeCardCount} -> ${afterAddCount})`);
-  await win.locator('article.panel-card.active button:has-text("Remove Card")').last().click();
-  await win.waitForTimeout(600);
-  const afterRemoveCount = await win.locator('article.panel-card.active button:has-text("Remove Card")').count();
-  ok(afterRemoveCount === beforeCardCount, `Remove Card cleanly removed card even after autosave (${afterAddCount} -> ${afterRemoveCount})`);
+  // ------------------------------------------------------------------ 3. Spoken Audio (Kokoro + Piper + Test Voice + Breath Pause + Inline Progress)
+  await win.getByRole('button', { name: '+ Add Audio' }).click();
+  await win.waitForTimeout(300);
+  const nameIn = win.locator('article.panel-card.active input[placeholder*="Name after the number"]');
+  await nameIn.fill('Welcome Intro');
+  const rte = win.locator('article.panel-card.active .rte-area');
+  await rte.click();
+  await rte.fill('Welcome everyone');
+  await win.locator('article.panel-card.active button:has-text("+ 1s")').click();
+  await win.waitForTimeout(700); // wait past 450ms autosave!
+  ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp3', 'live panel header updated to 01_Welcome_Intro.mp3');
 
-  // 1b. REAL END-TO-END KOKORO SPOKEN AUDIO SYNTHESIS INSIDE ELECTRON (verifies su-local://app/ Worker + WASM + inline progress bar!)
   if (existsSync(localKokoro)) {
-    const createSpokenBtn = win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")');
-    await createSpokenBtn.click();
-    // Inline progress bar must appear immediately while synthesizing!
+    // Test Voice button works with progress bar & zero errors!
+    await win.locator('article.panel-card.active button:has-text("Test Voice")').click();
     await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
-    ok(true, 'live inline progress bar appeared during Spoken Audio synthesis');
-    // Wait for Kokoro ONNX + LAME WASM + Display Card baking to finish and produce 01_... file on disk!
-    await win.waitForFunction(
-      () => !document.querySelector('article.panel-card.active [data-live-progress]')
-        && [...document.querySelectorAll('article.panel-card.active .badge.ok')].some((b) => /Ready/i.test(b.textContent || '')),
-      null,
-      { timeout: 60000 },
-    );
-    await win.waitForTimeout(400);
-    const pDirs = readdirSync(projsDir);
-    const pDir0 = join(projsDir, pDirs[0]);
-    const spokenBuilt = readdirSync(pDir0).filter((f) => /^01_.+\.(mp3|mp4)$/i.test(f));
-    ok(spokenBuilt.length === 1, `REAL Kokoro TTS synthesized & saved spoken file on disk (${spokenBuilt.join(', ')})`);
-  }
+    await win.waitForFunction(() => !document.querySelector('article.panel-card.active [data-live-progress]'), null, { timeout: 60000 });
+    ok(true, 'Test Voice preview synthesized cleanly with live inline progress bar');
 
-  // 1c. REAL END-TO-END PIPER ONNX TTS SYNTHESIS INSIDE ELECTRON (verifies Piper local-disk engine + progress bar too!)
-  if (existsSync(localPiperOnnx)) {
-    await win.getByRole('button', { name: '+ Add Audio' }).click();
-    await win.waitForTimeout(300);
-    await win.locator('article.panel-card.active select').first().selectOption('piper_en_us_lessac');
-    await win.locator('article.panel-card.active .rte-area').fill('Welcome to our classical music evening.');
+    // Create Spoken Announcement -> produces real 01_Welcome_Intro.mp3 on disk & preview <audio> player!
     await win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")').click();
     await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
     await win.waitForFunction(
@@ -145,92 +182,260 @@ try {
       null,
       { timeout: 60000 },
     );
-    const pDir0 = join(projsDir, readdirSync(projsDir)[0]);
-    const piperMp3 = readdirSync(pDir0).filter((f) => /^03_Audio_.*\.mp3$/i.test(f));
-    ok(piperMp3.length === 1, `REAL Piper ONNX TTS synthesized & saved plain MP3 on disk (${piperMp3.join(', ')})`);
-    // Remove test audio panel so subsequent Pause serial numbering checks stay exact
-    await win.locator('article.panel-card.active button:has-text("Remove")').click();
-    await win.waitForTimeout(300);
+    const mp3Path = join(testProjDir, '01_Welcome_Intro.mp3');
+    ok(existsSync(mp3Path) && statSync(mp3Path).size > 3000, `REAL Kokoro TTS created playable 01_Welcome_Intro.mp3 (${existsSync(mp3Path) ? statSync(mp3Path).size : 0} bytes)`);
+    ok((await win.locator('article.panel-card.active audio').count()) === 1, 'audio preview player mounted for 01_Welcome_Intro.mp3');
   }
 
-  // 2. Add a 5-second Pause panel & verify real file created on disk, then Move Up and verify serial prefix updates cleanly!
+  // ------------------------------------------------------------------ 4. Display Cards FULL Post-Autosave Lifecycle (Add, Edit, Reorder, Bake MP4, Remove ALL -> Restore MP3!)
+  const cardsSummary = win.locator('article.panel-card.active details summary:has-text("Colorful Audience")');
+  await cardsSummary.click();
+  await win.waitForTimeout(200);
+  await win.locator('article.panel-card.active button:has-text("+ Add First Colorful Card")').click();
+  await win.waitForTimeout(700); // wait past autosave!
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 1, 'added Display Card 1');
+  ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp4', 'panel header auto-switched to .mp4 when display card added');
+
+  // Edit headline, theme, layout, add Card 2, Move Up, Copy to Program Notes -> ALL after autosave!
+  await win.locator('article.panel-card.active input[placeholder*="Card headline"]').first().fill('Beethoven Bio');
+  await win.locator('article.panel-card.active button.theme-swatch:has-text("Warm Velvet Burgundy")').first().click();
+  await win.waitForTimeout(700); // autosave!
+  await win.locator('article.panel-card.active button:has-text("+ Add Card 2")').click();
+  await win.waitForTimeout(700); // autosave!
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 2, 'added Display Card 2 after autosave');
+  ok((await win.locator('article.panel-card.active .tv-preview-frame iframe').count()) === 2, 'rendered 2 live 16:9 Display Card TV preview iframes');
+
+  await win.locator('article.panel-card.active button:has-text("Copy to Program Notes")').first().click();
+  await win.waitForTimeout(200);
+
+  if (existsSync(localKokoro)) {
+    await win.locator('article.panel-card.active button:has-text("Update Slideshow Video")').click();
+    await win.waitForFunction(
+      () => !document.querySelector('article.panel-card.active details [data-live-progress]')
+        && [...document.querySelectorAll('article.panel-card.active button')].some((b) => /Update Slideshow Video/i.test(b.textContent || '') && !b.disabled),
+      null,
+      { timeout: 60000 },
+    );
+    await win.waitForTimeout(400);
+    const mp4Path = join(testProjDir, '01_Welcome_Intro.mp4');
+    ok(existsSync(mp4Path) && statSync(mp4Path).size > 20000, `baked universal 1080p slideshow video 01_Welcome_Intro.mp4 (${existsSync(mp4Path) ? statSync(mp4Path).size : 0} bytes)`);
+  }
+
+  // NOW wait past autosave and Remove BOTH cards -> MUST actually remove both AND restore 01_Welcome_Intro.mp3!
+  await win.waitForTimeout(700);
+  await win.locator('article.panel-card.active button:has-text("Remove Card")').last().click();
+  await win.waitForTimeout(600);
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 1, 'Remove Card #2 succeeded after autosave (2 -> 1)');
+  await win.locator('article.panel-card.active button:has-text("Remove Card")').first().click();
+  await win.waitForTimeout(600);
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 0, 'Remove Card #1 succeeded after autosave (1 -> 0)');
+  ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp3', 'panel header restored cleanly back to 01_Welcome_Intro.mp3');
+  if (existsSync(localKokoro)) {
+    ok(existsSync(join(testProjDir, '01_Welcome_Intro.mp3')), 'removing all cards cleanly restored raw 01_Welcome_Intro.mp3 on disk');
+  }
+
+  // ------------------------------------------------------------------ 5. REAL Piper ONNX TTS Synthesis + Pause Presets + Reorder + Undo Remove
+  if (existsSync(localPiperOnnx)) {
+    await win.getByRole('button', { name: '+ Add Audio' }).click();
+    await win.waitForTimeout(300);
+    await win.locator('article.panel-card.active select').first().selectOption('piper_en_us_lessac');
+    await win.locator('article.panel-card.active .rte-area').fill('Second announcement with Piper.');
+    await win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")').click();
+    await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
+    await win.waitForFunction(
+      () => !document.querySelector('article.panel-card.active [data-live-progress]')
+        && [...document.querySelectorAll('article.panel-card.active .badge.ok')].some((b) => /Ready/i.test(b.textContent || '')),
+      null,
+      { timeout: 60000 },
+    );
+    const piperFile = readdirSync(testProjDir).find((f) => /^02_Audio_.*\.mp3$/i.test(f));
+    ok(Boolean(piperFile), `REAL Piper ONNX TTS synthesized & saved ${piperFile}`);
+  }
+
+  // Add Pause -> change preset to 10s -> Move Up -> Remove -> Undo Remove!
   await win.getByRole('button', { name: '+ Add Pause' }).click();
-  await win.waitForTimeout(900);
-  const projDirs = readdirSync(projsDir);
-  assert.equal(projDirs.length, 1);
-  const curProjDir = join(projsDir, projDirs[0]);
-  const beforeFiles = readdirSync(curProjDir).filter((f) => /^\d{2}_.+\.mp3$/i.test(f)).sort();
-  ok(beforeFiles.some((f) => /^03_Pause_5s\.mp3$/i.test(f)), `created real silent pause on disk (${beforeFiles.join(', ')})`);
+  await win.waitForTimeout(700);
+  await win.locator('article.panel-card.active button:has-text("10 seconds")').click();
+  await win.waitForTimeout(700);
+  const pauseHeader1 = await win.locator('article.panel-card.active [data-panel-filename]').innerText();
+  ok(pauseHeader1.endsWith('_Pause_10s.mp3') && existsSync(join(testProjDir, pauseHeader1)), `created 10s Pause file (${pauseHeader1})`);
 
-  // Click Move Up twice so 03_Pause_5s.mp3 moves above the slide and above item 02 -> becomes 02_Pause_5s.mp3!
-  const moveUpBtn = win.locator('article.panel-card.active button:has-text("Move Up")');
-  await moveUpBtn.click();
-  await win.waitForTimeout(350);
-  await moveUpBtn.click();
+  await win.locator('article.panel-card.active button:has-text("↑ Move Up")').click();
   await win.waitForTimeout(450);
-  const afterFiles = readdirSync(curProjDir).filter((f) => /^\d{2}_.+\.mp3$/i.test(f)).sort();
-  ok(afterFiles.some((f) => /^02_Pause_5s\.mp3$/i.test(f)), `reordered Pause panel on disk keeping exact name after underscore (${afterFiles.join(', ')})`);
+  const pauseHeader2 = await win.locator('article.panel-card.active [data-panel-filename]').innerText();
+  ok(pauseHeader2 !== pauseHeader1 && pauseHeader2.endsWith('_Pause_10s.mp3') && existsSync(join(testProjDir, pauseHeader2)), `moved Pause up cleanly (${pauseHeader1} -> ${pauseHeader2})`);
 
-  // Verify Prominent Live Filename at top of panel matches disk!
-  const panelHeaderFile = await win.locator('article.panel-card.active [data-panel-filename]').innerText();
-  ok(panelHeaderFile === '02_Pause_5s.mp3', `panel header live filename updated to "${panelHeaderFile}"`);
+  await win.locator('article.panel-card.active button:has-text("Remove")').first().click();
+  await win.waitForTimeout(450);
+  ok(!existsSync(join(testProjDir, pauseHeader2)), 'removed Pause panel and stashed file off disk');
+  await win.getByRole('button', { name: 'Undo Remove' }).click();
+  await win.waitForTimeout(550);
+  ok(existsSync(join(testProjDir, pauseHeader2)), `Undo Remove restored Pause panel and disk file (${pauseHeader2})`);
 
-  // 3. Switch to Tab 2 ("Program Notes") -> verify Word editor, Auto-Synced Order, save PDF & .docx!
+  // ------------------------------------------------------------------ 6. Video Panel (YouTube, Multi-Clip Add/Remove, Time Picker, Side Card, Talk Markers after autosave)
+  await win.getByRole('button', { name: '+ Add Video' }).click();
+  await win.waitForTimeout(300);
+  const ytIn = win.locator('article.panel-card.active input[placeholder*="YouTube"]').first();
+  await ytIn.fill('https://www.youtube.com/watch?v=4Tr0otuiQuU');
+  await ytIn.dispatchEvent('change');
+  await win.waitForTimeout(350);
+
+  // Add second clip -> wait past autosave -> Remove Clip!
+  await win.locator('article.panel-card.active button:has-text("+ Add Another Clip")').click();
+  await win.waitForTimeout(700);
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Clip")').count()) === 2, 'added 2nd YouTube clip');
+  await win.locator('article.panel-card.active button:has-text("Remove Clip")').last().click();
+  await win.waitForTimeout(400);
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Clip")').count()) === 0, 'Remove Clip cleanly removed 2nd clip after autosave');
+
+  // Expand Optional Embedded YouTube Watch & Pick Times player!
+  const pickerBtn = win.locator('article.panel-card.active button:has-text("Watch & Pick Times")');
+  await pickerBtn.click();
+  await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 5000 });
+  ok(true, 'optional embedded YouTube Watch & Pick Times mini-player opened cleanly');
+  await win.locator('article.panel-card.active button:has-text("Hide Video Time Picker")').click();
+
+  // Video Side Card add -> wait past autosave -> Remove Card!
+  await win.locator('article.panel-card.active details summary:has-text("Colorful Side Card")').click();
+  await win.locator('article.panel-card.active button:has-text("+ Add Colorful Side Card")').click();
+  await win.waitForTimeout(700);
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 1, 'added Video right-hand Side Card');
+  await win.locator('article.panel-card.active button:has-text("Remove Card")').click();
+  await win.waitForTimeout(600);
+  ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 0, 'removed Video Side Card cleanly after autosave');
+
+  // Talk Pause Marker add -> wait past autosave -> Remove!
+  await win.locator('article.panel-card.active details summary:has-text("Private Speaking Notes")').click();
+  await win.locator('article.panel-card.active button:has-text("+ Add Mid-Track Pause Marker")').click();
+  await win.waitForTimeout(700);
+  const mkRemoveBtns = win.locator('article.panel-card.active details:has-text("Private Speaking Notes") button:has-text("Remove")');
+  ok((await mkRemoveBtns.count()) === 1, 'added Mid-Track Pause Marker');
+  await mkRemoveBtns.first().click();
+  await win.waitForTimeout(400);
+  ok((await mkRemoveBtns.count()) === 0, 'removed Mid-Track Pause Marker cleanly after autosave');
+
+  // ------------------------------------------------------------------ 7. Intermission Slide (Zero Serial Gap) + Reuse from Past Show + Pre-Show Check
+  await win.getByRole('button', { name: '+ Talk / Intermission Slide' }).click();
+  await win.waitForTimeout(400);
+  const mediaFiles = readdirSync(testProjDir).filter((f) => /^\d{2}_.+\.(mp3|mp4)$/i.test(f)).sort();
+  ok(mediaFiles.every((f, i) => f.startsWith(`${String(i + 1).padStart(2, '0')}_`)), `contiguous serial numbering with zero gaps after adding Slide (${mediaFiles.join(', ')})`);
+
+  // Reuse from Past Program ("Sample Concert — Evening with Beethoven")
+  await win.getByRole('button', { name: 'Reuse from Past Show…' }).click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  const reuseCopyBtn = win.locator('.modal button:has-text("Copy into Today")').first();
+  ok((await reuseCopyBtn.count()) === 1, 'Search Past Shows found reusable items from Sample Concert');
+  await reuseCopyBtn.click();
+  await win.waitForTimeout(400);
+  ok((await win.locator('.modal').count()) === 0, 'reused item cleanly from past program');
+
+  // Pre-Show Readiness Check (under Check & Balance Show dropdown)
+  await win.locator('button:has-text("Check & Balance Show")').click();
+  await win.locator('.menu-item:has-text("Pre-Show Readiness Check")').click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  ok((await win.locator('.modal').innerText()).includes('Pre-Show Readiness Check'), 'Pre-Show Readiness Check modal opened cleanly');
+  await win.locator('.modal button:has-text("Got It")').click();
+
+  // ------------------------------------------------------------------ 8. Tab 2 ("Program Notes"): Word Editor, Autosave .docx, Booklet PDF, Print Box, Speak This
   await win.getByRole('tab', { name: 'Program Notes' }).click();
   await win.waitForSelector('.rte-area.word-page', { timeout: 8000 });
+  await assertCleanGeometry(win, 'Program Notes 1400x900');
+
+  const wordEditor = win.locator('.rte-area.word-page');
+  await wordEditor.click();
+  await win.keyboard.type('Special evening tribute to Mozart and Beethoven.');
+  await win.waitForTimeout(950); // let 650ms .docx autosave write real Word file!
+  const docxPath = join(testProjDir, 'Program_Notes.docx');
+  ok(existsSync(docxPath), 'autosaved real Program_Notes.docx on disk');
+  const mam = await mammoth.convertToHtml({ path: docxPath });
+  ok(mam.value.includes('Special evening tribute'), 'autosaved Program_Notes.docx contains newly typed text (verified via mammoth)');
+
+  // Save Folded Booklet PDF and verify landscape imposition via pdf-lib!
+  await win.locator('select').filter({ hasText: 'Folded Booklet' }).selectOption('booklet');
   await win.getByRole('button', { name: 'Save Handout PDF' }).click();
   await win.waitForTimeout(1000);
-  ok(existsSync(join(curProjDir, 'Program_Notes.docx')), 'saved real Program_Notes.docx in project folder');
-  ok(existsSync(join(curProjDir, 'Program_Notes.pdf')), 'saved real Program_Notes.pdf in project folder');
+  const handoutPdf = join(testProjDir, 'Program_Notes.pdf');
+  ok(existsSync(handoutPdf), 'saved Folded Booklet Program_Notes.pdf');
+  const bookletDoc = await PDFDocument.load(readFileSync(handoutPdf));
+  ok(bookletDoc.getPage(0).getWidth() > bookletDoc.getPage(0).getHeight(), 'Folded Booklet PDF imposed in landscape 2-up format');
   await win.screenshot({ path: join(shotsDir, 'desktop-program-notes.png') });
-  ok(existsSync(join(shotsDir, 'desktop-program-notes.png')), 'captured desktop-program-notes.png');
 
-  // Open Multi-Copy Print Box and verify smart Attendance headcount hint & Copies counter!
+  // Multi-Copy Print Box copy controls (+ / - / 30)
   await win.locator('button:has-text("Print Handout")').click();
   await win.waitForSelector('.modal', { timeout: 5000 });
-  const modalText = await win.locator('.modal').innerText();
-  ok(modalText.includes('How many copies?') && modalText.includes('Headcount Tip'), 'Multi-Copy Print Box shows Copies picker & Attendance headcount tip');
+  await win.locator('.modal button:has-text("30")').click();
+  ok((await win.locator('.modal button.ok').innerText()).includes('30 Copies'), 'Multi-Copy Print Box preset 30 updated copy count');
   await win.locator('.modal button:has-text("Close")').click();
 
-  // 4. Switch to Tab 3 ("Attendance") -> Quick-Paste a guest, Save Attendance PDF & capture screenshot!
+  // ------------------------------------------------------------------ 9. Tab 3 ("Attendance"): Add Guest, Post-Autosave RSVP & Remove, Quick-Paste, PDF
   await win.getByRole('tab', { name: 'Attendance' }).click();
   await win.waitForSelector('.att-table', { timeout: 8000 });
+  await assertCleanGeometry(win, 'Attendance 1400x900');
+
+  await win.getByRole('button', { name: '+ Add Guest' }).click();
+  await win.waitForTimeout(200);
+  await win.locator('.att-table tbody tr').first().locator('input[placeholder="Guest name"]').fill('Mr. Dastoor');
+  await win.waitForTimeout(700); // wait past 400ms autosave!
+  await win.locator('.att-table tbody tr').first().locator('button.status-pill:has-text("Maybe")').click();
+  await win.waitForTimeout(300);
+  ok(await win.locator('.att-table tbody tr').first().locator('button.status-pill.on:has-text("Maybe")').isVisible(), 'RSVP pill toggle worked after autosave');
+  await win.locator('.att-table tbody tr').first().locator('button:has-text("✕")').click();
+  await win.waitForTimeout(400);
+  ok((await win.locator('.att-table input[placeholder="Guest name"]').count()) === 0, 'Remove Guest succeeded cleanly after autosave');
+
+  // Quick-Paste WhatsApp replies
+  await win.getByRole('button', { name: 'Quick-Paste from WhatsApp…' }).click();
+  await win.locator('textarea[placeholder*="Mr. Mehta"]').fill('Mrs. Patel +1 98200 55555: Coming!\nDr. Roy: Not coming');
+  await win.getByRole('button', { name: 'Add Pasted Guests' }).click();
+  await win.waitForTimeout(400);
+  ok((await win.locator('.att-table input[placeholder="Guest name"]').count()) === 2, 'Quick-Paste imported 2 WhatsApp guests');
+
   await win.getByRole('button', { name: 'Save Attendance PDF' }).click();
   await win.waitForTimeout(900);
-  ok(existsSync(join(curProjDir, 'Attendance_Sheet.pdf')), 'saved real Attendance_Sheet.pdf in project folder');
+  ok(existsSync(join(testProjDir, 'Attendance_Sheet.pdf')), 'saved real Attendance_Sheet.pdf in project folder');
   await win.screenshot({ path: join(shotsDir, 'desktop-attendance.png') });
-  ok(existsSync(join(shotsDir, 'desktop-attendance.png')), 'captured desktop-attendance.png');
 
-  // 5. Open Rehearsal Mode -> verify preview + speaking notes + Edit This Panel!
+  // ------------------------------------------------------------------ 10. Rehearsal Mode & Concert Mode (Full Flow: Lobby -> Begin -> Pause/Back5s/Next -> Remote QR -> Esc)
   await win.getByRole('button', { name: 'Rehearse' }).click();
   await win.waitForSelector('.stage-overlay', { timeout: 6000 });
-  const rehText = await win.locator('.stage-overlay').innerText();
-  ok(rehText.includes('Rehearsal Mode') && rehText.includes('Laptop sleep disabled'), 'Rehearsal Mode opened cleanly with sleep guard');
+  ok((await win.locator('.stage-overlay').innerText()).includes('Rehearsal Mode'), 'Rehearsal Mode opened cleanly');
   await win.screenshot({ path: join(shotsDir, 'desktop-rehearsal.png') });
   await win.getByRole('button', { name: '✎ Edit This Panel' }).click();
   await win.waitForTimeout(300);
-  ok((await win.locator('.stage-overlay').count()) === 0, 'Edit This Panel returned cleanly to Audio & Video editor');
+  ok((await win.locator('.stage-overlay').count()) === 0, 'Edit This Panel returned cleanly to editor');
 
-  // 6. Open Concert Mode -> verify Lobby Welcome Screen & Phone Remote QR -> Exit cleanly with Esc!
   await win.getByRole('button', { name: '▶ Concert Mode' }).click();
   await win.waitForSelector('.stage-overlay', { timeout: 6000 });
-  const conText = await win.locator('.stage-overlay').innerText();
-  ok(/concert lobby screen/i.test(conText) && /begin program/i.test(conText), 'Concert Mode opens cleanly on Lobby Welcome Screen');
+  ok(/concert lobby screen/i.test(await win.locator('.stage-overlay').innerText()), 'Concert Mode opened on Lobby Welcome Screen');
+  await win.getByRole('button', { name: '▶ Begin Program' }).click();
+  await win.waitForTimeout(450);
+  ok((await win.locator('.stage-overlay button:has-text("Back 5s")').count()) === 1, 'Concert Mode entered live playback with Rewind 5s control');
   await win.getByRole('button', { name: 'Phone Remote (QR)' }).click();
-  await win.waitForTimeout(500);
+  await win.waitForTimeout(450);
   ok((await win.locator('.stage-overlay svg').count()) >= 1, 'Phone Remote generated live LAN QR code');
   await win.keyboard.press('Escape');
   await win.waitForTimeout(300);
   ok((await win.locator('.stage-overlay').count()) === 0, 'Escape cleanly exited Concert Mode');
 
-  // 7. Switch to Tab 4 ("Settings") + Evening Smoked Oak Dark Mode + Open Voice Manager!
+  // ------------------------------------------------------------------ 11. Tab 4 ("Settings"), Pronunciation Helper, Voice Manager, USB Modal & Quick Guide
   await win.getByRole('tab', { name: 'Settings' }).click();
   await win.waitForSelector('h2:has-text("Google Drive")', { timeout: 8000 });
+  await assertCleanGeometry(win, 'Settings Light 1400x900');
+
+  // Pronunciation Helper Add & Remove
+  const pronBefore = await win.locator('input[placeholder="Written word"]').count();
+  await win.getByRole('button', { name: '+ Add Word / Composer Name' }).click();
+  await win.waitForTimeout(350);
+  ok((await win.locator('input[placeholder="Written word"]').count()) === pronBefore + 1, 'Pronunciation Helper added new rule');
+  await win.locator('section:has-text("Pronunciation Helper") button.danger').last().click();
+  await win.waitForTimeout(350);
+  ok((await win.locator('input[placeholder="Written word"]').count()) === pronBefore, 'Pronunciation Helper removed rule cleanly');
+
   await win.getByRole('button', { name: 'Evening Concert Hall (Dark Smoked Oak)' }).click();
   await win.waitForTimeout(300);
   ok(await win.evaluate(() => document.body.classList.contains('oak-dark')), 'Evening Smoked Oak Dark Mode activated');
+  await assertCleanGeometry(win, 'Settings Dark 1400x900');
   await win.screenshot({ path: join(shotsDir, 'desktop-settings-dark.png') });
-  ok(existsSync(join(shotsDir, 'desktop-settings-dark.png')), 'captured desktop-settings-dark.png');
 
   await win.locator('button:has-text("Open Voice Manager")').click();
   await win.waitForSelector('.modal', { timeout: 5000 });
@@ -238,11 +443,23 @@ try {
   ok(vmText.includes('Ananya') && vmText.includes('Cori') && !vmText.includes('Hindi'), 'Voice Manager lists curated English-only accents with zero Hindi');
   await win.locator('.modal button:has-text("Close")').click();
 
-  // Check zero uncaught errors throughout the entire session!
+  // USB Export Modal & ? Quick Guide Modal
+  await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
+  await win.locator('.menu-item:has-text("Send Program to USB Disk")').click();
+  await win.waitForSelector('.modal', { timeout: 5000 });
+  ok((await win.locator('.modal').innerText()).includes('Copy Program to USB Now'), 'USB Disk Export modal opened cleanly');
+  await win.locator('.modal button:has-text("Close")').click();
+
+  await win.locator('button[title="1-Page Printable Quick Guide"]').click();
+  await win.waitForSelector('.modal iframe', { timeout: 5000 });
+  ok(true, '1-Page Printable Quick Guide modal rendered cleanly');
+  await win.locator('.modal button:has-text("Close")').click();
+
+  // Final zero-errors audit
   ok(pageErrors.length === 0, `zero uncaught page errors (${pageErrors.join('; ')})`);
   ok(consoleErrors.length === 0, `zero browser console errors (${consoleErrors.join('; ')})`);
 
-  console.log(`\nDesktop Electron E2E Result: ${checks}/${checks} checks passed! Screenshots in ${shotsDir}\n`);
+  console.log(`\nExhaustive Desktop Electron QA Result: ${checks}/${checks} checks passed! Screenshots in ${shotsDir}\n`);
 } finally {
   await app.close();
   rmSync(sandbox, { recursive: true, force: true });

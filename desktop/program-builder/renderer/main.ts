@@ -42,6 +42,8 @@ let updateBannerVersion: string | null = null;
 let updateBannerUrl = '';
 let localCancelFn: (() => void) | null = null;
 let clearProgressTimer: number | null = null;
+let rendering = false;
+let renderQueued = false;
 
 function buildActivityBar(job: ProgressEvent): HTMLElement {
   const indet = job.pct < 0 && !job.done;
@@ -159,6 +161,7 @@ const ctx: AppCtx = {
       // (e.g. Remove Card, Remove Guest, RSVP pills) never mutate a detached stale object!
       if (ctx.loaded && ctx.loaded.dir === saved.dir) {
         ctx.loaded.built = saved.built;
+        ctx.loaded.rawBuilt = saved.rawBuilt;
         ctx.loaded.clipsOnDisk = saved.clipsOnDisk;
         ctx.loaded.history = saved.history;
         const byId = new Map(saved.project.items.map((it) => [it.id, it.diskFile]));
@@ -248,6 +251,23 @@ function applyThemeAndScale() {
 }
 
 function render(): void {
+  if (rendering) {
+    renderQueued = true;
+    return;
+  }
+  rendering = true;
+  try {
+    renderInner();
+  } finally {
+    rendering = false;
+    if (renderQueued) {
+      renderQueued = false;
+      queueMicrotask(() => render());
+    }
+  }
+}
+
+function renderInner(): void {
   applyThemeAndScale();
   const s = ctx.settings;
   const loaded = ctx.loaded;
