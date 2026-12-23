@@ -220,6 +220,46 @@
     "sha256": "f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1",
     "size": 522240
   },
+  "kokoro/voices/hf_alpha.bin": {
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hf_alpha.bin",
+    "license": "Apache-2.0",
+    "usedBy": [
+      "tts",
+      "program"
+    ],
+    "sha256": "040be6a4425411cc01fda5fd06693c76bfa78572632852bc8cda9c99232ffb56",
+    "size": 522240
+  },
+  "kokoro/voices/hf_beta.bin": {
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hf_beta.bin",
+    "license": "Apache-2.0",
+    "usedBy": [
+      "tts",
+      "program"
+    ],
+    "sha256": "cd83ae0bb9b2e4e4fb92b4973bd8d1822ca0036d3c498bf4fc89aa8e33917cc7",
+    "size": 522240
+  },
+  "kokoro/voices/hm_omega.bin": {
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hm_omega.bin",
+    "license": "Apache-2.0",
+    "usedBy": [
+      "tts",
+      "program"
+    ],
+    "sha256": "b02d9222d9ed00ce26b302173a862c2c93f96cc40b5c422b8d14910b9ff34137",
+    "size": 522240
+  },
+  "kokoro/voices/hm_psi.bin": {
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hm_psi.bin",
+    "license": "Apache-2.0",
+    "usedBy": [
+      "tts",
+      "program"
+    ],
+    "sha256": "644daf88ba8aeb7bd08950bbdcd4453bb280864e49dc4df93fabc6be32e03f37",
+    "size": 522240
+  },
   "piper/en_US-l2arctic-medium.onnx": {
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e9ab671f2a0e50a701b34361136ba3e6a3a9eb0c/en/en_US/l2arctic/medium/en_US-l2arctic-medium.onnx",
     "license": "CC BY-NC 4.0 (L2-ARCTIC; personal use)",

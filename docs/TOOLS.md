@@ -2,7 +2,7 @@
 
 Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 
-**286 tabs** in 11 categories — 193 PC + mobile, 77 PC only, 16 mobile only.
+**287 tabs** in 11 categories — 193 PC + mobile, 78 PC only, 16 mobile only.
 
 ## Images (33)
 
@@ -110,7 +110,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `metastrip` | Metadata Remover | PC + mobile | Inspect and strip hidden metadata from PDF, Word, Excel, PowerPoint, ODT, MP4, MOV, M4A, MP3, WAV, FLAC and images before sharing — batch cleaning and verified clean copies on your device. | metadata remover, strip file metadata, scrub metadata, clean file metadata, exiftool, pdf metadata, remove pdf metadata, remove pdf author, … |
 | `stego` | Hidden Message | PC + mobile | Hide and encrypt secret text or files inside photos (lossless PNG) or audio clips (WAV) using scattered LSB steganography and Argon2id + ChaCha20-Poly1305 AEAD, or reveal hidden payloads locally. | hidden message, steganography, stego, hide message in image, hide text in photo, hide file in image, conceal message in photo, png steganography, … |
 
-## Media (20)
+## Media (21)
 
 | id | Tab | Platform | What it does | Search keywords |
 |---|---|---|---|---|
@@ -134,6 +134,7 @@ Generated from `src/registry.ts` by `npm run docs` — do not edit by hand.
 | `screencast` | Screencast | **PC only** | Record your screen, a window, a tab or an area to MP4. | screen record, screencast, capture, record screen, video, mp4, tab, window, … |
 | `screenshot` | Screenshot | **PC only** | Delayed screenshots of a screen, window, tab or area. | screenshot, screen capture, snip, snipping tool, print screen, delay, delayed capture, window, … |
 | `youtube` | YouTube Clip | **PC only** | Clips, Shorts, parts, chapters, sound, subtitles, playlists and channels — the yt-dlp and ffmpeg commands for your PC. | youtube, clip, download, cut, video, mp4, yt-dlp, start time, … |
+| `program` | Program Builder | **PC only** | Assemble numbered music and video programs (01, 02, 03…) from spoken introductions, YouTube clips, ready-made MP3/MP4 files, and quiet pauses — simple, private, for Windows and Linux. | program builder, music program, show builder, playlist builder, numbered mp3 mp4, 01 02 03 playlist, silent pause mp3, blank mp3 pause, … |
 
 ## Calculators (30)
 

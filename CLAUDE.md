@@ -630,7 +630,8 @@ Screenshot Real?": a payment screenshot or a photo checked for signs of editing;
 `subsync` Subtitle Sync (both, **BUILT** 5 Dec 2026, potentials #64 — §3 "Subtitle Sync") ·
 `gif` GIF Maker (both, **BUILT** 5 Dec 2026, potentials #6 — §3 "GIF Maker") ·
 `ffmpeg` FFmpeg (**PC**, **BUILT**) · `screencast` Screencast (**PC**, **BUILT**) · `screenshot` Screenshot (**PC**, **BUILT**) ·
-`youtube` YouTube Clip (**PC**, **BUILT**)
+`youtube` YouTube Clip (**PC**, **BUILT**) ·
+`program` Program Builder (**PC**, **BUILT** 23 Dec 2026 — §3 "Program Builder": senior-friendly Direction B workspace for assembling 25–30+ serial-numbered `01_…`, `02_…` music & video programs from spoken voices with subtle Indian accents, YouTube MP4/MP3 helper scripts for Windows & Linux, ready-made uploads, and quiet pauses)
 
 **Calculators** (all both): `calc` Scientific · `units` Unit Converter · `dates` Date Calculator · `calendars` Calendar Converter (**BUILT**
 10 Dec 2026, potentials #34 — §3 "Calendar Converter") ·
@@ -4470,6 +4471,48 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Program Builder — BUILT (owner request, 23 Dec 2026 — Media, PC only)
+(`program` in `src/tools/program.ts` + `.css`, pure core `src/lib/program.ts`, Windows `.bat` / Linux `.sh` & shared
+FFmpeg stitch-plan engine `src/lib/program-scripts.ts`, lazy browser synthesizer/stitcher `src/lib/program-media.ts`;
+reuses existing `audio.wasm` LAME for instant < 0.2s quiet pause MP3s, shared `tts.worker.ts` + Kokoro-82M / Piper ONNX
+Runtime Web for spoken introductions, `fflate` for Word `.docx` import & ZIP export, `ytcmds.ts`/`ytclip.ts` quoting &
+parsing, and lazy `ffmpeg.wasm` + `ffjobs.ts` (`titleCardAss`/`assFor`) for multi-clip MP4/MP3 stitching & polish;
+unit `tests/unit/program.test.mjs` 62, e2e `tests/e2e/program.e2e.mjs` 30.)
+- **PC only** (`platform: 'pc'`, in **Media** beside `youtube`), built specifically for an intelligent 80-year-old
+  assembling long 25–30+ item programs (`01_…`, `02_…`, …) on Windows & Linux with dignified zero-jargon language:
+  - **Direction B workspace:** independently scrollable sticky left **Program Order** rail (`All / Needs work / Ready`
+    filter pills, live durations, always-visible `+ Add`, `Create All Speeches & Pauses`, `Save All to Folder (USB / PC)`
+    via File System Access API, and `Download All as ZIP` with `00_Program.m3u`) + right Focus-Mode collapsible cards
+    (`Normal | Large text` readability switch, `Expand all / Focus on 1 card`, live `Move up / Move down` auto-renumbering,
+    `+ Insert item here`, Undo-protected remove).
+  - **3 panel creation types:**
+    1. **Audio (`.mp3`):** Read Text Aloud (shared neural voices + full Rich Text Editor + `.docx`/`.txt`/`.md` upload +
+       1-click inline `0.5s/1s/2s/3s` speech pause chips `[[pause:N]]`), Sound from YouTube (`Whole`, `First N seconds`,
+       `Start → End`, 1+ YouTube links, Windows `.bat` / Linux `.sh` scripts, whole-folder auto-matching), or Ready-Made
+       MP3/WAV instant pass-through + optional polish.
+    2. **Video (`.mp4`):** Video from YouTube (`Whole`, `First N seconds`, `Start → End`, 1+ YouTube links, Windows `.bat`
+       / Linux `.sh` per-panel & master scripts, optional *"Join automatically on my computer"* for large HD videos,
+       whole-folder auto-matching using permanent panel tags `p3_…` decoupled from live serial output numbers `05_…`,
+       instant pass-through for 1 unedited clip OR plain-English stitching with transitions, volume balance, fade-in,
+       intro title screen, 720p/1080p, and collapsed *"More video & sound tweaks"*), or Ready-Made MP4 instant pass-through.
+    3. **Quiet Pause (`.mp3`):** tactile presets (`2s, 3s, 5s, 10s, 15s, 20s` + custom seconds) encoded via LAME WASM.
+  - **Stateless single-file export/import (`.suprogram.json`):** stores full project canvas + bundled Windows `.bat` &
+    Linux `.sh` scripts snapshot with zero MP3/MP4 media blobs inside.
+- **Shared Subtle Indian English Voices Upgrade (`src/lib/voices.ts`, `src/lib/speech.ts`, `src/workers/tts.worker.ts`, `src/tools/tts.ts`):**
+  - Added 4 studio-clean 24 kHz Kokoro-82M blended Indian English voices (**Ananya**, **Meera**, **Vikram**, **Rohan** —
+    linear StyleTTS-2 style interpolation of `bf_emma`/`af_heart`/`bm_george`/`am_michael` with SHA-256-pinned
+    `hf_alpha`/`hf_beta`/`hm_omega`/`hm_psi` vectors in `scripts/assets.json`, **+2.0 MB total**, 100% offline, with
+    adjustable **Indian accent warmth** 20%–70%).
+  - Added 2 optional on-demand Hugging Face Indian English Piper voices (**Kusal**, **SPICOR** — **0 MB** on GitHub
+    Pages, fetched only when chosen from `https://huggingface.co` / `https://*.hf.co` and cached in browser `Cache Storage`
+    `su-tts-hf-v1`).
+- **Size & verification:** **+2.18 MB** (`dist/` **746.3 MB / 724 MiB** of 1 GB; zero WASM/models on tab open). Unit
+  `program` 62/62 (`3,622/3,622` across 6 suites incl. real `yt-dlp 2026.12.12`, `bash -n`, real `ffmpeg 6.1.1`); E2E
+  `program` 30/30 (incl. live Kokoro Ananya + 2s pause MP3 & live `ffmpeg.wasm` MP4 stitch, WCAG 2.2 A/AA light & dark =
+  0 violations) + `tts` 16 + `tts-offline` 56 + `shell` 72 + `other-device` 51 + `scroll-focus` 10 + full 287-tab sweeps
+  (`lazy` 1,405/1,405, `camera` 66/66, `touch-targets` 4/4, `no-external` CSP 100% pass); 8-viewport responsive audit
+  `program` + `tts` light & dark **32/32**.
 
 ### Typst Studio — BUILT (potentials #104 — 23 Dec 2026)
 (`typst` in `src/tools/typst.ts` + `.css`, pure zero-DOM core `src/lib/typst.ts`, dedicated lazy Web Worker
@@ -9207,6 +9250,7 @@ only when a tool needs live data and the owner has accepted that tool. **Approve
 | `images-api.nasa.gov` (NASA's Image and Video Library: `/search`, `/asset/<id>`) | `nasa` | the words searched, the filters, an item's id | NASA's pictures and videos (owner, 21 Nov 2026; approved with the pick of group 1, 28 Nov 2026) |
 | `s3.amazonaws.com/images-assets.nasa.gov/` — **that path only** (NASA's bucket at S3's own address) | `nasa` | a file's address | NASA's files (thumbnails, renditions, originals, captions): the bucket answers CORS, its file server images-assets.nasa.gov does not; videos play from the file server (`media-src https:`) |
 | `all.api.radio-browser.info`, `de1.api.radio-browser.info`, `de2.api.radio-browser.info` (Radio Browser: `/json/stations/search`, `/json/stations/byuuid`, `/json/countries`, `/json/languages`, `/json/tags`, `/json/url/<id>`) | `worldradio` | a search (a station's name, a country, a language, a genre), the ids of the favourites; a station's id when it is played (the directory's count of listeners) | the stations of the world (owner, 21 & 28 Nov 2026; approved with the pick of group 1, 28 Nov 2026) — one server after another; the stations' **streams** come from their own servers (`media-src https:`, sound only) |
+| `huggingface.co`, `*.hf.co` (model weight & config files only — never fetched on open) | `program`, `tts`, `audiobook` | model file path | optional on-demand Indian English Piper ONNX voice models (`Kusal`, `SPICOR`, ~62 MB each, cached in browser `Cache Storage` `su-tts-hf-v1` so GitHub Pages stays under its 1 GB cap — explicitly approved by owner, 23 Dec 2026) |
 All are free, need no key or account, send CORS headers, set no cookies we read. **Live in the CSP** (`connect-src 'self' blob:
 data: https://en.wiktionary.org https://api.dictionaryapi.dev https://en.wikipedia.org https://raw.githubusercontent.com
 https://api.github.com https://all.api.radio-browser.info https://de1.api.radio-browser.info https://de2.api.radio-browser.info

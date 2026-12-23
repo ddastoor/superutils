@@ -1,29 +1,43 @@
 // The neural voices, for a worker: our espeak.wasm (eSpeak NG → IPA) + ONNX Runtime Web (Microsoft's official WebAssembly
-// build) running Kokoro-82M (US and British voices, 24 kHz) or Piper en_US-l2arctic-medium (Indian English speakers,
-// 22.05 kHz). Models are served from this site (public/models, SHA-256 pinned in scripts/assets.json), fetched once a visit
-// with their progress. Used by the Text-to-Speech worker and the Audiobook worker.
+// build) running:
+// - Kokoro-82M (US, British, and 4 subtle blended Indian English voices via StyleTTS-2 linear style interpolation, 24 kHz)
+// - Piper en_US-l2arctic-medium (self-hosted Indian English speakers, 22.05 kHz)
+// - Optional on-demand Hugging Face Piper Indian English voices (0 MB on GitHub Pages, cached once in Cache Storage)
+// Shared by Text-to-Speech, Program Builder, Audiobook, Camera Reader, and EPUB Reader.
 import * as ort from 'onnxruntime-web/wasm';
 import { instantiateWasi } from '../wasm/wasi';
 import { bindEspeak, type Espeak } from '../wasm/espeak';
 import espeakUrl from '../wasm/bin/espeak.wasm?url';
 import { chunks, tokenize, sentences } from './kokoro';
 import { sentencePhonemes, phonemeIds, type PiperConfig } from './piper';
+import { voiceById, blendStyle, splitSpeechPauses, type RemotePiperModel, type SpeechSegment } from './voices';
+export { blendStyle, splitSpeechPauses, type SpeechSegment };
 
-export interface SpeechVoice { engine: 'kokoro' | 'piper'; voice: string; lang: 'a' | 'b'; speaker: number }
+export interface SpeechVoice {
+  engine: 'kokoro' | 'piper';
+  voice: string;
+  lang: 'a' | 'b';
+  speaker: number;
+  /** Optional runtime override for Kokoro blended Indian voices (0.15–0.75) */
+  accentWarmth?: number;
+}
+
 /** What is said in one run of the network: a sentence (Piper) or sentences merged up to the model's length (Kokoro). */
 export interface Piece { text: string; phonemes: string }
 /** The silence after a piece inside a paragraph, as the Text-to-Speech tab has always put it (seconds). */
 export const PIECE_GAP = { kokoro: 0.12, piper: 0.2 } as const;
 
+const HF_CACHE_NAME = 'su-tts-hf-v1';
+
 /** `post` receives { id, type: 'progress', what, loaded, total } while a model downloads. */
 export function speechEngine(post: (m: any) => void) {
-  let base = '', es: Espeak | null = null, kokoro: Promise<ort.InferenceSession> | null = null, piper: Promise<{ s: ort.InferenceSession; cfg: PiperConfig }> | null = null;
+  let base = '', es: Espeak | null = null;
+  let kokoro: Promise<ort.InferenceSession> | null = null;
   const voices = new Map<string, Promise<Float32Array>>();
+  const piperSessions = new Map<string, Promise<{ s: ort.InferenceSession; cfg: PiperConfig }>>();
   const at = (p: string) => new URL(p, base).href;
 
-  async function fetchBytes(url: string, what: string, id: number): Promise<Uint8Array> {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`Could not load ${what} (${r.status})`);
+  async function readStreamWithProgress(r: Response, what: string, id: number): Promise<Uint8Array> {
     const total = +(r.headers.get('content-length') || 0);
     if (!r.body || !total) return new Uint8Array(await r.arrayBuffer());
     let out = new Uint8Array(total), got = 0, last = 0;
@@ -32,32 +46,106 @@ export function speechEngine(post: (m: any) => void) {
       const { done, value } = await rd.read();
       if (done) break;
       // (a server that compresses the file sends more bytes than Content-Length says: the buffer grows)
-      if (got + value.length > out.length) { const bigger = new Uint8Array(Math.max(out.length * 2, got + value.length)); bigger.set(out.subarray(0, got)); out = bigger; }
+      if (got + value.length > out.length) {
+        const bigger = new Uint8Array(Math.max(out.length * 2, got + value.length));
+        bigger.set(out.subarray(0, got));
+        out = bigger;
+      }
       out.set(value, got); got += value.length;
       if (got - last > total / 50) { last = got; post({ id, type: 'progress', what, loaded: Math.min(got, total), total }); }
     }
     return got === out.length ? out : out.slice(0, got);
   }
+
+  async function fetchBytes(url: string, what: string, id: number): Promise<Uint8Array> {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`Could not load ${what} (${r.status})`);
+    return readStreamWithProgress(r, what, id);
+  }
+
+  /** Fetches an optional remote Hugging Face asset, caching it locally in browser Cache Storage. */
+  async function fetchCachedBytes(url: string, cacheKey: string, what: string, id: number): Promise<Uint8Array> {
+    let cache: Cache | null = null;
+    try {
+      if (typeof caches !== 'undefined') cache = await caches.open(HF_CACHE_NAME);
+    } catch { /* private browsing or restricted storage */ }
+    const reqKey = `https://cache.superutils.local/${cacheKey}`;
+    if (cache) {
+      try {
+        const hit = await cache.match(reqKey);
+        if (hit && hit.ok) return new Uint8Array(await hit.arrayBuffer());
+      } catch { /* fall through to network */ }
+    }
+    const r = await fetch(url, { mode: 'cors' });
+    if (!r.ok) throw new Error(`Could not download ${what} (${r.status}). Check your internet connection.`);
+    const bytes = await readStreamWithProgress(r, what, id);
+    if (cache) {
+      try {
+        await cache.put(reqKey, new Response(bytes as BlobPart, { headers: { 'Content-Type': 'application/octet-stream' } }));
+      } catch { /* quota full — still works for this session */ }
+    }
+    return bytes;
+  }
+
   async function espeak() {
     if (!es) es = bindEspeak((await instantiateWasi(espeakUrl)).exports);
     return es;
   }
+
   async function session(bytes: Uint8Array) {
     ort.env.wasm.numThreads = 1; // GitHub Pages cannot enable cross-origin isolation (no threads)
     ort.env.wasm.proxy = false;
-    // the runtime's .wasm is bundled by Vite as a hashed asset next to the worker (ort's own new URL(…, import.meta.url))
     return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   }
-  const kokoroSession = (id: number) => (kokoro ||= fetchBytes(at('models/kokoro/model_quantized.onnx'), 'the Kokoro voice model (92 MB, once per visit)', id).then(session).catch((e) => { kokoro = null; throw e; }));
-  const kokoroVoice = (v: string, id: number) => {
+
+  const kokoroSession = (id: number) => (kokoro ||= fetchBytes(at('models/kokoro/model_quantized.onnx'), 'the natural voice engine (92 MB, once per visit)', id).then(session).catch((e) => { kokoro = null; throw e; }));
+
+  const kokoroRawVoice = (v: string, id: number) => {
     let p = voices.get(v);
-    if (!p) { p = fetchBytes(at(`models/kokoro/voices/${v}.bin`), `voice ${v}`, id).then((b) => new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4)); voices.set(v, p); p.catch(() => voices.delete(v)); }
+    if (!p) {
+      p = fetchBytes(at(`models/kokoro/voices/${v}.bin`), `voice ${v}`, id).then((b) => new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4));
+      voices.set(v, p);
+      p.catch(() => voices.delete(v));
+    }
     return p;
   };
-  const piperSession = (id: number) => (piper ||= (async () => {
-    const cfg = await (await fetch(at('models/piper/en_US-l2arctic-medium.onnx.json'))).json() as PiperConfig;
-    return { cfg, s: await session(await fetchBytes(at('models/piper/en_US-l2arctic-medium.onnx'), 'the Indian English voice model (77 MB, once per visit)', id)) };
-  })().catch((e) => { piper = null; throw e; }));
+
+  async function kokoroStyle(v: SpeechVoice, id: number): Promise<Float32Array> {
+    const spec = voiceById(v.voice);
+    if (spec?.blend) {
+      const [baseVec, accentVec] = await Promise.all([
+        kokoroRawVoice(spec.blend.base, id),
+        kokoroRawVoice(spec.blend.accent, id),
+      ]);
+      return blendStyle(baseVec, accentVec, v.accentWarmth ?? spec.blend.weight);
+    }
+    return kokoroRawVoice(v.voice, id);
+  }
+
+  function piperSessionFor(v: SpeechVoice, id: number): Promise<{ s: ort.InferenceSession; cfg: PiperConfig }> {
+    const spec = voiceById(v.voice);
+    const remote: RemotePiperModel | undefined = spec?.remote;
+    const key = remote ? remote.cacheKey : 'local-l2arctic';
+    let p = piperSessions.get(key);
+    if (!p) {
+      p = (async () => {
+        if (remote) {
+          const cfgBytes = await fetchCachedBytes(remote.configUrl, `${remote.cacheKey}.json`, `${spec!.label} settings`, id);
+          const cfg = JSON.parse(new TextDecoder().decode(cfgBytes)) as PiperConfig;
+          const onnxBytes = await fetchCachedBytes(remote.modelUrl, `${remote.cacheKey}.onnx`, `${spec!.label} (~${remote.mb} MB, saved in browser)`, id);
+          return { cfg, s: await session(onnxBytes) };
+        }
+        const cfg = await (await fetch(at('models/piper/en_US-l2arctic-medium.onnx.json'))).json() as PiperConfig;
+        return { cfg, s: await session(await fetchBytes(at('models/piper/en_US-l2arctic-medium.onnx'), 'the Indian English voice model (77 MB, once per visit)', id)) };
+      })().catch((e) => {
+        piperSessions.delete(key);
+        throw e;
+      });
+      piperSessions.set(key, p);
+    }
+    return p;
+  }
+
   const i64 = (a: number[]) => BigInt64Array.from(a.map((x) => BigInt(x)));
 
   return {
@@ -72,13 +160,13 @@ export function speechEngine(post: (m: any) => void) {
     },
     /** The voice's model (and its style) loaded; its sample rate. */
     async load(v: SpeechVoice, id: number): Promise<number> {
-      if (v.engine === 'kokoro') { await Promise.all([kokoroSession(id), kokoroVoice(v.voice, id)]); return 24000; }
-      return (await piperSession(id)).cfg.audio.sample_rate;
+      if (v.engine === 'kokoro') { await Promise.all([kokoroSession(id), kokoroStyle(v, id)]); return 24000; }
+      return (await piperSessionFor(v, id)).cfg.audio.sample_rate;
     },
     /** One piece said: the network's waveform, nothing added. */
     async say(v: SpeechVoice, p: Piece, speed: number, id: number): Promise<Float32Array> {
       if (v.engine === 'kokoro') {
-        const [s, style] = await Promise.all([kokoroSession(id), kokoroVoice(v.voice, id)]);
+        const [s, style] = await Promise.all([kokoroSession(id), kokoroStyle(v, id)]);
         const ids = tokenize(p.phonemes), n = Math.min(Math.max(ids.length - 2, 0), 509);
         const out = await s.run({
           input_ids: new ort.Tensor('int64', i64(ids), [1, ids.length]),
@@ -87,7 +175,7 @@ export function speechEngine(post: (m: any) => void) {
         });
         return (out.waveform.data as Float32Array).slice();
       }
-      const { s, cfg } = await piperSession(id), inf = cfg.inference;
+      const { s, cfg } = await piperSessionFor(v, id), inf = cfg.inference;
       const { ids } = phonemeIds(p.phonemes, cfg.phoneme_id_map);
       const feeds: Record<string, ort.Tensor> = {
         input: new ort.Tensor('int64', i64(ids), [1, ids.length]),

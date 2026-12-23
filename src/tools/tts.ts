@@ -9,7 +9,7 @@ import { audio, int16Asymmetric } from '../lib/audio-client';
 import { decodeText } from '../lib/sheetdata';
 import { trackWorker } from '../lifecycle';
 import { take } from '../lib/handoff';
-import { VOICES, V, voiceById, type Voice } from '../lib/voices';
+import { VOICES, V, ACCENT_WARMTHS, voiceById, type Voice } from '../lib/voices';
 import { ttsSettings } from '../settings';
 import './tts.css';
 
@@ -33,7 +33,7 @@ function engine() {
 export const mount: Mount = (root, ctx) => {
   // the voice and the speed are the Settings' (to-do #39: kept in this browser, in the settings file, the same on the Settings page)
   const kept0 = ttsSettings.get();
-  let voice: Voice = voiceById(kept0.voice) ?? VOICES[0][1][0], speed = kept0.speed, fmt: 'mp3' | 'wav' = 'mp3', runId = 0, ac: AudioContext | null = null, playAt = 0;
+  let voice: Voice = voiceById(kept0.voice) ?? VOICES[0][1][0], speed = kept0.speed, accentWarmth = 0.3, fmt: 'mp3' | 'wav' = 'mp3', runId = 0, ac: AudioContext | null = null, playAt = 0;
   /** a voice of this device kept by its name ("sys:Microsoft Zira"), found when the device lists its voices */
   let wantSys = kept0.voice.startsWith('sys:') ? kept0.voice.slice(4) : '';
   let parts: Float32Array[] = [], sr = 24000, nodes: AudioBufferSourceNode[] = [], sysVoices: SpeechSynthesisVoice[] = [], shows: number[] = [];
@@ -63,9 +63,22 @@ export const mount: Mount = (root, ctx) => {
       ...(sysVoices.length ? [h('optgroup', { label: 'System voices (play only, cannot be saved)' }, ...sysVoices.map((v, i) => h('option', { value: `sys:${i}` }, `${v.name} (${v.lang})`)))] : []));
     vsel.value = voice.engine === 'system' ? `sys:${voice.speaker}` : voice.id;
   };
+  const warmthSel = select<string>(ACCENT_WARMTHS, String(accentWarmth), (v) => {
+    accentWarmth = Number(v);
+  }, 'Indian accent warmth');
+  const warmthBox = field('Indian accent warmth', warmthSel);
   const showVoice = () => {
     saveBtn.hidden = true; fmtBox.hidden = voice.engine === 'system';
-    hint.textContent = voice.engine === 'piper' ? 'Indian English: L2-ARCTIC speakers (first language Hindi), Piper voice model — 77 MB the first time.' : voice.engine === 'kokoro' ? 'Kokoro neural voice — the 92 MB model is downloaded once per visit.' : 'A voice installed on this device (Web Speech): plays, but browsers cannot record it.';
+    warmthBox.hidden = !voice.blend;
+    hint.textContent = voice.remote
+      ? `Downloaded on demand from Hugging Face (~${voice.remote.mb} MB) and cached in your browser for offline reuse.`
+      : voice.blend
+        ? 'Polished subtle Indian English (Kokoro 24 kHz studio voice) — adjust Indian accent warmth below. The 92 MB model loads once per visit.'
+        : voice.engine === 'piper'
+          ? 'Indian English: L2-ARCTIC speakers (first language Hindi), Piper voice model — 77 MB the first time.'
+          : voice.engine === 'kokoro'
+            ? 'Kokoro neural voice — the 92 MB model is downloaded once per visit.'
+            : 'A voice installed on this device (Web Speech): plays, but browsers cannot record it.';
   };
   vsel.addEventListener('change', () => {
     const v = vsel.value;
@@ -132,7 +145,7 @@ export const mount: Mount = (root, ctx) => {
           endRun = null; resolve();
         }
       });
-      engine().postMessage({ id, op: 'speak', base: document.baseURI, engine: voice.engine, voice: voice.id, lang: voice.lang, speaker: voice.speaker, speed, text });
+      engine().postMessage({ id, op: 'speak', base: document.baseURI, engine: voice.engine, voice: voice.id, lang: voice.lang, speaker: voice.speaker, speed, accentWarmth: voice.blend ? accentWarmth : undefined, text });
     });
     if (id === runId && !parts.length) { speakBtn.hidden = false; stopBtn.hidden = true; }
   }
@@ -153,7 +166,7 @@ export const mount: Mount = (root, ctx) => {
     try { const { text: t, how } = decodeText(new Uint8Array(await f.arrayBuffer())); ta.value = /\.(md|markdown)$/i.test(f.name) ? mdToText(t) : t; syncCount(); toast(`Opened ${f.name}${how ? ` (read as ${how})` : ''}`, 'ok'); } catch (e) { toast(`${f.name}: ${errMsg(e)}`, 'err'); }
   } });
   const speedSl = slider({ label: 'Speed', min: 0.5, max: 2, step: 0.05, value: speed, fmt: (v) => `${+v.toFixed(2)}×`, onInput: (v) => { speed = v; syncCount(); }, onChange: (v) => ttsSettings.set({ speed: v }) });
-  const voiceCard = card('Voice', stack(field('Voice', vsel), hint, speedSl, fmtBox));
+  const voiceCard = card('Voice', stack(field('Voice', vsel), warmthBox, hint, speedSl, fmtBox));
   // changed elsewhere (the Settings page in another tab, an import there): the voice and the speed follow
   const offSettings = ttsSettings.on((local) => {
     if (local) return;

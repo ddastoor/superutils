@@ -14,7 +14,9 @@ export default async ({ base, page: newPage, ok, devices }) => {
   const WALL = ['https://en.wikipedia.org', 'https://commons.wikimedia.org', 'https://upload.wikimedia.org', 'https://collectionapi.metmuseum.org', 'https://images.metmuseum.org', 'https://api.artic.edu', 'https://www.artic.edu'];
   // NASA's API, and its bucket at S3's own address — that one path only (its file server sends no CORS header)
   const NASA = ['https://images-api.nasa.gov', 'https://s3.amazonaws.com/images-assets.nasa.gov'];
-  const APPROVED = ['https://en.wiktionary.org', 'https://api.dictionaryapi.dev', 'https://en.wikipedia.org', 'https://raw.githubusercontent.com', 'https://api.github.com', ...RADIO, ...WALL.slice(1), NASA[0], `${NASA[1]}/`];
+  // Optional on-demand Hugging Face Indian English ONNX voice models (owner approved 23 Dec 2026; data only, never fetched at open)
+  const HF_TTS = ['https://huggingface.co', 'https://*.hf.co'];
+  const APPROVED = ['https://en.wiktionary.org', 'https://api.dictionaryapi.dev', 'https://en.wikipedia.org', 'https://raw.githubusercontent.com', 'https://api.github.com', ...RADIO, ...WALL.slice(1), NASA[0], `${NASA[1]}/`, ...HF_TTS];
   // tabs whose first view needs their data API (the harness answers from recorded fixtures): World Radio lists India's most listened
   // stations, Wallpapers today's picks and a topic's pictures, the NASA Image Explorer a topic's pictures as they open — requests to their
   // own services, nothing else, on their route

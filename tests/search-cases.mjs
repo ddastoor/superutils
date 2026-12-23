@@ -95,6 +95,7 @@ export default [
   ['screenshot', 'screenshot'], ['screen capture delay', 'screenshot'], ['snip', 'screenshot'],
   ['youtube', 'youtube'], ['youtube clip', 'youtube'], ['yt-dlp', 'youtube'],
   ['split youtube video into parts', 'youtube'], ['youtube to mp3 command', 'youtube'], ['download youtube playlist', 'youtube'], ['youtube chapters', 'youtube'], ['youtube subtitles', 'youtube'], ['youtube shorts clip', 'youtube'],
+  ['program builder', 'program'], ['music program', 'program'], ['silent pause mp3', 'program'], ['blank mp3 pause', 'program'], ['numbered mp3 mp4', 'program'],
 
   // Calculators
   ['calculator', 'calc'], ['scientific calculator', 'calc'], ['calc', 'calc'],
