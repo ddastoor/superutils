@@ -122,10 +122,13 @@ export function renderDisplayCardsSection(
         },
       }, 'Copy to Program Notes'),
       el('button', {
-        type: 'button', class: 'btn sm danger', onclick: () => {
+        type: 'button', class: 'btn sm danger', onclick: async () => {
           cards.splice(cIdx, 1);
           if (isVideo && cards.length === 0) item.showVideoSideCard = false;
-          onMutate(true);
+          ctx.toast('Removed display card', 'info');
+          ctx.render();
+          await ctx.saveProjectNow();
+          ctx.render();
         },
       }, 'Remove Card'),
     );

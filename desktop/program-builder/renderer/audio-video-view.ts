@@ -41,6 +41,7 @@ let insertSlotOpen: number | null = null;
 let undoDeleted: { item: ProgramItem; index: number } | null = null;
 let busyItemId: string | null = null;
 let showCheckMenuOpen = false;
+let audioSaveTimer: number | null = null;
 const ytMetaCache = new Map<string, YtVideoMeta>();
 const ytPickerOpen = new Set<string>(); // key = `${itemId}:${clipIdx}`
 const ytFallbackStream = new Map<string, string>(); // videoId -> direct mp4 stream URL
@@ -66,11 +67,10 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
   const simple = ctx.settings.simpleMode;
   const serialPlan = computeContiguousSerialPlan(project.items, true);
 
-  let saveTimer: number | null = null;
   const scheduleSave = (reRender = false) => {
     if (reRender) ctx.render();
-    if (saveTimer) window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => { void ctx.saveProjectNow(); }, 450);
+    if (audioSaveTimer) window.clearTimeout(audioSaveTimer);
+    audioSaveTimer = window.setTimeout(() => { audioSaveTimer = null; void ctx.saveProjectNow(); }, 450);
   };
 
   const isItemReady = (it: ProgramItem): boolean => {

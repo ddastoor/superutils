@@ -14,6 +14,7 @@ import { el, type AppCtx } from './app-ctx';
 
 let quickPasteOpen = false;
 let importPickerOpen = false;
+let attSaveTimer: number | null = null;
 
 export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
   const loaded = ctx.loaded;
@@ -23,11 +24,10 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
   const att = (project.attendance ||= defaultAttendanceData());
   const counts = computeAttendanceCounts(att.guests);
 
-  let timer: number | null = null;
   const saveAtt = (reRender = false) => {
     if (reRender) ctx.render();
-    if (timer) window.clearTimeout(timer);
-    timer = window.setTimeout(() => { void ctx.saveProjectNow(); }, 400);
+    if (attSaveTimer) window.clearTimeout(attSaveTimer);
+    attSaveTimer = window.setTimeout(() => { attSaveTimer = null; void ctx.saveProjectNow(); }, 400);
   };
 
   const root = el('div', { class: 'col' });

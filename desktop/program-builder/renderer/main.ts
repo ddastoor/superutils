@@ -154,7 +154,22 @@ const ctx: AppCtx = {
     if (!ctx.loaded) return;
     ctx.savedLabel = 'Saving…';
     try {
-      ctx.loaded = await bridge.saveProject(ctx.loaded.dir, ctx.loaded.project, checkpointLabel);
+      const saved = await bridge.saveProject(ctx.loaded.dir, ctx.loaded.project, checkpointLabel);
+      // Preserve live ctx.loaded.project object identity so active DOM input/button closures
+      // (e.g. Remove Card, Remove Guest, RSVP pills) never mutate a detached stale object!
+      if (ctx.loaded && ctx.loaded.dir === saved.dir) {
+        ctx.loaded.built = saved.built;
+        ctx.loaded.clipsOnDisk = saved.clipsOnDisk;
+        ctx.loaded.history = saved.history;
+        const byId = new Map(saved.project.items.map((it) => [it.id, it.diskFile]));
+        for (const it of ctx.loaded.project.items) {
+          const df = byId.get(it.id);
+          if (df) it.diskFile = df;
+          else delete it.diskFile;
+        }
+      } else {
+        ctx.loaded = saved;
+      }
       ctx.savedLabel = 'All changes saved ✓';
       const pill = document.querySelector('[data-saved-pill]');
       if (pill) pill.textContent = ctx.savedLabel;

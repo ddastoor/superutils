@@ -15,6 +15,8 @@ import {
 import { buildOrderOfProgramHtml } from '../../../src/lib/program-notes';
 import { el, type AppCtx } from './app-ctx';
 
+let docxSaveTimer: number | null = null;
+
 export function renderNotesTab(ctx: AppCtx): HTMLElement {
   const loaded = ctx.loaded;
   if (!loaded) return el('div', { class: 'card' }, 'Loading program…');
@@ -26,14 +28,16 @@ export function renderNotesTab(ctx: AppCtx): HTMLElement {
     ctx.settings.defaultHandoutLayout,
   ));
 
-  let docxTimer: number | null = null;
   const scheduleDocxSave = () => {
     notes.updatedAt = new Date().toISOString();
-    if (docxTimer) window.clearTimeout(docxTimer);
-    docxTimer = window.setTimeout(async () => {
+    if (docxSaveTimer) window.clearTimeout(docxSaveTimer);
+    docxSaveTimer = window.setTimeout(async () => {
+      docxSaveTimer = null;
       try {
         await ctx.bridge.saveProgramNotesDocx(dir, project);
         ctx.savedLabel = 'Saved Program_Notes.docx ✓';
+        const pill = document.querySelector('[data-saved-pill]');
+        if (pill) pill.textContent = ctx.savedLabel;
       } catch { /* retry on next save */ }
     }, 650);
   };

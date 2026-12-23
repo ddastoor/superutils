@@ -99,6 +99,17 @@ try {
   const cardIframes = await win.locator('.tv-preview-frame iframe').count();
   ok(cardIframes >= 1, `rendered ${cardIframes} live Colorful Display Card TV preview(s)`);
 
+  // Regression test: Add a display card, WAIT past autosave (800ms), then Remove Card -> MUST actually remove it!
+  const beforeCardCount = await win.locator('article.panel-card.active button:has-text("Remove Card")').count();
+  await win.locator('article.panel-card.active button:has-text("Add Card")').click();
+  await win.waitForTimeout(850); // let debounced autosave (450ms) complete so stale-closure bug would trigger!
+  const afterAddCount = await win.locator('article.panel-card.active button:has-text("Remove Card")').count();
+  ok(afterAddCount === beforeCardCount + 1, `added new display card (${beforeCardCount} -> ${afterAddCount})`);
+  await win.locator('article.panel-card.active button:has-text("Remove Card")').last().click();
+  await win.waitForTimeout(600);
+  const afterRemoveCount = await win.locator('article.panel-card.active button:has-text("Remove Card")').count();
+  ok(afterRemoveCount === beforeCardCount, `Remove Card cleanly removed card even after autosave (${afterAddCount} -> ${afterRemoveCount})`);
+
   // 1b. REAL END-TO-END KOKORO SPOKEN AUDIO SYNTHESIS INSIDE ELECTRON (verifies su-local://app/ Worker + WASM + inline progress bar!)
   if (existsSync(localKokoro)) {
     const createSpokenBtn = win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")');
@@ -124,7 +135,7 @@ try {
   if (existsSync(localPiperOnnx)) {
     await win.getByRole('button', { name: '+ Add Audio' }).click();
     await win.waitForTimeout(300);
-    await win.locator('article.panel-card.active select').first().selectOption('piper_lessac');
+    await win.locator('article.panel-card.active select').first().selectOption('piper_en_us_lessac');
     await win.locator('article.panel-card.active .rte-area').fill('Welcome to our classical music evening.');
     await win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")').click();
     await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
