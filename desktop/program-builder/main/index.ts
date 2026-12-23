@@ -15,7 +15,7 @@ import {
 } from 'electron';
 import { execSync, spawn } from 'node:child_process';
 import {
-  copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
@@ -30,14 +30,20 @@ import {
   type ProgramProject,
 } from '../../../src/lib/program';
 import {
+  DESKTOP_TUTORIAL_CATALOG,
+  filterProgramBuilderReleases,
   todayIsoDate,
+  type AboutAppInfo,
+  type AboutReleaseEntry,
   type AppUpdateInfo,
   type HandoutLayout,
   type PaperSize,
   type PrintOptions,
   type ProgressEvent,
   type RemovableDrive,
+  type TutorialVideoStatus,
   type UsbExportOpts,
+  type YtVideoMeta,
 } from '../../../src/lib/program-desktop';
 import {
   buildProgramNotesDocx,
@@ -51,7 +57,11 @@ import {
   renderRepertoireArchiveHtml,
 } from '../../../src/lib/program-notes';
 import { imposeBookletPdf } from './booklet-pdf';
-import { fetchJson } from './downloader';
+
+declare const __PB_COMMIT_HASH__: string;
+declare const __PB_COMMIT_SHORT__: string;
+declare const __PB_BUILD_DATE__: string;
+import { downloadFile, fetchJson } from './downloader';
 import { GDriveSyncService, type SecretCodec } from './gdrive-sync';
 import {
   atomicWriteFile,
@@ -178,6 +188,10 @@ function userDataDir(): string {
 
 function modelsDir(): string {
   return join(userDataDir(), 'models');
+}
+
+function tutorialsDir(): string {
+  return join(userDataDir(), 'tutorials');
 }
 
 function getEffectiveTools() {
@@ -700,6 +714,14 @@ app.whenReady().then(() => {
       if (!target.startsWith(distRoot)) return new Response('Forbidden', { status: 403 });
       return serveStaticAppAsset(target);
     }
+    if (u.hostname === 'tutorials') {
+      const file = basename(decodeURIComponent(u.pathname).replace(/^\/+/, ''));
+      if (!file || !/^[A-Za-z0-9._-]+\.mp4$/i.test(file)) return new Response('Bad Request', { status: 400 });
+      const root = resolve(tutorialsDir());
+      const target = resolve(join(root, file));
+      if (!target.startsWith(root)) return new Response('Forbidden', { status: 403 });
+      return serveFileWithRange(req, target);
+    }
     if (u.hostname === 'project') {
       const parts = u.pathname.replace(/^\/+/, '').split('/');
       const dirB64 = parts.shift() || '';
@@ -839,6 +861,78 @@ function registerIpcHandlers(): void {
       return { currentVersion: cur, latestVersion: latest, updateAvailable: isNewerSemver(latest, cur), downloadUrl };
     } catch {
       return { currentVersion: cur, latestVersion: cur, updateAvailable: false, downloadUrl };
+    }
+  });
+
+  ipcMain.handle('pb:getAboutInfo', async (_e, forceRefresh = false): Promise<AboutAppInfo> => {
+    const commitHash = typeof __PB_COMMIT_HASH__ !== 'undefined' ? __PB_COMMIT_HASH__ : 'dev';
+    const commitShort = typeof __PB_COMMIT_SHORT__ !== 'undefined' ? __PB_COMMIT_SHORT__ : commitHash.slice(0, 7);
+    const buildDate = typeof __PB_BUILD_DATE__ !== 'undefined' ? __PB_BUILD_DATE__ : new Date().toISOString();
+    const tooling = getToolingStatus(userDataDir());
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const cachePath = join(userDataDir(), 'about-releases-cache.json');
+
+    let cachedReleases: AboutReleaseEntry[] = [];
+    let cacheFresh = false;
+    try {
+      if (existsSync(cachePath)) {
+        const parsed = JSON.parse(readFileSync(cachePath, 'utf8'));
+        if (Array.isArray(parsed?.releases)) {
+          cachedReleases = parsed.releases;
+          const ageMs = Date.now() - (Number(parsed.fetchedAt) || 0);
+          cacheFresh = !forceRefresh && ageMs < 5 * 60 * 1000 && cachedReleases.length > 0;
+        }
+      }
+    } catch { /* ignore corrupted cache */ }
+
+    const baseInfo: Omit<AboutAppInfo, 'releases' | 'releasesSource' | 'releasesError'> = {
+      appVersion: app.getVersion(),
+      commitHash,
+      commitShort,
+      buildDate,
+      platform: process.platform === 'win32' ? 'windows' : 'linux',
+      arch: process.arch,
+      electronVersion: process.versions.electron || '',
+      chromeVersion: process.versions.chrome || '',
+      nodeVersion: process.versions.node || '',
+      ytDlpVersion: tooling.ytDlpVersion || (tooling.ytDlpInstalled ? 'Installed' : 'Not installed'),
+      ffmpegInstalled: Boolean(tooling.ffmpegInstalled && tooling.ffprobeInstalled),
+      projectsDir: settings.projectsDir,
+      repoUrl: 'https://github.com/ddastoor/superutils',
+      downloadPageUrl: 'https://ddastoor.github.io/superutils/#/program',
+    };
+
+    if (cacheFresh) {
+      return { ...baseInfo, releases: cachedReleases, releasesSource: 'cache' };
+    }
+
+    try {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
+      try {
+        const resp = await fetch('https://api.github.com/repos/ddastoor/superutils/releases?per_page=40', {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': `ProgramBuilderDesktop/${app.getVersion()}`,
+          },
+          signal: ac.signal,
+        });
+        if (!resp.ok) throw new Error(`GitHub returned HTTP ${resp.status}`);
+        const raw = await resp.json();
+        const filtered = filterProgramBuilderReleases(Array.isArray(raw) ? raw : []);
+        try {
+          mkdirSync(userDataDir(), { recursive: true });
+          atomicWriteFile(cachePath, Buffer.from(JSON.stringify({ fetchedAt: Date.now(), releases: filtered }, null, 2), 'utf8'));
+        } catch { /* non-fatal */ }
+        return { ...baseInfo, releases: filtered, releasesSource: 'live' };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err: any) {
+      if (cachedReleases.length > 0) {
+        return { ...baseInfo, releases: cachedReleases, releasesSource: 'cache', releasesError: err?.message || 'Offline' };
+      }
+      return { ...baseInfo, releases: [], releasesSource: 'offline', releasesError: err?.message || 'Could not reach GitHub right now.' };
     }
   });
 
@@ -1053,8 +1147,10 @@ function registerIpcHandlers(): void {
       if (!it) throw new Error('Audio segment not found.');
       const buf = audioBytes instanceof Uint8Array ? audioBytes : new Uint8Array(audioBytes as any);
       const safeExt = String(ext || 'webm').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'webm';
-      const rawCapPath = join(dir, DATA_DIR, 'uploads', `${itemId}_recorded_${Date.now().toString(36)}.${safeExt}`);
+      const capFile = `${itemId}_recorded_${Date.now().toString(36)}.${safeExt}`;
+      const rawCapPath = join(dir, DATA_DIR, 'uploads', capFile);
       writeFileSync(rawCapPath, buf);
+      it.uploadedMediaFile = capFile;
       const destRawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
       await processRecordedVoiceToMp3(getEffectiveTools(), rawCapPath, destRawMp3, it.title, emitProgress, jobId, controller.signal);
       const mp3Bytes = new Uint8Array(readFileSync(destRawMp3));
@@ -1159,31 +1255,16 @@ function registerIpcHandlers(): void {
 
     const loaded = openExistingProject(dir, probeSec);
     const it = loaded.project.items.find((x) => x.id === itemId);
-    if (!it) throw new Error('Panel not found.');
+    if (!it) throw new Error('Segment not found.');
     it.uploadedMediaFile = copiedFile;
     if (kind === 'mp3') it.mp3Source = 'upload'; else it.mp4Source = 'upload';
+    // Strict Makefile consistency: staging a new uploaded file marks the segment "Needs Build" until user clicks Build Segment!
+    delete it.builtRawHash;
+    delete it.builtFinalHash;
     atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
-
-    // Auto-build immediately (instant copy if no polish, or FFmpeg convert/card bake if needed)
-    const { jobId, controller } = newJob();
-    try {
-      const raw = await buildUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
-      const plan = computeContiguousSerialPlan(loaded.project.items, true).get(itemId);
-      if (plan) {
-        if ((it.kind === 'mp3' && (it.displayCards?.length || 0) > 0) || (it.kind === 'mp4' && it.showVideoSideCard && (it.displayCards?.length || 0) > 0)) {
-          await compositeDisplayCardsForItem(dir, loaded.project, itemId, emitProgress, jobId, controller.signal);
-        } else {
-          copyFileSync(raw.rawPath, join(dir, plan.fileName));
-          it.diskFile = plan.fileName;
-          reconcileSerialFilesOnDisk(dir, loaded.project);
-        }
-      }
-      atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
-      const state = buildLoadedState(dir, loaded.project, probeSec);
-      return { state, copiedFile, durationSec: raw.durationSec };
-    } finally {
-      finishJob(jobId);
-    }
+    const durationSec = probeSec(dstUpload);
+    const state = buildLoadedState(dir, loaded.project, probeSec);
+    return { state, copiedFile, durationSec };
   });
 
   ipcMain.handle('pb:stashDeletedItem', (_e, dir: string, itemId: string) => {
@@ -1204,6 +1285,47 @@ function registerIpcHandlers(): void {
     const { jobId } = newJob();
     emitProgress({ jobId, kind: 'youtube', title: 'Checking YouTube video…', detail: 'Fetching title, thumbnail, and duration', pct: -1 });
     try {
+      // Deterministic offline fixture ONLY when running automated Playwright E2E tests
+      if (process.env.PROGRAM_BUILDER_E2E === '1') {
+        const uStr = String(url || '');
+        if (uStr.includes('PB_E2E_CH01')) {
+          const mockMeta: YtVideoMeta = {
+            id: 'PB_E2E_CH01',
+            title: 'Beethoven Symphony No. 5 (Full Concert)',
+            channel: 'Classic Symphony Hall',
+            durationSec: 1800,
+            thumbnailUrl: '',
+            url: 'https://www.youtube.com/watch?v=PB_E2E_CH01',
+            chapterSource: 'youtube',
+            chapters: [
+              { title: 'I. Allegro con brio', startSec: 0, endSec: 440 },
+              { title: 'II. Andante con moto', startSec: 440, endSec: 1020 },
+              { title: 'III. Finale', startSec: 1020, endSec: 1800 },
+            ],
+          };
+          emitProgress({ jobId, kind: 'youtube', title: 'YouTube details loaded!', detail: mockMeta.title, pct: 100, done: true });
+          return mockMeta;
+        }
+        if (uStr.includes('PL_PB_E2E_LIST01')) {
+          const mockPl: YtVideoMeta = {
+            id: 'PL_PB_E2E_LIST01',
+            title: 'Mozart Evening Favorites',
+            playlistTitle: 'Mozart Evening Favorites',
+            playlistId: 'PL_PB_E2E_LIST01',
+            isPlaylist: true,
+            channel: 'Vienna Concert Archive',
+            durationSec: 720,
+            thumbnailUrl: '',
+            url: 'https://www.youtube.com/playlist?list=PL_PB_E2E_LIST01',
+            playlistEntries: [
+              { id: 'PB_E2E_PL01', title: 'Eine kleine Nachtmusik', url: 'https://www.youtube.com/watch?v=PB_E2E_PL01', durationSec: 360, channel: 'Vienna Concert Archive' },
+              { id: 'PB_E2E_PL02', title: 'Clarinet Concerto Adagio', url: 'https://www.youtube.com/watch?v=PB_E2E_PL02', durationSec: 360, channel: 'Vienna Concert Archive' },
+            ],
+          };
+          emitProgress({ jobId, kind: 'youtube', title: 'YouTube playlist loaded!', detail: mockPl.title, pct: 100, done: true });
+          return mockPl;
+        }
+      }
       const settings = loadSettings(userDataDir(), defaultProjectsRoot());
       const meta = await fetchYouTubeMeta(getEffectiveTools(), url, settings.ytCookiesBrowser);
       emitProgress({ jobId, kind: 'youtube', title: 'YouTube details loaded!', detail: meta.title, pct: 100, done: true });
@@ -1805,6 +1927,110 @@ function registerIpcHandlers(): void {
   ipcMain.handle('pb:startPhoneRemote', () => phoneRemote.start());
   ipcMain.handle('pb:stopPhoneRemote', () => phoneRemote.stop());
   ipcMain.handle('pb:updatePhoneRemoteState', (_e, payload) => { phoneRemote.updateState(payload); });
+
+  // ---- Narrated Video Tutorial Guides (GitHub Releases CDN + Local Offline Cache w/ Revision Refresh) ----
+  const tutorialVersionsPath = () => join(tutorialsDir(), 'versions.json');
+  const readTutorialVersions = (): Record<string, number> => {
+    try {
+      const p = tutorialVersionsPath();
+      if (existsSync(p)) return JSON.parse(readFileSync(p, 'utf8')) || {};
+    } catch { /* ignore */ }
+    return {};
+  };
+  const writeTutorialVersions = (map: Record<string, number>) => {
+    const tDir = tutorialsDir();
+    mkdirSync(tDir, { recursive: true });
+    atomicWriteFile(tutorialVersionsPath(), Buffer.from(JSON.stringify(map, null, 2), 'utf8'));
+  };
+
+  const buildTutorialStatuses = (): TutorialVideoStatus[] => {
+    const tDir = tutorialsDir();
+    const vers = readTutorialVersions();
+    return DESKTOP_TUTORIAL_CATALOG.map((entry) => {
+      const localPath = join(tDir, entry.fileName);
+      const cached = existsSync(localPath) && statSync(localPath).size > 4096;
+      const cachedRev = cached ? (Number(vers[entry.id]) || 1) : undefined;
+      const updateAvailable = Boolean(cached && (cachedRev || 0) < entry.rev);
+      return {
+        ...entry,
+        cached,
+        cachedRev,
+        updateAvailable,
+        localUrl: cached ? `su-local://tutorials/${encodeURIComponent(entry.fileName)}?v=${cachedRev || 1}` : undefined,
+        sizeBytes: cached ? statSync(localPath).size : 0,
+      };
+    });
+  };
+
+  ipcMain.handle('pb:listTutorials', () => buildTutorialStatuses());
+
+  ipcMain.handle('pb:downloadTutorialVideo', async (_e, tutorialId: string, forceRefresh = false) => {
+    const entry = DESKTOP_TUTORIAL_CATALOG.find((t) => t.id === tutorialId);
+    if (!entry) throw new Error('That video lesson could not be found.');
+    const tDir = tutorialsDir();
+    mkdirSync(tDir, { recursive: true });
+    const destPath = join(tDir, entry.fileName);
+    const vers = readTutorialVersions();
+    const hasFile = existsSync(destPath) && statSync(destPath).size > 4096;
+    const cachedRev = hasFile ? (Number(vers[entry.id]) || 1) : 0;
+    if (hasFile && cachedRev >= entry.rev && !forceRefresh) {
+      return buildTutorialStatuses().find((t) => t.id === tutorialId)!;
+    }
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    // Download to a temporary file first so an existing offline copy is NEVER lost if offline or cancelled!
+    const tmpPath = `${destPath}.refresh.mp4`;
+    try {
+      await downloadFile({
+        url: entry.downloadUrl,
+        destPath: tmpPath,
+        signal: controller.signal,
+        onProgress: (p) => {
+          const mbDone = (p.loadedBytes / 1048576).toFixed(1);
+          const mbTot = p.totalBytes > 0 ? `${(p.totalBytes / 1048576).toFixed(1)} MB` : '…';
+          emitProgress({
+            jobId,
+            kind: 'setup',
+            title: `${hasFile ? 'Updating' : 'Downloading'} Lesson ${entry.number}: ${entry.title}…`,
+            detail: p.totalBytes > 0 ? `${mbDone} / ${mbTot}` : `${mbDone} MB`,
+            pct: p.pct,
+            loadedBytes: p.loadedBytes,
+            totalBytes: p.totalBytes,
+            cancellable: true,
+          });
+        },
+      });
+      // Basic MP4 signature verification (`ftyp` box near start of file)
+      const head = readFileSync(tmpPath).subarray(0, 32).toString('latin1');
+      if (!head.includes('ftyp')) {
+        rmSync(tmpPath, { force: true });
+        throw new Error('Tutorial video download did not return a valid MP4 video yet.');
+      }
+      renameSync(tmpPath, destPath);
+      vers[entry.id] = entry.rev;
+      writeTutorialVersions(vers);
+      emitProgress({
+        jobId,
+        kind: 'setup',
+        title: `Lesson ${entry.number} ready offline!`,
+        detail: entry.title,
+        pct: 100,
+        done: true,
+      });
+      return buildTutorialStatuses().find((t) => t.id === tutorialId)!;
+    } catch (err) {
+      rmSync(tmpPath, { force: true });
+      throw err;
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:clearTutorialCache', () => {
+    const tDir = tutorialsDir();
+    if (existsSync(tDir)) rmSync(tDir, { recursive: true, force: true });
+  });
 
   // ---- Google Drive Two-Way Sync ----
   ipcMain.handle('pb:getGDriveStatus', () => getGDrive().getStatus());

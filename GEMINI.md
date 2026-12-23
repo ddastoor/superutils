@@ -58,3 +58,6 @@ export EPUBCHECK="/home/dastoor/.local/epubcheck/epubcheck.jar"
 6. **Git & GitHub Releases (Owner Rule, 21 Dec 2026):**
    - Make all changes directly on `main`, commit, push to `origin/main` (triggers `.github/workflows/pages.yml`), and publish a new GitHub Release with an incremented SemVer tag (`v1.0.0`, `v1.1.0`, …) via `gh api repos/ddastoor/superutils/releases`.
    - Never force-push, never commit temporary test artifacts, and never include model identifiers anywhere in the repository.
+7. **Program Builder Desktop — Video Tutorials & Tooltips Sync (Owner Standing Rule, 23 Dec 2026):**
+   - Whenever any user-facing functionality, button, menu option, screen, or workflow changes in **Program Builder Desktop** (`desktop/program-builder/`), you **MUST** update the affected lesson(s) in `desktop/program-builder/scripts/generate-tutorials.mjs`, bump their `rev` number in `DESKTOP_TUTORIAL_CATALOG` (`src/lib/program-desktop.ts`), regenerate those lesson(s) (`--lessons N,M`), visually verify frames, and re-upload the refreshed `.mp4` + `tutorials.json` to GitHub Release **`program-builder-tutorials`** in the same release cycle.
+   - Every new button, menu option, tab, input, or modal control added to Program Builder Desktop **MUST** carry a clear, plain-English `data-tip` explanation (enforced by `desktop/program-builder/tests/e2e.mjs`).

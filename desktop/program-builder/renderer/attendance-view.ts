@@ -11,15 +11,44 @@ import {
   type AttendancePrintMode,
   type GuestStatus,
 } from '../../../src/lib/program-desktop';
-import { el, type AppCtx } from './app-ctx';
+import { el, type AppCtx, type TabViewParts } from './app-ctx';
+import { hasOpenModal } from './modals';
 
 let quickPasteOpen = false;
 let importPickerOpen = false;
 let attSaveTimer: number | null = null;
+let attEscBound = false;
+let latestAttRender: (() => void) | null = null;
 
-export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
+function ensureAttendanceEscHandler(): void {
+  if (attEscBound) return;
+  attEscBound = true;
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || hasOpenModal()) return;
+    let changed = false;
+    if (importPickerOpen) {
+      importPickerOpen = false;
+      changed = true;
+    }
+    if (quickPasteOpen) {
+      const ta = document.querySelector('[data-att-quick-paste]') as HTMLTextAreaElement | null;
+      if (!ta || !ta.value.trim()) {
+        quickPasteOpen = false;
+        changed = true;
+      }
+    }
+    if (changed) {
+      e.preventDefault();
+      latestAttRender?.();
+    }
+  });
+}
+
+export function renderAttendanceTab(ctx: AppCtx): TabViewParts {
+  ensureAttendanceEscHandler();
+  latestAttRender = () => ctx.render();
   const loaded = ctx.loaded;
-  if (!loaded) return el('div', { class: 'card' }, 'Loading program…');
+  if (!loaded) return { content: el('div', { class: 'card' }, 'Loading program…') };
   const project = loaded.project;
   const dir = loaded.dir;
   const att = (project.attendance ||= defaultAttendanceData());
@@ -33,62 +62,95 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
 
   const root = el('div', { class: 'col' });
 
-  // ---- Live Headcount & Actions Bar ----
+  // ---- Pinned Live Headcount & Print/PDF Bar ----
+  const attToolbar = el('div', { class: 'av-toolbar', 'data-att-toolbar': '1' },
+    el('div', { class: 'row' },
+      el('span', { class: 'badge ok', 'data-att-coming-badge': '1', style: 'font-size:0.96em;padding:6px 14px' }, `Coming: ${counts.comingSeats} seats (${counts.comingNames} names)`),
+      el('span', { class: 'badge warn' }, `Maybe: ${counts.maybeSeats}`),
+      el('span', { class: 'badge' }, `Awaiting Reply: ${counts.awaiting}`),
+      el('span', { class: 'badge err' }, `Not Coming: ${counts.notComing}`),
+      counts.attendedSeats > 0 && el('span', { class: 'badge ok' }, `Attended: ${counts.attendedSeats}`),
+    ),
+    el('div', { class: 'row' },
+      el('button', { type: 'button', class: 'btn ok', 'data-tip': 'Open the Print dialog to print your guest sign-in table (Name, Mobile Number, Signature) for the concert hall door.', onclick: () => ctx.openPrintModal('attendance') }, 'Print Attendance Sheet…'),
+      el('button', {
+        type: 'button',
+        class: 'btn',
+        'data-tip': 'Save a clean print-ready Attendance_Sheet.pdf inside this concert folder.',
+        onclick: async () => {
+          await ctx.bridge.savePdfDocument(dir, project, 'attendance', { paperSize: project.notes?.paperSize || ctx.settings.defaultPaperSize });
+          ctx.toast(`Saved Attendance_Sheet.pdf inside this program folder!`, 'ok');
+          ctx.triggerAutoGDriveBackup('attendance-pdf');
+        },
+      }, 'Save Attendance PDF'),
+      el('button', {
+        type: 'button',
+        class: 'howto-link',
+        'data-howto-lesson': '06_notes_attendance',
+        'data-tip': 'Watch Lesson 6 (~1 min): Tracking WhatsApp RSVPs, importing regular guests & printing the Attendance Sheet.',
+        onclick: () => ctx.openQuickGuideModal('06_notes_attendance'),
+      }, '▶ How-to'),
+    ),
+  );
+
+  // ---- Guest Management & WhatsApp Actions Card ----
   root.append(
     el('div', { class: 'card col' },
-      el('div', { class: 'row-between' },
-        el('div', { class: 'row' },
-          el('span', { class: 'badge ok', style: 'font-size:0.96em;padding:6px 14px' }, `Coming: ${counts.comingSeats} seats (${counts.comingNames} names)`),
-          el('span', { class: 'badge warn' }, `Maybe: ${counts.maybeSeats}`),
-          el('span', { class: 'badge' }, `Awaiting Reply: ${counts.awaiting}`),
-          el('span', { class: 'badge err' }, `Not Coming: ${counts.notComing}`),
-          counts.attendedSeats > 0 && el('span', { class: 'badge ok' }, `Attended: ${counts.attendedSeats}`),
-        ),
-        el('div', { class: 'row' },
-          el('button', { type: 'button', class: 'btn ok', onclick: () => ctx.openPrintModal('attendance') }, 'Print Attendance Sheet…'),
-          el('button', {
-            type: 'button', class: 'btn', onclick: async () => {
-              const res = await ctx.bridge.savePdfDocument(dir, project, 'attendance', { paperSize: project.notes?.paperSize || ctx.settings.defaultPaperSize });
-              ctx.toast(`Saved Attendance_Sheet.pdf inside this program folder!`, 'ok');
-              ctx.triggerAutoGDriveBackup('attendance-pdf');
-            },
-          }, 'Save Attendance PDF'),
-        ),
-      ),
       el('div', { class: 'row' },
         el('button', {
-          type: 'button', class: 'btn primary', onclick: () => {
+          type: 'button',
+          class: 'btn primary',
+          'data-tip': 'Add a new empty guest row to the RSVP table below so you can enter their name, mobile, and number of seats.',
+          onclick: () => {
             att.guests.push({ id: `g_${Date.now().toString(36)}`, name: '', mobile: '', status: 'coming', seats: 1, note: '', attended: false });
             saveAtt(true);
           },
         }, '+ Add Guest'),
         el('button', {
-          type: 'button', class: 'btn', onclick: () => { quickPasteOpen = !quickPasteOpen; ctx.render(); },
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Paste copied WhatsApp messages or a list of names all at once — automatically detects phone numbers, "+1" companions, and Coming / Not Coming replies!',
+          onclick: () => { quickPasteOpen = !quickPasteOpen; ctx.render(); },
         }, 'Quick-Paste from WhatsApp…'),
         el('button', {
-          type: 'button', class: 'btn', onclick: () => { importPickerOpen = !importPickerOpen; ctx.render(); },
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Bring in your regular guests from any past concert in one click (loaded as "Awaiting Reply" so you can tick them off as they RSVP).',
+          onclick: () => { importPickerOpen = !importPickerOpen; ctx.render(); },
         }, 'Import Regular Guests from Past Program…'),
         el('button', {
-          type: 'button', class: 'btn', onclick: async () => {
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Copy a nicely formatted concert invitation (with title, date, time, and venue) ready to paste straight into your WhatsApp group.',
+          onclick: async () => {
             await ctx.bridge.writeClipboardText(formatWhatsAppMessage(project, 'invite'));
             ctx.toast('Copied WhatsApp Invite! Paste it right into your WhatsApp group.', 'ok');
           },
         }, 'Copy WhatsApp Invite'),
         el('button', {
-          type: 'button', class: 'btn', onclick: async () => {
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Copy a polite reminder message for guests who have not confirmed yet, ready to paste into WhatsApp.',
+          onclick: async () => {
             await ctx.bridge.writeClipboardText(formatWhatsAppMessage(project, 'reminder'));
             ctx.toast('Copied WhatsApp Reminder!', 'ok');
           },
         }, 'Copy WhatsApp Reminder'),
         el('button', {
-          type: 'button', class: 'btn', onclick: async () => {
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Copy a clean numbered list of this concert’s YouTube links to share with guests on WhatsApp after the evening!',
+          onclick: async () => {
             const text = formatWhatsAppListeningLinks(project);
             await ctx.bridge.writeClipboardText(text);
             ctx.toast('Copied numbered YouTube links for WhatsApp!', 'ok');
           },
         }, 'Copy YouTube Links for WhatsApp'),
         counts.comingNames > 0 && el('button', {
-          type: 'button', class: 'btn sm', onclick: () => {
+          type: 'button',
+          class: 'btn sm',
+          'data-tip': 'After the concert, click once to tick "Attended" for everyone who had confirmed Coming (you can still adjust individual boxes).',
+          onclick: () => {
             for (const g of att.guests) if (g.status === 'coming') g.attended = true;
             ctx.toast('Marked all confirmed guests as Attended!', 'ok');
             saveAtt(true);
@@ -102,6 +164,7 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
   if (quickPasteOpen) {
     const pasteArea = el('textarea', {
       class: 'textarea',
+      'data-att-quick-paste': '1',
       placeholder: 'Paste names or WhatsApp messages (one per line), e.g.:\nMr. Mehta +1 9820011223\nMrs. Deshmukh: Coming with husband\nDr. Rao: Sorry cannot make it this Sunday',
     }) as HTMLTextAreaElement;
     root.append(
@@ -110,7 +173,10 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
         pasteArea,
         el('div', { class: 'row' },
           el('button', {
-            type: 'button', class: 'btn primary', onclick: () => {
+            type: 'button',
+            class: 'btn primary',
+            'data-tip': 'Read every pasted line and add all those guests cleanly into your RSVP table below.',
+            onclick: () => {
               const added = parseQuickPasteGuests(pasteArea.value, 'coming');
               if (!added.length) { ctx.toast('Paste at least one name first.', 'err'); return; }
               att.guests.push(...added);
@@ -119,7 +185,7 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
               saveAtt(true);
             },
           }, 'Add Pasted Guests'),
-          el('button', { type: 'button', class: 'btn', onclick: () => { quickPasteOpen = false; ctx.render(); } }, 'Cancel'),
+          el('button', { type: 'button', class: 'btn', 'data-tip': 'Close Quick-Paste without adding anyone.', onclick: () => { quickPasteOpen = false; ctx.render(); } }, 'Cancel'),
         ),
       ),
     );
@@ -130,7 +196,7 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
     const pickerCard = el('div', { class: 'card col', style: 'background:var(--surface-2)' },
       el('div', { class: 'row-between' },
         el('strong', null, 'Choose a Past Program to Import Regular Guests (loaded as "Awaiting Reply")'),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => { importPickerOpen = false; ctx.render(); } }, 'Close'),
+        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Close this past-program list (or press Escape).', onclick: () => { importPickerOpen = false; ctx.render(); } }, 'Close'),
       ),
     );
     const listWrap = el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Loading past programs…'));
@@ -141,7 +207,10 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
         ...(others.length
           ? others.map((p) =>
               el('button', {
-                type: 'button', class: 'btn sm', onclick: async () => {
+                type: 'button',
+                class: 'btn sm',
+                'data-tip': `Import regular guests from "${p.title}" into this concert’s RSVP list.`,
+                onclick: async () => {
                   const imported = await ctx.bridge.importRegularGuestsFromPastShow(dir, p.dir);
                   const existingNames = new Set(att.guests.map((g) => g.name.toLowerCase().trim()));
                   const fresh = imported.filter((g) => !existingNames.has(g.name.toLowerCase().trim()));
@@ -186,20 +255,21 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
         el('strong', null, 'Print Mode:'),
         el('select', {
           class: 'select',
+          'data-tip': 'Choose whether the printed door sign-in sheet lists confirmed guests plus extra blank lines, only blank lines, or only confirmed names.',
           onchange: (e: Event) => { att.printMode = (e.target as HTMLSelectElement).value as AttendancePrintMode; saveAtt(true); },
         },
           el('option', { value: 'confirmed-plus-blanks', selected: att.printMode === 'confirmed-plus-blanks' }, 'Pre-Printed Confirmed Names + Extra Blank Walk-In Rows'),
           el('option', { value: 'blanks-only', selected: att.printMode === 'blanks-only' }, 'Blank Sheet Only (Everyone writes their own name)'),
           el('option', { value: 'confirmed-only', selected: att.printMode === 'confirmed-only' }, 'Pre-Printed Confirmed Names Only'),
         ),
-        att.printMode === 'confirmed-plus-blanks' && el('label', { class: 'row' },
+        att.printMode === 'confirmed-plus-blanks' && el('label', { class: 'row', 'data-tip': 'Number of extra blank lines printed at the bottom for walk-in guests.' },
           'Extra blank rows:',
           el('input', {
             class: 'input', type: 'number', min: 0, max: 60, style: 'width:86px', value: att.extraBlankRows,
             oninput: (e: Event) => { att.extraBlankRows = Math.max(0, Number((e.target as HTMLInputElement).value) || 0); saveAtt(false); },
           }),
         ),
-        att.printMode === 'blanks-only' && el('label', { class: 'row' },
+        att.printMode === 'blanks-only' && el('label', { class: 'row', 'data-tip': 'Total number of blank sign-in rows to print.' },
           'Total blank rows:',
           el('input', {
             class: 'input', type: 'number', min: 5, max: 120, style: 'width:86px', value: att.blankSheetRows,
@@ -252,6 +322,7 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
               el('button', {
                 type: 'button',
                 class: `status-pill ${g.status === st ? `on ${st}` : ''}`,
+                'data-tip': `Mark this guest’s RSVP status as "${lbl}".`,
                 onclick: () => { g.status = st; saveAtt(true); },
               }, lbl),
             ),
@@ -263,13 +334,13 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
         })),
         el('td', { style: 'text-align:center' }, el('input', {
           type: 'checkbox', style: 'width:22px;height:22px;cursor:pointer', checked: Boolean(g.attended),
-          title: 'Check after the concert to record actual attendance',
+          'data-tip': 'Tick this box after the concert to record that this guest actually attended.',
           onchange: (e: Event) => { g.attended = (e.target as HTMLInputElement).checked; saveAtt(true); },
         })),
         el('td', null, el('button', {
           type: 'button',
           class: 'btn sm danger',
-          title: 'Remove guest',
+          'data-tip': 'Remove this guest from this concert’s attendance list.',
           'aria-label': 'Remove guest',
           onclick: async () => {
             if (attSaveTimer) { window.clearTimeout(attSaveTimer); attSaveTimer = null; }
@@ -294,5 +365,5 @@ export function renderAttendanceTab(ctx: AppCtx): HTMLElement {
   }
   tbl.append(tbody);
   root.append(el('div', { style: 'overflow-x:auto' }, tbl));
-  return root;
+  return { toolbar: attToolbar, content: root };
 }

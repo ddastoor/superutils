@@ -20,6 +20,11 @@ that affects it.
 > The owner's latest wishes from chat, how the e2e suites are written (helpers, locators), traps already found, machine
 > setup and the plan for usage/time limits. Keep it current.
 
+> ## 🎬 Program Builder Desktop — Guided Video Tutorials & Tooltips Sync (owner, 23 Dec 2026; standing)
+> **Owner:** "Whenever you make changes to the functionality going forward, you will also have to change the video tutorial series."
+> 1. **Always keep the 8-video tutorial series in sync:** Whenever any user-facing feature, button, menu item, screen, or workflow changes in `desktop/program-builder/`, update the affected lesson(s) in `desktop/program-builder/scripts/generate-tutorials.mjs`, increment `rev` on those lesson entries in `DESKTOP_TUTORIAL_CATALOG` (`src/lib/program-desktop.ts`) so offline caches auto-refresh, regenerate affected videos with `--lessons N,M` from the live built Electron app, visually inspect frames, and upload the updated `.mp4` + `tutorials.json` to GitHub Release `program-builder-tutorials` in the same release.
+> 2. **100% tooltip coverage:** Every interactive button, menu option, tab, input, and modal control in `desktop/program-builder/renderer/` must carry a clear, plain-English `data-tip` explanation (verified automatically by `desktop/program-builder/tests/e2e.mjs`).
+
 > ## 🔔 Owner reminder: `docs/potentials.md`
 > The owner asked (Nov 16 2026) to be **reminded** about the new-tab ideas in `docs/potentials.md` (and the older
 > `docs/IDEAS.md`). **Owner, 16 Nov 2026: finish ALL the original apps (every stub tab) before asking** — then ask

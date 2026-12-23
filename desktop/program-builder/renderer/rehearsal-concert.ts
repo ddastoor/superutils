@@ -1,9 +1,9 @@
 // Dedicated Rehearsal Mode (home practice with exact 16:9 audience preview, private speaking notes,
-// live elapsed/total clock, quick-jump bar, and 1-click "Edit This Panel" -> "Resume Rehearsal Here")
+// live elapsed/total clock, quick-jump bar, and 1-click "Edit This Segment" -> "Resume Rehearsal Here")
 // AND Full-Screen Concert Mode (automatic Dual-Screen Projector + Single-Screen fallback, Lobby Welcome
-// Screen, Thank You Closing Curtain Slide, smooth audio Pause/Resume fades, 1-tap Rewind 5s & Resume,
-// Mid-Track Auto-Pause Markers, Wait-for-Spacebar toggle, live Video Side-Card toggle, Blackout/Mute,
-// USB slide clicker keys, prevent-display-sleep, and optional Phone/Tablet Wi-Fi Remote!).
+// Screen, Thank You Closing Curtain Slide, dedicated Big PLAY & Big PAUSE controls with smooth audio fades,
+// independent Concert Auto-Pause segments, 1-tap Rewind 5s & Resume, Wait-for-Spacebar toggle, live Video
+// Side-Card & Title Bar toggles, Blackout/Mute, USB slide clicker keys, prevent-display-sleep, and Phone Remote!).
 import { isPlayableKind, type ProgramItem } from '../../../src/lib/program';
 import { formatFriendlyDate, type RemoteStatus } from '../../../src/lib/program-desktop';
 import {
@@ -13,6 +13,7 @@ import {
   renderDisplayCardDocument,
 } from '../../../src/lib/program-notes';
 import { el, svgIcon, type AppCtx } from './app-ctx';
+import { hasOpenModal } from './modals';
 
 export interface StageControllerOpts {
   mode: 'rehearsal' | 'concert';
@@ -36,8 +37,19 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let cardIndex = 0;
   let showSideCardLive = true;
   let showVideoTitleBar = true;
-  let firedMarkers = new Set<string>();
+  let fullStageMode = false;
   let mediaEl: HTMLMediaElement | null = null;
+
+  const itemHasOnScreenCard = (it: ProgramItem | undefined): boolean => {
+    if (!it) return false;
+    if (it.kind === 'mp3') return (it.displayCards?.length || 0) > 0;
+    if (it.kind === 'mp4') return Boolean(it.showVideoSideCard) && (it.displayCards?.length || 0) > 0;
+    return false;
+  };
+
+  const applyFullStageClass = () => {
+    overlay.classList.toggle('full-stage', fullStageMode);
+  };
   let remoteStatus: RemoteStatus | null = null;
   let showRemoteQr = false;
   let pauseCueBanner = '';
@@ -206,17 +218,39 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     await fadeAudio(1, 320);
   };
 
-  const togglePlayPause = () => {
+  const isAutoPausedSegment = (): boolean => {
+    if (curIndex < 0 || curIndex >= items.length) return true;
+    const k = items[curIndex]?.kind;
+    return k === 'stop' || k === 'slide';
+  };
+
+  /** Dedicated Big PLAY action: resumes a paused file, continues past a Concert Auto-Pause, or starts from Lobby; safe no-op if already playing. */
+  const pressPlay = () => {
     if (curIndex === -1) { goTo(0, true); return; }
     if (curIndex >= items.length) { cleanup(); opts.onClose(); return; }
     if (items[curIndex]?.kind === 'slide' || items[curIndex]?.kind === 'stop') { goTo(curIndex + 1, true); return; }
-    if (playing) void smoothPause(); else void smoothPlay();
+    if (playing) return; // already playing: safe no-op
+    if (mediaEl?.ended) { goTo(curIndex + 1, true); return; }
+    void smoothPlay();
+  };
+
+  /** Dedicated Big PAUSE action: temporarily pauses any playing MP3/MP4; safe no-op when already paused or at a Concert Auto-Pause! */
+  const pressPause = () => {
+    if (!playing || isAutoPausedSegment()) return; // already paused / auto-pause active: safe no-op
+    pauseCueBanner = 'Temporarily paused — press PLAY (or Spacebar) to continue right from this spot.';
+    void smoothPause();
+  };
+
+  const togglePlayPause = () => {
+    if (curIndex === -1) { pressPlay(); return; }
+    if (curIndex >= items.length) { cleanup(); opts.onClose(); return; }
+    if (items[curIndex]?.kind === 'slide' || items[curIndex]?.kind === 'stop') { pressPlay(); return; }
+    if (playing) pressPause(); else pressPlay();
   };
 
   const rewind5AndResume = () => {
     if (!mediaEl) return;
     mediaEl.currentTime = Math.max(0, (mediaEl.currentTime || 0) - 5);
-    firedMarkers.clear();
     void smoothPlay();
   };
 
@@ -259,13 +293,18 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     if (mediaEl) { mediaEl.pause(); mediaEl.src = ''; mediaEl = null; }
     curIndex = Math.max(opts.mode === 'concert' ? -1 : 0, Math.min(items.length, idx));
     cardIndex = 0;
-    firedMarkers.clear();
     pauseCueBanner = '';
     const it = items[curIndex];
     showSideCardLive = Boolean(it?.showVideoSideCard);
+    // In Concert Mode, automatically expand to clean Full-Stage Cinema View whenever a playable segment has NO on-screen card!
+    fullStageMode = opts.mode === 'concert'
+      && curIndex >= 0
+      && curIndex < items.length
+      && Boolean(it && isPlayableKind(it.kind) && !itemHasOnScreenCard(it));
+    applyFullStageClass();
     playing = false;
     if (it?.kind === 'stop') {
-      pauseCueBanner = `Concert Auto-Pause ("${it.title}") — press Spacebar, click Continue Program, or tap Play on Phone Remote when ready.`;
+      pauseCueBanner = `Concert Auto-Pause ("${it.title}") — PAUSE is active automatically. Press PLAY (or Spacebar) whenever you are ready to continue.`;
     }
     renderStageBody();
     if (autoStart && curIndex >= 0 && curIndex < items.length && it?.kind !== 'slide' && it?.kind !== 'stop') {
@@ -277,7 +316,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   // Keyboard & USB Slide Clicker bindings
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); cleanup(); opts.onClose(); return; }
+    if (e.key === 'Escape') {
+      if (hasOpenModal()) return; // Let topmost modal handle Escape first without exiting Concert Mode!
+      e.preventDefault();
+      cleanup();
+      opts.onClose();
+      return;
+    }
     if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlayPause(); return; }
     if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); goTo(curIndex + 1, !waitBetween); return; }
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goTo(curIndex - 1, true); return; }
@@ -299,7 +344,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   // ---- DOM Regions ----
   const viewport = el('div', { class: 'stage-viewport' });
-  const sideNotesEl = el('div', { class: 'card col', style: 'background:#241913;color:#f7efe2;border-color:#c99d52;overflow-y:auto' });
+  const sideNotesEl = el('div', { class: 'card col stage-side-notes', style: 'background:#241913;color:#f7efe2;border-color:#c99d52;overflow-y:auto' });
   const controlBar = el('div', { class: 'concert-controls' });
 
   const buildCardHtml = (it: ProgramItem, idx: number, sidepane = false): string => {
@@ -426,6 +471,23 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   function renderStageBody(): void {
     viewport.replaceChildren();
+    applyFullStageClass();
+    if (fullStageMode) {
+      viewport.append(
+        el('button', {
+          type: 'button',
+          class: 'fullstage-exit-pill',
+          'data-exit-fullstage': '1',
+          'data-tip': 'Exit Full-Stage Cinema View to show your Operator Notes sidebar, segment jump buttons, and extra controls.',
+          onclick: () => {
+            fullStageMode = false;
+            applyFullStageClass();
+            renderStageBody();
+            syncAll();
+          },
+        }, '⤡ Exit Full Stage'),
+      );
+    }
     if (blackout) {
       viewport.append(el('div', { style: 'color:#8a7766;font-size:1.2em' }, 'Screen Faded to Black (Press B to restore)'));
       return;
@@ -443,7 +505,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           el('div', { style: 'color:#f3c778;text-transform:uppercase;letter-spacing:0.14em;font-weight:800;display:inline-flex;align-items:center' }, svgIcon('speaker'), 'Hall Sound & Screen Check'),
           el('h1', { style: 'font-family:var(--font-serif);font-size:2em;margin:0;color:#fff8ec' }, 'Testing Speakers & Projector Corners'),
           el('p', { style: 'color:#e6d4ba;margin:0;max-width:620px' }, 'Listen for the warm chime (Left → Right → Center) and confirm all 4 golden corners are visible on screen.'),
-          el('button', { type: 'button', class: 'oak-btn gold', onclick: () => stopSoundCheck(true) }, 'Stop Sound Check'),
+          el('button', {
+            type: 'button',
+            class: 'oak-btn gold',
+            'data-tip': 'Stop the hall speaker chime and return to the Welcome screen.',
+            onclick: () => stopSoundCheck(true),
+          }, 'Stop Sound Check'),
         ),
       );
       return;
@@ -460,6 +527,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
               type: 'button',
               class: `oak-btn ${lobbyMusicPlaying ? 'gold' : ''}`,
               style: 'min-height:38px;padding:6px 14px;font-size:0.92em',
+              'data-tip': 'Play or pause gentle background music while your audience takes their seats (automatically fades out when the program starts).',
               onclick: () => { if (lobbyMusicPlaying) void fadeOutLobbyMusic(400).then(() => renderStageBody()); else startLobbyMusic(); },
             }, svgIcon('music'), lobbyMusicPlaying ? 'Lobby Music: Playing (Pause)' : 'Play Soft Lobby Music')
           : hasDefaultLobby
@@ -467,6 +535,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
                 type: 'button',
                 class: 'oak-btn',
                 style: 'min-height:38px;padding:6px 14px;font-size:0.92em',
+                'data-tip': 'Play your default soft lobby MP3 while guests arrive (fades out gently when you click Begin Program).',
                 onclick: async () => {
                   const st = await ctx.bridge.applyDefaultLobbyMusicToProject(dir, project);
                   if (st) {
@@ -478,7 +547,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
                 },
               }, svgIcon('music'), 'Play Default Lobby Music')
             : null,
-        hasLobbyFile && el('label', { class: 'row', style: 'gap:6px;color:#e6d4ba;font-size:0.86em' },
+        hasLobbyFile && el('label', { class: 'row', style: 'gap:6px;color:#e6d4ba;font-size:0.86em', 'data-tip': 'Adjust how softly the lobby background music plays.' },
           'Vol:',
           el('input', {
             type: 'range', min: '0.05', max: '0.8', step: '0.05', value: String(lobbyMusicVol),
@@ -494,6 +563,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           type: 'button',
           class: 'oak-btn',
           style: 'min-height:38px;padding:6px 12px;font-size:0.88em',
+          'data-tip': 'Choose any calm MP3 from your computer to play softly while guests are arriving in the hall.',
           onclick: async () => {
             const picked = await ctx.bridge.pickLobbyMusicForProject(dir, project);
             if (picked) {
@@ -514,8 +584,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           project.notes?.subtitle && el('p', { style: 'font-style:italic;font-size:1.18em;color:#e6d4ba;margin:0' }, project.notes.subtitle),
           el('p', { style: 'color:#d4bfa4;margin:0' }, [project.eventDate ? formatFriendlyDate(project.eventDate) : '', project.venue || '', project.notes?.presenterName ? `Presented by ${project.notes.presenterName}` : ''].filter(Boolean).join(' · ')),
           el('div', { class: 'row', style: 'justify-content:center;margin-top:6px' },
-            el('button', { type: 'button', class: 'oak-btn gold', style: 'font-size:1.15em;padding:12px 28px', onclick: () => goTo(0, true) }, '▶ Begin Program (Segment 01)'),
-            el('button', { type: 'button', class: 'oak-btn', style: 'font-size:1em;padding:12px 20px', onclick: startSoundCheck }, svgIcon('speaker'), 'Sound & Screen Check'),
+            el('button', { type: 'button', class: 'oak-btn gold', style: 'font-size:1.15em;padding:12px 28px', 'data-tip': 'Fade out lobby music and begin playing Segment 01 of tonight’s concert.', onclick: () => goTo(0, true) }, '▶ Begin Program (Segment 01)'),
+            el('button', { type: 'button', class: 'oak-btn', style: 'font-size:1em;padding:12px 20px', 'data-tip': 'Play a gentle stereo test chime and display 4 golden corner markers to verify hall speakers and projector framing before starting.', onclick: startSoundCheck }, svgIcon('speaker'), 'Sound & Screen Check'),
           ),
           lobbyMusicBar,
         ),
@@ -553,7 +623,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
             type: 'button',
             class: 'oak-btn gold',
             style: 'margin-top:8px;font-size:1.15em;padding:12px 28px',
-            onclick: () => goTo(curIndex + 1, true),
+            'data-tip': 'Resume the concert and advance smoothly to the next segment.',
+            onclick: () => pressPlay(),
           }, '▶ Continue Program (Spacebar)'),
         ),
       );
@@ -565,7 +636,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           el('div', { style: 'color:#e3b863;text-transform:uppercase;letter-spacing:0.12em;font-weight:700' }, 'Intermission / Live Talk'),
           el('h1', { style: 'font-family:var(--font-serif);font-size:2.3em;margin:0;color:#fff8ec' }, it.title),
           it.slideSubtitle && el('p', { style: 'font-size:1.25em;color:#e6d4ba;margin:0' }, it.slideSubtitle),
-          el('button', { type: 'button', class: 'oak-btn gold', onclick: () => goTo(curIndex + 1, true) }, 'Continue to Next Piece →'),
+          el('button', {
+            type: 'button',
+            class: 'oak-btn gold',
+            'data-tip': 'Continue to the next segment in the program.',
+            onclick: () => pressPlay(),
+          }, 'Continue to Next Piece →'),
         ),
       );
       return;
@@ -576,7 +652,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       viewport.append(
         el('div', { style: 'text-align:center;padding:32px' },
           el('h2', { style: 'color:#f3c778' }, `"${it.title}" has not been built yet`),
-          el('button', { type: 'button', class: 'oak-btn gold', onclick: () => { cleanup(); opts.onClose(it.id); } }, 'Open & Build This Segment'),
+          el('button', {
+            type: 'button',
+            class: 'oak-btn gold',
+            'data-tip': 'Exit stage view and jump straight to this segment so you can build its audio or video.',
+            onclick: () => { cleanup(); opts.onClose(it.id); },
+          }, 'Open & Build This Segment'),
         ),
       );
       return;
@@ -599,15 +680,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
     m.ontimeupdate = () => {
       const t = m.currentTime || 0;
-      // Check mid-track auto-pause talk markers!
-      for (const mk of it.talkMarkers || []) {
-        if (!firedMarkers.has(mk.id) && t >= mk.timeSec && t <= mk.timeSec + 1.2) {
-          firedMarkers.add(mk.id);
-          pauseCueBanner = `Auto-paused at ${fmtMinSec(mk.timeSec)}: ${mk.note || 'Talk to audience'} — press Spacebar or Rewind 5s when ready.`;
-          void smoothPause();
-          return;
-        }
-      }
       // Auto-sync live manual/timed card index if showing live cards
       if (useLiveManualCards && it.cardAdvanceMode === 'timed') {
         const sched = computeCardSlideSchedule(it.displayCards || [], m.duration || b.durationSec, 'timed');
@@ -618,7 +690,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     m.onended = () => {
       playing = false;
       if (waitBetween) {
-        pauseCueBanner = 'Finished piece — press Spacebar or Next when you are ready for the next segment.';
+        pauseCueBanner = 'Finished piece — PAUSE is active. Press PLAY (or Spacebar) when ready for the next segment.';
         syncAll();
       } else {
         goTo(curIndex + 1, true);
@@ -689,10 +761,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         it.speakingNotes
           ? el('div', { style: 'background:#31231a;padding:12px;border-radius:10px;border-left:4px solid #e3b863;white-space:pre-wrap' }, it.speakingNotes)
           : el('span', { style: 'color:#bfa991' }, 'No private speaking notes on this segment.'),
-        (it.talkMarkers?.length || 0) > 0 && el('div', { class: 'col', style: 'gap:4px' },
-          el('strong', { style: 'color:#e3b863;font-size:0.9em' }, 'Auto-Pause Talk Markers:'),
-          ...(it.talkMarkers || []).map((mk) => el('div', { style: 'font-size:0.92em' }, `• ${fmtMinSec(mk.timeSec)} — ${mk.note || 'Pause & talk'}`)),
-        ),
       ),
       nextIt && el('div', { style: 'border-top:1px solid #4d3b2d;padding-top:10px;color:#d6c4ae' }, `Up Next: ${nextIt.title}`),
       // Quick-jump program strip
@@ -704,6 +772,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
               type: 'button',
               class: `oak-btn ${xi === curIndex ? 'gold' : ''}`,
               style: 'min-height:34px;padding:4px 9px;font-size:0.86em',
+              'data-tip': `Jump immediately to "${x.title}".`,
               onclick: () => goTo(xi, true),
             }, serialPlan.get(x.id)?.serialLabel || (x.kind === 'stop' ? 'PAUSE' : 'SLIDE')),
           ),
@@ -724,33 +793,111 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     const hasManualCards = it?.kind === 'mp3' && (it.displayCards?.length || 0) > 1 && it.cardAdvanceMode === 'manual';
     const curElapsed = mediaEl?.currentTime || 0;
     const curDur = mediaEl?.duration || (it ? loaded.built[it.id]?.durationSec || 0 : 0);
+    const isPausedState = !playing || isAutoPausedSegment();
+    const isAutoStop = it?.kind === 'stop';
 
     controlBar.replaceChildren(
       el('div', { class: 'row' },
-        el('button', { type: 'button', class: 'oak-btn', onclick: () => goTo(curIndex - 1, true) }, '⏮ Previous'),
-        el('button', { type: 'button', class: 'oak-btn stage', style: 'min-width:170px', onclick: togglePlayPause },
-          it?.kind === 'stop' ? '▶ Continue Program (Space)' : playing ? '⏸ Pause (Space)' : '▶ Play (Space)',
-        ),
-        el('button', { type: 'button', class: 'oak-btn', onclick: rewind5AndResume }, '↺ Back 5s (R)'),
-        el('button', { type: 'button', class: 'oak-btn', onclick: () => goTo(curIndex + 1, !waitBetween) }, 'Next ⏭'),
-        hasManualCards && el('button', { type: 'button', class: 'oak-btn', onclick: () => stepCard(-1) }, '◀ Card'),
-        hasManualCards && el('button', { type: 'button', class: 'oak-btn', onclick: () => stepCard(1) }, 'Card ▶'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Jump back to the previous segment in the concert.',
+          onclick: () => goTo(curIndex - 1, true),
+        }, '⏮ Previous'),
+        el('button', {
+          type: 'button',
+          class: `oak-btn concert-big-play${!isPausedState ? ' is-active' : ''}`,
+          'data-concert-play-btn': '1',
+          'aria-pressed': String(!isPausedState),
+          'data-tip': isAutoStop
+            ? 'Continue past this Concert Auto-Pause and start playing the next segment right away (Spacebar).'
+            : curIndex === -1
+              ? 'Start playing Segment 01 of the concert (Spacebar).'
+              : 'Resume playing the current audio or video right from where it paused (Spacebar).',
+          onclick: pressPlay,
+        }, svgIcon('play'), isAutoStop ? 'CONTINUE' : 'PLAY'),
+        el('button', {
+          type: 'button',
+          class: `oak-btn concert-big-pause${isPausedState ? ' is-active' : ''}`,
+          'data-concert-pause-btn': '1',
+          'aria-pressed': String(isPausedState),
+          'data-tip': isPausedState
+            ? 'The concert is currently paused. Click PLAY (or press Spacebar) whenever you are ready to continue.'
+            : 'Temporarily pause the playing audio or video right here — click PLAY anytime to continue smoothly from this exact spot.',
+          onclick: pressPause,
+        }, svgIcon('pause'), isPausedState ? 'PAUSED' : 'PAUSE'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Rewind 5 seconds and continue playing (handy if someone coughed or you want to replay a phrase).',
+          onclick: rewind5AndResume,
+        }, '↺ Back 5s (R)'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Skip forward to the next segment in your program.',
+          onclick: () => goTo(curIndex + 1, !waitBetween),
+        }, 'Next ⏭'),
+        hasManualCards && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Show the previous Display Card for this piece.',
+          onclick: () => stepCard(-1),
+        }, '◀ Card'),
+        hasManualCards && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Advance to the next Display Card for this piece.',
+          onclick: () => stepCard(1),
+        }, 'Card ▶'),
         curDur > 0 && el('span', { style: 'color:#e3b863;font-weight:700' }, `${fmtMinSec(curElapsed)} / ${fmtMinSec(curDur)}`),
       ),
       el('div', { class: 'row' },
-        el('label', { class: 'row', style: 'cursor:pointer;color:#f3e1c3;font-size:0.9em' },
+        !fullStageMode && el('label', {
+          class: 'row',
+          style: 'cursor:pointer;color:#f3e1c3;font-size:0.9em',
+          'data-tip': 'When checked, Concert Mode automatically pauses after EVERY single piece and waits for PLAY or Spacebar.',
+        },
           el('input', { type: 'checkbox', checked: waitBetween, onchange: (e: Event) => { waitBetween = (e.target as HTMLInputElement).checked; syncAll(); } }),
-          'Wait for Spacebar after each piece',
+          'Wait after each piece',
         ),
         it?.kind === 'mp4' && el('button', {
-          type: 'button', class: 'oak-btn', onclick: () => { showVideoTitleBar = !showVideoTitleBar; renderStageBody(); syncAll(); },
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Show or hide the slim segment name & composer bar above the playing video so guests always know what they are watching.',
+          onclick: () => { showVideoTitleBar = !showVideoTitleBar; renderStageBody(); syncAll(); },
         }, showVideoTitleBar ? 'Title Bar: On' : 'Title Bar: Off'),
-        it?.kind === 'mp4' && (it.displayCards?.length || 0) > 0 && el('button', {
-          type: 'button', class: 'oak-btn', onclick: () => { showSideCardLive = !showSideCardLive; renderStageBody(); syncAll(); },
+        !fullStageMode && it?.kind === 'mp4' && (it.displayCards?.length || 0) > 0 && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Toggle the optional colorful side card beside this video on or off (key C).',
+          onclick: () => { showSideCardLive = !showSideCardLive; renderStageBody(); syncAll(); },
         }, showSideCardLive ? 'Hide Side Card (C)' : 'Show Side Card (C)'),
-        el('button', { type: 'button', class: 'oak-btn', onclick: () => { blackout = !blackout; if (blackout && playing) void smoothPause(); renderStageBody(); syncAll(); } }, blackout ? 'Restore Screen (B)' : 'Black Screen (B)'),
-        opts.mode === 'concert' && el('button', {
-          type: 'button', class: 'oak-btn', onclick: async () => {
+        !fullStageMode && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Fade the audience screen completely to black and pause audio — press again (or key B) to restore.',
+          onclick: () => { blackout = !blackout; if (blackout && playing) void smoothPause(); renderStageBody(); syncAll(); },
+        }, blackout ? 'Restore Screen (B)' : 'Black Screen (B)'),
+        opts.mode === 'concert' && curIndex >= 0 && curIndex < items.length && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-toggle-fullstage': '1',
+          'data-tip': fullStageMode
+            ? 'Show your Operator Notes sidebar and full Concert Mode options again.'
+            : 'Hide the sidebar and expand the playing audio/video to full cinema width (Big PLAY & Big PAUSE stay right here!).',
+          onclick: () => {
+            fullStageMode = !fullStageMode;
+            applyFullStageClass();
+            renderStageBody();
+            syncAll();
+          },
+        }, fullStageMode ? '⤡ Show Notes & Controls' : '⤢ Full Stage'),
+        !fullStageMode && opts.mode === 'concert' && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Show a QR code so you can control Play, Pause, and Next wirelessly from your phone on the same Wi-Fi.',
+          onclick: async () => {
             if (!remoteStatus?.running) {
               remoteStatus = await ctx.bridge.startPhoneRemote();
               showRemoteQr = true;
@@ -761,20 +908,38 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           },
         }, remoteStatus?.running ? (showRemoteQr ? 'Hide Phone QR' : 'Show Phone QR') : 'Phone Remote (QR)'),
         opts.mode === 'rehearsal' && it && el('button', {
-          type: 'button', class: 'oak-btn gold', onclick: () => { cleanup(); opts.onClose(it.id); },
+          type: 'button',
+          class: 'oak-btn gold',
+          'data-tip': 'Exit Rehearsal and jump straight to editing this exact segment.',
+          onclick: () => { cleanup(); opts.onClose(it.id); },
         }, '✎ Edit This Segment'),
-        el('button', { type: 'button', class: 'oak-btn', onclick: () => { cleanup(); opts.onClose(); } }, opts.mode === 'rehearsal' ? 'Exit Rehearsal' : 'Exit Concert (Esc)'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Leave stage view and return safely to the main Program Builder workspace (key Escape).',
+          onclick: () => { cleanup(); opts.onClose(); },
+        }, opts.mode === 'rehearsal' ? 'Exit Rehearsal' : 'Exit Concert (Esc)'),
       ),
     );
   }
 
   overlay.append(
-    el('div', { class: 'oak-header', style: 'padding:8px 18px' },
+    el('div', { class: 'oak-header stage-header', style: 'padding:8px 18px' },
       el('div', { class: 'oak-row' },
         el('strong', { style: 'font-family:var(--font-serif);font-size:1.15em' },
           `${opts.mode === 'rehearsal' ? 'Rehearsal Mode' : (dualScreenActive ? 'Concert Mode — Dual-Screen Active (Audience on Projector!)' : 'Concert Mode — Full Screen')} · ${project.title}`,
         ),
-        el('span', { class: 'saved-pill' }, 'Laptop sleep disabled during show ✓'),
+        el('div', { class: 'row' },
+          opts.mode === 'rehearsal' && el('button', {
+            type: 'button',
+            class: 'oak-btn',
+            style: 'min-height:32px;padding:4px 12px;font-size:0.86em',
+            'data-howto-lesson': '07_rehearsal_concert_mode',
+            'data-tip': 'Watch Lesson 7 (~1 min): Rehearsal Mode, Concert Mode Auto Full-Stage, Big PLAY & PAUSE, Sound Check & Lobby Music.',
+            onclick: () => ctx.openQuickGuideModal('07_rehearsal_concert_mode'),
+          }, '▶ Concert Guide'),
+          el('span', { class: 'saved-pill' }, 'Laptop sleep disabled during show ✓'),
+        ),
       ),
     ),
     el('div', { class: 'rehearsal-grid' }, viewport, sideNotesEl),

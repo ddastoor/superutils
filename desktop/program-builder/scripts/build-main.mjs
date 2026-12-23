@@ -1,11 +1,25 @@
 // Bundles Electron main process (main/index.ts -> dist-main/index.cjs) and preload (main/preload.ts -> dist-main/preload.cjs)
 // plus copies self-hosted offline fonts (Literata + Noto Sans) into renderer/public/fonts/.
 import { build } from 'esbuild';
+import { execSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(root, '../..');
+
+function resolveGitCommit() {
+  const fromEnv = (process.env.GITHUB_SHA || '').trim();
+  if (/^[0-9a-f]{7,40}$/i.test(fromEnv)) return fromEnv;
+  try {
+    return execSync('git rev-parse HEAD', { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return 'unknown';
+  }
+}
+const commitHash = resolveGitCommit();
+const commitShort = commitHash.length >= 7 ? commitHash.slice(0, 7) : commitHash;
+const buildDate = new Date().toISOString();
 
 // Ensure offline fonts are available in renderer/public/fonts/ for dist-renderer
 const srcFonts = join(repoRoot, 'public/vendor/fonts');
@@ -37,6 +51,9 @@ await Promise.all([
     define: {
       __PB_GDRIVE_CLIENT_ID__: JSON.stringify((process.env.PB_GDRIVE_CLIENT_ID || '').trim()),
       __PB_GDRIVE_CLIENT_SECRET__: JSON.stringify((process.env.PB_GDRIVE_CLIENT_SECRET || '').trim()),
+      __PB_COMMIT_HASH__: JSON.stringify(commitHash),
+      __PB_COMMIT_SHORT__: JSON.stringify(commitShort),
+      __PB_BUILD_DATE__: JSON.stringify(buildDate),
     },
     sourcemap: false,
   }),

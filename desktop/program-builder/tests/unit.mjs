@@ -1164,6 +1164,303 @@ try {
       srv.close();
     }
   });
+
+  // ------------------------------------------------------------------ 15. Guided Video Tutorial Catalog, Revisions & Tooltip Default
+  await test('8-lesson tutorial catalog has valid GitHub Release URLs, positive revisions, and showTooltips defaults true', async () => {
+    assert.equal(SUT.DESKTOP_TUTORIAL_CATALOG.length, 8, 'exactly 8 guided video lessons');
+    const seenIds = new Set();
+    SUT.DESKTOP_TUTORIAL_CATALOG.forEach((t, i) => {
+      assert.equal(t.number, i + 1, `lesson ${i + 1} sequential number`);
+      assert.ok(!seenIds.has(t.id), `unique lesson id ${t.id}`);
+      seenIds.add(t.id);
+      assert.ok(Number.isInteger(t.rev) && t.rev >= 1, `lesson ${t.id} has positive integer rev`);
+      assert.ok(t.downloadUrl.startsWith(SUT.TUTORIAL_RELEASE_BASE) && t.downloadUrl.endsWith('.mp4'), `lesson ${t.id} points to program-builder-tutorials .mp4`);
+    });
+    const defSettings = SUT.defaultDesktopSettings('/tmp/projs');
+    assert.equal(defSettings.showTooltips, true, 'senior-friendly tooltips default ON');
+  });
+
+  // ------------------------------------------------------------------ 16. Two-Stage Makefile Input-Fingerprint DAG (All Input Types, Fast Card-Only Rebuild & Zero False Rebuilds!)
+  await test('Makefile DAG: any input mutation flips Ready -> Needs Build, Display Card edits trigger Stage-2-only rebuild, non-media notes never falsely invalidate', async () => {
+    const baseOpts = {
+      pronunciationEnabled: true,
+      pronunciationRules: [{ id: 'r1', find: 'Chopin', speakAs: 'Show-pan', enabled: true }],
+    };
+
+    // 1. Spoken Audio (TTS): unbuilt -> built -> edit text / breath pause / voice / accent / pace / pronunciation
+    const tts = SUT.createItem('mp3', 1, { voiceId: 'in_ananya', speed: 0.96, accentWarmth: 0.16 });
+    tts.title = 'Welcome';
+    tts.ttsHtml = '<p>Good evening friends, welcome to Chopin night.</p>';
+    const ev0 = SUT.evaluateSegmentBuildStatus(tts, undefined, undefined, baseOpts);
+    assert.equal(ev0.status, 'needs-build');
+    assert.equal(ev0.needsRawBuild, true);
+
+    // Stamp hashes after build -> Ready!
+    tts.diskFile = '01_Welcome.mp3';
+    tts.builtRawHash = ev0.rawHash;
+    tts.builtFinalHash = ev0.finalHash;
+    const builtInfo = { diskFile: '01_Welcome.mp3', rawFile: 'p1.mp3' };
+    const rawInfo = { rawFile: 'p1.mp3' };
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts).status, 'ready');
+
+    // Non-destructive edits MUST stay Ready (Printed Booklet Note, Private Speaking Notes, plain rename without cards)!
+    tts.programNoteHtml = '<p>Detailed printed concert booklet essay about Chopin.</p>';
+    tts.speakingNotes = 'Smile and look at front row';
+    tts.title = 'Warm Welcome';
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts).status, 'ready', 'Printed Booklet Note, Speaking Notes & no-card rename never invalidate Ready');
+
+    // Accent warmth edit -> Needs Build (needsRawBuild = true)!
+    tts.accentWarmth = 0.25;
+    const evAccent = SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts);
+    assert.equal(evAccent.status, 'needs-build');
+    assert.equal(evAccent.needsRawBuild, true);
+    tts.accentWarmth = 0.16;
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts).status, 'ready', 'reverting accent warmth restores Ready');
+
+    // Pace edit -> Needs Build
+    tts.speed = 1.08;
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts).status, 'needs-build');
+    tts.speed = 0.96;
+
+    // Breath pause added to text -> Needs Build
+    tts.ttsHtml = '<p>Good evening friends, <span class="pb-inline-pause" data-pause="2">2s pause</span> welcome to Chopin night.</p>';
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts).status, 'needs-build');
+    tts.ttsHtml = '<p>Good evening friends, welcome to Chopin night.</p>';
+
+    // Pronunciation rule change -> Needs Build!
+    const changedPronOpts = {
+      pronunciationEnabled: true,
+      pronunciationRules: [{ id: 'r1', find: 'Chopin', speakAs: 'Shoh-pahn', enabled: true }],
+    };
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, changedPronOpts).status, 'needs-build', 'pronunciation rule change invalidates TTS segment');
+
+    // Display Card added -> Stage-2-only rebuild (`needsRawBuild: false, needsCardBakeOnly: true`)!
+    tts.displayCards = [{ id: 'dc1', theme: 'navy', layout: 'story-only', headline: 'Chopin', bodyHtml: '<p>Bio</p>' }];
+    const evCard = SUT.evaluateSegmentBuildStatus(tts, builtInfo, rawInfo, baseOpts);
+    assert.equal(evCard.status, 'needs-build');
+    assert.equal(evCard.needsRawBuild, false, 'Display Card edit skips Stage-1 raw rebuild');
+    assert.equal(evCard.needsCardBakeOnly, true, 'Display Card edit triggers fast Stage-2 card-only rebuild');
+
+    // Serialize -> Parse round-trip preserves builtRawHash & builtFinalHash cleanly!
+    const proj = { title: 'DAG Test', os: 'win', largeText: false, nextPanelNum: 2, items: [tts] };
+    const reparsed = SUT.parseProject(SUT.serializeProject(proj)).project.items[0];
+    assert.equal(reparsed.builtRawHash, tts.builtRawHash, 'builtRawHash preserved across serialize/parse');
+    assert.equal(reparsed.builtFinalHash, tts.builtFinalHash, 'builtFinalHash preserved across serialize/parse');
+
+    // 2. Quiet Pause: 5s built -> change to 10s -> Needs Build!
+    const pause = SUT.createItem('pause', 2, { pauseSeconds: 5 });
+    const pEv0 = SUT.evaluateSegmentBuildStatus(pause, undefined, undefined);
+    pause.diskFile = '02_Pause_5s.mp3';
+    pause.builtRawHash = pEv0.rawHash;
+    pause.builtFinalHash = pEv0.finalHash;
+    assert.equal(SUT.evaluateSegmentBuildStatus(pause, { diskFile: '02_Pause_5s.mp3' }, { rawFile: 'p2.mp3' }).status, 'ready');
+    pause.pauseSeconds = 10;
+    assert.equal(SUT.evaluateSegmentBuildStatus(pause, { diskFile: '02_Pause_5s.mp3' }, { rawFile: 'p2.mp3' }).status, 'needs-build');
+
+    // 3. YouTube Video: clip change vs Polish vs Side Card
+    const vid = SUT.createItem('mp4', 3);
+    vid.clips[0].url = 'https://www.youtube.com/watch?v=ZPdk5GaIDjo';
+    vid.clips[0].mode = 'range';
+    vid.clips[0].startText = '0:10';
+    vid.clips[0].endText = '1:00';
+    const vEv0 = SUT.evaluateSegmentBuildStatus(vid, undefined, undefined);
+    vid.diskFile = '03_Video.mp4';
+    vid.builtRawHash = vEv0.rawHash;
+    vid.builtFinalHash = vEv0.finalHash;
+    assert.equal(SUT.evaluateSegmentBuildStatus(vid, { diskFile: '03_Video.mp4', rawFile: 'p3.mp4' }, { rawFile: 'p3.mp4' }).status, 'ready');
+    vid.clips[0].endText = '1:25';
+    assert.equal(SUT.evaluateSegmentBuildStatus(vid, { diskFile: '03_Video.mp4', rawFile: 'p3.mp4' }, { rawFile: 'p3.mp4' }).needsRawBuild, true);
+    vid.clips[0].endText = '1:00';
+    vid.videoPolishEnabled = true;
+    vid.videoPolish.resolution = '1080';
+    assert.equal(SUT.evaluateSegmentBuildStatus(vid, { diskFile: '03_Video.mp4', rawFile: 'p3.mp4' }, { rawFile: 'p3.mp4' }).needsRawBuild, true);
+
+    // 4. Concert Auto-Pause (`kind: 'stop'`) is ALWAYS Ready (zero file needed)
+    const stop = SUT.createItem('stop', 4);
+    assert.equal(SUT.evaluateSegmentBuildStatus(stop, undefined, undefined).status, 'ready');
+
+    // 5. Legacy already-built item (no builtFinalHash yet) stays Ready until modified
+    const legacy = SUT.createItem('mp3', 5);
+    legacy.diskFile = '05_Legacy.mp3';
+    assert.equal(SUT.evaluateSegmentBuildStatus(legacy, { diskFile: '05_Legacy.mp3' }, undefined).status, 'ready');
+  });
+
+  // ------------------------------------------------------------------ 17. YouTube Chapters Parser (Formal Chapters + Description Fallback + Edge Cases)
+  await test('extractYouTubeChapters parses formal chapters, multi-format description timestamps, deduplicates/sorts, and rejects false positives', async () => {
+    // 1. Formal YouTube chapters array wins over description
+    const formal = SUT.extractYouTubeChapters(
+      [
+        { start_time: 0, end_time: 434, title: 'I. Allegro con brio' },
+        { start_time: 434, end_time: 1020, title: 'II. Andante con moto' },
+        { start_time: 1020, end_time: 1500, title: 'III. Finale' },
+      ],
+      '0:00 ignored desc',
+      1500,
+    );
+    assert.equal(formal.source, 'youtube');
+    assert.equal(formal.chapters.length, 3);
+    assert.equal(formal.chapters[1].startSec, 434);
+    assert.equal(formal.chapters[1].endSec, 1020);
+
+    // 2. Description fallback handles mixed formats (leading, numbered, range, H:MM:SS, trailing, unsorted, duplicates!)
+    const desc = [
+      'Beethoven Recital Recording — https://example.com:8080/info',
+      '07:14 - II. Andante con moto',
+      '1. 0:00 I. Allegro con brio',
+      '0:00 Duplicate ignored',
+      '1:02:05 IV. Finale',
+      'III. Scherzo (17:02)',
+      'Bad clock 1:75 Should ignore',
+    ].join('\n');
+    const parsed = SUT.extractYouTubeChapters([], desc, 4200);
+    assert.equal(parsed.source, 'description');
+    assert.equal(parsed.chapters.length, 4);
+    assert.deepEqual(parsed.chapters.map((c) => c.startSec), [0, 434, 1022, 3725]);
+    assert.equal(parsed.chapters[0].title, 'I. Allegro con brio');
+    assert.equal(parsed.chapters[0].endSec, 434);
+    assert.equal(parsed.chapters[2].title, 'III. Scherzo');
+    assert.equal(parsed.chapters[3].endSec, 4200);
+
+    // 3. Explicit start-end range format ("0:00 - 4:15 Prelude")
+    const ranged = SUT.extractYouTubeChapters(null, '0:00 - 4:15 Prelude\n5:00 – 9:30 Nocturne', 600);
+    assert.equal(ranged.chapters.length, 2);
+    assert.equal(ranged.chapters[0].endSec, 255);
+    assert.equal(ranged.chapters[1].startSec, 300);
+    assert.equal(ranged.chapters[1].endSec, 570);
+
+    // 4. False positives rejected (empty, single timestamp, plain prose)
+    assert.equal(SUT.extractYouTubeChapters(null, '', 300).chapters.length, 0);
+    assert.equal(SUT.extractYouTubeChapters(null, '0:00 Only one entry', 300).chapters.length, 0);
+    assert.equal(SUT.extractYouTubeChapters(null, 'Concert starts at 6:30 PM at Community Hall.', 300).chapters.length, 0);
+  });
+
+  // ------------------------------------------------------------------ 18. Program Builder-Only GitHub Releases Filter (About Modal)
+  await test('filterProgramBuilderReleases includes strictly Program Builder Desktop/Tutorial releases and excludes unrelated SuperUtils web releases', async () => {
+    const sampleApi = [
+      { tag_name: 'v1.4.0', name: 'v1.4.0 — FFmpeg Creator Set B', body: 'Added FFmpeg batch jobs', published_at: '2026-12-21T10:00:00Z', draft: false, assets: [] },
+      { tag_name: 'v1.43.1', name: 'v1.43.1 — Program Builder Desktop v1.0.12', body: '1-click in-app updater', published_at: '2026-12-23T15:50:00Z', draft: false, assets: [] },
+      { tag_name: 'program-builder-desktop', name: 'Program Builder Desktop (Latest)', body: 'Windows & Linux installers', published_at: '2026-12-23T15:52:00Z', draft: false, assets: [{ name: 'Program-Builder-Windows-Setup.exe', browser_download_url: 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Windows-Setup.exe', size: 112000000 }] },
+      { tag_name: 'program-builder-tutorials', name: 'Program Builder Tutorials', body: '8 lessons', published_at: '2026-12-23T16:30:00Z', draft: false, assets: [] },
+      { tag_name: 'v1.99.0', name: 'Program Builder Draft', body: 'Program Builder', published_at: '2026-12-24T00:00:00Z', draft: true, assets: [] },
+      { tag_name: 'v1.22.0', name: 'v1.22.0 — OCR Kindle Upgrade', body: 'Improved OCR', published_at: '2026-12-22T09:00:00Z', draft: false, assets: [] },
+    ];
+    const filtered = SUT.filterProgramBuilderReleases(sampleApi);
+    assert.deepEqual(filtered.map((r) => r.tagName), ['program-builder-desktop', 'program-builder-tutorials', 'v1.43.1'], 'strictly keeps Program Builder releases, skips web-only & draft releases, pins rolling installer first');
+    assert.equal(filtered[0].assets[0].name, 'Program-Builder-Windows-Setup.exe');
+    assert.equal(SUT.isProgramBuilderRelease({ tag_name: 'v1.1.0', name: 'YouTube Clip Upgrade', body: 'yt-dlp commands' }), false);
+  });
+
+  // ------------------------------------------------------------------ 19. Multi-Clip YouTube Expand / Split + URL Inheritance + Pauses + Undo Split
+  await test('expandMultiClipSegment splits 2+ YouTube clips into separate numbered segments below, resolves blank URLs, supports pauses & exact Undo Split', async () => {
+    // 1. Safe no-op on 1-clip segment or non-YouTube segment
+    const single = SUT.createItem('mp4', 1);
+    single.clips = [SUT.makeClipRow('c1', { url: 'https://www.youtube.com/watch?v=ZPdk5GaIDjo' })];
+    assert.equal(SUT.expandMultiClipSegment([single], single.id, { nextPanelNum: 2 }), null, '1-clip segment is a safe no-op');
+
+    const tts = SUT.createItem('mp3', 2);
+    tts.mp3Source = 'tts';
+    assert.equal(SUT.expandMultiClipSegment([tts], tts.id, { nextPanelNum: 3 }), null, 'TTS segment is a safe no-op');
+
+    // 2. 3-clip Video segment: Clip 1 has URL A + Card + Printed Note, Clip 2 has BLANK inherited URL A + custom label, Clip 3 has URL B + no label!
+    const intro = SUT.createItem('mp3', 1);
+    intro.title = 'Intro';
+    const multi = SUT.createItem('mp4', 2);
+    multi.title = 'Beethoven Highlights';
+    multi.artist = 'Vienna Philharmonic';
+    multi.mp4Source = 'youtube';
+    multi.builtRawHash = 'oldraw';
+    multi.builtFinalHash = 'oldfinal';
+    multi.displayCards = [{ id: 'dc1', theme: 'navy', layout: 'story-only', headline: 'Opening Card', bodyHtml: '<p>Enjoy!</p>' }];
+    multi.programNoteHtml = '<p>Detailed booklet notes for Clip 1</p>';
+    multi.clips = [
+      SUT.makeClipRow('c1', { url: 'https://www.youtube.com/watch?v=PB_E2E_CH01', mode: 'range', startText: '0:00', endText: '1:30', label: 'Movement I' }),
+      SUT.makeClipRow('c2', { url: '', mode: 'range', startText: '2:00', endText: '4:00', label: 'Adagio Cantabile' }),
+      SUT.makeClipRow('c3', { url: 'https://www.youtube.com/watch?v=ZPdk5GaIDjo', mode: 'from-start', firstSeconds: 90, label: '' }),
+    ];
+    const outro = SUT.createItem('mp3', 3);
+    outro.title = 'Closing Remarks';
+
+    const items0 = [intro, multi, outro];
+    const resStop = SUT.expandMultiClipSegment(items0, multi.id, { nextPanelNum: 4, between: 'stop', pauseSeconds: 5 });
+    assert.ok(resStop, 'expandMultiClipSegment succeeds on 3-clip segment');
+    // Layout: [intro, Clip1, Stop1, Clip2, Stop2, Clip3, outro] = 7 items!
+    assert.equal(resStop.nextItems.length, 7);
+    assert.equal(resStop.segmentIds.length, 3);
+    assert.equal(resStop.buildableIds.length, 3, 'Concert Auto-Pauses are NOT included in buildableIds');
+    assert.equal(resStop.nextItems[0].id, intro.id, 'earlier segment untouched');
+    assert.equal(resStop.nextItems[6].id, outro.id, 'later segment stays after expanded clips');
+
+    // Clip 1 stays in-place with cards/notes intact & hashes cleared for rebuild
+    const c1Seg = resStop.nextItems[1];
+    assert.equal(c1Seg.id, multi.id);
+    assert.equal(c1Seg.clips.length, 1);
+    assert.equal(c1Seg.clips[0].url, 'https://www.youtube.com/watch?v=PB_E2E_CH01');
+    assert.equal(c1Seg.displayCards.length, 1, 'Display Card stays on Clip 1');
+    assert.equal(c1Seg.programNoteHtml, '<p>Detailed booklet notes for Clip 1</p>', 'Printed Note stays on Clip 1');
+    assert.equal(c1Seg.builtFinalHash, undefined, 'Clip 1 built hash invalidated because clip count changed');
+
+    // Stop 1 -> Clip 2 (inherited URL A + custom label + NO copied cards!)
+    assert.equal(resStop.nextItems[2].kind, 'stop');
+    const c2Seg = resStop.nextItems[3];
+    assert.equal(c2Seg.kind, 'mp4');
+    assert.equal(c2Seg.title, 'Adagio Cantabile');
+    assert.equal(c2Seg.clips[0].url, 'https://www.youtube.com/watch?v=PB_E2E_CH01', 'blank URL on Clip 2 resolved cleanly to Clip 1 URL');
+    assert.equal(c2Seg.clips[0].startText, '2:00');
+    assert.equal(c2Seg.clips[0].endText, '4:00');
+    assert.equal(c2Seg.displayCards?.length || 0, 0, 'Clip 1 display cards NOT duplicated onto Clip 2');
+
+    // Stop 2 -> Clip 3 (distinct URL B + fallback "— Part 3" name!)
+    assert.equal(resStop.nextItems[4].kind, 'stop');
+    const c3Seg = resStop.nextItems[5];
+    assert.equal(c3Seg.title, 'Beethoven Highlights — Part 3');
+    assert.equal(c3Seg.clips[0].url, 'https://www.youtube.com/watch?v=ZPdk5GaIDjo', 'distinct URL on Clip 3 preserved');
+    assert.equal(c3Seg.clips[0].mode, 'from-start');
+    assert.equal(c3Seg.clips[0].firstSeconds, 90);
+
+    // 3. Quiet Pause between clips includes pauses in buildableIds
+    const resPause = SUT.expandMultiClipSegment(items0, multi.id, { nextPanelNum: 4, between: 'pause', pauseSeconds: 8 });
+    assert.equal(resPause.nextItems[2].kind, 'pause');
+    assert.equal(resPause.nextItems[2].pauseSeconds, 8);
+    assert.equal(resPause.buildableIds.length, 5, '3 clips + 2 Quiet Pause MP3s are buildable');
+
+    // 4. 1-click Undo Split restores exact original pre-split list identically!
+    const restored = SUT.undoExpandedMultiClipSegment(resStop.nextItems, resStop.undoSnapshot);
+    assert.equal(restored.length, 3);
+    assert.deepEqual(restored.map((x) => x.id), [intro.id, multi.id, outro.id]);
+    assert.equal(restored[1].clips.length, 3, 'all 3 clips restored identically on Undo Split');
+    assert.equal(restored[1].builtFinalHash, 'oldfinal', 'original builtFinalHash restored on Undo Split');
+  });
+
+  // ------------------------------------------------------------------ 20. Synchronized Pace Presets + Continuous Slider & Makefile DAG Precision
+  await test('clampPaceSpeed, matchPacePresetValue & Makefile DAG sync custom slider speeds vs presets cleanly', async () => {
+    assert.equal(SUT.clampPaceSpeed(0.96), 0.96);
+    assert.equal(SUT.clampPaceSpeed(0.5), 0.75, 'clamps below minimum to 0.75');
+    assert.equal(SUT.clampPaceSpeed(1.9), 1.25, 'clamps above maximum to 1.25');
+    assert.equal(SUT.clampPaceSpeed(0.914), 0.91, 'rounds cleanly to 0.01x precision');
+
+    // Preset match vs blank entry for off-preset custom slider speeds
+    assert.equal(SUT.matchPacePresetValue(0.96), '0.96');
+    assert.equal(SUT.matchPacePresetValue(1.0), '1.00');
+    assert.equal(SUT.matchPacePresetValue(0.85), '0.85');
+    assert.equal(SUT.matchPacePresetValue(0.91), '', 'off-preset slider speed reverts dropdown to blank entry');
+    assert.equal(SUT.matchPacePresetValue(0.97), '', '1-cent nudge off 0.96 reverts dropdown to blank entry');
+
+    // Makefile DAG invalidation for fine 0.01x slider change & restoration on return
+    const tts = SUT.createItem('mp3', 1, { speed: 0.96 });
+    tts.mp3Source = 'tts';
+    tts.ttsHtml = '<p>Good evening concert friends.</p>';
+    const ev0 = SUT.evaluateSegmentBuildStatus(tts, undefined, undefined);
+    tts.diskFile = '01_Intro.mp3';
+    tts.builtRawHash = ev0.rawHash;
+    tts.builtFinalHash = ev0.finalHash;
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'ready');
+
+    tts.speed = 0.91;
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'needs-build', 'custom 0.91x slider pace immediately invalidates Ready -> Needs Build');
+
+    tts.speed = 0.96;
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'ready', 'returning slider to built 0.96x restores Ready cleanly');
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

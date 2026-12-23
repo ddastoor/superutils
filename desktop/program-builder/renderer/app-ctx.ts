@@ -1,13 +1,24 @@
 // Shared renderer context, DOM helper, and friendly modal/toast primitives for Program Builder Desktop.
-import type {
-  DesktopBridge,
-  DesktopSettings,
-  LoadedProjectState,
-  ProgressEvent,
-  VoiceStatusEntry,
+import {
+  clampPaceSpeed,
+  DESKTOP_PACE_MAX,
+  DESKTOP_PACE_MIN,
+  DESKTOP_PACE_PRESETS,
+  DESKTOP_PACE_STEP,
+  matchPacePresetValue,
+  type DesktopBridge,
+  type DesktopSettings,
+  type LoadedProjectState,
+  type ProgressEvent,
+  type VoiceStatusEntry,
 } from '../../../src/lib/program-desktop';
 
 export type ActiveTab = 'program' | 'notes' | 'attendance' | 'settings';
+
+export interface TabViewParts {
+  toolbar?: HTMLElement | null;
+  content: HTMLElement;
+}
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -64,7 +75,8 @@ export interface AppCtx {
   openUsbExportModal(mode?: 'usb' | 'folder'): void;
   exportConcertZipNow(): Promise<void>;
   openConcertHandoffModal(): void;
-  openQuickGuideModal(): void;
+  openQuickGuideModal(initialLessonId?: string): void;
+  openAboutModal(): void;
   openRehearsal(startIndex?: number): void;
   openConcertMode(startIndex?: number): void;
   triggerAutoGDriveBackup(reason: string): void;
@@ -75,13 +87,16 @@ export interface AppCtx {
 }
 
 /** Crisp cross-platform inline SVG icons (zero missing-emoji boxes on Windows or Linux). */
-export function svgIcon(kind: 'save' | 'mic' | 'speaker' | 'clock' | 'music'): HTMLElement {
+export function svgIcon(kind: 'save' | 'mic' | 'speaker' | 'clock' | 'music' | 'play' | 'pause' | 'restart'): HTMLElement {
   const paths: Record<typeof kind, string> = {
     save: '<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v5h8V3"/><rect x="7" y="13" width="10" height="8" rx="1"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/><path d="M8 22h8"/>',
     speaker: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
     music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6" y="4" width="4.5" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="4" width="4.5" height="16" rx="1" fill="currentColor" stroke="none"/>',
+    restart: '<rect x="5" y="5" width="2.8" height="14" rx="1" fill="currentColor" stroke="none"/><polygon points="19 5 9 12 19 19 19 5" fill="currentColor" stroke="none"/>',
   };
   return el('span', {
     'aria-hidden': 'true',
@@ -114,4 +129,69 @@ export function renderInlineProgress(ev: ProgressEvent, onCancel?: () => void): 
       onclick: () => onCancel(),
     }, 'Cancel'),
   );
+}
+
+/**
+ * Reusable synchronized Pace Preset dropdown (with blank entry for custom speeds, defaulting to Calm Concert 0.96×)
+ * paired with a continuous fine-tuning slider (0.75×–1.25×, 0.01× step) and live numeric readout.
+ */
+export function createSyncedPaceControl(opts: {
+  value: number;
+  onChange: (speed: number) => void;
+  onCommit?: (speed: number) => void;
+  selectTip?: string;
+  sliderTip?: string;
+}): HTMLElement {
+  const initial = clampPaceSpeed(opts.value || 0.96);
+  const matched = matchPacePresetValue(initial);
+
+  const readout = el('span', { class: 'pace-val', 'data-pace-readout': '1' }, `${initial.toFixed(2)}×`);
+
+  const sel = el('select', {
+    class: 'select',
+    'aria-label': 'Speaking pace preset',
+    'data-pace-select': '1',
+    'data-tip': opts.selectTip || 'Pick a speaking pace preset (Calm Concert 0.96× is recommended). Automatically switches to blank when you fine-tune a custom pace with the slider.',
+  },
+    el('option', { value: '', selected: matched === '' }, ''),
+    ...DESKTOP_PACE_PRESETS.map(([preset, lbl]) => {
+      const val = preset.toFixed(2);
+      return el('option', { value: val, selected: matched === val }, `Pace: ${lbl}`);
+    }),
+  ) as HTMLSelectElement;
+
+  const slider = el('input', {
+    type: 'range',
+    class: 'pace-slider',
+    'aria-label': 'Speaking pace slider',
+    'data-pace-slider': '1',
+    min: String(DESKTOP_PACE_MIN),
+    max: String(DESKTOP_PACE_MAX),
+    step: String(DESKTOP_PACE_STEP),
+    value: initial.toFixed(2),
+    'data-tip': opts.sliderTip || 'Drag smoothly to fine-tune speaking speed from 0.75× (slower) to 1.25× (faster) — stays synced with the preset dropdown and Build Segment status.',
+  }) as HTMLInputElement;
+
+  sel.addEventListener('change', () => {
+    if (!sel.value) return; // clicking blank entry directly leaves current custom speed untouched
+    const sp = clampPaceSpeed(Number(sel.value));
+    slider.value = sp.toFixed(2);
+    readout.textContent = `${sp.toFixed(2)}×`;
+    opts.onChange(sp);
+    opts.onCommit?.(sp);
+  });
+
+  slider.addEventListener('input', () => {
+    const sp = clampPaceSpeed(Number(slider.value));
+    readout.textContent = `${sp.toFixed(2)}×`;
+    sel.value = matchPacePresetValue(sp);
+    opts.onChange(sp);
+  });
+
+  slider.addEventListener('change', () => {
+    const sp = clampPaceSpeed(Number(slider.value));
+    opts.onCommit?.(sp);
+  });
+
+  return el('div', { class: 'pace-control-group', 'data-pace-control': '1' }, sel, slider, readout);
 }

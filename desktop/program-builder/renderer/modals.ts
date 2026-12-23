@@ -10,6 +10,7 @@
 import {
   computeAttendanceCounts,
   todayIsoDate,
+  type AboutAppInfo,
   type HandoutLayout,
   type HandoffShowInfo,
   type PaperSize,
@@ -19,14 +20,70 @@ import {
   type RemovableDrive,
   type RepertoireArchiveReport,
   type ToolingStatus,
+  type TutorialVideoStatus,
   type UsbTargetSummary,
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
 import { fmtHumanDuration, renderQuickGuideHtml } from '../../../src/lib/program-notes';
 import { el, renderInlineProgress, type AppCtx } from './app-ctx';
+import { hideTooltipNow } from './tooltips';
+
+const modalStack: Array<{ backdrop: HTMLElement; close: () => void }> = [];
+let modalEscBound = false;
+
+function ensureModalEscHandler(): void {
+  if (modalEscBound) return;
+  modalEscBound = true;
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || modalStack.length === 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    hideTooltipNow();
+    const top = modalStack[modalStack.length - 1];
+    top?.close();
+  }, true);
+}
+
+export function hasOpenModal(): boolean {
+  return modalStack.length > 0;
+}
+
+/** Clamps a dropdown menu (.menu-pop) cleanly inside viewport bounds with scrollable max-height so items never clip off-screen. */
+export function positionPopoverMenu(pop: HTMLElement | null, anchor: HTMLElement | null): void {
+  if (!pop || !anchor || !pop.isConnected || !anchor.isConnected) return;
+  const aRect = anchor.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const margin = 12;
+
+  pop.style.position = 'fixed';
+  pop.style.right = 'auto';
+  const menuW = Math.min(Math.max(pop.offsetWidth || 360, 330), 430, vw - margin * 2);
+  pop.style.width = `${Math.round(menuW)}px`;
+
+  let left = aRect.right - menuW;
+  if (left < margin) left = Math.min(aRect.left, vw - margin - menuW);
+  left = Math.max(margin, Math.min(vw - margin - menuW, left));
+
+  const top = Math.max(margin, aRect.bottom + 6);
+  const availHeight = Math.max(180, vh - top - margin);
+
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.maxHeight = `${Math.round(availHeight)}px`;
+  pop.style.overflowY = 'auto';
+}
 
 export function showModal(title: string, body: HTMLElement, footerButtons: HTMLElement[], onClose?: () => void): () => void {
+  ensureModalEscHandler();
+  let closed = false;
+  const entry = { backdrop: null as unknown as HTMLElement, close: () => {} };
   const close = () => {
+    if (closed) return;
+    closed = true;
+    const idx = modalStack.indexOf(entry);
+    if (idx >= 0) modalStack.splice(idx, 1);
+    hideTooltipNow();
     backdrop.remove();
     onClose?.();
   };
@@ -37,12 +94,21 @@ export function showModal(title: string, body: HTMLElement, footerButtons: HTMLE
     el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       el('div', { class: 'modal-head' },
         el('h2', null, title),
-        el('button', { type: 'button', class: 'oak-btn', style: 'min-height:36px;padding:4px 12px', onclick: close }, '✕ Close'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          style: 'min-height:36px;padding:4px 12px',
+          'data-tip': 'Close this window (you can also press Escape or click outside this box).',
+          onclick: close,
+        }, '✕ Close'),
       ),
       el('div', { class: 'modal-body' }, body),
       footerButtons.length ? el('div', { class: 'modal-foot' }, ...footerButtons) : null,
     ),
   );
+  entry.backdrop = backdrop;
+  entry.close = close;
+  modalStack.push(entry);
   document.body.append(backdrop);
   return close;
 }
@@ -75,6 +141,7 @@ export function showSetupModal(ctx: AppCtx, status: ToolingStatus, onReady: () =
   const startBtn = el('button', {
     type: 'button',
     class: 'btn ok',
+    'data-tip': 'Automatically download and set up the YouTube helper, audio/video studio, and natural English voices on your PC (one-time setup).',
     onclick: async () => {
       startBtn.disabled = true;
       startBtn.textContent = 'Setting up your studio…';
@@ -96,7 +163,10 @@ export function showSetupModal(ctx: AppCtx, status: ToolingStatus, onReady: () =
   }, 'Download & Set Up Automatically') as HTMLButtonElement;
 
   const skipBtn = el('button', {
-    type: 'button', class: 'btn', onclick: () => { off(); close(); },
+    type: 'button',
+    class: 'btn',
+    'data-tip': 'Close this setup box for now — you can run the studio setup anytime later.',
+    onclick: () => { off(); close(); },
   }, 'Later');
 
   const close = showModal('One-Time Automatic Studio Setup', body, [skipBtn, startBtn], () => off());
@@ -115,8 +185,16 @@ export function showMyProgramsModal(ctx: AppCtx): void {
   let archiveQuery = '';
   let cachedArchive: RepertoireArchiveReport | null = null;
 
-  const tabProgramsBtn = el('button', { type: 'button', class: 'btn sm primary' }, 'My Programs') as HTMLButtonElement;
-  const tabArchiveBtn = el('button', { type: 'button', class: 'btn sm' }, 'Repertoire & Past Concerts Archive') as HTMLButtonElement;
+  const tabProgramsBtn = el('button', {
+    type: 'button',
+    class: 'btn sm primary',
+    'data-tip': 'View all your saved concert programs, create a new one, open folders, copy, or restore an earlier saved checkpoint.',
+  }, 'My Programs') as HTMLButtonElement;
+  const tabArchiveBtn = el('button', {
+    type: 'button',
+    class: 'btn sm',
+    'data-tip': 'Search every song and video you have ever played across past concerts, see play dates, and reuse pieces in today’s show.',
+  }, 'Repertoire & Past Concerts Archive') as HTMLButtonElement;
 
   const renderArchivePane = () => {
     if (!cachedArchive) {
@@ -133,6 +211,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
       el('button', {
         type: 'button',
         class: 'btn sm ok',
+        'data-tip': 'Print a neat binder list of every concert and piece in your archive.',
         onclick: () => { close(); ctx.openPrintModal('repertoire'); },
       }, 'Print Repertoire Archive…'),
     );
@@ -141,11 +220,13 @@ export function showMyProgramsModal(ctx: AppCtx): void {
       el('button', {
         type: 'button',
         class: `btn sm ${archiveSub === 'pieces' ? 'primary' : ''}`,
+        'data-tip': 'Show every unique musical piece you have played, how many times, and on which concert dates.',
         onclick: () => { archiveSub = 'pieces'; renderArchivePane(); },
       }, `All Pieces Played (${ar.totalUniquePieces})`),
       el('button', {
         type: 'button',
         class: `btn sm ${archiveSub === 'concerts' ? 'primary' : ''}`,
+        'data-tip': 'Show a chronological summary table of all your past concerts and how many guests attended.',
         onclick: () => { archiveSub = 'concerts'; renderArchivePane(); },
       }, `Past Concerts Summary (${ar.totalConcerts})`),
     );
@@ -184,6 +265,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               ctx.loaded && latest && latest.projectDir !== ctx.loaded.dir && el('button', {
                 type: 'button',
                 class: 'btn sm primary',
+                'data-tip': 'Copy this piece (including its audio/video, Display Cards, and Printed Booklet Note) straight into your current concert.',
                 onclick: async () => {
                   ctx.loaded = await ctx.bridge.reuseItemFromPastShow(ctx.loaded!.dir, ctx.loaded!.project, latest.projectDir, latest.itemId);
                   ctx.activeItemId = ctx.loaded.project.items[ctx.loaded.project.items.length - 1]?.id || null;
@@ -218,6 +300,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
                   el('td', null, el('button', {
                     type: 'button',
                     class: 'btn sm',
+                    'data-tip': 'Open this past concert in the workspace so you can view, edit, or present it.',
                     onclick: async () => {
                       ctx.loaded = await ctx.bridge.openProject(c.dir);
                       ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
@@ -253,17 +336,42 @@ export function showMyProgramsModal(ctx: AppCtx): void {
   tabArchiveBtn.onclick = () => setModalTab('archive');
 
   // New Program form right at the top
-  const titleIn = el('input', { class: 'input', style: 'flex:2;min-width:220px', placeholder: 'Program Title (e.g. Evening with Beethoven)' }) as HTMLInputElement;
-  const dateIn = el('input', { class: 'input', type: 'date', style: 'width:170px', value: todayIsoDate() }) as HTMLInputElement;
-  const timeIn = el('input', { class: 'input', style: 'width:130px', placeholder: 'e.g. 6:30 PM' }) as HTMLInputElement;
-  const venueIn = el('input', { class: 'input', style: 'flex:1;min-width:170px', placeholder: 'Venue / Hall', value: ctx.settings.defaultVenue || '' }) as HTMLInputElement;
+  const titleIn = el('input', {
+    class: 'input',
+    style: 'flex:2;min-width:220px',
+    placeholder: 'Program Title (e.g. Evening with Beethoven)',
+    'data-tip': 'Type the name of your new music program (used for the folder name, cover page, and Concert Mode welcome screen).',
+  }) as HTMLInputElement;
+  const dateIn = el('input', {
+    class: 'input',
+    type: 'date',
+    style: 'width:170px',
+    value: todayIsoDate(),
+    'data-tip': 'Pick the date of this concert (printed on Program Notes and Attendance sheets).',
+  }) as HTMLInputElement;
+  const timeIn = el('input', {
+    class: 'input',
+    style: 'width:130px',
+    placeholder: 'e.g. 6:30 PM',
+    'data-tip': 'Type the starting time of your program (optional).',
+  }) as HTMLInputElement;
+  const venueIn = el('input', {
+    class: 'input',
+    style: 'flex:1;min-width:170px',
+    placeholder: 'Venue / Hall',
+    value: ctx.settings.defaultVenue || '',
+    'data-tip': 'Type the hall or room name where this concert will take place (optional).',
+  }) as HTMLInputElement;
 
   const createBox = el('div', { class: 'card col', style: 'background:var(--surface-2);padding:14px' },
     el('strong', { style: 'font-family:var(--font-serif)' }, 'Start a Brand-New Music Program'),
     el('div', { class: 'row' }, titleIn, dateIn, timeIn, venueIn),
     el('div', { class: 'row' },
       el('button', {
-        type: 'button', class: 'btn primary', onclick: async () => {
+        type: 'button',
+        class: 'btn primary',
+        'data-tip': 'Create a clean new folder for this concert and open it right away so you can start adding segments.',
+        onclick: async () => {
           const st = await ctx.bridge.createProject({
             title: titleIn.value.trim() || 'My Music Program',
             eventDate: dateIn.value || todayIsoDate(),
@@ -279,13 +387,19 @@ export function showMyProgramsModal(ctx: AppCtx): void {
         },
       }, '+ Create New Program'),
       el('button', {
-        type: 'button', class: 'btn ok', onclick: () => {
+        type: 'button',
+        class: 'btn ok',
+        'data-tip': 'Bring in a finished concert from a USB stick, folder, single .zip file, or Google Drive onto this computer.',
+        onclick: () => {
           close();
           ctx.openConcertHandoffModal();
         },
       }, 'Receive Ready Show (USB / Folder / Drive)…'),
       el('button', {
-        type: 'button', class: 'btn', onclick: async () => {
+        type: 'button',
+        class: 'btn',
+        'data-tip': 'Create a ready-made Beethoven example program so you can freely try out Display Cards, Program Notes, and Concert Mode.',
+        onclick: async () => {
           const st = await ctx.bridge.createProject({
             title: 'Sample Concert — Evening with Beethoven',
             eventDate: todayIsoDate(),
@@ -305,13 +419,16 @@ export function showMyProgramsModal(ctx: AppCtx): void {
   // Undo Checkpoints for the current program
   const cpBox = ctx.loaded?.history?.length
     ? el('details', { class: 'collapsible' },
-        el('summary', null, el('span', null, `Restore an Earlier Version of "${ctx.loaded.project.title}" (${ctx.loaded.history.length} checkpoints)`), el('span', { class: 'muted' }, 'Safe rollback')),
+        el('summary', { 'data-tip': 'Click to view older automatically saved snapshots of this program so you can safely roll back any mistake.' }, el('span', null, `Restore an Earlier Version of "${ctx.loaded.project.title}" (${ctx.loaded.history.length} checkpoints)`), el('span', { class: 'muted' }, 'Safe rollback')),
         el('div', { class: 'collapsible-body' },
           ...ctx.loaded.history.map((cp) =>
             el('div', { class: 'row-between' },
               el('span', null, `${cp.label} — ${new Date(cp.savedAt).toLocaleString()}`),
               el('button', {
-                type: 'button', class: 'btn sm', onclick: async () => {
+                type: 'button',
+                class: 'btn sm',
+                'data-tip': 'Roll this program back to how it looked at this saved checkpoint.',
+                onclick: async () => {
                   if (!(await ctx.confirm('Restore Earlier Version?', `Roll back "${ctx.loaded!.project.title}" to "${cp.label}"?`, 'Restore Version'))) return;
                   ctx.loaded = await ctx.bridge.restoreCheckpoint(ctx.loaded!.dir, cp.id);
                   close();
@@ -331,13 +448,19 @@ export function showMyProgramsModal(ctx: AppCtx): void {
       el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Your Saved Programs'),
       el('div', { class: 'row' },
         el('button', {
-          type: 'button', class: 'btn sm ok', onclick: () => {
+          type: 'button',
+          class: 'btn sm ok',
+          'data-tip': 'Import a complete ready-to-play concert from another computer via USB stick, exported folder, or .zip file.',
+          onclick: () => {
             close();
             ctx.openConcertHandoffModal();
           },
         }, 'Import Ready Show (USB / Folder / .zip)…'),
         ctx.loaded && el('button', {
-          type: 'button', class: 'btn sm primary', onclick: () => {
+          type: 'button',
+          class: 'btn sm primary',
+          'data-tip': 'Pack this entire concert (all audio, video, Display Cards, Program Notes, and Attendance) into one single .zip file to share or move to another laptop.',
+          onclick: () => {
             close();
             void ctx.exportConcertZipNow();
           },
@@ -347,19 +470,28 @@ export function showMyProgramsModal(ctx: AppCtx): void {
     el('div', { class: 'row', style: 'font-size:0.9em' },
       el('span', { class: 'muted' }, 'Advanced / Recipe Only (no audio/video files):'),
       el('button', {
-        type: 'button', class: 'btn sm', onclick: async () => {
+        type: 'button',
+        class: 'btn sm',
+        'data-tip': 'Browse anywhere on your hard disk to open an existing Program Builder folder.',
+        onclick: async () => {
           const st = await ctx.bridge.browseAndOpenProject();
           if (st) { ctx.loaded = st; close(); ctx.render(); }
         },
       }, 'Open Any Folder on PC…'),
       el('button', {
-        type: 'button', class: 'btn sm', onclick: async () => {
+        type: 'button',
+        class: 'btn sm',
+        'data-tip': 'Load a small text-only recipe file (.suprogram.json) without copying audio or video files.',
+        onclick: async () => {
           const st = await ctx.bridge.importSuprogramJson();
           if (st) { ctx.loaded = st; close(); ctx.toast('Imported recipe (.suprogram.json)!', 'ok'); ctx.render(); }
         },
       }, 'Import Recipe (.suprogram.json)…'),
       ctx.loaded && el('button', {
-        type: 'button', class: 'btn sm', onclick: async () => {
+        type: 'button',
+        class: 'btn sm',
+        'data-tip': 'Save a tiny text-only recipe (.suprogram.json) of this program’s segment list and links (without audio/video files).',
+        onclick: async () => {
           const p = await ctx.bridge.exportSuprogramJson(ctx.loaded!.dir);
           if (p) ctx.toast('Exported recipe (.suprogram.json)!', 'ok');
         },
@@ -393,7 +525,10 @@ export function showMyProgramsModal(ctx: AppCtx): void {
           ),
           el('div', { class: 'row' },
             !p.isCurrent && el('button', {
-              type: 'button', class: 'btn sm primary', onclick: async () => {
+              type: 'button',
+              class: 'btn sm primary',
+              'data-tip': 'Switch to this saved concert program and load it into the main workspace.',
+              onclick: async () => {
                 ctx.loaded = await ctx.bridge.openProject(p.dir);
                 ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
                 close();
@@ -402,10 +537,16 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               },
             }, 'Open'),
             el('button', {
-              type: 'button', class: 'btn sm', onclick: () => void ctx.bridge.openProjectFolderInOs(p.dir),
+              type: 'button',
+              class: 'btn sm',
+              'data-tip': 'Open this concert’s folder on your computer to see its 01_, 02_, 03_ files and PDFs.',
+              onclick: () => void ctx.bridge.openProjectFolderInOs(p.dir),
             }, 'Folder'),
             el('button', {
-              type: 'button', class: 'btn sm', onclick: async () => {
+              type: 'button',
+              class: 'btn sm',
+              'data-tip': 'Make a full separate duplicate of this concert (helpful if you want to reuse a similar layout for next month).',
+              onclick: async () => {
                 const dup = await ctx.bridge.duplicateProject(p.dir, `${p.title} (Copy)`, todayIsoDate());
                 ctx.loaded = dup;
                 close();
@@ -414,7 +555,10 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               },
             }, 'Copy'),
             el('button', {
-              type: 'button', class: 'btn sm danger', onclick: async () => {
+              type: 'button',
+              class: 'btn sm danger',
+              'data-tip': 'Permanently delete this concert folder and all files inside it (asks for confirmation first).',
+              onclick: async () => {
                 if (!(await ctx.confirm('Delete This Program Folder?', `Permanently delete "${p.title}" and all files inside its folder?`, 'Delete Program', true))) return;
                 await ctx.bridge.deleteProject(p.dir);
                 const wasOpen = ctx.loaded?.dir === p.dir;
@@ -472,7 +616,10 @@ export function showVoiceManagerModal(ctx: AppCtx): void {
               v.installed
                 ? el('span', { class: 'badge ok' }, 'Ready Offline ✓')
                 : el('button', {
-                    type: 'button', class: 'btn sm primary', onclick: async (e: Event) => {
+                    type: 'button',
+                    class: 'btn sm primary',
+                    'data-tip': 'Download this English voice once onto your computer so you can use it for spoken announcements even offline.',
+                    onclick: async (e: Event) => {
                       const b = e.currentTarget as HTMLButtonElement;
                       const card = b.closest('.card');
                       b.disabled = true; b.textContent = 'Downloading…';
@@ -494,7 +641,10 @@ export function showVoiceManagerModal(ctx: AppCtx): void {
                     },
                   }, `Download (${v.mb} MB)`),
               v.installed && !v.starter && el('button', {
-                type: 'button', class: 'btn sm danger', onclick: async (e: Event) => {
+                type: 'button',
+                class: 'btn sm danger',
+                'data-tip': 'Remove this downloaded voice from your hard disk to free up storage space (you can download it again anytime).',
+                onclick: async (e: Event) => {
                   const b = e.currentTarget as HTMLButtonElement;
                   b.disabled = true;
                   try {
@@ -534,14 +684,19 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
   let duplex: 'simplex' | 'longEdge' | 'shortEdge' = layout === 'booklet' ? 'shortEdge' : 'simplex';
 
   const printerSel = el('select', {
-    class: 'select', style: 'flex:1;min-width:240px',
+    class: 'select',
+    style: 'flex:1;min-width:240px',
+    'data-tip': 'Choose which printer attached to your computer should print these pages.',
     onchange: (e: Event) => { selectedPrinter = (e.target as HTMLSelectElement).value; },
   }, el('option', { value: '' }, 'Loading printers…')) as HTMLSelectElement;
 
   const copiesDisplay = el('strong', { style: 'font-size:1.6em;min-width:54px;text-align:center' }, String(copies));
   const printProgressSlot = el('div');
   const printBtn = el('button', {
-    type: 'button', class: 'btn ok', style: 'font-size:1.05em',
+    type: 'button',
+    class: 'btn ok',
+    style: 'font-size:1.05em',
+    'data-tip': 'Send this exact number of copies straight to the chosen printer right now.',
     onclick: async () => {
       printBtn.disabled = true;
       printProgressSlot.replaceChildren(
@@ -587,24 +742,26 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
     el('div', { class: 'card col', style: 'background:var(--surface-2);align-items:center' },
       el('strong', null, 'How many copies?'),
       el('div', { class: 'row' },
-        el('button', { type: 'button', class: 'btn', style: 'min-width:52px;font-size:1.3em', onclick: () => setCopies(copies - 1) }, '−'),
+        el('button', { type: 'button', class: 'btn', style: 'min-width:52px;font-size:1.3em', 'data-tip': 'Decrease the number of printed copies by 1.', onclick: () => setCopies(copies - 1) }, '−'),
         copiesDisplay,
-        el('button', { type: 'button', class: 'btn', style: 'min-width:52px;font-size:1.3em', onclick: () => setCopies(copies + 1) }, '+'),
+        el('button', { type: 'button', class: 'btn', style: 'min-width:52px;font-size:1.3em', 'data-tip': 'Increase the number of printed copies by 1.', onclick: () => setCopies(copies + 1) }, '+'),
       ),
       el('div', { class: 'row' },
-        ...[1, 5, 10, 20, 30, 50].map((n) => el('button', { type: 'button', class: 'btn sm', onclick: () => setCopies(n) }, `${n}`)),
+        ...[1, 5, 10, 20, 30, 50].map((n) => el('button', { type: 'button', class: 'btn sm', 'data-tip': `Quickly set the copy count to ${n}.`, onclick: () => setCopies(n) }, `${n}`)),
       ),
     ),
     el('div', { class: 'row' },
       el('label', { class: 'row' }, 'Paper:',
-        el('select', { class: 'select', onchange: (e: Event) => { paperSize = (e.target as HTMLSelectElement).value as PaperSize; } },
+        el('select', { class: 'select', 'data-tip': 'Choose A4 or US Letter paper size to match the paper in your printer tray.', onchange: (e: Event) => { paperSize = (e.target as HTMLSelectElement).value as PaperSize; } },
           el('option', { value: 'A4', selected: paperSize === 'A4' }, 'A4'),
           el('option', { value: 'Letter', selected: paperSize === 'Letter' }, 'US Letter'),
         ),
       ),
       kind === 'handout' && el('label', { class: 'row' }, 'Layout:',
         el('select', {
-          class: 'select', onchange: (e: Event) => {
+          class: 'select',
+          'data-tip': 'Choose Standard Full-Page, Large-Print (14pt easy reading), or Folded 2-up Concert Booklet.',
+          onchange: (e: Event) => {
             layout = (e.target as HTMLSelectElement).value as HandoutLayout;
             if (layout === 'booklet') duplex = 'shortEdge';
           },
@@ -615,7 +772,7 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
         ),
       ),
       el('label', { class: 'row' }, 'Double-Sided:',
-        el('select', { class: 'select', onchange: (e: Event) => { duplex = (e.target as HTMLSelectElement).value as any; } },
+        el('select', { class: 'select', 'data-tip': 'Choose single-sided or double-sided printing (Short Edge is best for folded booklets).', onchange: (e: Event) => { duplex = (e.target as HTMLSelectElement).value as any; } },
           el('option', { value: 'simplex', selected: duplex === 'simplex' }, 'Single-Sided'),
           el('option', { value: 'longEdge', selected: (duplex as string) === 'longEdge' }, 'Double-Sided (Long Edge)'),
           el('option', { value: 'shortEdge', selected: duplex === 'shortEdge' }, 'Double-Sided (Short Edge · Booklet)'),
@@ -626,7 +783,10 @@ export function showPrintModal(ctx: AppCtx, kind: 'handout' | 'attendance' | 'cu
   );
 
   const sysBtn = el('button', {
-    type: 'button', class: 'btn', onclick: async () => {
+    type: 'button',
+    class: 'btn',
+    'data-tip': 'Open your computer’s standard Windows/Linux print popup if you prefer extra printer settings.',
+    onclick: async () => {
       await ctx.bridge.printDocument(loaded?.dir || '', project!, { kind, copies, paperSize, layout, duplex, useSystemDialog: true });
       close();
     },
@@ -787,7 +947,10 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
       drivesWrap.replaceChildren(
         ...drives.map((d) =>
           el('button', {
-            type: 'button', class: 'btn sm primary', onclick: () => void selectTargetDir(d.path),
+            type: 'button',
+            class: 'btn sm primary',
+            'data-tip': `Select this plugged-in USB drive (${d.path}) as the destination for your concert files.`,
+            onclick: () => void selectTargetDir(d.path),
           }, d.label),
         ),
       );
@@ -798,7 +961,7 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   const usbFolderChoiceCard = !isFolderMode
     ? el('div', { class: 'col', 'data-usb-folder-choice': '1', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border)' },
         el('strong', null, '1. Copy files into a dated folder on the USB drive?'),
-        el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' },
+        el('label', { class: 'row', style: 'cursor:pointer;font-weight:700', 'data-tip': 'Keeps this concert neatly inside its own dated folder on the USB drive (recommended if you keep multiple concerts on one stick).' },
           el('input', {
             type: 'radio',
             name: 'pb-usb-dated',
@@ -809,7 +972,7 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
           'Yes — Copy into a dated folder on the USB (Recommended)',
         ),
         datedFolderInputRow,
-        el('label', { class: 'row', style: 'cursor:pointer' },
+        el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Places 01_, 02_, 03_ directly at the top level of the USB drive with no extra folder (helpful for simple TVs or car/hall USB players).' },
           el('input', {
             type: 'radio',
             name: 'pb-usb-dated',
@@ -825,11 +988,11 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   const usbWipeChoiceCard = !isFolderMode
     ? el('div', { class: 'col', 'data-usb-wipe-choice': '1', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border)' },
         el('strong', null, '2. Delete all existing files on the USB drive first?'),
-        el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' },
+        el('label', { class: 'row', style: 'cursor:pointer;font-weight:700', 'data-tip': 'Safe default: leaves all existing files on your USB drive untouched and simply adds this concert.' },
           wipeNoRadio,
           'No — Keep existing files on the USB drive (Safe default)',
         ),
-        el('label', { class: 'row', style: 'cursor:pointer' },
+        el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Clears old files off the USB stick before copying this concert so only tonight’s tracks are on the drive (asks for confirmation first!).' },
           wipeYesRadio,
           'Yes — Delete all existing files on the USB drive first',
         ),
@@ -847,7 +1010,12 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
     el('div', { class: 'row' },
       pathIn,
       el('button', {
-        type: 'button', class: 'btn primary', onclick: async () => {
+        type: 'button',
+        class: 'btn primary',
+        'data-tip': isFolderMode
+          ? 'Browse your computer to choose where the new self-contained concert folder should be created.'
+          : 'Browse to pick your plugged-in USB drive or any destination folder.',
+        onclick: async () => {
           const picked = await ctx.bridge.chooseExportFolder();
           if (picked) await selectTargetDir(picked);
         },
@@ -863,12 +1031,12 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
     !isFolderMode && previewSlot,
     el('div', { class: 'col', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px' },
       el('strong', null, 'Optional Extra Documents & Concert Mode Package:'),
-      el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' }, el('input', { type: 'checkbox', checked: includeConcertPackage, onchange: (e: Event) => { includeConcertPackage = (e.target as HTMLInputElement).checked; } }), 'Include Concert Mode Package (lets another Concert Laptop import with Talk Markers, Speaking Notes & Display Cards — still works in VLC!)'),
-      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeHandoutPdf, onchange: (e: Event) => { includeHandoutPdf = (e.target as HTMLInputElement).checked; } }), 'Include Program Notes (Program_Notes.pdf & Program_Notes.docx)'),
-      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeAttendancePdf, onchange: (e: Event) => { includeAttendancePdf = (e.target as HTMLInputElement).checked; } }), 'Include Attendance Sheet (Attendance_Sheet.pdf)'),
-      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeCuePdf, onchange: (e: Event) => { includeCuePdf = (e.target as HTMLInputElement).checked; } }), 'Include 16pt Presenter Cue Sheet (Presenter_Cue_Sheet.pdf)'),
-      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeM3u, onchange: (e: Event) => { includeM3u = (e.target as HTMLInputElement).checked; } }), 'Include VLC Playlist (Program_Playlist.m3u)'),
-      el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: includeOrderTxt, onchange: (e: Event) => { includeOrderTxt = (e.target as HTMLInputElement).checked; } }), 'Include Printable Running Order (Program_Order.txt)'),
+      el('label', { class: 'row', style: 'cursor:pointer;font-weight:700', 'data-tip': 'Includes hidden Concert Mode data so another laptop running Program Builder can import your Speaking Notes, Concert Auto-Pauses, and Display Cards — regular USB players ignore it cleanly.' }, el('input', { type: 'checkbox', checked: includeConcertPackage, onchange: (e: Event) => { includeConcertPackage = (e.target as HTMLInputElement).checked; } }), 'Include Concert Mode Package (lets another Concert Laptop import with Speaking Notes, Concert Auto-Pauses & Display Cards — still works in VLC!)'),
+      el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Also saves printable Program_Notes.pdf and Word Program_Notes.docx right beside your audio/video files.' }, el('input', { type: 'checkbox', checked: includeHandoutPdf, onchange: (e: Event) => { includeHandoutPdf = (e.target as HTMLInputElement).checked; } }), 'Include Program Notes (Program_Notes.pdf & Program_Notes.docx)'),
+      el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Also saves your printable Attendance_Sheet.pdf right beside the concert files.' }, el('input', { type: 'checkbox', checked: includeAttendancePdf, onchange: (e: Event) => { includeAttendancePdf = (e.target as HTMLInputElement).checked; } }), 'Include Attendance Sheet (Attendance_Sheet.pdf)'),
+      el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Also saves your large-print 16pt Presenter_Cue_Sheet.pdf with all your private speaking notes.' }, el('input', { type: 'checkbox', checked: includeCuePdf, onchange: (e: Event) => { includeCuePdf = (e.target as HTMLInputElement).checked; } }), 'Include 16pt Presenter Cue Sheet (Presenter_Cue_Sheet.pdf)'),
+      el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Adds a Program_Playlist.m3u file so VLC Media Player can double-click and play the whole show in order.' }, el('input', { type: 'checkbox', checked: includeM3u, onchange: (e: Event) => { includeM3u = (e.target as HTMLInputElement).checked; } }), 'Include VLC Playlist (Program_Playlist.m3u)'),
+      el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Adds a simple plain-text Program_Order.txt listing every numbered track.' }, el('input', { type: 'checkbox', checked: includeOrderTxt, onchange: (e: Event) => { includeOrderTxt = (e.target as HTMLInputElement).checked; } }), 'Include Printable Running Order (Program_Order.txt)'),
     ),
   );
   updateUsbUi();
@@ -877,7 +1045,12 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   body.append(usbProgSlot);
 
   const copyBtn = el('button', {
-    type: 'button', class: 'btn ok', onclick: async () => {
+    type: 'button',
+    class: 'btn ok',
+    'data-tip': isFolderMode
+      ? 'Start copying all numbered concert files and selected documents into the new self-contained folder.'
+      : 'Start copying all numbered concert files (01_, 02_, 03_…) and selected options to your USB drive now.',
+    onclick: async () => {
       if (!targetDir) {
         ctx.toast(isFolderMode ? 'Please click "Choose Parent Folder…" first.' : 'Please choose a USB stick or destination folder first.', 'err');
         return;
@@ -976,13 +1149,13 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
         ),
         el('div', { class: 'row' },
           el('button', {
-            type: 'button', class: 'btn primary', onclick: () => { close(); ctx.openConcertMode(0); },
+            type: 'button', class: 'btn primary', 'data-tip': 'Open full-screen Concert Mode right now with this imported show.', onclick: () => { close(); ctx.openConcertMode(0); },
           }, '▶ Launch Concert Mode Now'),
           el('button', {
-            type: 'button', class: 'btn', onclick: () => { close(); ctx.openRehearsal(0); },
+            type: 'button', class: 'btn', 'data-tip': 'Open Rehearsal Mode first so you can test sound, slides, and transitions before the audience arrives.', onclick: () => { close(); ctx.openRehearsal(0); },
           }, 'Rehearse Show First'),
           el('button', {
-            type: 'button', class: 'btn sm', onclick: () => close(),
+            type: 'button', class: 'btn sm', 'data-tip': 'Close this box and view or make quick edits to the imported program.', onclick: () => close(),
           }, 'Open in Editor'),
         ),
       ),
@@ -1046,9 +1219,9 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
       ),
       el('div', { class: 'row' },
         info.existingLocalDir
-          ? el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runShowImport(info, 'update') }, 'Update Existing Show')
-          : el('button', { type: 'button', class: 'btn sm ok', onclick: () => void runShowImport(info, 'copy') }, 'Import onto This Laptop'),
-        info.existingLocalDir && el('button', { type: 'button', class: 'btn sm', onclick: () => void runShowImport(info, 'copy') }, 'Import as New Copy'),
+          ? el('button', { type: 'button', class: 'btn sm ok', 'data-tip': 'Update the existing copy on this laptop with the newest files from USB or .zip.', onclick: () => void runShowImport(info, 'update') }, 'Update Existing Show')
+          : el('button', { type: 'button', class: 'btn sm ok', 'data-tip': 'Copy this entire show onto this laptop’s hard disk so you can unplug USB and present offline.', onclick: () => void runShowImport(info, 'copy') }, 'Import onto This Laptop'),
+        info.existingLocalDir && el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Keep the old version untouched and save this imported show as a brand-new separate copy.', onclick: () => void runShowImport(info, 'copy') }, 'Import as New Copy'),
       ),
     );
   };
@@ -1074,7 +1247,7 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
   const usbCard = el('section', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px' },
     el('div', { class: 'row-between' },
       el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Option 1: Import Ready Show from USB Stick, Exported Folder, or Single .zip File (100% Offline)'),
-      el('button', { type: 'button', class: 'btn sm', onclick: () => void refreshUsbScan() }, '↻ Refresh USB'),
+      el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Scan plugged-in USB drives again if you just inserted a USB stick.', onclick: () => void refreshUsbScan() }, '↻ Refresh USB'),
     ),
     el('p', { class: 'muted', style: 'margin:0' },
       'Works on any laptop even with a different Google account or no internet. Copies the complete show (audio, video, Display Cards, Notes, Attendance & Lobby Music) onto this laptop’s hard disk so you can unplug USB and run offline.',
@@ -1082,7 +1255,10 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
     usbListSlot,
     el('div', { class: 'row' },
       el('button', {
-        type: 'button', class: 'btn ok', onclick: async () => {
+        type: 'button',
+        class: 'btn ok',
+        'data-tip': 'Pick a single .zip Concert Package sent via WhatsApp, email, or USB — unpacks everything ready to play and edit offline.',
+        onclick: async () => {
           const pickedZip = await ctx.bridge.pickConcertZipFile();
           if (!pickedZip) return;
           const info = await ctx.bridge.inspectConcertZip(pickedZip);
@@ -1099,7 +1275,10 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
         },
       }, 'Import Single Concert File (.zip)…'),
       el('button', {
-        type: 'button', class: 'btn primary', onclick: async () => {
+        type: 'button',
+        class: 'btn primary',
+        'data-tip': 'Browse for an exported concert folder on a USB drive or your computer to copy it onto this laptop.',
+        onclick: async () => {
           const picked = await ctx.bridge.chooseExportFolder();
           if (!picked) return;
           const info = await ctx.bridge.inspectHandoffFolder(picked);
@@ -1128,7 +1307,10 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
         el('span', { class: 'muted' }, `Connected as ${st.accountEmail || 'Google Drive'}${st.lastSyncedAt ? ` · Last synced ${new Date(st.lastSyncedAt).toLocaleString()}` : ''}`),
         el('div', { class: 'row' },
           el('button', {
-            type: 'button', class: 'btn ok', onclick: async () => {
+            type: 'button',
+            class: 'btn ok',
+            'data-tip': 'Download the latest version of your concerts from Google Drive onto this laptop’s hard disk and verify every file plays offline.',
+            onclick: async () => {
               progressSlot.replaceChildren(
                 renderInlineProgress({
                   jobId: 'handoff_drive',
@@ -1164,7 +1346,10 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
             },
           }, 'Sync Latest Show from Drive & Verify Offline'),
           ctx.loaded && el('button', {
-            type: 'button', class: 'btn', onclick: () => void showOfflineReadyBanner(
+            type: 'button',
+            class: 'btn',
+            'data-tip': 'Verify that every audio and video track of the currently open show is saved on this laptop and ready to play without internet.',
+            onclick: () => void showOfflineReadyBanner(
               ctx.loaded!.dir,
               ctx.loaded!.project.title,
               'Verified locally—safe to take this laptop offline to the concert hall!',
@@ -1179,10 +1364,16 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
         ),
         el('div', { class: 'row' },
           el('button', {
-            type: 'button', class: 'btn sm', onclick: () => { close(); ctx.activeTab = 'settings'; ctx.render(); },
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Jump to Settings so you can optionally connect your Google account for automatic two-way cloud sync.',
+            onclick: () => { close(); ctx.activeTab = 'settings'; ctx.render(); },
           }, 'Open Settings to Sign in with Google'),
           ctx.loaded && el('button', {
-            type: 'button', class: 'btn sm', onclick: () => void showOfflineReadyBanner(
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Check that every audio and video track in the open show is stored locally and ready for offline Concert Mode.',
+            onclick: () => void showOfflineReadyBanner(
               ctx.loaded!.dir,
               ctx.loaded!.project.title,
               'Verified locally—safe to take this laptop offline to the concert hall!',
@@ -1238,7 +1429,10 @@ export function showWikiModal(
               el('p', { style: 'margin:0;font-size:0.93em' }, h.extract.slice(0, 320) + (h.extract.length > 320 ? '…' : '')),
               el('div', { class: 'row' },
                 el('button', {
-                  type: 'button', class: 'btn sm primary', onclick: async (e: Event) => {
+                  type: 'button',
+                  class: 'btn sm primary',
+                  'data-tip': 'Insert both the biography text and portrait photo directly into your card or Program Notes.',
+                  onclick: async (e: Event) => {
                     const btn = e.currentTarget as HTMLButtonElement;
                     btn.disabled = true; btn.textContent = 'Saving portrait…';
                     let relFile: string | undefined;
@@ -1254,7 +1448,10 @@ export function showWikiModal(
                   },
                 }, h.fullImageUrl ? 'Insert Bio & Portrait' : 'Insert Biography Text'),
                 h.fullImageUrl && el('button', {
-                  type: 'button', class: 'btn sm', onclick: async () => {
+                  type: 'button',
+                  class: 'btn sm',
+                  'data-tip': 'Save and insert only this composer’s portrait photo without changing your written text.',
+                  onclick: async () => {
                     if (!ctx.loaded) return;
                     const dl = await ctx.bridge.downloadWikiImage(ctx.loaded.dir, opts.bucket, h.fullImageUrl!, h.title);
                     opts.onInsert({ title: h.title, extract: '', relFile: dl.relFile, url: dl.url });
@@ -1273,7 +1470,15 @@ export function showWikiModal(
 
   qIn.onkeydown = (e) => { if (e.key === 'Enter') void doSearch(); };
   const body = el('div', { class: 'col' },
-    el('div', { class: 'row' }, qIn, el('button', { type: 'button', class: 'btn primary', onclick: () => void doSearch() }, 'Search')),
+    el('div', { class: 'row' },
+      qIn,
+      el('button', {
+        type: 'button',
+        class: 'btn primary',
+        'data-tip': 'Search Wikipedia and Wikimedia Commons for biographies and free portrait photos of this composer, singer, or piece.',
+        onclick: () => void doSearch(),
+      }, 'Search'),
+    ),
     resultsWrap,
   );
   const close = showModal('Research Composer Bio & Portrait (Wikipedia / Wikimedia)', body, []);
@@ -1302,7 +1507,10 @@ export function showReuseModal(ctx: AppCtx): void {
             el('span', { class: 'muted' }, `From "${h.projectTitle}"${h.eventDate ? ` (${h.eventDate})` : ''}${h.hasBuiltMedia ? ' · Already Built ✓' : ''}${h.hasDisplayCards ? ' · Has Display Cards' : ''}`),
           ),
           el('button', {
-            type: 'button', class: 'btn sm primary', onclick: async () => {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-tip': 'Copy this segment (including its built audio/video, Display Cards, and Printed Booklet Note) straight into today’s concert.',
+            onclick: async () => {
               ctx.loaded = await ctx.bridge.reuseItemFromPastShow(loaded.dir, loaded.project, h.projectDir, h.itemId);
               ctx.activeItemId = ctx.loaded.project.items[ctx.loaded.project.items.length - 1]?.id || null;
               close();
@@ -1322,16 +1530,489 @@ export function showReuseModal(ctx: AppCtx): void {
   window.setTimeout(() => qIn.focus(), 50);
 }
 
-// ------------------------------------------------------------------ 8. Printable 1-Page ? Quick Guide Modal
+// ------------------------------------------------------------------ 8. Help & Guided Video Tours Modal (8 Short Lessons + Printable 1-Page Quick Guide)
 
-export function showQuickGuideModal(ctx: AppCtx): void {
+export function showQuickGuideModal(
+  ctx: AppCtx,
+  opts?: 'videos' | 'guide' | { initialTab?: 'videos' | 'guide'; initialLessonId?: string },
+): void {
+  const initialTab: 'videos' | 'guide' = typeof opts === 'string' ? opts : (opts?.initialTab || 'videos');
+  const requestedLessonId = typeof opts === 'object' ? opts?.initialLessonId : undefined;
+  let activeSubTab: 'videos' | 'guide' = initialTab;
+  let tutorials: TutorialVideoStatus[] = [];
+  let selectedId = requestedLessonId || '01_start_to_finish';
+  let downloadingId: string | null = null;
+  let downloadingAll = false;
+
+  const tabVideosBtn = el('button', {
+    type: 'button',
+    class: `btn sm ${activeSubTab === 'videos' ? 'primary' : ''}`,
+    'data-tip': 'Watch 8 short, calm narrated video tours showing every part of Program Builder step by step.',
+  }, 'Video Guides (8 Short Lessons)');
+  const tabGuideBtn = el('button', {
+    type: 'button',
+    class: `btn sm ${activeSubTab === 'guide' ? 'primary' : ''}`,
+    'data-tip': 'View or print a 1-page large-print desk cheat sheet you can keep beside your computer.',
+  }, '1-Page Printable Quick Guide');
+
+  const videosPane = el('div', { class: 'col', style: `gap:12px;display:${activeSubTab === 'videos' ? 'flex' : 'none'}` });
+  const guidePane = el('div', { class: 'col', style: `gap:10px;display:${activeSubTab === 'guide' ? 'flex' : 'none'}` });
+
   const ifr = el('iframe', {
     sandbox: 'allow-same-origin',
     srcdoc: renderQuickGuideHtml(),
-    style: 'width:100%;height:520px;border:1.5px solid var(--border);border-radius:10px;background:#fff',
+    style: 'width:100%;height:500px;border:1.5px solid var(--border);border-radius:10px;background:#fff',
   });
+  guidePane.append(ifr);
+
+  const playerSlot = el('div', { class: 'col', style: 'gap:8px' });
+  const listSlot = el('div', { class: 'col', style: 'gap:8px;max-height:290px;overflow-y:auto;padding-right:4px' });
+  const statusBarSlot = el('div', { class: 'row-between' });
+
+  const renderVideoUi = () => {
+    const cur = tutorials.find((t) => t.id === selectedId) || tutorials[0];
+    const cachedCount = tutorials.filter((t) => t.cached).length;
+    const outdatedCount = tutorials.filter((t) => t.updateAvailable).length;
+    const totalMb = (tutorials.reduce((s, t) => s + (t.sizeBytes || 0), 0) / 1048576).toFixed(1);
+
+    statusBarSlot.replaceChildren(
+      el('span', { class: 'muted', style: 'font-size:0.92em' },
+        cachedCount > 0
+          ? `${cachedCount} of ${tutorials.length} lessons saved offline on this PC (${totalMb} MB)${outdatedCount > 0 ? ` · ${outdatedCount} updated lesson${outdatedCount === 1 ? '' : 's'} ready to refresh` : ' — plays instantly without internet!'}`
+          : 'Click any short lesson below to watch right here. Each video saves offline automatically after its first play!',
+      ),
+      el('div', { class: 'row' },
+        (cachedCount < tutorials.length || outdatedCount > 0) && el('button', {
+          type: 'button',
+          class: 'btn sm ok',
+          disabled: downloadingAll || Boolean(downloadingId),
+          'data-tip': 'Download (or refresh) all 8 narrated tutorial lessons onto your computer so you can watch them anytime even without internet.',
+          onclick: () => void downloadAllTutorials(),
+        }, downloadingAll ? 'Downloading All…' : (outdatedCount > 0 && cachedCount === tutorials.length ? 'Refresh Updated Videos' : 'Download All 8 Videos for Offline')),
+        cachedCount > 0 && el('button', {
+          type: 'button',
+          class: 'btn sm',
+          disabled: downloadingAll || Boolean(downloadingId),
+          'data-tip': 'Delete saved tutorial video copies from your hard disk to free up space (you can re-download any lesson whenever you want).',
+          onclick: async () => {
+            await ctx.bridge.clearTutorialCache();
+            tutorials = await ctx.bridge.listTutorials();
+            ctx.toast('Cleared cached tutorial videos.', 'info');
+            renderVideoUi();
+          },
+        }, 'Clear Video Cache'),
+      ),
+    );
+
+    if (cur) {
+      const idx = tutorials.findIndex((t) => t.id === cur.id);
+      const isBusy = downloadingId === cur.id;
+      const vidBox = cur.cached && cur.localUrl && !isBusy
+        ? el('div', { class: 'col', style: 'gap:6px' },
+            cur.updateAvailable && el('div', { class: 'whisper-banner row-between' },
+              el('span', null, `A newer version of Lesson ${cur.number} is available to match recent app improvements.`),
+              el('button', {
+                type: 'button',
+                class: 'btn sm primary',
+                'data-tip': 'Download the updated recording of this lesson right now.',
+                onclick: () => void loadAndPlayTutorial(cur.id, true),
+              }, 'Update Video Now'),
+            ),
+            el('video', {
+              src: cur.localUrl,
+              controls: true,
+              playsinline: true,
+              style: 'width:100%;max-height:360px;border-radius:10px;background:#120c08;border:2px solid var(--oak-brass)',
+            }),
+          )
+        : el('div', {
+            class: 'card col',
+            style: 'align-items:center;justify-content:center;text-align:center;min-height:210px;padding:24px;background:linear-gradient(180deg,#3a2315 0%,#24150c 100%);color:#fff8ec;border:2px solid var(--oak-brass);gap:12px',
+          },
+            el('div', { style: 'color:#f3c778;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;font-size:0.86em' }, `Lesson ${cur.number} of ${tutorials.length} · ${cur.durationLabel}`),
+            el('strong', { style: 'font-family:var(--font-serif);font-size:1.32em' }, cur.title),
+            el('p', { style: 'margin:0;max-width:600px;color:#e6d4ba' }, cur.summary),
+            isBusy
+              ? renderInlineProgress({
+                  jobId: `tut_${cur.id}`,
+                  kind: 'setup',
+                  title: `${cur.cached ? 'Updating' : 'Downloading'} Lesson ${cur.number}…`,
+                  detail: 'Saving locally for instant offline playback',
+                  pct: -1,
+                  cancellable: true,
+                }, () => ctx.cancelActiveJob())
+              : el('button', {
+                  type: 'button',
+                  class: 'oak-btn gold',
+                  style: 'font-size:1.06em;padding:10px 22px',
+                  'data-tip': 'Download this short narrated lesson once to your PC and start playing it right here.',
+                  onclick: () => void loadAndPlayTutorial(cur.id),
+                }, `▶ Play Lesson ${cur.number} (Downloads Once for Offline)`),
+          );
+
+      playerSlot.replaceChildren(
+        vidBox,
+        el('div', { class: 'row-between' },
+          el('div', { class: 'col', style: 'gap:2px;flex:1' },
+            el('strong', { style: 'font-family:var(--font-serif);font-size:1.05em' }, `${cur.number}. ${cur.title}`),
+            el('span', { class: 'muted', style: 'font-size:0.9em' }, cur.summary),
+          ),
+          el('div', { class: 'row' },
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              disabled: idx <= 0,
+              'data-tip': 'Switch to the previous video lesson in the 8-part series.',
+              onclick: () => { if (idx > 0) { selectedId = tutorials[idx - 1].id; renderVideoUi(); } },
+            }, '⏮ Previous'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm primary',
+              disabled: idx < 0 || idx >= tutorials.length - 1,
+              'data-tip': 'Advance to the next short video lesson in the 8-part series.',
+              onclick: () => { if (idx >= 0 && idx < tutorials.length - 1) { selectedId = tutorials[idx + 1].id; renderVideoUi(); } },
+            }, 'Next Lesson ⏭'),
+          ),
+        ),
+      );
+    }
+
+    listSlot.replaceChildren(
+      ...tutorials.map((t) => {
+        const isSel = t.id === selectedId;
+        return el('div', {
+          class: 'card row-between',
+          'data-tutorial-row': t.id,
+          style: `padding:10px 14px;cursor:pointer;${isSel ? 'border-color:var(--accent);background:var(--surface-2)' : ''}`,
+          onclick: () => {
+            selectedId = t.id;
+            renderVideoUi();
+          },
+        },
+          el('div', { class: 'col', style: 'gap:2px;flex:1' },
+            el('div', { class: 'row' },
+              el('span', { class: 'badge', style: isSel ? 'background:var(--accent);color:var(--accent-ink)' : '' }, `${t.number}`),
+              el('strong', null, t.title),
+              el('span', { class: 'muted', style: 'font-size:0.86em' }, t.durationLabel),
+              t.cached && !t.updateAvailable && el('span', { class: 'badge ok' }, 'Offline ✓'),
+              t.updateAvailable && el('span', { class: 'badge warn' }, 'Updated Video'),
+            ),
+            el('span', { class: 'muted', style: 'font-size:0.9em' }, t.summary),
+          ),
+          el('button', {
+            type: 'button',
+            class: `btn sm ${t.cached ? 'primary' : ''}`,
+            disabled: downloadingId === t.id || downloadingAll,
+            'data-tip': t.updateAvailable
+              ? 'Refresh this lesson with the latest updated recording and play it now.'
+              : t.cached
+                ? 'Play this saved lesson instantly from your computer (works offline!).'
+                : 'Download this lesson once onto your computer and start watching right here.',
+            onclick: (e: Event) => {
+              e.stopPropagation();
+              void loadAndPlayTutorial(t.id);
+            },
+          }, downloadingId === t.id ? 'Downloading…' : t.updateAvailable ? '↻ Update & Watch' : t.cached ? '▶ Watch' : '▶ Download & Watch'),
+        );
+      }),
+    );
+  };
+
+  const loadAndPlayTutorial = async (id: string, forceRefresh = false) => {
+    selectedId = id;
+    const existing = tutorials.find((t) => t.id === id);
+    const needsRefresh = Boolean(forceRefresh || existing?.updateAvailable);
+    if (existing?.cached && !needsRefresh) {
+      renderVideoUi();
+      const v = playerSlot.querySelector('video') as HTMLVideoElement | null;
+      v?.play().catch(() => {});
+      return;
+    }
+    downloadingId = id;
+    renderVideoUi();
+    try {
+      const updated = await ctx.bridge.downloadTutorialVideo(id, needsRefresh);
+      tutorials = tutorials.map((t) => (t.id === id ? updated : t));
+      downloadingId = null;
+      renderVideoUi();
+      const v = playerSlot.querySelector('video') as HTMLVideoElement | null;
+      v?.play().catch(() => {});
+    } catch (e: any) {
+      downloadingId = null;
+      renderVideoUi();
+      if (existing?.cached) {
+        ctx.toast('Offline right now — playing your previously saved offline copy.', 'info');
+        const v = playerSlot.querySelector('video') as HTMLVideoElement | null;
+        v?.play().catch(() => {});
+      } else {
+        ctx.toast(e?.message || 'Could not download this video lesson.', 'err');
+      }
+    }
+  };
+
+  const downloadAllTutorials = async () => {
+    downloadingAll = true;
+    renderVideoUi();
+    let doneCount = 0;
+    try {
+      for (const t of tutorials) {
+        if (t.cached && !t.updateAvailable) continue;
+        downloadingId = t.id;
+        renderVideoUi();
+        const updated = await ctx.bridge.downloadTutorialVideo(t.id, Boolean(t.updateAvailable));
+        tutorials = tutorials.map((x) => (x.id === t.id ? updated : x));
+        doneCount++;
+      }
+      ctx.toast(`Saved all ${tutorials.length} guided video lessons for offline viewing!`, 'ok');
+    } catch (e: any) {
+      ctx.toast(e?.message || `Downloaded ${doneCount} lesson(s) before stopping.`, 'err');
+    } finally {
+      downloadingId = null;
+      downloadingAll = false;
+      renderVideoUi();
+    }
+  };
+
+  videosPane.append(statusBarSlot, playerSlot, listSlot);
+
+  const switchSub = (next: 'videos' | 'guide') => {
+    activeSubTab = next;
+    tabVideosBtn.className = `btn sm ${next === 'videos' ? 'primary' : ''}`;
+    tabGuideBtn.className = `btn sm ${next === 'guide' ? 'primary' : ''}`;
+    videosPane.style.display = next === 'videos' ? 'flex' : 'none';
+    guidePane.style.display = next === 'guide' ? 'flex' : 'none';
+    printBtn.style.display = next === 'guide' ? '' : 'none';
+  };
+  tabVideosBtn.onclick = () => switchSub('videos');
+  tabGuideBtn.onclick = () => switchSub('guide');
+
   const printBtn = el('button', {
-    type: 'button', class: 'btn ok', onclick: () => { close(); ctx.openPrintModal('quick-guide'); },
+    type: 'button',
+    class: 'btn ok',
+    style: activeSubTab === 'guide' ? '' : 'display:none',
+    'data-tip': 'Print this 1-page desk reference sheet to keep right next to your computer.',
+    onclick: () => { close(); ctx.openPrintModal('quick-guide'); },
   }, 'Print This 1-Page Desk Guide');
-  const close = showModal('Program Builder — 1-Page Quick Guide', el('div', { class: 'col' }, ifr), [printBtn]);
+
+  const body = el('div', { class: 'col', 'data-tutorials-modal': '1', style: 'gap:12px' },
+    el('div', { class: 'row', style: 'border-bottom:1.5px solid var(--border);padding-bottom:10px' }, tabVideosBtn, tabGuideBtn),
+    videosPane,
+    guidePane,
+  );
+  const close = showModal('Program Builder — Help & Guided Video Tours', body, [printBtn]);
+
+  void ctx.bridge.listTutorials().then((list) => {
+    tutorials = list;
+    if (requestedLessonId && list.some((t) => t.id === requestedLessonId)) {
+      selectedId = requestedLessonId;
+    }
+    renderVideoUi();
+    if (requestedLessonId) {
+      const targetRow = listSlot.querySelector(`[data-tutorial-row="${requestedLessonId}"]`) as HTMLElement | null;
+      targetRow?.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+// ------------------------------------------------------------------ 9. About Program Builder & GitHub Releases Modal (Program Builder Only)
+
+function renderSafeMarkdownHtml(md: string): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const formatInline = (s: string) =>
+    esc(s)
+      .replace(/`([^`]+)`/g, '<code style="background:rgba(92,58,33,0.12);padding:1px 5px;border-radius:4px;font-size:0.9em">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<span style="color:var(--accent);font-weight:700">$1</span>');
+
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  let inList = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      if (inList) { out.push('</ul>'); inList = false; }
+      continue;
+    }
+    const hMatch = /^(#{1,4})\s+(.+)$/.exec(line);
+    if (hMatch) {
+      if (inList) { out.push('</ul>'); inList = false; }
+      const lvl = Math.min(4, hMatch[1].length + 1);
+      out.push(`<h${lvl} style="margin:10px 0 4px;font-family:var(--font-serif);color:var(--accent)">${formatInline(hMatch[2])}</h${lvl}>`);
+      continue;
+    }
+    const bMatch = /^[-*•]\s+(.+)$/.exec(line);
+    if (bMatch) {
+      if (!inList) { out.push('<ul style="margin:4px 0 8px;padding-left:22px;display:flex;flex-direction:column;gap:4px">'); inList = true; }
+      out.push(`<li>${formatInline(bMatch[1])}</li>`);
+      continue;
+    }
+    if (inList) { out.push('</ul>'); inList = false; }
+    out.push(`<p style="margin:4px 0;line-height:1.5">${formatInline(line)}</p>`);
+  }
+  if (inList) out.push('</ul>');
+  return out.join('');
+}
+
+export function showAboutModal(ctx: AppCtx): void {
+  const wrap = el('div', { class: 'col', 'data-about-modal': '1', style: 'gap:14px' },
+    el('span', { class: 'muted' }, 'Loading Program Builder version, build details, and GitHub release notes…'),
+  );
+
+  const loadAndRender = async (forceRefresh = false) => {
+    if (forceRefresh) {
+      wrap.replaceChildren(el('span', { class: 'muted' }, 'Refreshing Program Builder releases from GitHub…'));
+    }
+    try {
+      const info: AboutAppInfo = await ctx.bridge.getAboutInfo(forceRefresh);
+      const techSummaryText = [
+        `Program Builder Desktop v${info.appVersion}`,
+        `Commit: ${info.commitHash}`,
+        `Built: ${info.buildDate}`,
+        `Platform: ${info.platform} (${info.arch})`,
+        `Electron: ${info.electronVersion} | Chromium: ${info.chromeVersion} | Node: ${info.nodeVersion}`,
+        `YouTube Helper (yt-dlp): ${info.ytDlpVersion} | FFmpeg: ${info.ffmpegInstalled ? 'Ready' : 'Not installed'}`,
+        `Download Page: ${info.downloadPageUrl}`,
+      ].join('\n');
+
+      const buildDateNice = info.buildDate && !Number.isNaN(Date.parse(info.buildDate))
+        ? new Date(info.buildDate).toLocaleString()
+        : info.buildDate;
+
+      const installedCard = el('section', { class: 'card col', style: 'background:var(--surface-2);padding:16px 18px;gap:10px;border:2px solid var(--oak-brass)' },
+        el('div', { class: 'row-between' },
+          el('div', { class: 'col', style: 'gap:2px' },
+            el('strong', { style: 'font-family:var(--font-serif);font-size:1.25em;color:var(--accent)' }, `Program Builder Desktop v${info.appVersion}`),
+            el('span', { class: 'muted', style: 'font-size:0.9em' }, 'Concert & Music Appreciation Program Studio (Windows & Linux)'),
+          ),
+          el('span', { class: 'badge ok', 'data-about-version': '1' }, `Installed: v${info.appVersion}`),
+        ),
+        el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;font-size:0.92em' },
+          el('div', null, el('strong', null, 'Build Commit: '), el('code', { 'data-about-commit': '1' }, info.commitShort), info.commitHash.length >= 12 && el('span', { class: 'muted' }, ` (${info.commitHash.slice(0, 12)}…)`)),
+          el('div', null, el('strong', null, 'Built On: '), buildDateNice),
+          el('div', null, el('strong', null, 'System: '), `${info.platform === 'windows' ? 'Windows' : 'Linux'} (${info.arch})`),
+          el('div', null, el('strong', null, 'Runtime: '), `Electron ${info.electronVersion} · Node ${info.nodeVersion}`),
+          el('div', null, el('strong', null, 'YouTube Helper: '), info.ytDlpVersion),
+          el('div', null, el('strong', null, 'Audio/Video Engine: '), info.ffmpegInstalled ? 'Ready Offline ✓' : 'Not installed yet'),
+        ),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-about-copy-btn': '1',
+            'data-tip': 'Copy your installed Program Builder version, commit hash, and system details to the clipboard.',
+            onclick: async () => {
+              await ctx.bridge.writeClipboardText(techSummaryText);
+              ctx.toast('Copied Program Builder technical info!', 'ok');
+            },
+          }, 'Copy Technical Info'),
+          info.commitHash && info.commitHash !== 'unknown' && info.commitHash !== 'dev' && el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Open this exact build commit on GitHub in your web browser.',
+            onclick: () => void ctx.bridge.openExternalUrl(`${info.repoUrl}/commit/${info.commitHash}`),
+          }, `View Commit ${info.commitShort} ↗`),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Open the official Program Builder download page in your web browser.',
+            onclick: () => void ctx.bridge.openExternalUrl(info.downloadPageUrl),
+          }, 'Download Page ↗'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm ok',
+            'data-tip': 'Check online right now whether a newer Program Builder Desktop version is ready to install.',
+            onclick: async () => {
+              const upd = await ctx.bridge.checkAppUpdate();
+              if (upd.updateAvailable) {
+                if (await ctx.confirm(
+                  'New App Version Available',
+                  `Program Builder ${upd.latestVersion} is ready (you have ${upd.currentVersion}).\n\nDownload and install automatically right now?`,
+                  'Download & Install Now',
+                )) {
+                  close();
+                  void ctx.installAppUpdateNow(upd.downloadUrl, upd.latestVersion);
+                }
+              } else {
+                ctx.toast(`Program Builder v${upd.currentVersion} is up to date!`, 'ok');
+              }
+            },
+          }, 'Check for Updates'),
+        ),
+      );
+
+      const relHead = el('div', { class: 'row-between' },
+        el('div', { class: 'col', style: 'gap:2px' },
+          el('strong', { style: 'font-family:var(--font-serif);font-size:1.12em' }, `Program Builder GitHub Releases & Release Notes (${info.releases.length})`),
+          el('span', { class: 'muted', style: 'font-size:0.88em' },
+            info.releasesSource === 'live'
+              ? 'Live from GitHub (filtered strictly to Program Builder releases & cached for offline reading).'
+              : info.releasesSource === 'cache'
+                ? 'Showing cached Program Builder release history (works offline).'
+                : `Offline right now (${info.releasesError || 'no internet connection'}).`,
+          ),
+        ),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-about-refresh-btn': '1',
+          'data-tip': 'Fetch the latest Program Builder releases, commit tags, download links, and release notes from GitHub.',
+          onclick: () => void loadAndRender(true),
+        }, '↻ Refresh Releases'),
+      );
+
+      const relList = el('div', { class: 'col', 'data-about-releases-list': '1', style: 'gap:12px' },
+        ...(info.releases.length
+          ? info.releases.map((rel) => {
+              const pubDate = rel.publishedAt && !Number.isNaN(Date.parse(rel.publishedAt))
+                ? new Date(rel.publishedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+                : '';
+              return el('article', { class: 'card col', 'data-about-release-tag': rel.tagName, style: 'padding:14px 16px;gap:8px;background:var(--surface)' },
+                el('div', { class: 'row-between' },
+                  el('div', { class: 'row' },
+                    el('span', { class: 'badge ok' }, rel.tagName),
+                    el('strong', { style: 'font-family:var(--font-serif);font-size:1.06em' }, rel.name),
+                  ),
+                  el('div', { class: 'row' },
+                    pubDate && el('span', { class: 'muted', style: 'font-size:0.88em' }, pubDate),
+                    el('span', { class: 'badge', style: 'font-size:0.82em' }, `branch/commit: ${rel.targetCommitish}`),
+                    el('button', {
+                      type: 'button',
+                      class: 'btn sm',
+                      'data-tip': `Open release ${rel.tagName} on GitHub in your browser.`,
+                      onclick: () => void ctx.bridge.openExternalUrl(rel.htmlUrl),
+                    }, 'GitHub ↗'),
+                  ),
+                ),
+                rel.assets.length > 0 && el('div', { class: 'row', style: 'padding-top:2px' },
+                  el('span', { class: 'muted', style: 'font-size:0.88em;font-weight:700' }, 'Downloads:'),
+                  ...rel.assets.map((a) => {
+                    const mb = a.sizeBytes >= 1048576 ? `${(a.sizeBytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(a.sizeBytes / 1024))} KB`;
+                    return el('button', {
+                      type: 'button',
+                      class: 'btn sm',
+                      'data-tip': `Download ${a.name} (${mb}) directly from GitHub Releases.`,
+                      onclick: () => void ctx.bridge.openExternalUrl(a.downloadUrl),
+                    }, `⬇ ${a.name} (${mb})`);
+                  }),
+                ),
+                rel.body.trim() && el('div', {
+                  style: 'border-top:1px solid var(--border);padding-top:8px;font-size:0.93em',
+                  html: renderSafeMarkdownHtml(rel.body),
+                }),
+              );
+            })
+          : [el('div', { class: 'card muted', style: 'padding:16px;text-align:center' },
+              'Connect to the internet and click "↻ Refresh Releases" to view all Program Builder versions, download links, and release notes.',
+            )]),
+      );
+
+      wrap.replaceChildren(installedCard, relHead, relList);
+    } catch (e: any) {
+      wrap.replaceChildren(el('span', { class: 'muted' }, e?.message || 'Could not load About details.'));
+    }
+  };
+
+  const close = showModal('About Program Builder — Releases & Technical Info', wrap, []);
+  void loadAndRender(false);
 }

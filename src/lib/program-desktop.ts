@@ -2,7 +2,15 @@
 // WhatsApp invite/reminder formatter, and DesktopBridge IPC contract for Program Builder Desktop.
 // Imported by both the Electron main/preload processes and the shared Program Builder UI.
 import type { VoiceBlend } from './voices';
-import type { ProgramProject, ProgramItem } from './program';
+import {
+  createItem,
+  effectiveClipUrl,
+  isPlayableKind,
+  makeClipRow,
+  richHtmlToNarration,
+  type ProgramItem,
+  type ProgramProject,
+} from './program';
 
 export type CardThemeId = 'navy' | 'burgundy' | 'cream' | 'emerald' | 'amber' | 'plum';
 export type CardLayout = 'photo-left' | 'photo-right' | 'top-banner' | 'story-only';
@@ -88,6 +96,7 @@ export interface DesktopSettings {
   simpleMode: boolean;
   theme: AppTheme;
   textScale: TextScale;
+  showTooltips: boolean;
   defaultVoiceId: string;
   defaultAccentWarmth: number;
   defaultSpeed: number;
@@ -196,6 +205,21 @@ export interface VoiceStatusEntry extends DesktopVoiceEntry {
   diskBytes: number;
 }
 
+export interface YtChapterEntry {
+  title: string;
+  startSec: number;
+  endSec: number;
+}
+
+export interface YtPlaylistEntry {
+  id: string;
+  title: string;
+  channel: string;
+  durationSec: number;
+  url: string;
+  thumbnailUrl?: string;
+}
+
 export interface YtVideoMeta {
   id: string;
   title: string;
@@ -203,6 +227,12 @@ export interface YtVideoMeta {
   durationSec: number;
   thumbnailUrl: string;
   url: string;
+  chapters?: YtChapterEntry[];
+  chapterSource?: 'youtube' | 'description';
+  isPlaylist?: boolean;
+  playlistTitle?: string;
+  playlistId?: string;
+  playlistEntries?: YtPlaylistEntry[];
 }
 
 export interface PastShowMatch {
@@ -376,6 +406,195 @@ export interface AppUpdateInfo {
   downloadUrl: string;
 }
 
+export interface AboutReleaseAsset {
+  name: string;
+  downloadUrl: string;
+  sizeBytes: number;
+}
+
+export interface AboutReleaseEntry {
+  tagName: string;
+  name: string;
+  publishedAt: string;
+  targetCommitish: string;
+  htmlUrl: string;
+  body: string;
+  assets: AboutReleaseAsset[];
+  isPrerelease?: boolean;
+}
+
+export interface AboutAppInfo {
+  appVersion: string;
+  commitHash: string;
+  commitShort: string;
+  buildDate: string;
+  platform: 'windows' | 'linux';
+  arch: string;
+  electronVersion: string;
+  chromeVersion: string;
+  nodeVersion: string;
+  ytDlpVersion: string;
+  ffmpegInstalled: boolean;
+  projectsDir: string;
+  repoUrl: string;
+  downloadPageUrl: string;
+  releases: AboutReleaseEntry[];
+  releasesSource: 'live' | 'cache' | 'offline';
+  releasesError?: string;
+}
+
+/** Returns true strictly for Program Builder Desktop / Tutorial releases (excludes unrelated SuperUtils web-only releases). */
+export function isProgramBuilderRelease(rel: { tag_name?: string; tagName?: string; name?: string; body?: string }): boolean {
+  const tag = String(rel.tag_name ?? rel.tagName ?? '').trim();
+  const name = String(rel.name ?? '').trim();
+  const body = String(rel.body ?? '').trim();
+  if (/^program-builder-(desktop|tutorials)$/i.test(tag)) return true;
+  if (/program\s*builder/i.test(name)) return true;
+  if (/program\s*builder\s*(desktop|v1\.|tutorial|concert|segment)/i.test(body)) return true;
+  if (/desktop\s+v1\.0\.\d+/i.test(`${name}\n${body}`)) return true;
+  return false;
+}
+
+/** Normalizes & filters GitHub Releases API rows strictly to Program Builder releases, newest first. */
+export function filterProgramBuilderReleases(rawReleases: readonly any[]): AboutReleaseEntry[] {
+  if (!Array.isArray(rawReleases)) return [];
+  const out: AboutReleaseEntry[] = [];
+  for (const r of rawReleases) {
+    if (!r || typeof r !== 'object' || r.draft) continue;
+    if (!isProgramBuilderRelease(r)) continue;
+    const assets: AboutReleaseAsset[] = Array.isArray(r.assets)
+      ? r.assets
+          .filter((a: any) => a && typeof a.browser_download_url === 'string' && typeof a.name === 'string')
+          .map((a: any) => ({
+            name: String(a.name),
+            downloadUrl: String(a.browser_download_url),
+            sizeBytes: Math.max(0, Number(a.size) || 0),
+          }))
+      : [];
+    out.push({
+      tagName: String(r.tag_name || r.tagName || ''),
+      name: String(r.name || r.tag_name || 'Program Builder Release'),
+      publishedAt: String(r.published_at || r.created_at || r.publishedAt || ''),
+      targetCommitish: String(r.target_commitish || r.targetCommitish || 'main'),
+      htmlUrl: String(r.html_url || r.htmlUrl || `https://github.com/ddastoor/superutils/releases/tag/${encodeURIComponent(String(r.tag_name || ''))}`),
+      body: String(r.body || ''),
+      assets,
+      isPrerelease: Boolean(r.prerelease),
+    });
+  }
+  out.sort((a, b) => {
+    // Keep rolling installer release at top, then reverse chronological by publishedAt
+    if (a.tagName === 'program-builder-desktop' && b.tagName !== 'program-builder-desktop') return -1;
+    if (b.tagName === 'program-builder-desktop' && a.tagName !== 'program-builder-desktop') return 1;
+    return (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0);
+  });
+  return out;
+}
+
+export interface TutorialVideoEntry {
+  id: string;
+  number: number;
+  rev: number;
+  title: string;
+  summary: string;
+  durationLabel: string;
+  fileName: string;
+  downloadUrl: string;
+}
+
+export interface TutorialVideoStatus extends TutorialVideoEntry {
+  cached: boolean;
+  cachedRev?: number;
+  updateAvailable?: boolean;
+  localUrl?: string;
+  sizeBytes: number;
+}
+
+export const TUTORIAL_RELEASE_BASE = 'https://github.com/ddastoor/superutils/releases/download/program-builder-tutorials/';
+
+export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
+  {
+    id: '01_start_to_finish',
+    number: 1,
+    rev: 1,
+    title: 'Making a Complete Concert (Start to Finish)',
+    summary: 'The big picture: Welcome Screen, the ▶ Tutorials button, hovering any button for big pale-yellow help tips, permanent status bar, pinned action toolbar, unified Build Segment button, Save & Cloud Sync.',
+    durationLabel: '1:21',
+    fileName: '01_start_to_finish.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}01_start_to_finish.mp4`,
+  },
+  {
+    id: '02_audio_segments',
+    number: 2,
+    rev: 1,
+    title: 'Audio Segments: Voice, Mic, YouTube & MP3s',
+    summary: 'Spoken Voice with the Play/Pause/From Start preview player, synced Pace slider & breath pauses, unified Build Segment (auto-detects edits!), Record My Own Voice, YouTube audio, or uploading an MP3.',
+    durationLabel: '1:22',
+    fileName: '02_audio_segments.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}02_audio_segments.mp4`,
+  },
+  {
+    id: '03_video_youtube_clips',
+    number: 3,
+    rev: 1,
+    title: 'Video Segments: YouTube Chapters, Playlists & Splitting Clips',
+    summary: 'Pasting a YouTube video or playlist link, ticking built-in Chapters or Playlist sections, using Watch & Pick Times, and choosing whether to stitch clips into 1 file or split them into separate segments below.',
+    durationLabel: '1:27',
+    fileName: '03_video_youtube_clips.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}03_video_youtube_clips.mp4`,
+  },
+  {
+    id: '04_pauses_reordering',
+    number: 4,
+    rev: 1,
+    title: 'Pauses, Auto-Pauses & Automatic 01_ Numbering',
+    summary: 'Quiet Pause (MP3) vs independent Concert Auto-Pause (zero MP3 file!), inserting between segments, moving Up/Down with automatic 01_/02_ renaming, and Undo.',
+    durationLabel: '1:17',
+    fileName: '04_pauses_reordering.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}04_pauses_reordering.mp4`,
+  },
+  {
+    id: '05_two_card_types',
+    number: 5,
+    rev: 1,
+    title: 'Two Kinds of Cards: On-Screen TV vs Printed Booklet',
+    summary: 'Colorful On-Screen TV/Projector Cards (fast card-only rebuild!) vs verbose Printed Program Booklet Notes (for the paper handout — never requires rebuilding audio!).',
+    durationLabel: '1:12',
+    fileName: '05_two_card_types.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}05_two_card_types.mp4`,
+  },
+  {
+    id: '06_notes_attendance',
+    number: 6,
+    rev: 1,
+    title: 'Program Notes Handout & Attendance / WhatsApp',
+    summary: 'Overall Word .docx editor, Wikipedia bios, Auto-Synced Order & Segment Notes, Folded Booklet printing, WhatsApp RSVP tracker (Escape closes empty drawers safely!) & listening links.',
+    durationLabel: '1:11',
+    fileName: '06_notes_attendance.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}06_notes_attendance.mp4`,
+  },
+  {
+    id: '07_rehearsal_concert_mode',
+    number: 7,
+    rev: 1,
+    title: 'Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls',
+    summary: 'Previewing in Rehearsal Mode, running Concert Mode with automatic Full-Stage Cinema View on plain tracks, small Exit Full Stage button, dedicated Big ▶ PLAY & Big ⏸ PAUSE buttons, Sound Check & Lobby Music.',
+    durationLabel: '1:27',
+    fileName: '07_rehearsal_concert_mode.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
+  },
+  {
+    id: '08_usb_transfer_sync_updates',
+    number: 8,
+    rev: 1,
+    title: 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & About',
+    summary: 'Deliver / USB menu, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, offline Video Tutorials library, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
+    durationLabel: '1:27',
+    fileName: '08_usb_transfer_sync_updates.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
+  },
+] as const;
+
 // ------------------------------------------------------------------ Concert Display Card Themes
 
 export interface CardThemeSpec {
@@ -463,6 +682,34 @@ export const DESKTOP_ACCENT_WARMTHS: Array<[string, string]> = [
   ['0.25', 'Gentle (25%)'],
   ['0.38', 'Warm (38%)'],
 ];
+
+export const DESKTOP_PACE_MIN = 0.75;
+export const DESKTOP_PACE_MAX = 1.25;
+export const DESKTOP_PACE_STEP = 0.01;
+export const DESKTOP_PACE_PRESETS: ReadonlyArray<readonly [number, string]> = [
+  [0.85, '0.85×'],
+  [0.92, '0.92×'],
+  [0.96, 'Calm Concert (0.96×)'],
+  [1.0, '1.00×'],
+  [1.08, '1.08×'],
+  [1.15, '1.15×'],
+];
+
+/** Clamps a speaking pace multiplier into [0.75, 1.25] rounded to 0.01× precision. */
+export function clampPaceSpeed(val: number): number {
+  const n = Number.isFinite(val) ? val : 0.96;
+  const clamped = Math.max(DESKTOP_PACE_MIN, Math.min(DESKTOP_PACE_MAX, n));
+  return Math.round(clamped * 100) / 100;
+}
+
+/** Returns the exact preset option value (e.g. "0.96") if speed matches a preset, else "" (blank custom entry). */
+export function matchPacePresetValue(speed: number): string {
+  const sp = clampPaceSpeed(speed);
+  for (const [preset] of DESKTOP_PACE_PRESETS) {
+    if (Math.abs(sp - preset) < 0.005) return preset.toFixed(2);
+  }
+  return '';
+}
 
 const HF_PIPER_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
 const HF_SPICOR_BASE = 'https://huggingface.co/navgurukul-ai-labs/text-to-speech-en-IN-piper/resolve/main';
@@ -849,6 +1096,7 @@ export function defaultDesktopSettings(defaultProjectsDir = ''): DesktopSettings
     simpleMode: true,
     theme: 'light',
     textScale: 'normal',
+    showTooltips: true,
     defaultVoiceId: 'in_ananya',
     defaultAccentWarmth: 0.16,
     defaultSpeed: 0.96,
@@ -1051,6 +1299,336 @@ export function todayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+// ------------------------------------------------------------------ YouTube Chapters Parser (Formal + Description Fallback)
+
+function parseChapterClock(raw: string): number {
+  const parts = raw.trim().split(':').map((n) => Number(n));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+  if (parts.length === 2) return parts[1] < 60 ? parts[0] * 60 + parts[1] : NaN;
+  if (parts.length === 3) return parts[1] < 60 && parts[2] < 60 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : NaN;
+  return NaN;
+}
+
+/**
+ * Extracts YouTube chapters either from yt-dlp's formal `chapters` array OR by parsing classic
+ * timestamp lines (`0:00 Movement I`, `07:14 - Movement II`, `1:02:05 Finale`, `1. Overture 0:00`)
+ * from the video description when formal chapters are absent. Returns at least 2 valid sections, or empty.
+ */
+export function extractYouTubeChapters(
+  rawChapters: unknown,
+  description: string | undefined,
+  totalDurationSec = 0,
+): { chapters: YtChapterEntry[]; source?: 'youtube' | 'description' } {
+  const dur = Math.max(0, Math.round(Number(totalDurationSec) || 0));
+
+  // 1. Formal YouTube chapters from yt-dlp JSON
+  if (Array.isArray(rawChapters) && rawChapters.length >= 2) {
+    const clean: YtChapterEntry[] = [];
+    for (let i = 0; i < rawChapters.length; i++) {
+      const c: any = rawChapters[i];
+      const st = Math.max(0, Math.round(Number(c?.start_time ?? c?.startSec ?? NaN)));
+      let en = Math.round(Number(c?.end_time ?? c?.endSec ?? NaN));
+      const title = String(c?.title || '').trim();
+      if (!Number.isFinite(st)) continue;
+      if (!Number.isFinite(en) || en <= st) {
+        const nextSt = i + 1 < rawChapters.length ? Math.round(Number((rawChapters[i + 1] as any)?.start_time ?? NaN)) : dur;
+        en = Number.isFinite(nextSt) && nextSt > st ? nextSt : st + 60;
+      }
+      clean.push({
+        title: (title || `Section ${clean.length + 1}`).slice(0, 90),
+        startSec: st,
+        endSec: en,
+      });
+    }
+    if (clean.length >= 2) return { chapters: clean, source: 'youtube' };
+  }
+
+  // 2. Fallback: parse timestamp lines from video description
+  const text = String(description || '');
+  if (!text.trim()) return { chapters: [] };
+  const rawFound: Array<{ startSec: number; endSec?: number; title: string }> = [];
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.length > 220) continue;
+
+    // Pattern A: explicit range at start e.g. "0:00 - 4:15 I. Allegro" or "0:00–4:15 Movement I"
+    const mRange = /^[[(]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*[-–—~]\s*[[(]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*[-–—:|.)]?\s*(.+)$/.exec(line);
+    if (mRange) {
+      const st = parseChapterClock(mRange[1]);
+      const en = parseChapterClock(mRange[2]);
+      const title = mRange[3].replace(/^[-–—:|•·\s]+/, '').trim();
+      if (Number.isFinite(st) && Number.isFinite(en) && en > st && title.length >= 2) {
+        rawFound.push({ startSec: Math.round(st), endSec: Math.round(en), title: title.slice(0, 90) });
+        continue;
+      }
+    }
+
+    // Pattern B: leading timestamp e.g. "0:00 Movement I" or "1. 07:14 - Andante" or "(1:02:05) Finale"
+    const mLead = /^(?:\d+[.)]\s*)?[[(]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*[-–—:|.)]?\s+(.+)$/.exec(line);
+    if (mLead) {
+      const st = parseChapterClock(mLead[1]);
+      const title = mLead[2].replace(/^[-–—:|•·\s]+/, '').trim();
+      if (Number.isFinite(st) && title.length >= 2 && !/^https?:\/\//i.test(title)) {
+        rawFound.push({ startSec: Math.round(st), title: title.slice(0, 90) });
+        continue;
+      }
+    }
+
+    // Pattern C: trailing timestamp e.g. "1. Moonlight Sonata - 0:00" or "Scherzo (12:30)"
+    const mTrail = /^(.+?)\s*[-–—|]?\s*[[(]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?$/.exec(line);
+    if (mTrail) {
+      const st = parseChapterClock(mTrail[2]);
+      const title = mTrail[1].replace(/^\d+[.)]\s*/, '').replace(/[-–—:|•·\s]+$/, '').trim();
+      if (Number.isFinite(st) && title.length >= 2 && !/^https?:\/\//i.test(title)) {
+        rawFound.push({ startSec: Math.round(st), title: title.slice(0, 90) });
+      }
+    }
+  }
+
+  if (rawFound.length < 2) return { chapters: [] };
+
+  // Sort strictly ascending & deduplicate identical start times
+  rawFound.sort((a, b) => a.startSec - b.startSec);
+  const dedup: typeof rawFound = [];
+  for (const r of rawFound) {
+    if (dur > 0 && r.startSec >= dur) continue;
+    if (dedup.length && dedup[dedup.length - 1].startSec === r.startSec) continue;
+    dedup.push(r);
+  }
+  if (dedup.length < 2) return { chapters: [] };
+
+  const out: YtChapterEntry[] = dedup.map((r, i) => {
+    const nextStart = i + 1 < dedup.length ? dedup[i + 1].startSec : dur;
+    let endSec = r.endSec && r.endSec > r.startSec ? r.endSec : nextStart;
+    if (!endSec || endSec <= r.startSec) endSec = r.startSec + 60;
+    if (dur > 0 && endSec > dur) endSec = dur;
+    return { title: r.title, startSec: r.startSec, endSec };
+  });
+  return out.length >= 2 ? { chapters: out, source: 'description' } : { chapters: [] };
+}
+
+// ------------------------------------------------------------------ Two-Stage Makefile Input-Fingerprint DAG
+
+function fnv1aDualHex(str: string): string {
+  // Deterministic 64-bit dual-lane FNV-1a digest (16 hex chars, zero crypto dependency, identical in Main/Renderer/Unit)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export interface SegmentDagOpts {
+  pronunciationEnabled?: boolean;
+  pronunciationRules?: readonly PronunciationRule[];
+  /** Non-empty token when a freshly recorded in-memory microphone take awaits Build Segment. */
+  pendingMicToken?: string;
+}
+
+export interface SegmentFingerprints {
+  rawHash: string;
+  finalHash: string;
+  hasDisplayCards: boolean;
+}
+
+export interface SegmentBuildEval {
+  status: 'ready' | 'needs-build';
+  needsRawBuild: boolean;
+  needsCardBakeOnly: boolean;
+  reason: string;
+  rawHash: string;
+  finalHash: string;
+}
+
+/** Computes deterministic Stage-1 (base media) & Stage-2 (final file w/ Display Cards) fingerprints for a segment. */
+export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOpts = {}): SegmentFingerprints {
+  let rawSpec: unknown;
+
+  if (item.kind === 'pause') {
+    rawSpec = { k: 'pause', sec: Number(item.pauseSeconds) || 5 };
+  } else if (item.kind === 'mp3') {
+    const src = item.mp3Source || 'tts';
+    const polish = item.audioPolishEnabled
+      ? {
+          ev: Boolean(item.audioPolish?.evenVolume),
+          fd: Boolean(item.audioPolish?.fadeInOut),
+          sp: item.audioPolish?.soundPreset || 'none',
+        }
+      : null;
+    if (src === 'tts') {
+      const rawNarration = richHtmlToNarration(item.ttsHtml || '');
+      const spoken = applyPronunciationRules(
+        rawNarration,
+        opts.pronunciationRules || [],
+        opts.pronunciationEnabled !== false,
+      );
+      rawSpec = {
+        k: 'mp3',
+        src: 'tts',
+        text: spoken,
+        voice: item.voiceId || 'in_ananya',
+        speed: clampPaceSpeed(item.speed || 0.96),
+        warmth: Number((item.accentWarmth ?? 0.16).toFixed(3)),
+        polish,
+      };
+    } else if (src === 'record') {
+      rawSpec = {
+        k: 'mp3',
+        src: 'record',
+        up: item.uploadedMediaFile || '',
+        mic: opts.pendingMicToken || '',
+        polish,
+      };
+    } else if (src === 'youtube') {
+      rawSpec = {
+        k: 'mp3',
+        src: 'youtube',
+        clips: (item.clips || []).map((c) => ({
+          u: (c.url || '').trim(),
+          m: c.mode || 'range',
+          s: (c.startText || '').trim(),
+          e: (c.endText || '').trim(),
+          f: Number(c.firstSeconds) || 0,
+        })),
+        polish,
+      };
+    } else {
+      rawSpec = {
+        k: 'mp3',
+        src: 'upload',
+        up: item.uploadedMediaFile || '',
+        polish,
+      };
+    }
+  } else if (item.kind === 'mp4') {
+    const src = item.mp4Source || 'youtube';
+    const polish = item.videoPolishEnabled
+      ? {
+          tr: item.videoPolish?.transition || 'crossfade',
+          ts: Number(item.videoPolish?.transitionSec) || 0,
+          res: item.videoPolish?.resolution || '720',
+          ev: Boolean(item.videoPolish?.evenVolume),
+          fd: Boolean(item.videoPolish?.fadeInOut),
+          sp: Number(item.videoPolish?.speed) || 1,
+          lk: item.videoPolish?.look || 'none',
+          t0: Number(item.videoPolish?.trimStartSec) || 0,
+          t1: Number(item.videoPolish?.trimEndSec) || 0,
+          rs: Boolean(item.videoPolish?.removeSilence),
+          wm: item.videoPolish?.watermarkText || '',
+          tc: item.videoPolish?.titleCard?.enabled ? item.videoPolish.titleCard : null,
+        }
+      : null;
+    if (src === 'youtube') {
+      rawSpec = {
+        k: 'mp4',
+        src: 'youtube',
+        clips: (item.clips || []).map((c) => ({
+          u: (c.url || '').trim(),
+          m: c.mode || 'range',
+          s: (c.startText || '').trim(),
+          e: (c.endText || '').trim(),
+          f: Number(c.firstSeconds) || 0,
+        })),
+        polish,
+      };
+    } else {
+      rawSpec = {
+        k: 'mp4',
+        src: 'upload',
+        up: item.uploadedMediaFile || '',
+        polish,
+      };
+    }
+  } else {
+    rawSpec = { k: item.kind };
+  }
+
+  const rawHash = fnv1aDualHex(JSON.stringify(rawSpec));
+  const cards = item.displayCards || [];
+  const hasDisplayCards =
+    (item.kind === 'mp3' && cards.length > 0)
+    || (item.kind === 'mp4' && Boolean(item.showVideoSideCard) && cards.length > 0);
+
+  // Stage-2 depends on Stage-1 rawHash + Display Card rendering inputs ONLY.
+  // Reordering segments, Printed Booklet Notes (`programNoteHtml`), and Private Speaking Notes NEVER change finalHash!
+  const cardSpec = hasDisplayCards
+    ? {
+        rawHash,
+        side: Boolean(item.showVideoSideCard),
+        adv: item.cardAdvanceMode || 'auto',
+        title: (item.title || '').trim(),
+        artist: (item.artist || '').trim(),
+        cards: cards.map((c) => ({
+          t: c.theme,
+          l: c.layout,
+          h: c.headline || '',
+          b: c.bodyHtml || '',
+          img: c.imageFile || '',
+          cap: c.imageCaption || '',
+          s: c.startSec ?? null,
+        })),
+      }
+    : { rawHash, side: false, cards: 0 };
+
+  const finalHash = fnv1aDualHex(JSON.stringify(cardSpec));
+  return { rawHash, finalHash, hasDisplayCards };
+}
+
+/** Evaluates Makefile DAG status (`ready` vs `needs-build`) and whether a fast Stage-2 card-only rebuild suffices. */
+export function evaluateSegmentBuildStatus(
+  item: ProgramItem,
+  builtInfo: { diskFile?: string; rawFile?: string } | undefined | null,
+  rawInfo: { rawFile?: string } | undefined | null,
+  opts: SegmentDagOpts = {},
+): SegmentBuildEval {
+  const { rawHash, finalHash } = computeSegmentFingerprints(item, opts);
+  if (!isPlayableKind(item.kind)) {
+    return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'No file needed', rawHash, finalHash };
+  }
+  const hasDiskFile = Boolean(builtInfo?.diskFile);
+  if (!hasDiskFile) {
+    return { status: 'needs-build', needsRawBuild: true, needsCardBakeOnly: false, reason: 'Not built yet — click Build Segment', rawHash, finalHash };
+  }
+  // Pending freshly recorded mic take always requires Build Segment!
+  if (item.kind === 'mp3' && item.mp3Source === 'record' && opts.pendingMicToken) {
+    return { status: 'needs-build', needsRawBuild: true, needsCardBakeOnly: false, reason: 'New voice recording ready — click Build Segment to save & polish', rawHash, finalHash };
+  }
+  // Backward compatibility: legacy already-built items without hashes stay Ready until an input changes
+  if (!item.builtFinalHash) {
+    return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'Built and up to date', rawHash, finalHash };
+  }
+  if (item.builtFinalHash === finalHash) {
+    return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'Built and up to date', rawHash, finalHash };
+  }
+  // Stage-2 stale! Check whether Stage-1 raw output is still fresh (e.g. only Display Cards changed!)
+  const hasRawOnDisk = Boolean(rawInfo?.rawFile || builtInfo?.rawFile);
+  if (hasRawOnDisk && item.builtRawHash && item.builtRawHash === rawHash) {
+    return {
+      status: 'needs-build',
+      needsRawBuild: false,
+      needsCardBakeOnly: true,
+      reason: 'Display Card changed — click Build Segment for a fast update without re-downloading',
+      rawHash,
+      finalHash,
+    };
+  }
+  return {
+    status: 'needs-build',
+    needsRawBuild: true,
+    needsCardBakeOnly: false,
+    reason: 'Inputs changed — click Build Segment to rebuild this file',
+    rawHash,
+    finalHash,
+  };
+}
+
 // ------------------------------------------------------------------ Desktop Bridge Contract (Preload -> Renderer)
 
 export interface DesktopBridge {
@@ -1070,6 +1648,7 @@ export interface DesktopBridge {
   openToolsFolder(): Promise<void>;
   checkAppUpdate(): Promise<AppUpdateInfo>;
   downloadAndInstallAppUpdate(downloadUrl?: string, latestVersion?: string): Promise<{ launched: boolean; message: string; destPath?: string }>;
+  getAboutInfo(forceRefresh?: boolean): Promise<AboutAppInfo>;
   openExternalUrl(url: string): Promise<void>;
   writeClipboardText(text: string): Promise<void>;
 
@@ -1163,6 +1742,11 @@ export interface DesktopBridge {
   updatePhoneRemoteState(payload: any): Promise<void>;
   onPhoneRemoteCommand(cb: (cmd: { action: string; index?: number }) => void): () => void;
 
+  // Built-in Narrated Tutorial Video Guides (cached locally for offline replay)
+  listTutorials(): Promise<TutorialVideoStatus[]>;
+  downloadTutorialVideo(tutorialId: string, forceRefresh?: boolean): Promise<TutorialVideoStatus>;
+  clearTutorialCache(): Promise<void>;
+
   // Google Drive Two-Way Sync
   getGDriveStatus(): Promise<GDriveStatus>;
   importGDriveCredentialsJson(): Promise<{ configured: boolean; clientIdPreview: string } | null>;
@@ -1177,4 +1761,173 @@ declare global {
   interface Window {
     programDesktop?: DesktopBridge;
   }
+}
+
+// ------------------------------------------------------------------ Multi-Clip YouTube Expand / Split Helper
+
+export type MultiClipBetweenMode = 'none' | 'pause' | 'stop';
+
+export interface MultiClipExpandUndo {
+  originalItem: ProgramItem;
+  insertedIds: string[];
+  prevNextPanelNum: number;
+}
+
+export interface MultiClipExpandResult {
+  nextItems: ProgramItem[];
+  nextPanelNum: number;
+  /** All split media segment IDs in playback order (Clip 1's original itemId + new Clip 2..N IDs). */
+  segmentIds: string[];
+  /** Only the newly inserted item IDs (Clips 2..N + any inserted pause/stop segments). */
+  insertedIds: string[];
+  /** Playable segment IDs created/kept (Clip 1..N + any Quiet Pause MP3s — excludes non-file Concert Auto-Pauses). */
+  buildableIds: string[];
+  undoSnapshot: MultiClipExpandUndo;
+}
+
+/**
+ * Expands a YouTube Audio/Video segment containing 2+ clips into separate numbered segments directly below it:
+ * - Clip 1 stays in the existing segment (retaining any Display Cards & Printed Booklet Notes).
+ * - Clips 2..N become standalone segments inserted immediately after Clip 1 in exact order.
+ * - Blank inherited URLs on Clips 2..N are resolved to their full parent YouTube URL.
+ * - Optional Quiet Pause (MP3) or Concert Auto-Pause (no file) is placed between consecutive split clips.
+ * Returns null safely if the segment does not exist, is not a YouTube mp3/mp4 segment, or has fewer than 2 clips.
+ */
+export function expandMultiClipSegment(
+  items: ProgramItem[],
+  itemId: string,
+  opts: {
+    nextPanelNum: number;
+    between?: MultiClipBetweenMode;
+    pauseSeconds?: number;
+    defaultVoiceId?: string;
+    defaultSpeed?: number;
+    defaultAccentWarmth?: number;
+  },
+): MultiClipExpandResult | null {
+  const curIdx = items.findIndex((x) => x.id === itemId);
+  if (curIdx < 0) return null;
+  const orig = items[curIdx];
+  if (orig.kind !== 'mp3' && orig.kind !== 'mp4') return null;
+  const isYt = orig.kind === 'mp3' ? orig.mp3Source === 'youtube' : orig.mp4Source === 'youtube';
+  if (!isYt || !Array.isArray(orig.clips) || orig.clips.length < 2) return null;
+
+  const origClone: ProgramItem = JSON.parse(JSON.stringify(orig));
+  const between: MultiClipBetweenMode = opts.between || 'none';
+  const pauseSec = Math.max(1, Math.round(opts.pauseSeconds || 5));
+  let panelNum = Math.max(1, Math.round(opts.nextPanelNum || items.length + 1));
+
+  // Resolve every clip's effective URL upfront BEFORE mutating Clip 1!
+  const resolvedClips = orig.clips.map((c, idx) => ({
+    ...c,
+    url: effectiveClipUrl(orig.clips, idx),
+  }));
+
+  const rawTitle = (orig.title || '').trim();
+  const isGenericTitle = !rawTitle || /^(Audio|Video)\s+\d+$/i.test(rawTitle);
+  const baseTitle = rawTitle || (orig.kind === 'mp4' ? 'Video' : 'Audio');
+
+  // Keep Clip 1 inside the current segment (retaining its ID, Display Cards, Printed Notes & polish settings)
+  const firstClip = resolvedClips[0];
+  const keptFirst: ProgramItem = JSON.parse(JSON.stringify(orig));
+  keptFirst.clips = [makeClipRow(`${keptFirst.id}_c1`, {
+    url: firstClip.url,
+    mode: firstClip.mode,
+    firstSeconds: firstClip.firstSeconds,
+    startText: firstClip.startText,
+    endText: firstClip.endText,
+    label: firstClip.label,
+  })];
+  if (firstClip.label?.trim() && isGenericTitle) {
+    keptFirst.title = firstClip.label.trim().slice(0, 80);
+  }
+  // Clear built hashes so Makefile DAG immediately sees Clip 1 needs rebuild (was previously N stitched clips!)
+  delete keptFirst.builtRawHash;
+  delete keptFirst.builtFinalHash;
+
+  const insertedItems: ProgramItem[] = [];
+  const segmentIds: string[] = [keptFirst.id];
+  const buildableIds: string[] = [keptFirst.id];
+
+  for (let i = 1; i < resolvedClips.length; i++) {
+    const cl = resolvedClips[i];
+    const segTitle = (cl.label && cl.label.trim())
+      ? cl.label.trim().slice(0, 80)
+      : `${baseTitle} — Part ${i + 1}`.slice(0, 80);
+
+    if (between !== 'none') {
+      const pauseItem = createItem(between, panelNum++, {
+        pauseSeconds: pauseSec,
+        voiceId: opts.defaultVoiceId,
+        speed: opts.defaultSpeed,
+        accentWarmth: opts.defaultAccentWarmth,
+      });
+      if (between === 'stop') {
+        pauseItem.title = `Pause before ${segTitle.slice(0, 42)}`;
+      }
+      insertedItems.push(pauseItem);
+      if (between === 'pause') buildableIds.push(pauseItem.id);
+    }
+
+    const seg = createItem(orig.kind, panelNum++, {
+      voiceId: orig.voiceId || opts.defaultVoiceId,
+      speed: orig.speed || opts.defaultSpeed,
+      accentWarmth: orig.accentWarmth ?? opts.defaultAccentWarmth,
+      pauseSeconds: pauseSec,
+    });
+    seg.title = segTitle;
+    seg.artist = orig.artist || '';
+    if (orig.kind === 'mp3') seg.mp3Source = 'youtube';
+    else seg.mp4Source = 'youtube';
+    seg.audioPolish = { ...orig.audioPolish };
+    seg.videoPolish = { ...orig.videoPolish };
+    seg.clips = [makeClipRow(`${seg.id}_c1`, {
+      url: cl.url,
+      mode: cl.mode,
+      firstSeconds: cl.firstSeconds,
+      startText: cl.startText,
+      endText: cl.endText,
+      label: cl.label,
+    })];
+    insertedItems.push(seg);
+    segmentIds.push(seg.id);
+    buildableIds.push(seg.id);
+  }
+
+  const nextItems = [...items];
+  nextItems.splice(curIdx, 1, keptFirst, ...insertedItems);
+
+  return {
+    nextItems,
+    nextPanelNum: panelNum,
+    segmentIds,
+    insertedIds: insertedItems.map((x) => x.id),
+    buildableIds,
+    undoSnapshot: {
+      originalItem: origClone,
+      insertedIds: insertedItems.map((x) => x.id),
+      prevNextPanelNum: opts.nextPanelNum,
+    },
+  };
+}
+
+/** Reverses a previous `expandMultiClipSegment()` cleanly for 1-click "Undo Split". */
+export function undoExpandedMultiClipSegment(
+  items: ProgramItem[],
+  undo: MultiClipExpandUndo,
+): ProgramItem[] {
+  const dropSet = new Set(undo.insertedIds);
+  const out: ProgramItem[] = [];
+  let restored = false;
+  for (const it of items) {
+    if (dropSet.has(it.id)) continue;
+    if (it.id === undo.originalItem.id) {
+      out.push(JSON.parse(JSON.stringify(undo.originalItem)));
+      restored = true;
+    } else {
+      out.push(it);
+    }
+  }
+  if (!restored) out.push(JSON.parse(JSON.stringify(undo.originalItem)));
+  return out;
 }

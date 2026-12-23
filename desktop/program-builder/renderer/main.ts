@@ -7,8 +7,11 @@ setIdle(false);
 import { fmtHumanDuration } from '../../../src/lib/program-notes';
 import { el, svgIcon, type ActiveTab, type AppCtx } from './app-ctx';
 import { renderAttendanceTab } from './attendance-view';
-import { renderAudioVideoTab } from './audio-video-view';
+import { renderAudioVideoTab, stopTtsPreviewAudio } from './audio-video-view';
 import {
+  hasOpenModal,
+  positionPopoverMenu,
+  showAboutModal,
   showConcertHandoffModal,
   showModal,
   showMyProgramsModal,
@@ -23,6 +26,7 @@ import {
 import { renderNotesTab } from './notes-view';
 import { mountStageOverlay } from './rehearsal-concert';
 import { renderSettingsTab } from './settings-view';
+import { hideTooltipNow, initTooltipSystem } from './tooltips';
 
 const appRoot = document.getElementById('app')!;
 const _rawBridge = window.programDesktop;
@@ -91,7 +95,8 @@ function syncCloudButtonDom(): void {
   if (!btn) return;
   const meta = getCloudBtnMeta();
   btn.textContent = meta.label;
-  btn.title = meta.title;
+  btn.setAttribute('data-tip', meta.title);
+  btn.removeAttribute('title');
   btn.disabled = meta.disabled;
   btn.classList.toggle('gold', meta.gold);
 }
@@ -102,24 +107,68 @@ function buildActivityBar(job: ProgressEvent): HTMLElement {
   return el('div', { class: 'activity-bar', role: 'status' },
     el('div', { class: 'activity-info' },
       el('div', { class: 'activity-title' }, job.title),
-      el('div', { class: 'activity-detail' }, job.detail || ''),
+      job.detail && el('div', { class: 'activity-detail' }, job.detail),
     ),
     el('div', { class: 'progress-track' },
       el('div', { class: `progress-fill${indet ? ' indeterminate' : ''}`, style: indet ? '' : `width:${pctClamped}%` }),
     ),
-    !indet && el('strong', null, `${pctClamped}%`),
+    !indet && el('strong', { class: 'activity-pct' }, `${pctClamped}%`),
     job.cancellable && !job.done && el('button', {
-      type: 'button', class: 'btn sm danger', onclick: () => ctx.cancelActiveJob(),
+      type: 'button',
+      class: 'btn sm danger',
+      'data-activity-cancel': '1',
+      'data-tip': 'Stop this task safely without harming your saved program.',
+      onclick: () => ctx.cancelActiveJob(),
     }, 'Cancel'),
   );
 }
 
-/** Updates top progress bar AND every inline `[data-live-progress]` bar smoothly without nuking DOM focus! */
+function buildUpdateSlotBar(): HTMLElement | null {
+  if (!updateBannerVersion) return null;
+  return el('div', { class: 'activity-bar', 'data-update-banner': '1', role: 'status' },
+    el('div', { class: 'activity-info' },
+      el('strong', { class: 'activity-title' }, `New Program Builder version (${updateBannerVersion}) is available!`),
+    ),
+    el('button', {
+      type: 'button',
+      class: 'btn sm primary',
+      disabled: updateInstalling,
+      'data-install-update-btn': '1',
+      'data-tip': 'Automatically download the newest Program Builder installer and update cleanly — all your saved programs stay 100% safe.',
+      onclick: () => void ctx.installAppUpdateNow(updateBannerUrl, updateBannerVersion || undefined),
+    }, updateInstalling ? 'Downloading Update…' : 'Download & Install Update'),
+    !updateInstalling && el('button', {
+      type: 'button',
+      class: 'btn sm',
+      'data-tip': 'Open the download link in your regular web browser if you prefer to install manually.',
+      onclick: () => void bridge.openExternalUrl(updateBannerUrl),
+    }, 'Browser ↗'),
+    !updateInstalling && el('button', {
+      type: 'button',
+      class: 'btn sm',
+      'data-tip': 'Dismiss this update reminder for now (you can check for updates anytime in Settings).',
+      onclick: () => { updateBannerVersion = null; syncProgressDom(ctx.activeJob); },
+    }, 'Later'),
+  );
+}
+
+/** Updates permanent fixed-height top status strip AND any modal `[data-live-progress]` bars smoothly with zero screen jump! */
 function syncProgressDom(job: ProgressEvent | null): void {
   const slot = document.getElementById('pb-activity-slot');
   if (slot) {
-    if (job) slot.replaceChildren(buildActivityBar(job));
-    else slot.replaceChildren();
+    if (job) {
+      slot.classList.add('is-active');
+      slot.classList.remove('is-update');
+      slot.replaceChildren(buildActivityBar(job));
+    } else if (updateBannerVersion) {
+      slot.classList.remove('is-active');
+      slot.classList.add('is-update');
+      const upd = buildUpdateSlotBar();
+      if (upd) slot.replaceChildren(upd); else slot.replaceChildren();
+    } else {
+      slot.classList.remove('is-active', 'is-update');
+      slot.replaceChildren();
+    }
   }
   if (!job) return;
   const indet = job.pct < 0 && !job.done;
@@ -197,8 +246,8 @@ const ctx: AppCtx = {
       let resolved = false;
       const done = (v: boolean) => { if (!resolved) { resolved = true; close(); resolve(v); } };
       const body = el('p', { style: 'margin:0;white-space:pre-line;line-height:1.55' }, message);
-      const cancelBtn = el('button', { type: 'button', class: 'btn', onclick: () => done(false) }, 'Cancel');
-      const okBtn = el('button', { type: 'button', class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, confirmLabel);
+      const cancelBtn = el('button', { type: 'button', class: 'btn', 'data-tip': 'Cancel and go back without making any change (Escape).', onclick: () => done(false) }, 'Cancel');
+      const okBtn = el('button', { type: 'button', class: `btn ${danger ? 'danger' : 'primary'}`, 'data-tip': `Proceed with: ${confirmLabel}.`, onclick: () => done(true) }, confirmLabel);
       const close = showModal(title, body, [cancelBtn, okBtn], () => { if (!resolved) { resolved = true; resolve(false); } });
     });
   },
@@ -312,16 +361,19 @@ const ctx: AppCtx = {
     }
   },
   openConcertHandoffModal: () => showConcertHandoffModal(ctx),
-  openQuickGuideModal: () => showQuickGuideModal(ctx),
+  openQuickGuideModal: (initialLessonId?: string) => showQuickGuideModal(ctx, initialLessonId ? { initialLessonId } : undefined),
+  openAboutModal: () => showAboutModal(ctx),
 
   openRehearsal(startIndex?: number) {
     if (!ctx.loaded) return;
+    stopTtsPreviewAudio();
     stageMode = { mode: 'rehearsal', startIndex };
     mountStage();
   },
 
   openConcertMode(startIndex?: number) {
     if (!ctx.loaded) return;
+    stopTtsPreviewAudio();
     stageMode = { mode: 'concert', startIndex };
     mountStage();
   },
@@ -538,17 +590,20 @@ function renderWelcomeView(): HTMLElement {
     class: 'input',
     placeholder: 'Program Title (e.g. Evening with Beethoven)',
     'aria-label': 'First program title',
+    'data-tip': 'Type the name of your first concert (for example, "Evening with Beethoven"). This names your concert folder and cover page.',
   }) as HTMLInputElement;
   const dateIn = el('input', {
     class: 'input',
     type: 'date',
     value: todayIsoDate(),
     'aria-label': 'First program date',
+    'data-tip': 'Choose the date of your music program (printed on handouts and attendance sheets).',
   }) as HTMLInputElement;
   const venueIn = el('input', {
     class: 'input',
     placeholder: 'Venue / Hall (optional)',
     'aria-label': 'First program venue',
+    'data-tip': 'Optional: type the hall or room name where your gathering will be held.',
   }) as HTMLInputElement;
 
   const createFirst = async () => {
@@ -597,6 +652,7 @@ function renderWelcomeView(): HTMLElement {
           type: 'button',
           class: 'btn primary',
           style: 'align-self:flex-start;padding:11px 22px',
+          'data-tip': 'Create your concert folder and open the clean workspace where you can add Audio, Video, Quiet Pause, and Concert Auto-Pause segments.',
           onclick: () => void createFirst(),
         }, '+ Create My First Program'),
       ),
@@ -610,12 +666,14 @@ function renderWelcomeView(): HTMLElement {
             type: 'button',
             class: 'btn ok',
             style: 'align-self:flex-start;padding:11px 20px',
+            'data-tip': 'Load a finished concert onto this laptop from a USB drive, exported folder, or single .zip Concert File — works 100% offline in the hall.',
             onclick: () => ctx.openConcertHandoffModal(),
           }, 'Receive / Import Show (USB, .zip, Folder)…'),
           el('button', {
             type: 'button',
             class: 'btn sm',
             style: 'align-self:flex-start',
+            'data-tip': 'Connect your Google Drive account to automatically download and stay in sync with concerts created on another computer.',
             onclick: () => void ctx.syncCloudNow({ silent: false, reason: 'welcome-signin' }),
           }, '☁ Sign in with Google Drive to Sync Existing Shows'),
         ),
@@ -629,22 +687,31 @@ function renderWelcomeView(): HTMLElement {
         el('strong', null, 'Just looking around first?'),
         el('span', { class: 'muted', style: 'font-size:0.94em' }, 'You can optionally open a ready-made Beethoven sample concert to explore Rehearsal Mode, Display Cards, and Program Notes.'),
       ),
-      el('button', {
-        type: 'button',
-        class: 'btn sm',
-        onclick: async () => {
-          const st = await bridge.createProject({
-            title: 'Sample Concert — Evening with Beethoven',
-            eventDate: todayIsoDate(),
-            seedSample: true,
-          });
-          ctx.loaded = st;
-          ctx.activeItemId = st.project.items[0]?.id || null;
-          ctx.activeTab = 'program';
-          ctx.toast('Opened optional Sample Concert ("Evening with Beethoven")!', 'ok');
-          render();
-        },
-      }, 'Try Sample Concert ("Evening with Beethoven")'),
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button',
+          class: 'btn sm primary',
+          'data-tip': 'Watch 8 short, calm narrated video guides walking step-by-step through every part of Program Builder (plus a 1-page printable quick guide).',
+          onclick: () => ctx.openQuickGuideModal(),
+        }, '▶ Watch Guided Video Tours (8 Short Lessons)'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-tip': 'Open a ready-made Beethoven demonstration program so you can explore every tab and try Concert Mode safely.',
+          onclick: async () => {
+            const st = await bridge.createProject({
+              title: 'Sample Concert — Evening with Beethoven',
+              eventDate: todayIsoDate(),
+              seedSample: true,
+            });
+            ctx.loaded = st;
+            ctx.activeItemId = st.project.items[0]?.id || null;
+            ctx.activeTab = 'program';
+            ctx.toast('Opened optional Sample Concert ("Evening with Beethoven")!', 'ok');
+            render();
+          },
+        }, 'Try Sample Concert ("Evening with Beethoven")'),
+      ),
     ),
   );
 }
@@ -677,72 +744,116 @@ function renderInner(): void {
   const overTarget = targetSec > 0 && totalSec > targetSec;
 
   // ---- Aged Oak Top Header ----
-  const tabs: Array<[ActiveTab, string]> = [
-    ['program', 'Audio & Video'],
-    ['notes', 'Program Notes'],
-    ['attendance', 'Attendance'],
-    ['settings', 'Settings'],
+  const tabs: Array<[ActiveTab, string, string]> = [
+    ['program', 'Audio & Video', 'Build your concert order piece by piece: spoken introductions, your own mic recordings, YouTube audio/video clips, quiet pauses, and Concert Auto-Pauses.'],
+    ['notes', 'Program Notes', 'Write or upload your audience Program Notes handout (.docx / PDF), add Wikipedia composer stories, and print Standard, Large-Print, or Folded Booklets.'],
+    ['attendance', 'Attendance', 'Track WhatsApp RSVPs, import regular guests from past concerts, copy ready-to-send WhatsApp invites & listening links, and print the sign-in sheet.'],
+    ['settings', 'Settings', 'Choose where programs are saved, set your default voice and print paper, adjust text size & tooltips, edit Pronunciation Helper, and connect Google Drive.'],
   ];
 
-  const deliverWrap = el('div', { class: 'menu-wrap' },
-    el('button', {
-      type: 'button',
-      class: 'oak-btn gold',
-      onclick: () => { deliverMenuOpen = !deliverMenuOpen; render(); },
-    }, 'Deliver / USB ▾'),
-    deliverMenuOpen && el('div', { class: 'menu-pop' },
-      el('button', {
-        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('usb'); render(); },
-      }, el('strong', null, '1. Send Program to USB Disk'), el('span', null, 'Copies 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) to USB')),
-      el('button', {
-        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('folder'); render(); },
-      }, el('strong', null, '2. Export to Self-Contained Folder'), el('span', null, 'Saves all 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) into a new folder')),
-      el('button', {
-        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; render(); void ctx.exportConcertZipNow(); },
-      }, el('strong', null, '3. Export Single Concert File (.zip)'), el('span', null, 'One complete .zip file to send via WhatsApp, email, or USB — opens ready to play & edit on another laptop')),
-      el('button', {
-        type: 'button', class: 'menu-item', onclick: () => { deliverMenuOpen = false; ctx.openConcertHandoffModal(); render(); },
-      }, el('strong', null, '4. Receive / Import Ready Show (USB, Folder, .zip, or Drive)…'), el('span', null, 'Import a ready show onto this concert laptop and verify 100% offline readiness')),
-      el('button', {
-        type: 'button', class: 'menu-item', onclick: async () => {
-          deliverMenuOpen = false; render();
-          if (!loaded) return;
-          try {
-            const res = await bridge.exportWholeShowMovie(loaded.dir, loaded.project);
-            if (res) {
-              ctx.toast(`Saved full-show movie (${fmtHumanDuration(res.durationSec)}) with chapters!`, 'ok');
-              ctx.triggerAutoGDriveBackup('whole-show-movie');
-            }
-          } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
-        },
-      }, el('strong', null, '5. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
-      el('button', {
-        type: 'button', class: 'menu-item', onclick: async () => {
-          deliverMenuOpen = false; render();
-          if (!loaded) return;
-          try {
-            const res = await bridge.exportAudienceTakeHomePack(loaded.dir, loaded.project);
-            if (res) {
-              ctx.toast(`Saved Audience Take-Home Pack to "${res.destDir}"!`, 'ok');
-              ctx.triggerAutoGDriveBackup('take-home-pack');
-            }
-          } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
-        },
-      }, el('strong', null, '6. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
-    ),
-  );
+  const deliverBtn = el('button', {
+    type: 'button',
+    class: 'oak-btn gold',
+    'data-deliver-btn': '1',
+    'aria-expanded': String(deliverMenuOpen),
+    'data-tip': 'Open all 6 delivery & transfer options: send to a USB stick, export a self-contained folder, pack one .zip file for Mom’s laptop, receive a show, make one continuous movie, or create a guest Take-Home Pack.',
+    onclick: () => { deliverMenuOpen = !deliverMenuOpen; render(); },
+  }, 'Deliver / USB ▾');
+
+  const deliverMenuPop = deliverMenuOpen
+    ? el('div', { class: 'menu-pop', 'data-deliver-menu-pop': '1', role: 'menu' },
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-tip': 'Copy all numbered 01_, 02_, 03_ tracks onto a plugged-in USB stick (choose a dated folder or USB root, optionally clear old USB files first, and optionally include Program Notes & Attendance PDFs).',
+          onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('usb'); render(); },
+        }, el('strong', null, '1. Send Program to USB Disk'), el('span', null, 'Copies 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) to USB')),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-tip': 'Save all numbered 01_, 02_, 03_ tracks and optional Program Notes & Attendance PDFs into a brand-new clean folder anywhere on your computer.',
+          onclick: () => { deliverMenuOpen = false; ctx.openUsbExportModal('folder'); render(); },
+        }, el('strong', null, '2. Export to Self-Contained Folder'), el('span', null, 'Saves all 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) into a new folder')),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-tip': 'Bundle your entire concert (every audio/video track, Display Cards, Program Notes, Attendance, and Lobby Music) into ONE single .zip file you can easily send by USB, WhatsApp, or email to Mom’s concert laptop.',
+          onclick: () => { deliverMenuOpen = false; render(); void ctx.exportConcertZipNow(); },
+        }, el('strong', null, '3. Export Single Concert File (.zip)'), el('span', null, 'One complete .zip file to send via WhatsApp, email, or USB — opens ready to play & edit on another laptop')),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-tip': 'Use this on the concert hall laptop to load a finished concert from a USB drive, exported folder, single .zip file, or Google Drive and verify 100% offline readiness.',
+          onclick: () => { deliverMenuOpen = false; ctx.openConcertHandoffModal(); render(); },
+        }, el('strong', null, '4. Receive / Import Ready Show (USB, Folder, .zip, or Drive)…'), el('span', null, 'Import a ready show onto this concert laptop and verify 100% offline readiness')),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-tip': 'Join your entire concert end-to-end into ONE single continuous .mp4 movie file with chapter skips so you only have to press Play once.',
+          onclick: async () => {
+            deliverMenuOpen = false; render();
+            if (!loaded) return;
+            try {
+              const res = await bridge.exportWholeShowMovie(loaded.dir, loaded.project);
+              if (res) {
+                ctx.toast(`Saved full-show movie (${fmtHumanDuration(res.durationSec)}) with chapters!`, 'ok');
+                ctx.triggerAutoGDriveBackup('whole-show-movie');
+              }
+            } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
+          },
+        }, el('strong', null, '5. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-tip': 'Create a tidy folder containing your Program_Notes.pdf and clickable YouTube listening links to share with guests after the concert.',
+          onclick: async () => {
+            deliverMenuOpen = false; render();
+            if (!loaded) return;
+            try {
+              const res = await bridge.exportAudienceTakeHomePack(loaded.dir, loaded.project);
+              if (res) {
+                ctx.toast(`Saved Audience Take-Home Pack to "${res.destDir}"!`, 'ok');
+                ctx.triggerAutoGDriveBackup('take-home-pack');
+              }
+            } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
+          },
+        }, el('strong', null, '6. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
+        el('div', { style: 'border-top:1px solid var(--border);padding-top:6px;margin-top:2px;display:flex;justify-content:flex-end' },
+          el('button', {
+            type: 'button',
+            class: 'howto-link',
+            'data-howto-lesson': '08_usb_transfer_sync_updates',
+            'data-tip': 'Watch Lesson 8 (~1 min): USB delivery options, Mom’s concert laptop handoff (.zip), and Cloud Sync.',
+            onclick: () => { deliverMenuOpen = false; render(); ctx.openQuickGuideModal('08_usb_transfer_sync_updates'); },
+          }, '▶ Watch 1-min USB & Handoff Guide'),
+        ),
+      )
+    : null;
+
+  const deliverWrap = el('div', { class: 'menu-wrap', 'data-deliver-menu-wrap': '1' }, deliverBtn, deliverMenuPop);
 
   const cloudMeta = getCloudBtnMeta();
   const header = el('header', { class: 'oak-header' },
     el('div', { class: 'oak-row' },
       el('div', { class: 'brand-wrap' },
-        el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openMyProgramsModal() }, '☰ My Programs'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Open all your saved concerts, create a new program, search your Repertoire Archive of every piece you have ever played, or restore an earlier saved version.',
+          onclick: () => ctx.openMyProgramsModal(),
+        }, '☰ My Programs'),
         el('span', { class: 'brand-title' }, 'Program Builder'),
         project && el('button', {
           type: 'button',
           class: 'oak-btn',
           'data-save-btn': '1',
-          title: 'Save all changes now & create a restore point (Ctrl+S)',
+          'data-tip': 'Everything saves automatically as you work — click Save anytime (or press Ctrl+S) to save right now and create a safe restore point.',
           onclick: () => void ctx.manualSaveNow(),
         }, svgIcon('save'), 'Save'),
         el('button', {
@@ -750,32 +861,54 @@ function renderInner(): void {
           class: `oak-btn${cloudMeta.gold ? ' gold' : ''}`,
           'data-sync-btn': '1',
           disabled: cloudMeta.disabled,
-          title: cloudMeta.title,
+          'data-tip': cloudMeta.title,
           onclick: () => void ctx.syncCloudNow({ silent: false, reason: 'manual-header' }),
         }, cloudMeta.label),
-        project && el('span', { class: 'saved-pill', 'data-saved-pill': '1' }, ctx.savedLabel),
+        project && el('span', { class: 'saved-pill', 'data-saved-pill': '1', 'data-tip': 'Shows that your latest edits are safely saved in your concert folder on this computer.' }, ctx.savedLabel),
       ),
       el('nav', { class: 'oak-tabs', role: 'tablist', 'aria-label': 'Main views' },
-        ...tabs.map(([id, lbl]) =>
+        ...tabs.map(([id, lbl, tip]) =>
           el('button', {
             type: 'button',
             role: 'tab',
             'aria-selected': String(ctx.activeTab === id),
             class: `oak-tab ${ctx.activeTab === id ? 'on' : ''}`,
-            onclick: () => { deliverMenuOpen = false; ctx.activeTab = id; render(); },
+            'data-tip': tip,
+            onclick: () => {
+              deliverMenuOpen = false;
+              if (id !== 'program') stopTtsPreviewAudio();
+              ctx.activeTab = id;
+              render();
+            },
           }, lbl),
         ),
       ),
       el('div', { class: 'row' },
-        project && el('button', { type: 'button', class: 'oak-btn', onclick: () => ctx.openRehearsal() }, 'Rehearse'),
-        project && el('button', { type: 'button', class: 'oak-btn stage', onclick: () => ctx.openConcertMode() }, '▶ Concert Mode'),
+        project && el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Practice your whole concert at home with the exact audience preview, your private speaking notes, live clock, and 1-click jump back to edit any segment.',
+          onclick: () => ctx.openRehearsal(),
+        }, 'Rehearse'),
+        project && el('button', {
+          type: 'button',
+          class: 'oak-btn stage',
+          'data-tip': 'Launch full-screen Concert Mode for your live audience — includes Lobby Screen, Sound Check, Soft Lobby Music, Big PLAY & Big PAUSE controls, and dual-screen projector support.',
+          onclick: () => ctx.openConcertMode(),
+        }, '▶ Concert Mode'),
         project && deliverWrap,
         el('button', {
-          type: 'button', class: 'oak-btn', title: 'Switch between calm Simple View and All Features',
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': s?.simpleMode
+            ? 'Currently in calm Simple View (shows only the essentials). Click to unlock All Features like Display Cards, Sound Polish, and Speaking Notes.'
+            : 'Currently showing All Features. Click anytime to return to calm Simple View.',
           onclick: async () => { ctx.settings = await bridge.saveSettings({ simpleMode: !s.simpleMode }); render(); },
         }, s?.simpleMode ? 'Simple View' : 'All Features'),
         el('button', {
-          type: 'button', class: 'oak-btn', title: 'Cycle text size (Normal / Large / Extra Large)',
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': 'Make all words and buttons across the whole app larger (cycles between Comfortable, Large, and Extra Large text).',
           onclick: async () => {
             const next = s.textScale === 'normal' ? 'large' : s.textScale === 'large' ? 'xlarge' : 'normal';
             ctx.settings = await bridge.saveSettings({ textScale: next });
@@ -783,10 +916,27 @@ function renderInner(): void {
           },
         }, s?.textScale === 'xlarge' ? 'A++' : s?.textScale === 'large' ? 'A+' : 'A'),
         el('button', {
-          type: 'button', class: 'oak-btn', title: 'Switch Daylight Concert Hall / Evening Dark Oak',
+          type: 'button',
+          class: 'oak-btn',
+          'data-tip': s?.theme === 'dark'
+            ? 'Switch to Daylight Concert Hall (warm cream & oak light theme).'
+            : 'Switch to Evening Concert Hall (gentle dark oak theme for dim rooms).',
           onclick: async () => { ctx.settings = await bridge.saveSettings({ theme: s.theme === 'dark' ? 'light' : 'dark' }); render(); },
         }, s?.theme === 'dark' ? '☀' : '☾'),
-        el('button', { type: 'button', class: 'oak-btn', title: '1-Page Printable Quick Guide', onclick: () => ctx.openQuickGuideModal() }, '?'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-tutorials-btn': '1',
+          'data-tip': 'Watch all 8 short narrated Guided Video Tutorials right inside the app (saved offline after first play), or view & print the 1-page quick desk guide.',
+          onclick: () => ctx.openQuickGuideModal(),
+        }, '▶ Tutorials'),
+        el('button', {
+          type: 'button',
+          class: 'oak-btn',
+          'data-about-btn': '1',
+          'data-tip': 'View your installed Program Builder version, exact Git commit hash, download links, and complete Program Builder GitHub release notes.',
+          onclick: () => ctx.openAboutModal(),
+        }, 'About'),
       ),
     ),
     // Live Program Metadata Row (Editable Title, Concert Date, Time, Venue + Runtime Counter!)
@@ -795,6 +945,7 @@ function renderInner(): void {
         class: 'meta-input title',
         'aria-label': 'Program title',
         placeholder: 'Program Title (e.g. Evening with Beethoven)',
+        'data-tip': 'Edit the name of this music program (automatically renames the concert folder and updates Program Notes and Concert Mode).',
         value: project.title,
         onchange: async (e: Event) => {
           const val = (e.target as HTMLInputElement).value.trim();
@@ -809,6 +960,7 @@ function renderInner(): void {
         class: 'meta-input date',
         type: 'date',
         'aria-label': 'Concert date',
+        'data-tip': 'Concert date (automatically shown on Program Notes, Attendance sheets, and Concert Mode welcome screen).',
         value: project.eventDate || todayIsoDate(),
         onchange: async (e: Event) => {
           project.eventDate = (e.target as HTMLInputElement).value;
@@ -819,6 +971,7 @@ function renderInner(): void {
         class: 'meta-input time',
         'aria-label': 'Concert time',
         placeholder: 'Time (6:30 PM)',
+        'data-tip': 'Optional starting time of your music evening (for example, 6:30 PM).',
         value: project.eventTime || '',
         onchange: async (e: Event) => {
           project.eventTime = (e.target as HTMLInputElement).value;
@@ -829,51 +982,52 @@ function renderInner(): void {
         class: 'meta-input venue',
         'aria-label': 'Concert venue',
         placeholder: 'Venue / Hall',
+        'data-tip': 'Optional hall or room name where this concert takes place.',
         value: project.venue || '',
         onchange: async (e: Event) => {
           project.venue = (e.target as HTMLInputElement).value;
           await ctx.saveProjectNow();
         },
       }),
-      el('span', { class: `runtime-pill ${overTarget ? 'over' : ''}` },
+      el('span', {
+        class: `runtime-pill ${overTarget ? 'over' : ''}`,
+        'data-tip': 'Total number of segments and combined running time of all built audio and video pieces in this program.',
+      },
         `${project.items.length} ${project.items.length === 1 ? 'segment' : 'segments'}${totalSec > 0 ? ` · ${fmtHumanDuration(totalSec)}` : ''}${overTarget ? ` (over ${project.targetDurationMin}m goal)` : ''}`,
       ),
     ),
   );
 
-  // ---- Persistent Visual Download / Activity Progress Strip (updated in-place!) ----
-  const activitySlot = el('div', { id: 'pb-activity-slot' }, ctx.activeJob ? buildActivityBar(ctx.activeJob) : null);
+  // ---- Permanent Fixed-Height (48px) Status & Update Strip (Zero Vertical Layout Shift!) ----
+  const slotClass = ctx.activeJob ? 'is-active' : (updateBannerVersion ? 'is-update' : '');
+  const activitySlot = el('div', { id: 'pb-activity-slot', class: slotClass },
+    ctx.activeJob ? buildActivityBar(ctx.activeJob) : buildUpdateSlotBar(),
+  );
 
-  // ---- Gentle App Update Banner (1-click in-app download & install!) ----
-  const updBanner = updateBannerVersion
-    ? el('div', { class: 'activity-bar', 'data-update-banner': '1' },
-        el('strong', null, `New Program Builder desktop version (${updateBannerVersion}) is available!`),
-        el('button', {
-          type: 'button',
-          class: 'btn sm primary',
-          disabled: updateInstalling,
-          'data-install-update-btn': '1',
-          onclick: () => void ctx.installAppUpdateNow(updateBannerUrl, updateBannerVersion || undefined),
-        }, updateInstalling ? 'Downloading Update…' : 'Download & Install Update'),
-        !updateInstalling && el('button', {
-          type: 'button',
-          class: 'btn sm',
-          title: 'Download manually in your web browser instead',
-          onclick: () => void bridge.openExternalUrl(updateBannerUrl),
-        }, 'Browser ↗'),
-        !updateInstalling && el('button', { type: 'button', class: 'btn sm', onclick: () => { updateBannerVersion = null; render(); } }, 'Later'),
-      )
-    : null;
-
-  // ---- Active Tab Content ----
+  // ---- Active Tab Content & Pinned Tab Action Toolbar ----
   const mainArea = el('main', { class: 'main-area' });
-  if (ctx.activeTab === 'settings') mainArea.append(renderSettingsTab(ctx));
-  else if (!loaded) mainArea.append(renderWelcomeView());
-  else if (ctx.activeTab === 'program') mainArea.append(renderAudioVideoTab(ctx));
-  else if (ctx.activeTab === 'notes') mainArea.append(renderNotesTab(ctx));
-  else mainArea.append(renderAttendanceTab(ctx));
+  let tabToolbarDock: HTMLElement | null = null;
+  if (ctx.activeTab === 'settings') {
+    mainArea.append(renderSettingsTab(ctx));
+  } else if (!loaded) {
+    mainArea.append(renderWelcomeView());
+  } else {
+    const parts = ctx.activeTab === 'program'
+      ? renderAudioVideoTab(ctx)
+      : ctx.activeTab === 'notes'
+        ? renderNotesTab(ctx)
+        : renderAttendanceTab(ctx);
+    if (parts.toolbar) {
+      tabToolbarDock = el('div', { id: 'pb-tab-toolbar', class: 'tab-toolbar-dock', 'data-tab-toolbar': '1' }, parts.toolbar);
+    }
+    mainArea.append(parts.content);
+  }
 
-  appRoot.replaceChildren(el('div', { class: 'shell' }, header, updBanner, activitySlot, mainArea));
+  appRoot.replaceChildren(el('div', { class: 'shell' }, header, activitySlot, tabToolbarDock, mainArea));
+
+  if (deliverMenuOpen && deliverMenuPop) {
+    window.requestAnimationFrame(() => positionPopoverMenu(deliverMenuPop, deliverBtn));
+  }
 
   // Restore open <details> & exact scroll positions synchronously before browser paint (zero jump!)
   if (sameView) {
@@ -914,6 +1068,7 @@ bridge.onProgress((ev: ProgressEvent) => {
 
 async function boot() {
   ctx.settings = await bridge.getSettings();
+  initTooltipSystem(() => ctx.settings?.showTooltips !== false);
   await ctx.refreshVoices();
 
   // Open last program, or existing program; on a brand-new install, show the warm Welcome Screen (never auto-create a sample folder!)
@@ -936,7 +1091,7 @@ async function boot() {
 
   // Gentle background update check + automatic startup Google Drive sync
   void bridge.checkAppUpdate().then((u) => {
-    if (u.updateAvailable) { updateBannerVersion = u.latestVersion; updateBannerUrl = u.downloadUrl; render(); }
+    if (u.updateAvailable) { updateBannerVersion = u.latestVersion; updateBannerUrl = u.downloadUrl; syncProgressDom(ctx.activeJob); }
   }).catch(() => {});
 
   // Always sync header cloud button status & run automatic startup Google Drive sync when signed in
@@ -947,12 +1102,36 @@ async function boot() {
   });
 }
 
-// Global Ctrl+S / Cmd+S shortcut for reassuring manual save from any tab
+// Global Ctrl+S / Cmd+S shortcut + Escape / Click-Outside dismissal for Deliver / USB menu
 window.addEventListener('keydown', (e: KeyboardEvent) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     void ctx.manualSaveNow();
+    return;
   }
+  if (e.key === 'Escape' && deliverMenuOpen && !hasOpenModal()) {
+    e.preventDefault();
+    deliverMenuOpen = false;
+    hideTooltipNow();
+    render();
+  }
+});
+
+document.addEventListener('pointerdown', (e: PointerEvent) => {
+  if (!deliverMenuOpen) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('[data-deliver-menu-wrap]')) return;
+  deliverMenuOpen = false;
+  hideTooltipNow();
+  render();
+}, true);
+
+window.addEventListener('resize', () => {
+  if (!deliverMenuOpen) return;
+  positionPopoverMenu(
+    document.querySelector('[data-deliver-menu-pop]') as HTMLElement | null,
+    document.querySelector('[data-deliver-btn]') as HTMLElement | null,
+  );
 });
 
 void boot();

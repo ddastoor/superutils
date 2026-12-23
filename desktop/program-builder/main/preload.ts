@@ -27,6 +27,7 @@ const bridge: DesktopBridge = {
   openToolsFolder: () => ipcRenderer.invoke('pb:openToolsFolder'),
   checkAppUpdate: () => ipcRenderer.invoke('pb:checkAppUpdate'),
   downloadAndInstallAppUpdate: (downloadUrl, latestVersion) => ipcRenderer.invoke('pb:downloadAndInstallAppUpdate', downloadUrl, latestVersion),
+  getAboutInfo: (forceRefresh) => ipcRenderer.invoke('pb:getAboutInfo', forceRefresh),
   openExternalUrl: (url) => ipcRenderer.invoke('pb:openExternalUrl', url),
   writeClipboardText: (text) => ipcRenderer.invoke('pb:writeClipboardText', text),
 
@@ -128,6 +129,10 @@ const bridge: DesktopBridge = {
     ipcRenderer.on('pb:remoteCmd', listener);
     return () => ipcRenderer.removeListener('pb:remoteCmd', listener);
   },
+
+  listTutorials: () => ipcRenderer.invoke('pb:listTutorials'),
+  downloadTutorialVideo: (tutorialId, forceRefresh) => ipcRenderer.invoke('pb:downloadTutorialVideo', tutorialId, forceRefresh),
+  clearTutorialCache: () => ipcRenderer.invoke('pb:clearTutorialCache'),
 
   getGDriveStatus: () => ipcRenderer.invoke('pb:getGDriveStatus'),
   importGDriveCredentialsJson: () => ipcRenderer.invoke('pb:importGDriveCredentialsJson'),

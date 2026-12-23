@@ -27,6 +27,7 @@ On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu 
    - `#164 Qibla` has been pruned from `docs/potentials.md` Group 2.
    - Every owner-requested change goes directly on `main`, is pushed to `origin/main`, and gets a new incremented GitHub Release tag (`v1.0.0`, `v1.1.0`, …).
    - Every test suite must cover exhaustive edge cases plus headless UI layout geometry (no cut-in-half/clipped/overlapping controls; clean automatic horizontal and vertical scrolling on dynamic content).
+   - **Program Builder Desktop Tutorial & Tooltip Standing Rule (23 Dec 2026):** Whenever Program Builder Desktop functionality changes, update the affected lesson(s) in `desktop/program-builder/scripts/generate-tutorials.mjs`, bump `rev` in `DESKTOP_TUTORIAL_CATALOG`, regenerate affected `.mp4` files with `--lessons ...`, visually verify frames, and re-upload to GitHub Release `program-builder-tutorials`; every new UI control/menu item must include a plain-English `data-tip` tooltip.
 
 ---
 

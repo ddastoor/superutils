@@ -103,6 +103,10 @@ export interface ProgramItem {
   diskFile?: string;
   /** Relative filename inside `_program_data/uploads/` when user uploaded a local MP3/MP4. */
   uploadedMediaFile?: string;
+  /** Deterministic Makefile Stage-1 fingerprint of base media inputs when raw output was built. */
+  builtRawHash?: string;
+  /** Deterministic Makefile Stage-2 fingerprint (Stage-1 + Display Cards) when final diskFile was built. */
+  builtFinalHash?: string;
 }
 
 export interface ProgramProject {
@@ -755,6 +759,8 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
         : {}),
       ...(typeof it.diskFile === 'string' && it.diskFile ? { diskFile: it.diskFile } : {}),
       ...(typeof it.uploadedMediaFile === 'string' && it.uploadedMediaFile ? { uploadedMediaFile: it.uploadedMediaFile } : {}),
+      ...(typeof it.builtRawHash === 'string' && it.builtRawHash ? { builtRawHash: it.builtRawHash } : {}),
+      ...(typeof it.builtFinalHash === 'string' && it.builtFinalHash ? { builtFinalHash: it.builtFinalHash } : {}),
     });
   }
   const nextPanelNum = Math.max(maxNum + 1, Number.isFinite(Number(p.nextPanelNum)) ? Number(p.nextPanelNum) : maxNum + 1);

@@ -20,12 +20,14 @@ import {
 } from '../../../src/lib/program';
 import { buildAudioStitchArgs, buildVideoStitchArgs } from '../../../src/lib/program-scripts';
 import { computeCardSlideSchedule, computeContiguousSerialPlan } from '../../../src/lib/program-notes';
-import type {
-  ProgressEvent,
-  ShowCheckIssue,
-  ShowCheckReport,
-  YtBrowserCookies,
-  YtVideoMeta,
+import {
+  extractYouTubeChapters,
+  type ProgressEvent,
+  type ShowCheckIssue,
+  type ShowCheckReport,
+  type YtBrowserCookies,
+  type YtPlaylistEntry,
+  type YtVideoMeta,
 } from '../../../src/lib/program-desktop';
 import { DATA_DIR, ensureProgramScaffold, reconcileSerialFilesOnDisk } from './projects';
 import type { ToolPaths } from './tooling';
@@ -117,7 +119,61 @@ export async function fetchYouTubeMeta(
   signal?: AbortSignal,
 ): Promise<YtVideoMeta> {
   const link = parseLink(rawUrl);
-  if (!link || link.kind !== 'video') throw new Error('That does not look like a valid YouTube video link.');
+  if (!link || (link.kind !== 'video' && link.kind !== 'playlist')) {
+    throw new Error('That does not look like a valid YouTube video or playlist link.');
+  }
+
+  // Handle pure YouTube Playlist URLs (`youtube.com/playlist?list=...`)
+  if (link.kind === 'playlist') {
+    const plUrl = `https://www.youtube.com/playlist?list=${link.list}`;
+    const baseNoPl = buildYtDlpBaseArgs(tools, cookiesBrowser).filter((a) => a !== '--no-playlist');
+    const args = [...baseNoPl, '--flat-playlist', '--dump-single-json', '--playlist-end', '50', plUrl];
+    const stdout = await new Promise<string>((resolveP, rejectP) => {
+      const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, env: ytDlpEnv() });
+      const detach = attachAbort(child, signal);
+      let out = '', err = '';
+      child.stdout.on('data', (d) => { out += d.toString(); });
+      child.stderr.on('data', (d) => { err += d.toString(); });
+      child.on('error', (e) => { detach(); rejectP(e); });
+      child.on('close', (code) => {
+        detach();
+        if (signal?.aborted) return rejectP(new Error('Cancelled.'));
+        if (code !== 0) return rejectP(new Error(friendlyYtError(err || `Could not read YouTube playlist (code ${code}).`)));
+        resolveP(out);
+      });
+    });
+    const info = JSON.parse(stdout);
+    const rawEntries = Array.isArray(info.entries) ? info.entries : [];
+    const playlistEntries: YtPlaylistEntry[] = [];
+    for (const e of rawEntries) {
+      const id = String(e?.id || '').trim();
+      const title = String(e?.title || '').trim();
+      if (!id || !/^[\w-]{11}$/.test(id) || /^\[(Deleted|Private) video\]$/i.test(title)) continue;
+      playlistEntries.push({
+        id,
+        title: title || `Video ${playlistEntries.length + 1}`,
+        channel: String(e?.channel || e?.uploader || info.channel || info.uploader || ''),
+        durationSec: Math.max(0, Math.round(Number(e?.duration || 0))),
+        url: `https://www.youtube.com/watch?v=${id}`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+      });
+    }
+    const firstThumb = playlistEntries[0]?.thumbnailUrl || '';
+    const totalDur = playlistEntries.reduce((s, e) => s + (e.durationSec || 0), 0);
+    return {
+      id: link.list,
+      title: String(info.title || 'YouTube Playlist'),
+      channel: String(info.channel || info.uploader || ''),
+      durationSec: totalDur,
+      thumbnailUrl: firstThumb,
+      url: plUrl,
+      isPlaylist: true,
+      playlistTitle: String(info.title || 'YouTube Playlist'),
+      playlistId: link.list,
+      playlistEntries,
+    };
+  }
+
   const url = `https://www.youtube.com/watch?v=${link.id}`;
   const args = [...buildYtDlpBaseArgs(tools, cookiesBrowser), '--dump-single-json', '--skip-download', url];
 
@@ -137,13 +193,18 @@ export async function fetchYouTubeMeta(
   });
 
   const info = JSON.parse(stdout);
+  const durationSec = Math.max(0, Math.round(Number(info.duration || 0)));
+  const extracted = extractYouTubeChapters(info.chapters, info.description, durationSec);
+  const realPlaylistId = link.list && !/^RD/i.test(link.list) ? link.list : undefined;
   return {
     id: String(info.id || link.id),
     title: String(info.title || 'YouTube Video'),
     channel: String(info.channel || info.uploader || ''),
-    durationSec: Math.max(0, Math.round(Number(info.duration || 0))),
+    durationSec,
     thumbnailUrl: String(info.thumbnail || `https://i.ytimg.com/vi/${link.id}/hqdefault.jpg`),
     url,
+    ...(extracted.chapters.length >= 2 ? { chapters: extracted.chapters, chapterSource: extracted.source } : {}),
+    ...(realPlaylistId ? { playlistId: realPlaylistId } : {}),
   };
 }
 

@@ -10,12 +10,16 @@ import {
   type PaperSize,
   type TextScale,
   type ToolingStatus,
+  type TutorialVideoStatus,
   type YtBrowserCookies,
 } from '../../../src/lib/program-desktop';
-import { el, renderInlineProgress, type AppCtx } from './app-ctx';
+import { createSyncedPaceControl, el, renderInlineProgress, type AppCtx } from './app-ctx';
+import { hideTooltipNow } from './tooltips';
 
 let cachedTooling: ToolingStatus | null = null;
 let cachedGDrive: GDriveStatus | null = null;
+let cachedTutorials: TutorialVideoStatus[] | null = null;
+let downloadingAllTutorials = false;
 let loadedOnce = false;
 
 export function renderSettingsTab(ctx: AppCtx): HTMLElement {
@@ -24,8 +28,8 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
 
   if (!loadedOnce) {
     loadedOnce = true;
-    Promise.all([ctx.bridge.getToolingStatus(), ctx.bridge.getGDriveStatus()])
-      .then(([t, g]) => { cachedTooling = t; cachedGDrive = g; ctx.render(); })
+    Promise.all([ctx.bridge.getToolingStatus(), ctx.bridge.getGDriveStatus(), ctx.bridge.listTutorials()])
+      .then(([t, g, tuts]) => { cachedTooling = t; cachedGDrive = g; cachedTutorials = tuts; ctx.render(); })
       .catch(() => {});
   }
 
@@ -42,9 +46,12 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
       el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '1. Where Your Music Programs Are Saved'),
       el('p', { class: 'muted', style: 'margin:0' }, 'Each concert program lives in its own self-contained folder containing all numbered files, handouts, photos, and uploads.'),
       el('div', { class: 'row' },
-        el('input', { class: 'input', style: 'flex:1;min-width:260px', value: s.projectsDir, readonly: true }),
+        el('input', { class: 'input', style: 'flex:1;min-width:260px', value: s.projectsDir, readonly: true, 'data-tip': 'The main folder on your computer where all your music programs are kept.' }),
         el('button', {
-          type: 'button', class: 'btn primary', onclick: async () => {
+          type: 'button',
+          class: 'btn primary',
+          'data-tip': 'Pick a different folder on your computer where new concert programs will be saved.',
+          onclick: async () => {
             const picked = await ctx.bridge.chooseProjectsFolder();
             if (picked) {
               ctx.settings = await ctx.bridge.getSettings();
@@ -54,10 +61,16 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
           },
         }, 'Choose Folder…'),
         el('button', {
-          type: 'button', class: 'btn', onclick: () => void ctx.bridge.openProjectFolderInOs(s.projectsDir),
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Open your main Music Programs folder in Windows Explorer / your file manager.',
+          onclick: () => void ctx.bridge.openProjectFolderInOs(s.projectsDir),
         }, 'Open Folder'),
         el('button', {
-          type: 'button', class: 'btn', onclick: async () => {
+          type: 'button',
+          class: 'btn',
+          'data-tip': 'Browse anywhere on your PC to open a concert folder stored outside your default folder.',
+          onclick: async () => {
             const st = await ctx.bridge.browseAndOpenProject();
             if (st) {
               ctx.loaded = st;
@@ -72,6 +85,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         el('strong', null, 'New Program Folder Name Style:'),
         el('select', {
           class: 'select',
+          'data-tip': 'Choose whether new concert folders start with the concert date (e.g. 2026-12-28 - Beethoven) or use only the concert name.',
           onchange: (e: Event) => void update({ folderNaming: (e.target as HTMLSelectElement).value as 'date-name' | 'name-only' }),
         },
           el('option', { value: 'date-name', selected: s.folderNaming === 'date-name' }, 'Date + Program Name (e.g. 2026-12-28 - Evening with Beethoven)'),
@@ -129,6 +143,16 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         ),
       ),
       el('div', { class: 'row' },
+        el('div', { class: 'col', style: 'gap:5px' },
+          el('strong', null, 'Default Speaking Pace (for New Spoken Segments):'),
+          createSyncedPaceControl({
+            value: s.defaultSpeed || 0.96,
+            onChange: (sp) => { s.defaultSpeed = sp; },
+            onCommit: (sp) => void update({ defaultSpeed: sp }),
+          }),
+        ),
+      ),
+      el('div', { class: 'row' },
         el('label', { class: 'col', style: 'min-width:200px;gap:5px' },
           el('strong', null, 'Default Video Quality:'),
           el('select', {
@@ -174,15 +198,16 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         ),
       ),
       el('div', { class: 'row' },
-        el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultEvenVolume, onchange: (e: Event) => void update({ defaultEvenVolume: (e.target as HTMLInputElement).checked }) }), 'Even out volume on new segments'),
-        el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultFadeInOut, onchange: (e: Event) => void update({ defaultFadeInOut: (e.target as HTMLInputElement).checked }) }), 'Gentle fade in & out'),
-        el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultConcertWaitBetween, onchange: (e: Event) => void update({ defaultConcertWaitBetween: (e.target as HTMLInputElement).checked }) }), 'Concert Mode waits for Spacebar after each piece'),
+        el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Automatically level volume across new segments so quiet tracks and loud tracks play evenly.' }, el('input', { type: 'checkbox', checked: s.defaultEvenVolume, onchange: (e: Event) => void update({ defaultEvenVolume: (e.target as HTMLInputElement).checked }) }), 'Even out volume on new segments'),
+        el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Add a smooth half-second fade at the start and end of new segments so tracks never begin or end abruptly.' }, el('input', { type: 'checkbox', checked: s.defaultFadeInOut, onchange: (e: Event) => void update({ defaultFadeInOut: (e.target as HTMLInputElement).checked }) }), 'Gentle fade in & out'),
+        el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'When checked, Concert Mode pauses after every single piece by default until someone clicks PLAY or presses Spacebar.' }, el('input', { type: 'checkbox', checked: s.defaultConcertWaitBetween, onchange: (e: Event) => void update({ defaultConcertWaitBetween: (e.target as HTMLInputElement).checked }) }), 'Concert Mode waits for Spacebar after each piece'),
       ),
       el('div', { class: 'row' },
         el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
           el('strong', null, 'Closing Curtain Slide Note (optional, e.g. Next Concert Date):'),
           el('input', {
             class: 'input', placeholder: 'e.g. Join us next month for "An Evening with Mozart"', value: s.nextProgramTeaser || '',
+            'data-tip': 'Optional message displayed on the Thank-You closing screen at the end of Concert Mode.',
             onchange: (e: Event) => void update({ nextProgramTeaser: (e.target as HTMLInputElement).value }),
           }),
         ),
@@ -194,7 +219,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         ),
         el('div', { class: 'row' },
           el('button', {
-            type: 'button', class: 'btn sm', onclick: async () => {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Pick a calm default MP3 song from your computer to play softly on the Concert Mode Lobby screen while guests take their seats.',
+            onclick: async () => {
               const res = await ctx.bridge.chooseDefaultLobbyMusic();
               if (res) {
                 ctx.settings = await ctx.bridge.getSettings();
@@ -204,7 +232,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             },
           }, s.lobbyMusicPath ? 'Change Default MP3…' : 'Choose Lobby Music (.mp3)…'),
           s.lobbyMusicPath && el('button', {
-            type: 'button', class: 'btn sm danger', onclick: async () => {
+            type: 'button',
+            class: 'btn sm danger',
+            'data-tip': 'Remove your saved default Lobby Music file.',
+            onclick: async () => {
               ctx.settings = await ctx.bridge.clearDefaultLobbyMusic();
               ctx.toast('Cleared default Lobby Music.', 'info');
               ctx.render();
@@ -216,25 +247,43 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
   );
 
   // ---- Card 3: Comfort & Appearance ----
+  const tooltipsOn = s.showTooltips !== false;
   root.append(
     el('section', { class: 'card col' },
       el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '3. Comfort & Concert Hall Theme'),
       el('div', { class: 'row' },
         el('strong', null, 'Workspace Mode:'),
-        el('button', { type: 'button', class: `btn sm ${s.simpleMode ? 'primary' : ''}`, onclick: () => void update({ simpleMode: true }, true) }, 'Simple View (Calm essentials)'),
-        el('button', { type: 'button', class: `btn sm ${!s.simpleMode ? 'primary' : ''}`, onclick: () => void update({ simpleMode: false }, true) }, 'All Features (Full Concert Studio)'),
+        el('button', { type: 'button', class: `btn sm ${s.simpleMode ? 'primary' : ''}`, 'data-tip': 'Shows only the calm everyday essentials so the screen stays clean and uncluttered.', onclick: () => void update({ simpleMode: true }, true) }, 'Simple View (Calm essentials)'),
+        el('button', { type: 'button', class: `btn sm ${!s.simpleMode ? 'primary' : ''}`, 'data-tip': 'Shows every concert studio option including Display Cards, Speaking Notes, and Sound/Video Polish.', onclick: () => void update({ simpleMode: false }, true) }, 'All Features (Full Concert Studio)'),
       ),
       el('div', { class: 'row' },
         el('strong', null, 'Theme:'),
-        ...([['light', 'Daylight Concert Hall (Oak & Parchment)'], ['dark', 'Evening Concert Hall (Dark Smoked Oak)']] as Array<[AppTheme, string]>).map(([t, lbl]) =>
-          el('button', { type: 'button', class: `btn sm ${s.theme === t ? 'primary' : ''}`, onclick: () => void update({ theme: t }, true) }, lbl),
+        ...([['light', 'Daylight Concert Hall (Oak & Parchment)', 'Warm bright parchment & aged oak look — best in well-lit rooms.'], ['dark', 'Evening Concert Hall (Dark Smoked Oak)', 'Gentle dark oak look — easier on the eyes in dim rooms or concert halls.']] as Array<[AppTheme, string, string]>).map(([t, lbl, tip]) =>
+          el('button', { type: 'button', class: `btn sm ${s.theme === t ? 'primary' : ''}`, 'data-tip': tip, onclick: () => void update({ theme: t }, true) }, lbl),
         ),
       ),
       el('div', { class: 'row' },
         el('strong', null, 'Text Size:'),
-        ...([['normal', 'Comfortable (17px)'], ['large', 'Large (20px)'], ['xlarge', 'Extra Large (22px)']] as Array<[TextScale, string]>).map(([sc, lbl]) =>
-          el('button', { type: 'button', class: `btn sm ${s.textScale === sc ? 'primary' : ''}`, onclick: () => void update({ textScale: sc }, true) }, lbl),
+        ...([['normal', 'Comfortable (17px)', 'Clear, comfortably readable standard font size.'], ['large', 'Large (20px)', 'Larger buttons and words across the whole app for effortless reading.'], ['xlarge', 'Extra Large (22px)', 'Extra-large print throughout the app for maximum comfort.']] as Array<[TextScale, string, string]>).map(([sc, lbl, tip]) =>
+          el('button', { type: 'button', class: `btn sm ${s.textScale === sc ? 'primary' : ''}`, 'data-tip': tip, onclick: () => void update({ textScale: sc }, true) }, lbl),
         ),
+      ),
+      el('div', { class: 'row' },
+        el('strong', null, 'Show Helpful Tooltips:'),
+        el('button', {
+          type: 'button',
+          class: `btn sm ${tooltipsOn ? 'primary' : ''}`,
+          'data-tooltips-on': '1',
+          'data-tip': 'Shows large pale-yellow explanations whenever you rest your mouse over any button, menu choice, or setting.',
+          onclick: () => void update({ showTooltips: true }, true),
+        }, 'On (Recommended)'),
+        el('button', {
+          type: 'button',
+          class: `btn sm ${!tooltipsOn ? 'primary' : ''}`,
+          'data-tooltips-off': '1',
+          'data-tip': 'Hides hover tooltips once you already know your way around every button.',
+          onclick: () => { hideTooltipNow(); void update({ showTooltips: false }, true); },
+        }, 'Off'),
       ),
     ),
   );
@@ -261,7 +310,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         el('button', {
           type: 'button',
           class: 'btn sm danger',
-          title: 'Remove pronunciation rule',
+          'data-tip': 'Delete this custom pronunciation rule.',
           'aria-label': 'Remove pronunciation rule',
           onclick: () => {
             const liveRules = ctx.settings.pronunciationRules;
@@ -278,7 +327,11 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
   pronBox.append(
     prList,
     el('button', {
-      type: 'button', class: 'btn sm', style: 'align-self:flex-start', onclick: () => {
+      type: 'button',
+      class: 'btn sm',
+      style: 'align-self:flex-start',
+      'data-tip': 'Add a new composer name or musical term with how you want the voice announcer to pronounce it.',
+      onclick: () => {
         s.pronunciationRules.push({ id: `pr_${Date.now().toString(36)}`, find: '', speakAs: '', enabled: true });
         void update({ pronunciationRules: s.pronunciationRules }, true);
       },
@@ -294,6 +347,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         el('strong', null, 'YouTube Login Helper (only if YouTube asks to sign in):'),
         el('select', {
           class: 'select',
+          'data-tip': 'Leave on Anonymous normally. If YouTube ever blocks a clip asking for login, switch to Edge or Chrome to reuse your browser sign-in automatically.',
           onchange: (e: Event) => void update({ ytCookiesBrowser: (e.target as HTMLSelectElement).value as YtBrowserCookies }),
         },
           el('option', { value: 'none', selected: s.ytCookiesBrowser === 'none' }, 'Anonymous (Recommended default)'),
@@ -304,17 +358,33 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
       el('div', { class: 'row' },
         el('span', { class: 'badge' }, `YouTube helper: ${cachedTooling?.ytDlpVersion || (cachedTooling?.ytDlpInstalled ? 'Installed' : 'Not installed yet')}`),
         el('button', {
-          type: 'button', class: 'btn sm', onclick: async () => {
+          type: 'button',
+          class: 'btn sm',
+          'data-tip': 'Download the latest YouTube helper update automatically if YouTube changes something on their website.',
+          onclick: async () => {
             const res = await ctx.bridge.updateYtDlp();
             cachedTooling = await ctx.bridge.getToolingStatus();
             ctx.toast(res.message, 'ok');
             ctx.render();
           },
         }, 'Check & Update YouTube Helper'),
-        el('button', { type: 'button', class: 'btn sm primary', onclick: () => ctx.openVoiceManagerModal() }, `Open Voice Manager (${(ctx.voicesTotalBytes / 1048576).toFixed(0)} MB on disk)…`),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => void ctx.bridge.openToolsFolder() }, 'Open App Data Folder'),
         el('button', {
-          type: 'button', class: 'btn sm', onclick: async () => {
+          type: 'button',
+          class: 'btn sm primary',
+          'data-tip': 'Browse, download, or remove extra English studio voices (Indian, British, American) saved offline on your PC.',
+          onclick: () => ctx.openVoiceManagerModal(),
+        }, `Open Voice Manager (${(ctx.voicesTotalBytes / 1048576).toFixed(0)} MB on disk)…`),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-tip': 'Open the internal Program Builder tools and settings folder on your computer.',
+          onclick: () => void ctx.bridge.openToolsFolder(),
+        }, 'Open App Data Folder'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-tip': 'Check online right now if a newer version of Program Builder Desktop is available to install.',
+          onclick: async () => {
             const upd = await ctx.bridge.checkAppUpdate();
             if (upd.updateAvailable) {
               if (await ctx.confirm(
@@ -329,18 +399,119 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             }
           },
         }, 'Check for App Updates'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-settings-about-btn': '1',
+          'data-tip': 'Open the scrollable About dialog with your installed version, build commit hash, direct download links, and all Program Builder release notes.',
+          onclick: () => ctx.openAboutModal(),
+        }, 'About & Release Notes…'),
       ),
     ),
   );
 
-  // ---- Card 6: Google Drive Two-Way Sync & Auto-Backup ----
+  // ---- Card 6: Guided Video Tutorials (Offline Library) ----
+  const tutList = cachedTutorials || [];
+  const tutCachedCount = tutList.filter((t) => t.cached).length;
+  const tutOutdatedCount = tutList.filter((t) => t.updateAvailable).length;
+  const tutTotalMb = (tutList.reduce((sum, t) => sum + (t.sizeBytes || 0), 0) / 1048576).toFixed(1);
+  const tutTotalCount = tutList.length || 8;
+  root.append(
+    el('section', { class: 'card col', 'data-settings-tutorials-card': '1' },
+      el('div', { class: 'row-between' },
+        el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, `6. Guided Video Tutorials (${tutTotalCount} Short Lessons)`),
+        tutCachedCount === tutTotalCount && tutOutdatedCount === 0
+          ? el('span', { class: 'badge ok' }, `All ${tutTotalCount} saved offline ✓ (${tutTotalMb} MB)`)
+          : el('span', { class: 'badge' }, `${tutCachedCount} of ${tutTotalCount} saved offline${tutCachedCount > 0 ? ` (${tutTotalMb} MB)` : ''}`),
+      ),
+      el('p', { class: 'muted', style: 'margin:0' },
+        tutOutdatedCount > 0
+          ? `${tutOutdatedCount} tutorial video${tutOutdatedCount === 1 ? '' : 's'} have newer recordings matching recent app improvements. Click Download All to refresh them for offline viewing.`
+          : 'Rewatch any of the 8 calm, narrated walkthrough lessons anytime — click "▶ Tutorials" in the top bar, or pre-download all 8 right here so they play instantly with zero internet.',
+      ),
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button',
+          class: 'btn sm primary',
+          'data-settings-open-tutorials': '1',
+          'data-tip': 'Open the Guided Video Tours player to watch any of the 8 short narrated lessons right inside the app.',
+          onclick: () => ctx.openQuickGuideModal(),
+        }, '▶ Open Video Tutorials Gallery'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm ok',
+          disabled: downloadingAllTutorials || (tutCachedCount === tutTotalCount && tutOutdatedCount === 0),
+          'data-settings-download-tutorials': '1',
+          'data-tip': 'Download (or refresh) all 8 guided tutorial videos onto this computer so you can watch them offline anytime.',
+          onclick: async () => {
+            downloadingAllTutorials = true;
+            ctx.render();
+            try {
+              const list = await ctx.bridge.listTutorials();
+              cachedTutorials = list;
+              const todo = list.filter((t) => !t.cached || t.updateAvailable);
+              for (let i = 0; i < todo.length; i++) {
+                const t = todo[i];
+                ctx.setLocalProgress({
+                  jobId: `tut_dl_${i}`,
+                  kind: 'setup',
+                  title: `Downloading Tutorial ${t.number} of ${list.length}: ${t.title}`,
+                  detail: 'Saving locally for instant offline playback',
+                  pct: Math.round((i / Math.max(1, todo.length)) * 100),
+                });
+                const updated = await ctx.bridge.downloadTutorialVideo(t.id, Boolean(t.updateAvailable));
+                cachedTutorials = (cachedTutorials || list).map((x) => (x.id === t.id ? updated : x));
+              }
+              ctx.setLocalProgress({ jobId: 'tut_dl_done', kind: 'setup', title: `All ${list.length} Video Tutorials saved offline!`, detail: '', pct: 100, done: true });
+              ctx.toast(`Saved all ${list.length} guided video lessons offline!`, 'ok');
+            } catch (e: any) {
+              ctx.setLocalProgress(null);
+              ctx.toast(e?.message || 'Could not download all tutorial videos right now.', 'err');
+            } finally {
+              downloadingAllTutorials = false;
+              ctx.render();
+            }
+          },
+        }, downloadingAllTutorials ? 'Downloading All…' : (tutOutdatedCount > 0 ? 'Refresh Updated Videos' : `Download All ${tutTotalCount} for Offline`)),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          disabled: downloadingAllTutorials,
+          'data-tip': 'Check whether any tutorial videos have newer recordings matching recent app updates.',
+          onclick: async () => {
+            cachedTutorials = await ctx.bridge.listTutorials();
+            const outdated = cachedTutorials.filter((t) => t.updateAvailable).length;
+            ctx.toast(outdated > 0 ? `${outdated} updated video lesson${outdated === 1 ? '' : 's'} ready to refresh!` : 'Your tutorial video catalog is up to date!', 'ok');
+            ctx.render();
+          },
+        }, 'Check for Updated Videos'),
+        tutCachedCount > 0 && el('button', {
+          type: 'button',
+          class: 'btn sm',
+          disabled: downloadingAllTutorials,
+          'data-tip': 'Remove locally cached tutorial videos to free up disk space (you can re-download any lesson anytime).',
+          onclick: async () => {
+            await ctx.bridge.clearTutorialCache();
+            cachedTutorials = await ctx.bridge.listTutorials();
+            ctx.toast('Cleared offline tutorial video cache.', 'info');
+            ctx.render();
+          },
+        }, 'Clear Offline Cache'),
+      ),
+    ),
+  );
+
+  // ---- Card 7: Google Drive Two-Way Sync & Auto-Backup ----
   const gd = cachedGDrive;
   const hasBuiltIn = Boolean(gd?.builtInCredentials);
   const cidIn = el('input', { class: 'input', style: 'flex:1;min-width:260px', placeholder: 'Google OAuth Desktop Client ID (…apps.googleusercontent.com)' }) as HTMLInputElement;
   const secIn = el('input', { class: 'input', style: 'flex:1;min-width:220px', type: 'password', placeholder: 'Client Secret (optional)' }) as HTMLInputElement;
 
   const importJsonBtn = (label: string, cls: string) => el('button', {
-    type: 'button', class: cls, onclick: async () => {
+    type: 'button',
+    class: cls,
+    'data-tip': 'Choose a Google Cloud Desktop OAuth JSON file if you want to connect using your own custom Google project credentials.',
+    onclick: async () => {
       try {
         const r = await ctx.bridge.importGDriveCredentialsJson();
         if (r) {
@@ -354,7 +525,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
 
   const gdCard = el('section', { class: 'card col', 'data-gdrive-section': '1' },
     el('div', { class: 'row-between' },
-      el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '6. Google Drive Two-Way Sync & Auto-Backup'),
+      el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '7. Google Drive Two-Way Sync & Auto-Backup'),
       gd?.signedIn
         ? el('span', { class: 'badge ok' }, `Connected: ${gd.accountEmail || 'Google Drive'}`)
         : el('span', { class: 'badge' }, hasBuiltIn ? 'Ready — click Sign in with Google' : (gd?.configured ? 'Credentials saved — ready to sign in' : 'Not connected yet')),
@@ -366,7 +537,11 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
     el('div', { class: 'row' },
       !hasBuiltIn && importJsonBtn('1. Import Google Credentials JSON…', 'btn primary'),
       !gd?.signedIn && el('button', {
-        type: 'button', class: 'btn ok', disabled: !gd?.configured, onclick: async () => {
+        type: 'button',
+        class: 'btn ok',
+        disabled: !gd?.configured,
+        'data-tip': 'Sign in with your Google account so all your concerts back up safely to Google Drive and stay synced across computers.',
+        onclick: async () => {
           ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign in with Google in your browser…', detail: 'Complete sign-in in the browser tab that just opened', pct: -1 });
           try {
             cachedGDrive = await ctx.bridge.signInGDrive();
@@ -381,7 +556,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         },
       }, hasBuiltIn ? 'Sign in with Google' : '2. Sign in with Google'),
       gd?.signedIn && el('button', {
-        type: 'button', class: 'btn ok', onclick: async (e: Event) => {
+        type: 'button',
+        class: 'btn ok',
+        'data-tip': 'Upload any new changes to Google Drive and download any updates made on your other computer right now.',
+        onclick: async (e: Event) => {
           const btn = e.currentTarget as HTMLButtonElement;
           btn.disabled = true;
           const prog = renderInlineProgress({ jobId: 'gd_sync', kind: 'gdrive', title: 'Syncing with Google Drive…', detail: 'Checking changed files…', pct: -1, cancellable: true }, () => ctx.cancelActiveJob());
@@ -407,7 +585,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         },
       }, 'Sync with Google Drive Now'),
       gd?.signedIn && el('button', {
-        type: 'button', class: 'btn danger sm', onclick: async () => {
+        type: 'button',
+        class: 'btn danger sm',
+        'data-tip': 'Disconnect Google Drive from this computer (all your local programs stay safely on your hard disk).',
+        onclick: async () => {
           cachedGDrive = await ctx.bridge.signOutGDrive();
           ctx.toast('Disconnected Google Drive.', 'info');
           void ctx.refreshGDriveHeaderState();
@@ -416,18 +597,21 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
       }, 'Sign Out'),
     ),
     el('div', { class: 'row' },
-      el('label', { class: 'row', style: 'cursor:pointer' },
+      el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Automatically syncs changed concert files to Google Drive on startup, 30 seconds after edits, and after delivery.' },
         el('input', { type: 'checkbox', checked: s.gdriveAutoSync, onchange: (e: Event) => void update({ gdriveAutoSync: (e.target as HTMLInputElement).checked }) }),
         'Auto-sync automatically (on startup, 30 seconds after edits, & whenever a program is delivered)',
       ),
       gd?.lastSyncedAt && el('span', { class: 'muted' }, `Last synced: ${new Date(gd.lastSyncedAt).toLocaleString()}`),
     ),
     el('details', { class: 'collapsible', open: !gd?.configured },
-      el('summary', null, el('span', null, hasBuiltIn ? 'Advanced: Use a Custom Google Cloud Key (optional)' : 'Step-by-Step Guide & Manual Key Entry (One-Time Setup)'), el('span', { class: 'muted' }, 'Click to open')),
+      el('summary', { 'data-tip': 'Optional advanced setup for using a personal Google Cloud OAuth key.' }, el('span', null, hasBuiltIn ? 'Advanced: Use a Custom Google Cloud Key (optional)' : 'Step-by-Step Guide & Manual Key Entry (One-Time Setup)'), el('span', { class: 'muted' }, 'Click to open')),
       el('div', { class: 'collapsible-body' },
         hasBuiltIn && el('div', { class: 'row' }, importJsonBtn('Import Custom Google Credentials JSON…', 'btn sm')),
         el('div', { class: 'row' }, cidIn, secIn, el('button', {
-          type: 'button', class: 'btn sm primary', onclick: async () => {
+          type: 'button',
+          class: 'btn sm primary',
+          'data-tip': 'Save the custom Google Cloud Client ID and Secret entered above.',
+          onclick: async () => {
             try {
               await ctx.bridge.saveGDriveCredentials(cidIn.value, secIn.value);
               cachedGDrive = await ctx.bridge.getGDriveStatus();
@@ -442,7 +626,10 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
           el('li', null, 'Under ', el('strong', null, 'Data Access'), ', add only ', el('code', null, 'https://www.googleapis.com/auth/drive.file'), ', then under ', el('strong', null, 'Clients → + Create client → Desktop app'), ' click ', el('strong', null, 'Download JSON'), ' and import it above.'),
         ),
         el('button', {
-          type: 'button', class: 'btn sm', style: 'align-self:flex-start',
+          type: 'button',
+          class: 'btn sm',
+          style: 'align-self:flex-start',
+          'data-tip': 'Open Google Cloud Console in your web browser.',
           onclick: () => void ctx.bridge.openExternalUrl('https://console.cloud.google.com/'),
         }, 'Open Google Cloud Console in Browser ↗'),
       ),
