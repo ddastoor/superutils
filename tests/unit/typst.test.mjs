@@ -2,10 +2,9 @@
 // Verifies self-hosted fonts on disk, offline package mounts & online-package refusal,
 // diagnostic parsing, safe filenames, real Typst WASM compilation of all 5 built-in templates
 // to vector SVG + PDF (cross-checked with pdftotext), virtual asset embedding, and error diagnostics.
-import { readFileSync, existsSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import * as mupdf from 'mupdf';
 import initCompiler, { TypstCompilerBuilder } from '@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler.mjs';
 import initRenderer, { TypstRendererBuilder } from '@myriaddreamin/typst-ts-renderer/pkg/typst_ts_renderer.mjs';
 import {
@@ -74,8 +73,7 @@ export default async ({ ok, eq }) => {
   }
   const renderer = await new TypstRendererBuilder().build();
 
-  // ---- 3. Compile ALL 5 templates to BOTH SVG and PDF & verify via pdftotext ----
-  const dir = mkdtempSync(join(tmpdir(), 'su-typst-unit-'));
+  // ---- 3. Compile ALL 5 templates to BOTH SVG and PDF & verify text via MuPDF ----
   try {
     const expectedChecks = {
       report: { minPages: 1, text: ['Offline Typesetting with Typst', 'Mathematical Formulation', 'gauss_sum'] },
@@ -102,9 +100,11 @@ export default async ({ ok, eq }) => {
       const hdr = Buffer.from(pdf.result.slice(0, 5)).toString();
       eq(hdr, '%PDF-', `template "${tpl.id}" has valid %PDF- magic`);
 
-      const pdfFile = join(dir, `${tpl.id}.pdf`);
-      writeFileSync(pdfFile, pdf.result);
-      const extracted = execFileSync('pdftotext', [pdfFile, '-'], { encoding: 'utf8' });
+      const doc = mupdf.Document.openDocument(pdf.result, 'application/pdf');
+      let extracted = '';
+      for (let i = 0; i < doc.countPages(); i++) {
+        extracted += doc.loadPage(i).toStructuredText('preserve-whitespace').asText() + '\n';
+      }
       for (const needle of expectedChecks[tpl.id].text) {
         ok(extracted.includes(needle), `template "${tpl.id}" PDF text contains "${needle}"`);
       }
@@ -131,7 +131,6 @@ export default async ({ ok, eq }) => {
     const onlineDiags = parseTypstDiagnostics(online.diagnostics);
     ok(Boolean(onlineDiags[0]?.hint?.includes('Online package downloads are disabled')), 'returns helpful offline package guidance');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
     compiler.free();
     renderer.free();
   }

@@ -4,7 +4,7 @@
 // rich HTML -> narration, stateless .suprogram.json round-trip (with bundled .bat/.sh, zero media), .m3u playlists,
 // REAL yt-dlp CLI parsing (tests/lib/ytdlp_check.py), bash -n syntax, Windows .bat CRLF, and REAL ffmpeg 6.1.1 stitching!
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zipSync, strToU8 } from 'fflate';
@@ -211,40 +211,43 @@ export default async ({ ok, eq }, { load }) => {
     ok(bat1.includes('\r\n') && bat1.includes('chcp 65001') && bat1.includes('Program_Clips') && bat1.includes('pause'), 'Windows .bat has CRLF, UTF-8 codepage, Program_Clips folder & pause');
     ok(bat2.includes('\r\n') && bat2.includes('yt-dlp'), 'Windows setup .bat valid');
 
-    // Real ffmpeg 6.1.1 execution on synthetic 2s clips (proves our exact filtergraphs compile & produce valid MP4 & MP3!)
-    const v1 = join(dir, 'v1.mp4');
-    const v2 = join(dir, 'v2.mp4');
-    const a1 = join(dir, 'a1.mp3');
-    const a2 = join(dir, 'a2.mp3');
-    execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x240:d=2:r=30', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', v1], { stdio: 'ignore' });
-    execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=green:s=320x240:d=2:r=30', '-f', 'lavfi', '-i', 'sine=frequency=523:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', v2], { stdio: 'ignore' });
-    execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5', '-c:a', 'libmp3lame', a1], { stdio: 'ignore' });
-    execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1.5', '-c:a', 'libmp3lame', a2], { stdio: 'ignore' });
+    // Real ffmpeg execution on synthetic 2s clips when ffmpeg is present on PATH (local + CI runners with ffmpeg)
+    const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
+    if (hasFfmpeg) {
+      const v1 = join(dir, 'v1.mp4');
+      const v2 = join(dir, 'v2.mp4');
+      const a1 = join(dir, 'a1.mp3');
+      const a2 = join(dir, 'a2.mp3');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=320x240:d=2:r=30', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', v1], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=green:s=320x240:d=2:r=30', '-f', 'lavfi', '-i', 'sine=frequency=523:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', v2], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5', '-c:a', 'libmp3lame', a1], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1.5', '-c:a', 'libmp3lame', a2], { stdio: 'ignore' });
 
-    const outMp4 = join(dir, 'stitched.mp4');
-    const vArgs = buildVideoStitchArgs([v1, v2], outMp4, {
-      ...multiMp4.videoPolish,
-      titleCard: { enabled: false, title: '', subtitle: '', durationSec: 3, theme: 'dark' },
-      transition: 'crossfade',
-      transitionSec: 0.5,
-      evenVolume: true,
-      fadeInOut: true,
-    }, { clipDurations: [2, 2] });
-    execFileSync('ffmpeg', vArgs, { stdio: 'ignore' });
-    const vBytes = readFileSync(outMp4);
-    ok(vBytes.length > 5000 && vBytes.subarray(4, 8).toString() === 'ftyp', `real ffmpeg stitched 2 MP4 clips with crossfade + loudnorm (${vBytes.length} B)`);
+      const outMp4 = join(dir, 'stitched.mp4');
+      const vArgs = buildVideoStitchArgs([v1, v2], outMp4, {
+        ...multiMp4.videoPolish,
+        titleCard: { enabled: false, title: '', subtitle: '', durationSec: 3, theme: 'dark' },
+        transition: 'crossfade',
+        transitionSec: 0.5,
+        evenVolume: true,
+        fadeInOut: true,
+      }, { clipDurations: [2, 2] });
+      execFileSync('ffmpeg', vArgs, { stdio: 'ignore' });
+      const vBytes = readFileSync(outMp4);
+      ok(vBytes.length > 5000 && vBytes.subarray(4, 8).toString() === 'ftyp', `real ffmpeg stitched 2 MP4 clips with crossfade + loudnorm (${vBytes.length} B)`);
 
-    const outMp3 = join(dir, 'stitched.mp3');
-    const aArgs = buildAudioStitchArgs([a1, a2], outMp3, {
-      ...ytMp3.audioPolish,
-      crossfadeSeconds: 0.4,
-      evenVolume: true,
-      fadeInOut: true,
-      soundPreset: 'warm',
-    });
-    execFileSync('ffmpeg', aArgs, { stdio: 'ignore' });
-    const aBytes = readFileSync(outMp3);
-    ok(aBytes.length > 4000, `real ffmpeg stitched 2 MP3 clips with crossfade + warm preset (${aBytes.length} B)`);
+      const outMp3 = join(dir, 'stitched.mp3');
+      const aArgs = buildAudioStitchArgs([a1, a2], outMp3, {
+        ...ytMp3.audioPolish,
+        crossfadeSeconds: 0.4,
+        evenVolume: true,
+        fadeInOut: true,
+        soundPreset: 'warm',
+      });
+      execFileSync('ffmpeg', aArgs, { stdio: 'ignore' });
+      const aBytes = readFileSync(outMp3);
+      ok(aBytes.length > 4000, `real ffmpeg stitched 2 MP3 clips with crossfade + warm preset (${aBytes.length} B)`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
