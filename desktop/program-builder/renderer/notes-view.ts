@@ -12,7 +12,7 @@ import {
   type HandoutLayout,
   type PaperSize,
 } from '../../../src/lib/program-desktop';
-import { buildOrderOfProgramHtml } from '../../../src/lib/program-notes';
+import { buildOrderOfProgramHtml, buildSegmentNotesEntries, stripHtmlToPlain } from '../../../src/lib/program-notes';
 import { el, type AppCtx } from './app-ctx';
 
 let docxSaveTimer: number | null = null;
@@ -142,6 +142,14 @@ export function renderNotesTab(ctx: AppCtx): HTMLElement {
           onchange: (e: Event) => { notes.includeOrderOfProgram = (e.target as HTMLInputElement).checked; scheduleDocxSave(); ctx.render(); },
         }),
         'Include Auto-Synced Order of Program',
+      ),
+      el('label', { class: 'row', style: 'cursor:pointer;font-weight:700' },
+        el('input', {
+          type: 'checkbox',
+          checked: notes.includeSegmentNotes !== false,
+          onchange: (e: Event) => { notes.includeSegmentNotes = (e.target as HTMLInputElement).checked; scheduleDocxSave(); ctx.render(); },
+        }),
+        'Include Per-Segment Notes ("Notes on the Program")',
       ),
       el('select', {
         class: 'select',
@@ -287,5 +295,58 @@ export function renderNotesTab(ctx: AppCtx): HTMLElement {
       el('div', { style: 'padding:12px 18px 26px' }, editor),
     ),
   );
+
+  // ---- Auto-Synced Per-Segment Printed Notes Preview ("Notes on the Program") ----
+  const segEntries = buildSegmentNotesEntries(project);
+  const segPreviewCard = el('section', { class: 'card col', 'data-seg-notes-preview': '1', style: 'background:var(--surface-2)' },
+    el('div', { class: 'row-between' },
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' },
+        `Auto-Synced Per-Segment Notes ("Notes on the Program")`,
+      ),
+      notes.includeSegmentNotes !== false
+        ? el('span', { class: segEntries.length ? 'badge ok' : 'badge' },
+            segEntries.length
+              ? `${segEntries.length} segment${segEntries.length === 1 ? '' : 's'} will be appended in concert order ✓`
+              : 'No segment notes written yet',
+          )
+        : el('span', { class: 'badge warn' }, 'Excluded from printout (check box above to include)'),
+    ),
+  );
+  if (!segEntries.length) {
+    segPreviewCard.append(
+      el('p', { class: 'muted', style: 'margin:0' },
+        'Open any Audio or Video segment in the Audio & Video tab and fill in "Printed Program Booklet Note for This Segment" — each detailed write-up & photo will appear here automatically in exact concert order and print right after your overall notes!',
+      ),
+    );
+  } else {
+    for (const entry of segEntries) {
+      const plain = stripHtmlToPlain(entry.html).replace(/\s+/g, ' ').trim();
+      const imgCount = (entry.html.match(/<img\b/gi) || []).length;
+      segPreviewCard.append(
+        el('div', { class: 'card row-between', style: 'padding:11px 14px;background:var(--surface);border-left:4px solid var(--accent)' },
+          el('div', { class: 'col', style: 'gap:3px;flex:1' },
+            el('div', { class: 'row' },
+              el('span', { class: 'badge', style: 'background:var(--accent);color:var(--accent-ink)' }, entry.serial),
+              el('strong', { style: 'font-size:1.03em' }, entry.title),
+              entry.artist && el('span', { class: 'muted', style: 'font-style:italic' }, `— ${entry.artist}`),
+              imgCount > 0 && el('span', { class: 'badge ok' }, `${imgCount} photo${imgCount === 1 ? '' : 's'}`),
+            ),
+            plain && el('span', { class: 'muted', style: 'font-size:0.93em' }, plain.length > 180 ? `${plain.slice(0, 180)}…` : plain),
+          ),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            onclick: () => {
+              ctx.activeTab = 'program';
+              ctx.activeItemId = entry.itemId;
+              ctx.render();
+            },
+          }, 'Edit in Segment →'),
+        ),
+      );
+    }
+  }
+  root.append(segPreviewCard);
+
   return root;
 }

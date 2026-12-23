@@ -97,6 +97,8 @@ export interface ProgramItem {
   showVideoSideCard?: boolean;
   /** Live Talk / Intermission slide subtitle (used when kind === 'slide'). */
   slideSubtitle?: string;
+  /** Optional rich-text printed booklet write-up (with optional `notes-img://` photos) for Audio/Video segments ONLY. Completely independent from on-screen Display Cards. */
+  programNoteHtml?: string;
   /** Exact current filename on disk inside the self-contained program folder. */
   diskFile?: string;
   /** Relative filename inside `_program_data/uploads/` when user uploaded a local MP3/MP4. */
@@ -748,6 +750,9 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ...(it.cardAdvanceMode === 'timed' || it.cardAdvanceMode === 'manual' ? { cardAdvanceMode: it.cardAdvanceMode } : {}),
       ...(typeof it.showVideoSideCard === 'boolean' ? { showVideoSideCard: it.showVideoSideCard } : {}),
       ...(typeof it.slideSubtitle === 'string' ? { slideSubtitle: it.slideSubtitle.slice(0, 160) } : {}),
+      ...((kind === 'mp3' || kind === 'mp4') && typeof it.programNoteHtml === 'string' && it.programNoteHtml.trim()
+        ? { programNoteHtml: it.programNoteHtml }
+        : {}),
       ...(typeof it.diskFile === 'string' && it.diskFile ? { diskFile: it.diskFile } : {}),
       ...(typeof it.uploadedMediaFile === 'string' && it.uploadedMediaFile ? { uploadedMediaFile: it.uploadedMediaFile } : {}),
     });

@@ -29,7 +29,7 @@ import {
   type PastShowMatch,
   type YtVideoMeta,
 } from '../../../src/lib/program-desktop';
-import { computeContiguousSerialPlan, fmtMinSec } from '../../../src/lib/program-notes';
+import { computeContiguousSerialPlan, fmtMinSec, stripHtmlToPlain } from '../../../src/lib/program-notes';
 import { renderDisplayCardsSection } from './card-editor';
 import { el, renderInlineProgress, svgIcon, type AppCtx } from './app-ctx';
 
@@ -1353,9 +1353,115 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       body.append(previewBox);
     }
 
-    // ---- Optional Sections (Cleanly tucked away in Simple View or collapsible in All Features!) ----
+    // ---- Optional Sections ----
     if (item.kind === 'mp3' || item.kind === 'mp4') {
-      // 1. Colorful Audience Display Card(s)
+      // 0. Printed Program Booklet Note for This Segment (Optional — ALWAYS visible in Simple View & All Features, 100% separate from On-Screen TV/Projector Display Cards!)
+      const toSegNoteDisplay = (rawHtml: string): string =>
+        (rawHtml || '').replace(
+          /src=["']notes-img:\/\/([^"']+)["']/gi,
+          (_m, f) => `src="${ctx.bridge.getProjectMediaUrl(dir, `_program_data/notes_images/${decodeURIComponent(f)}`)}" data-notes-img="${f}"`,
+        );
+      const fromSegNoteDisplay = (domHtml: string): string => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = domHtml;
+        tmp.querySelectorAll('img[data-notes-img]').forEach((img) => {
+          const f = img.getAttribute('data-notes-img') || '';
+          img.setAttribute('src', `notes-img://${f}`);
+          img.removeAttribute('data-notes-img');
+        });
+        return tmp.innerHTML;
+      };
+      const hasSegNoteContent = (html: string) => stripHtmlToPlain(html).length > 0 || /<img\b/i.test(html);
+      const segNoteBadge = el(
+        'span',
+        { class: hasSegNoteContent(item.programNoteHtml || '') ? 'badge ok' : 'muted', 'data-seg-note-badge': item.id },
+        hasSegNoteContent(item.programNoteHtml || '') ? 'Booklet note added ✓' : 'For Printed Handout Only — Not on Screen',
+      );
+      const segNoteDet = el('details', {
+        class: 'collapsible',
+        'data-details-key': `${item.id}:booklet-note`,
+        'data-seg-note-section': item.id,
+        open: hasSegNoteContent(item.programNoteHtml || ''),
+      },
+        el('summary', null,
+          el('span', null, 'Printed Program Booklet Note for This Segment (Optional)'),
+          segNoteBadge,
+        ),
+      );
+      const segEditor = el('div', {
+        class: 'rte-area',
+        contenteditable: 'true',
+        'data-seg-note-editor': item.id,
+        style: 'min-height:150px;background:var(--surface)',
+        html: toSegNoteDisplay(item.programNoteHtml || ''),
+      });
+      const persistSegNote = () => {
+        const live = getLiveItem(item.id) || item;
+        const clean = fromSegNoteDisplay(segEditor.innerHTML);
+        const hasAny = hasSegNoteContent(clean);
+        live.programNoteHtml = hasAny ? clean : undefined;
+        segNoteBadge.className = hasAny ? 'badge ok' : 'muted';
+        segNoteBadge.textContent = hasAny ? 'Booklet note added ✓' : 'For Printed Handout Only — Not on Screen';
+        scheduleSave(false);
+      };
+      segEditor.addEventListener('input', persistSegNote);
+      const segCmd = (c: string, val?: string) => {
+        segEditor.focus();
+        document.execCommand(c, false, val);
+        persistSegNote();
+      };
+      const segBar = el('div', { class: 'rte-bar' },
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('bold') }, el('strong', null, 'B')),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('italic') }, el('em', null, 'I')),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('underline') }, el('u', null, 'U')),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('formatBlock', 'h3') }, 'Subheading'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('formatBlock', 'p') }, 'Normal'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('insertUnorderedList') }, '• List'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => segCmd('formatBlock', 'blockquote') }, '“ Quote'),
+        el('button', {
+          type: 'button', class: 'btn sm', onclick: async () => {
+            const picked = await ctx.bridge.pickAndStoreImage(dir, 'notes_images');
+            if (!picked) return;
+            segCmd('insertHTML', `<figure><img src="${picked.url}" data-notes-img="${encodeURIComponent(picked.relFile)}" alt="" /><figcaption>Photo caption</figcaption></figure><p></p>`);
+            ctx.toast('Inserted photo into this segment’s printed booklet note!', 'ok');
+          },
+        }, '+ Insert Photo…'),
+        el('button', {
+          type: 'button', class: 'btn sm primary', onclick: () => {
+            ctx.openWikiModal({
+              bucket: 'notes_images',
+              onInsert: ({ title, extract, relFile, url }) => {
+                const imgHtml = relFile && url
+                  ? `<figure><img src="${url}" data-notes-img="${encodeURIComponent(relFile)}" alt="${title}" /><figcaption>${title} (Wikimedia Commons)</figcaption></figure>`
+                  : '';
+                segCmd('insertHTML', `${imgHtml}<p>${extract}</p><p></p>`);
+                ctx.toast(`Inserted "${title}" into this segment’s printed booklet note!`, 'ok');
+              },
+            });
+          },
+        }, 'Wikipedia Bio & Portrait…'),
+        el('button', {
+          type: 'button', class: 'btn sm danger', onclick: () => {
+            segEditor.innerHTML = '';
+            persistSegNote();
+            ctx.toast('Cleared this segment’s printed booklet note.', 'info');
+          },
+        }, 'Clear Note'),
+      );
+      segNoteDet.append(
+        el('div', { class: 'collapsible-body' },
+          el('p', { class: 'muted', style: 'margin:0;font-size:0.93em' },
+            'Write as detailed a story, biography, and add as many photos as you like for your audience’s printed Program Notes booklet. Appears automatically in concert order under this segment’s name — completely separate from on-screen TV/projector cards, and never changes your MP3/MP4 file.',
+          ),
+          el('div', { class: 'card col', style: 'padding:0;overflow:hidden;background:var(--surface-2)' },
+            segBar,
+            el('div', { style: 'padding:10px 12px' }, segEditor),
+          ),
+        ),
+      );
+      body.append(segNoteDet);
+
+      // 1. Colorful On-Screen TV / Projector Display Card(s)
       if (!simple || (item.displayCards?.length || 0) > 0) {
         const hasBaseMedia = Boolean(built || loaded!.rawBuilt?.[item.id]);
         body.append(renderDisplayCardsSection(ctx, item, serialBadge, hasBaseMedia, (rr) => scheduleSave(rr)));

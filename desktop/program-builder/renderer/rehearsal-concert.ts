@@ -35,6 +35,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let dualScreenActive = false;
   let cardIndex = 0;
   let showSideCardLive = true;
+  let showVideoTitleBar = true;
   let firedMarkers = new Set<string>();
   let mediaEl: HTMLMediaElement | null = null;
   let remoteStatus: RemoteStatus | null = null;
@@ -399,7 +400,15 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           const vUrl = useRawNoCard
             ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/raw_outputs/${b.rawFile}`)
             : ctx.bridge.getProjectMediaUrl(dir, b.diskFile);
-          void ctx.bridge.sendStageState({ mode: 'video', videoUrl: vUrl, playing, timeSec: elapsed });
+          void ctx.bridge.sendStageState({
+            mode: 'video',
+            videoUrl: vUrl,
+            playing,
+            timeSec: elapsed,
+            videoTitleBar: it.kind === 'mp4' && showVideoTitleBar
+              ? { serial: spec?.serialLabel || '', title: it.title, artist: it.artist || '' }
+              : null,
+          });
         } else {
           void ctx.bridge.sendStageState({
             mode: 'mp3-title',
@@ -621,7 +630,27 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       const ifr = el('iframe', { sandbox: 'allow-same-origin', srcdoc: buildCardHtml(it, cardIndex, false) });
       viewport.append(ifr, m);
     } else if (isVid) {
-      viewport.append(m);
+      if (it.kind === 'mp4' && showVideoTitleBar) {
+        const serialTxt = serialPlan.get(it.id)?.serialLabel || '';
+        m.style.cssText = 'flex:1;min-height:0;width:100%;object-fit:contain;background:#000;display:block';
+        viewport.append(
+          el('div', { style: 'width:100%;height:100%;display:flex;flex-direction:column;background:#000' },
+            el('div', {
+              'data-concert-title-bar': '1',
+              style: 'flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 18px;background:linear-gradient(180deg,#3e2719 0%,#28180e 100%);border-bottom:2px solid #c99d52;color:#fff8ec',
+            },
+              el('div', { style: 'display:flex;align-items:baseline;gap:10px;min-width:0' },
+                serialTxt && el('span', { style: 'font-family:var(--font-ui);font-weight:800;color:#f3c778;font-size:1.05em;flex-shrink:0' }, serialTxt),
+                el('strong', { style: 'font-family:var(--font-serif);font-size:1.22em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, it.title),
+              ),
+              it.artist && el('span', { style: 'font-style:italic;color:#e6d4ba;font-size:0.98em;flex-shrink:0' }, it.artist),
+            ),
+            m,
+          ),
+        );
+      } else {
+        viewport.append(m);
+      }
     } else {
       // Plain MP3 without cards: graceful concert title slide!
       viewport.append(
@@ -713,6 +742,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           el('input', { type: 'checkbox', checked: waitBetween, onchange: (e: Event) => { waitBetween = (e.target as HTMLInputElement).checked; syncAll(); } }),
           'Wait for Spacebar after each piece',
         ),
+        it?.kind === 'mp4' && el('button', {
+          type: 'button', class: 'oak-btn', onclick: () => { showVideoTitleBar = !showVideoTitleBar; renderStageBody(); syncAll(); },
+        }, showVideoTitleBar ? 'Title Bar: On' : 'Title Bar: Off'),
         it?.kind === 'mp4' && (it.displayCards?.length || 0) > 0 && el('button', {
           type: 'button', class: 'oak-btn', onclick: () => { showSideCardLive = !showSideCardLive; renderStageBody(); syncAll(); },
         }, showSideCardLive ? 'Hide Side Card (C)' : 'Show Side Card (C)'),

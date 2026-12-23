@@ -156,8 +156,9 @@ try {
   ok(scaledFonts[4] > scaledFonts[0], `UI typography auto-scales smoothly across desktop sizes (${scaledFonts[0].toFixed(1)}px @ 960w -> ${scaledFonts[4].toFixed(1)}px @ 1920w)`);
   await win.setViewportSize({ width: 1400, height: 900 });
 
-  // Verify Concert Auto-Pause button is available even in Simple View before switching to All Features!
+  // Verify Concert Auto-Pause button AND Per-Segment Printed Booklet Note editor are available even in Simple View!
   ok(await win.getByRole('button', { name: '+ Add Concert Auto-Pause' }).isVisible(), 'Concert Auto-Pause button visible right in Simple View');
+  ok(await win.locator('article.panel-card.active [data-seg-note-section]').isVisible(), 'Printed Program Booklet Note section visible right in Simple View on Audio/Video segments');
   await win.getByRole('button', { name: 'Simple View' }).click();
   await win.waitForTimeout(200);
   await win.locator('button[title*="Cycle text size"]').click();
@@ -187,7 +188,7 @@ try {
   await win.waitForTimeout(300);
   const nameIn = win.locator('article.panel-card.active input[placeholder*="Name after the number"]');
   await nameIn.fill('Welcome Intro');
-  const rte = win.locator('article.panel-card.active .rte-area');
+  const rte = win.locator('article.panel-card.active .rte-area').first();
   await rte.click();
   await rte.fill('Welcome everyone');
   await win.locator('article.panel-card.active button:has-text("+ 1s")').click();
@@ -274,7 +275,7 @@ try {
     await win.getByRole('button', { name: '+ Add Audio' }).click();
     await win.waitForTimeout(300);
     await win.locator('article.panel-card.active select').first().selectOption('piper_en_us_lessac');
-    await win.locator('article.panel-card.active .rte-area').fill('Second announcement with Piper.');
+    await win.locator('article.panel-card.active .rte-area').first().fill('Second announcement with Piper.');
     await win.locator('article.panel-card.active button:has-text("Create Spoken Announcement")').click();
     await win.waitForSelector('article.panel-card.active [data-live-progress]', { timeout: 6000 });
     await win.waitForFunction(
@@ -328,9 +329,27 @@ try {
   await win.locator('article.panel-card.active button:has-text("Read Text Aloud (Voice)")').click();
   await win.waitForTimeout(200);
 
+  // Per-Segment Printed Program Booklet Note (separate from On-Screen Display Cards — does NOT change .mp3 to .mp4!)
+  const segNoteDet = win.locator('article.panel-card.active [data-seg-note-section]');
+  await segNoteDet.locator('summary').click();
+  await win.waitForTimeout(150);
+  const segNoteEd = segNoteDet.locator('[data-seg-note-editor]');
+  await segNoteEd.click();
+  await win.keyboard.type('Detailed concert story about this piece for the printed audience booklet.');
+  await win.waitForTimeout(650);
+  ok(
+    (await segNoteDet.locator('[data-seg-note-badge]').innerText()).includes('Booklet note added'),
+    'Per-Segment Printed Booklet Note updated status badge cleanly without touching Display Cards',
+  );
+  ok(
+    (await win.locator('article.panel-card.active [data-panel-filename]').innerText()).endsWith('.mp3'),
+    'adding a Printed Booklet Note leaves audio segment strictly as .mp3 (never turns it into .mp4)',
+  );
+
   // Add Quiet Pause (MP3) -> change preset to 10s -> Move Up -> Remove -> Undo Remove!
   await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
   await win.waitForTimeout(700);
+  ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 0, 'Quiet Pause segment has ZERO Printed Booklet Note section');
   await win.locator('article.panel-card.active button:has-text("10 seconds")').click();
   await win.waitForTimeout(700);
   const pauseHeader1 = await win.locator('article.panel-card.active [data-panel-filename]').innerText();
@@ -453,6 +472,7 @@ try {
     `Concert Auto-Pause created ZERO MP3 file & preserved contiguous serial numbering (${mediaFilesAfterStop.join(', ')})`,
   );
   ok((await win.locator('.rail .rail-num.stop:has-text("PAUSE")').count()) === 1, 'Program Order rail shows amber PAUSE badge for Concert Auto-Pause marker');
+  ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 0, 'Concert Auto-Pause segment has ZERO Printed Booklet Note section');
 
   // Reuse from Past Program ("Sample Concert — Evening with Beethoven")
   await win.getByRole('button', { name: 'Reuse from Past Show…' }).click();
@@ -483,6 +503,15 @@ try {
   ok(existsSync(docxPath), 'autosaved real Program_Notes.docx on disk');
   const mam = await mammoth.convertToHtml({ path: docxPath });
   ok(mam.value.includes('Special evening tribute'), 'autosaved Program_Notes.docx contains newly typed text (verified via mammoth)');
+  ok(
+    mam.value.includes('Notes on the Program') && mam.value.includes('Detailed concert story about this piece'),
+    'autosaved Program_Notes.docx automatically appended Per-Segment Notes ("Notes on the Program") in concert order',
+  );
+  const segPrevText = await win.locator('[data-seg-notes-preview="1"]').innerText();
+  ok(
+    segPrevText.includes('Detailed concert story about this piece') && segPrevText.includes('Edit in Segment'),
+    'Program Notes tab renders live Auto-Synced Per-Segment Notes preview with Edit in Segment shortcut',
+  );
 
   // Save Folded Booklet PDF and verify landscape imposition via pdf-lib!
   await win.locator('select').filter({ hasText: 'Folded Booklet' }).selectOption('booklet');

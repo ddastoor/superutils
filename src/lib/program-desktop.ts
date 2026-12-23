@@ -43,6 +43,8 @@ export interface ProgramNotesData {
   /** Main overall-program handout body HTML (editable in the embedded Word-style editor). */
   bodyHtml: string;
   includeOrderOfProgram: boolean;
+  /** Append per-segment printed booklet write-ups ("Notes on the Program") below the overall notes. Default: true. */
+  includeSegmentNotes?: boolean;
   paperSize: PaperSize;
   layout: HandoutLayout;
   /** Optional original uploaded `.docx` filename archived in `_program_data/uploads/`. */
@@ -883,6 +885,7 @@ export function defaultProgramNotes(presenterName = '', paperSize: PaperSize = '
     presenterName,
     bodyHtml: '<p>Welcome to our music gathering. Write or paste your program notes, composer stories, and photos here—or click <strong>Upload Word File (.docx)</strong> above.</p>',
     includeOrderOfProgram: true,
+    includeSegmentNotes: true,
     paperSize,
     layout,
   };

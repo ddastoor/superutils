@@ -349,6 +349,89 @@ export function buildOrderOfProgramHtml(
   </section>`;
 }
 
+export interface SegmentNoteEntry {
+  itemId: string;
+  serial: string;
+  title: string;
+  artist: string;
+  durationSec: number;
+  kind: 'mp3' | 'mp4';
+  html: string;
+}
+
+/**
+ * Extracts all Audio/Video segments that have a non-empty printed booklet write-up (text or photo),
+ * ordered strictly in live concert sequence and numbered identically to the Order of Program & Concert Mode!
+ * Quiet Pause and Concert Auto-Pause segments are always omitted.
+ */
+export function buildSegmentNotesEntries(
+  project: ProgramProject,
+  durations?: ReadonlyMap<string, number>,
+): SegmentNoteEntry[] {
+  const playable = project.items.filter((it) => isPlayableKind(it.kind));
+  const digits = Math.max(2, String(Math.max(1, playable.length)).length);
+  const out: SegmentNoteEntry[] = [];
+  let pIdx = 0;
+  for (const it of project.items) {
+    if (it.kind === 'stop' || it.kind === 'slide') continue;
+    const curIdx = pIdx++;
+    if (it.kind !== 'mp3' && it.kind !== 'mp4') continue;
+    const clean = sanitizeRichHtml(it.programNoteHtml || '');
+    const hasContent = stripHtmlToPlain(clean).length > 0 || /<img\b/i.test(clean);
+    if (!hasContent) continue;
+    out.push({
+      itemId: it.id,
+      serial: String(curIdx + 1).padStart(digits, '0'),
+      title: it.title || `Segment ${curIdx + 1}`,
+      artist: it.artist || '',
+      durationSec: Math.round(durations?.get(it.id) || 0),
+      kind: it.kind,
+      html: clean,
+    });
+  }
+  return out;
+}
+
+export function buildSegmentNotesHtml(
+  project: ProgramProject,
+  opts: {
+    durations?: ReadonlyMap<string, number>;
+    resolveImageUrl?: (relFile: string) => string;
+  } = {},
+): string {
+  const entries = buildSegmentNotesEntries(project, opts.durations);
+  if (!entries.length) return '';
+  const cards = entries
+    .map((e) => {
+      let noteHtml = e.html;
+      if (opts.resolveImageUrl) {
+        noteHtml = noteHtml.replace(
+          /src=["']notes-img:\/\/([^"']+)["']/gi,
+          (_m, file) => `src="${escText(opts.resolveImageUrl!(decodeURIComponent(file)))}"`,
+        );
+      }
+      const durBadge = e.durationSec > 0 ? `<span class="seg-dur">${escText(fmtMinSec(e.durationSec))}</span>` : '';
+      return `<article class="seg-note-card">
+        <header class="seg-card-head">
+          <div class="seg-head-left">
+            <span class="seg-num">${escText(e.serial)}</span>
+            <div class="seg-title-wrap">
+              <h3>${escText(e.title)}</h3>
+              ${e.artist ? `<div class="seg-artist">${escText(e.artist)}</div>` : ''}
+            </div>
+          </div>
+          ${durBadge}
+        </header>
+        <div class="seg-card-body">${noteHtml}</div>
+      </article>`;
+    })
+    .join('\n');
+  return `<section class="seg-notes-section" data-segment-notes="true">
+    <h2>Notes on the Program</h2>
+    ${cards}
+  </section>`;
+}
+
 /** Plain-text printable running-order sheet (`Program_Order.txt`) for USB & show operators. */
 export function buildProgramOrderTxt(
   project: ProgramProject,
@@ -427,6 +510,9 @@ export function renderProgramHandoutHtml(
   }
 
   const orderBlock = notes.includeOrderOfProgram ? buildOrderOfProgramHtml(project, opts.durations) : '';
+  const segNotesBlock = notes.includeSegmentNotes !== false
+    ? buildSegmentNotesHtml(project, { durations: opts.durations, resolveImageUrl: opts.resolveImageUrl })
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -489,6 +575,39 @@ export function renderProgramHandoutHtml(
   .notes-body blockquote { border-left: 3px solid #9c6a3c; margin: 12px 0; padding: 6px 14px; color: #4f3c2d; font-style: italic; background: #faf7f0; }
   .notes-body ul, .notes-body ol { padding-left: 22px; margin: 0 0 0.9em; }
   .notes-body .pb-page-break { break-after: page; page-break-after: always; height: 1px; }
+  .seg-notes-section { margin-top: 26px; border-top: 2px solid #8c5c32; padding-top: 16px; }
+  .seg-notes-section > h2 { margin: 0 0 14px; font-size: 1.32em; color: #3a2314; break-after: avoid; }
+  .seg-note-card {
+    background: #fcfaf4;
+    border: 1px solid #decbb1;
+    border-left: 4px solid #7d2632;
+    border-radius: 10px;
+    padding: 13px 16px;
+    margin: 0 0 16px;
+  }
+  .seg-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid #e6d7c1;
+    padding-bottom: 7px;
+    margin-bottom: 10px;
+    break-after: avoid;
+  }
+  .seg-head-left { display: flex; align-items: baseline; gap: 10px; }
+  .seg-num { font-family: 'Noto Sans', sans-serif; font-weight: 800; color: #7d2632; font-size: 1.08em; }
+  .seg-title-wrap h3 { margin: 0; font-size: 1.15em; color: #3a2314; line-height: 1.25; }
+  .seg-artist { font-size: 0.9em; color: #5b4636; font-style: italic; margin-top: 2px; }
+  .seg-dur { font-family: 'Noto Sans', sans-serif; font-size: 0.85em; color: #6c5746; white-space: nowrap; }
+  .seg-card-body p { margin: 0 0 0.78em; }
+  .seg-card-body p:last-child { margin-bottom: 0; }
+  .seg-card-body h1, .seg-card-body h2, .seg-card-body h3, .seg-card-body h4 { color: #3a2314; break-after: avoid; margin: 0.9em 0 0.35em; }
+  .seg-card-body img { max-width: 100%; max-height: 280px; height: auto; border-radius: 8px; display: block; margin: 10px auto; break-inside: avoid; }
+  .seg-card-body figure { break-inside: avoid; margin: 12px 0; text-align: center; }
+  .seg-card-body figcaption { font-size: 0.84em; color: #6c5746; font-style: italic; margin-top: 4px; }
+  .seg-card-body blockquote { border-left: 3px solid #9c6a3c; margin: 10px 0; padding: 5px 12px; color: #4f3c2d; font-style: italic; background: #f8f2e6; }
+  .seg-card-body ul, .seg-card-body ol { padding-left: 22px; margin: 0 0 0.8em; }
 </style>
 </head>
 <body>
@@ -501,6 +620,7 @@ export function renderProgramHandoutHtml(
   </header>
   ${orderBlock}
   <main class="notes-body">${bodyHtml}</main>
+  ${segNotesBlock}
 </body>
 </html>`;
 }
@@ -1040,61 +1160,90 @@ export function buildProgramNotesDocx(
     }
   }
 
-  // ---- Rich Editor Body HTML -> OOXML Blocks ----
-  const cleanHtml = sanitizeRichHtml(notes.bodyHtml || '');
-  const blockRe = /<(h[1-4]|p|div|li|blockquote|figure)\b([^>]*)>([\s\S]*?)<\/\1>|<hr\b[^>]*\/?>/gi;
-  let matchedAny = false;
-  for (const m of cleanHtml.matchAll(blockRe)) {
-    matchedAny = true;
-    const tag = (m[1] || 'hr').toLowerCase();
-    const attrs = m[2] || '';
-    const inner = m[3] || '';
+  // ---- Rich Editor Body HTML -> OOXML Blocks (reused for overall notes & per-segment booklet articles!) ----
+  const appendHtmlBlocksToDocx = (rawHtml: string, indentTwips = 0): void => {
+    const cleanHtml = sanitizeRichHtml(rawHtml || '');
+    const blockRe = /<(h[1-4]|p|div|li|blockquote|figure)\b([^>]*)>([\s\S]*?)<\/\1>|<hr\b[^>]*\/?>/gi;
+    const indXml = indentTwips > 0 ? `<w:ind w:left="${indentTwips}"/>` : '';
+    let matchedAny = false;
+    for (const m of cleanHtml.matchAll(blockRe)) {
+      matchedAny = true;
+      const tag = (m[1] || 'hr').toLowerCase();
+      const attrs = m[2] || '';
+      const inner = m[3] || '';
 
-    if (tag === 'hr' || /pb-page-break/i.test(attrs)) {
-      paragraphs.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
-      continue;
+      if (tag === 'hr' || /pb-page-break/i.test(attrs)) {
+        paragraphs.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+        continue;
+      }
+
+      // Extract any embedded notes-img:// photo inside this block
+      const imgMatch = inner.match(/<img\b[^>]*src=["']notes-img:\/\/([^"']+)["'][^>]*>/i);
+      if (imgMatch) {
+        const file = decodeURIComponent(imgMatch[1]);
+        const img = registerImage(file);
+        const cap = inner.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/i)?.[1] || '';
+        if (img) paragraphs.push(renderDocxImageParagraph(img.rId, img.docPrId, img.wEmu, img.hEmu, stripHtmlToPlain(cap)));
+        if (tag === 'figure') continue;
+      }
+
+      const runs = parseInlineRuns(inner);
+      const plain = runs.map((r) => r.text).join('').trim();
+      if (!plain) continue;
+
+      const alignMatch = attrs.match(/text-align:\s*(center|right|left)/i);
+      const jc = alignMatch ? `<w:jc w:val="${alignMatch[1].toLowerCase()}"/>` : '';
+
+      if (tag.startsWith('h')) {
+        const sz = tag === 'h1' ? '36' : tag === 'h2' ? '30' : '26';
+        paragraphs.push(
+          `<w:p><w:pPr>${jc}${indXml}<w:spacing w:before="200" w:after="90"/><w:keepNext/></w:pPr>${renderRunsXml(runs, `<w:b/><w:sz w:val="${sz}"/><w:color w:val="3A2314"/>`)}</w:p>`,
+        );
+      } else if (tag === 'blockquote') {
+        paragraphs.push(
+          `<w:p><w:pPr><w:ind w:left="${indentTwips + 540}"/><w:spacing w:before="120" w:after="120"/></w:pPr>${renderRunsXml(runs, '<w:i/><w:color w:val="523B2D"/>')}</w:p>`,
+        );
+      } else if (tag === 'li') {
+        paragraphs.push(
+          `<w:p><w:pPr><w:ind w:left="${indentTwips + 480}" w:hanging="240"/><w:spacing w:after="80"/></w:pPr><w:r><w:t xml:space="preserve">•  </w:t></w:r>${renderRunsXml(runs)}</w:p>`,
+        );
+      } else {
+        paragraphs.push(`<w:p><w:pPr>${jc}${indXml}<w:spacing w:after="130"/></w:pPr>${renderRunsXml(runs)}</w:p>`);
+      }
     }
 
-    // Extract any embedded notes-img:// photo inside this block
-    const imgMatch = inner.match(/<img\b[^>]*src=["']notes-img:\/\/([^"']+)["'][^>]*>/i);
-    if (imgMatch) {
-      const file = decodeURIComponent(imgMatch[1]);
-      const img = registerImage(file);
-      const cap = inner.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/i)?.[1] || '';
-      if (img) paragraphs.push(renderDocxImageParagraph(img.rId, img.docPrId, img.wEmu, img.hEmu, stripHtmlToPlain(cap)));
-      if (tag === 'figure') continue;
+    if (!matchedAny) {
+      // Handle standalone <img> or plain text without wrapping <p>
+      for (const im of cleanHtml.matchAll(/<img\b[^>]*src=["']notes-img:\/\/([^"']+)["'][^>]*>/gi)) {
+        const img = registerImage(decodeURIComponent(im[1]));
+        if (img) paragraphs.push(renderDocxImageParagraph(img.rId, img.docPrId, img.wEmu, img.hEmu, ''));
+      }
+      const plain = stripHtmlToPlain(cleanHtml);
+      if (plain) {
+        for (const line of plain.split('\n\n')) {
+          paragraphs.push(`<w:p><w:pPr>${indXml}<w:spacing w:after="130"/></w:pPr><w:r><w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r></w:p>`);
+        }
+      }
     }
+  };
 
-    const runs = parseInlineRuns(inner);
-    const plain = runs.map((r) => r.text).join('').trim();
-    if (!plain) continue;
+  appendHtmlBlocksToDocx(notes.bodyHtml || '', 0);
 
-    const alignMatch = attrs.match(/text-align:\s*(center|right|left)/i);
-    const jc = alignMatch ? `<w:jc w:val="${alignMatch[1].toLowerCase()}"/>` : '';
-
-    if (tag.startsWith('h')) {
-      const sz = tag === 'h1' ? '36' : tag === 'h2' ? '30' : '26';
+  // ---- Auto-Synced Per-Segment Printed Notes ("Notes on the Program") ----
+  if (notes.includeSegmentNotes !== false) {
+    const segEntries = buildSegmentNotesEntries(project, opts.durations);
+    if (segEntries.length) {
       paragraphs.push(
-        `<w:p><w:pPr>${jc}<w:spacing w:before="220" w:after="100"/><w:keepNext/></w:pPr>${renderRunsXml(runs, `<w:b/><w:sz w:val="${sz}"/><w:color w:val="3A2314"/>`)}</w:p>`,
+        `<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="12" w:space="8" w:color="8C5C32"/></w:pBdr><w:spacing w:before="300" w:after="140"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="3A2314"/></w:rPr><w:t>Notes on the Program</w:t></w:r></w:p>`,
       );
-    } else if (tag === 'blockquote') {
-      paragraphs.push(
-        `<w:p><w:pPr><w:ind w:left="540"/><w:spacing w:before="120" w:after="120"/></w:pPr>${renderRunsXml(runs, '<w:i/><w:color w:val="523B2D"/>')}</w:p>`,
-      );
-    } else if (tag === 'li') {
-      paragraphs.push(
-        `<w:p><w:pPr><w:ind w:left="480" w:hanging="240"/><w:spacing w:after="80"/></w:pPr><w:r><w:t xml:space="preserve">•  </w:t></w:r>${renderRunsXml(runs)}</w:p>`,
-      );
-    } else {
-      paragraphs.push(`<w:p><w:pPr>${jc}<w:spacing w:after="140"/></w:pPr>${renderRunsXml(runs)}</w:p>`);
-    }
-  }
-
-  if (!matchedAny) {
-    const plain = stripHtmlToPlain(cleanHtml);
-    if (plain) {
-      for (const line of plain.split('\n\n')) {
-        paragraphs.push(`<w:p><w:pPr><w:spacing w:after="140"/></w:pPr><w:r><w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r></w:p>`);
+      for (const entry of segEntries) {
+        const artistXml = entry.artist
+          ? `<w:r><w:rPr><w:i/><w:sz w:val="24"/><w:color w:val="5B4636"/></w:rPr><w:t xml:space="preserve">  —  ${xmlEsc(entry.artist)}</w:t></w:r>`
+          : '';
+        paragraphs.push(
+          `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="7D2632"/><w:bottom w:val="single" w:sz="4" w:space="4" w:color="DECBB1"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="FAF6EE"/><w:spacing w:before="220" w:after="110"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="26"/><w:color w:val="7D2632"/></w:rPr><w:t xml:space="preserve">${xmlEsc(entry.serial)}.  </w:t></w:r><w:r><w:rPr><w:b/><w:sz w:val="26"/><w:color w:val="3A2314"/></w:rPr><w:t>${xmlEsc(entry.title)}</w:t></w:r>${artistXml}</w:p>`,
+        );
+        appendHtmlBlocksToDocx(entry.html, 180);
       }
     }
   }

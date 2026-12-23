@@ -677,6 +677,24 @@ export function reuseItemFromPastShow(
       }
     }
   }
+  // Copy any printed booklet photos referenced inside `programNoteHtml` (`notes-img://...`)
+  if (cloned.programNoteHtml) {
+    cloned.programNoteHtml = cloned.programNoteHtml.replace(
+      /notes-img:\/\/([^"'\s<>]+)/gi,
+      (full, encName) => {
+        const rawFile = basename(decodeURIComponent(encName));
+        const srcImg = join(sourceDir, DATA_DIR, 'notes_images', rawFile);
+        if (!existsSync(srcImg)) return full;
+        const dstName = `${newId}_${rawFile}`;
+        try {
+          copyFileSync(srcImg, join(targetDir, DATA_DIR, 'notes_images', dstName));
+          return `notes-img://${encodeURIComponent(dstName)}`;
+        } catch {
+          return full;
+        }
+      },
+    );
+  }
   // Copy uploaded source media if present
   if (cloned.uploadedMediaFile) {
     const srcUp = join(sourceDir, DATA_DIR, 'uploads', cloned.uploadedMediaFile);

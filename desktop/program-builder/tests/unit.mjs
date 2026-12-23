@@ -1011,6 +1011,45 @@ try {
     );
     assert.ok(existsSync(join(fakeDesktop, 'precious.txt')), 'blocked wipe touched zero files on Desktop');
   });
+
+  // ------------------------------------------------------------------ 13. Per-Segment Printed Booklet Notes (.docx + mammoth + Reuse image copy)
+  await test('Per-Segment Printed Booklet Notes embed rich text & photos into Word .docx (via mammoth) and copy cleanly on Reuse from Past Show', async () => {
+    const segRoot = join(sandbox, 'seg-notes-projs');
+    mkdirSync(segRoot, { recursive: true });
+    const s = SUT.defaultDesktopSettings(segRoot);
+
+    const srcShow = SUT.createNewProject(s, { title: 'Baroque Evening', eventDate: '2026-12-20', venue: 'Hall A' });
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    writeFileSync(join(srcShow.dir, '_program_data/notes_images/bach.png'), tinyPng);
+
+    const seg1 = SUT.createItem('mp3', srcShow.project.nextPanelNum++);
+    seg1.title = 'Brandenburg Concerto No 3';
+    seg1.artist = 'J. S. Bach';
+    seg1.programNoteHtml = '<h3>Written in Köthen (1721)</h3><p>Scored for three violins, three violas, three cellos, and continuo.</p><figure><img src="notes-img://bach.png" alt="Bach" /><figcaption>Portrait of Bach</figcaption></figure>';
+    const segPause = SUT.createItem('pause', srcShow.project.nextPanelNum++, { pauseSeconds: 5 });
+    const segStop = SUT.createItem('stop', srcShow.project.nextPanelNum++);
+    segStop.title = 'Tea Break';
+    srcShow.project.items.push(seg1, segPause, segStop);
+    SUT.saveExistingProject(srcShow.dir, srcShow.project);
+
+    const imgs = new Map([['bach.png', new Uint8Array(tinyPng)]]);
+    const docxBytes = SUT.buildProgramNotesDocx(srcShow.project, { images: imgs });
+    const docxPath = join(srcShow.dir, 'Program_Notes.docx');
+    writeFileSync(docxPath, docxBytes);
+    const mam = await mammoth.convertToHtml({ path: docxPath });
+    assert.ok(mam.value.includes('Notes on the Program'), 'Word .docx includes Notes on the Program heading');
+    assert.ok(mam.value.includes('Brandenburg Concerto No 3') && mam.value.includes('J. S. Bach'), 'Word .docx includes matching numbered Segment Name & artist');
+    assert.ok(mam.value.includes('Scored for three violins') && mam.value.includes('<img'), 'Word .docx preserves verbose write-up and embedded photo');
+    assert.ok(!mam.value.includes('Tea Break'), 'Word .docx excludes Auto-Pause markers');
+
+    // Reuse this segment into a brand-new concert -> verify both verbose programNoteHtml AND bach.png are copied!
+    const dstShow = SUT.createNewProject(s, { title: 'Encore Concert', eventDate: '2026-12-30', venue: 'Hall B' });
+    const reused = SUT.reuseItemFromPastShow(dstShow.dir, dstShow.project, srcShow.dir, seg1.id);
+    const cloned = reused.project.items[0];
+    assert.ok(cloned.programNoteHtml?.includes('Scored for three violins'), 'Reuse from Past Show carried verbose booklet write-up');
+    const imgRef = cloned.programNoteHtml?.match(/notes-img:\/\/([^"'\s<>]+)/i)?.[1];
+    assert.ok(imgRef && existsSync(join(dstShow.dir, '_program_data/notes_images', decodeURIComponent(imgRef))), 'Reuse from Past Show copied segment booklet photo into target notes_images/');
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

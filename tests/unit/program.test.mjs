@@ -63,7 +63,9 @@ export default async ({ ok, eq }, { load }) => {
   const {
     computeContiguousSerialPlan,
     buildOrderOfProgramRows,
+    buildSegmentNotesEntries,
     buildProgramOrderTxt,
+    renderProgramHandoutHtml,
     renderPresenterCueSheetHtml,
     renderRepertoireArchiveHtml,
   } = await load('/src/lib/program-notes.ts');
@@ -313,6 +315,47 @@ export default async ({ ok, eq }, { load }) => {
       concerts: [{ dir: '/tmp/c1', title: 'Concert With Auto-Pause', eventDate: '2026-12-23', venue: 'Oak Room', segmentCount: 3, musicCount: 2, confirmedSeats: 26, attendedSeats: 24 }],
       pieces: [{ title: 'Chopin Nocturne', artist: 'Frédéric Chopin', kind: 'mp4', timesPlayed: 1, dates: [{ date: '2026-12-23', projectTitle: 'Concert With Auto-Pause', projectDir: '/tmp/c1', itemId: 'p3' }] }],
     });
+    ok(archHtml.includes('My Repertoire') && archHtml.includes('Chopin Nocturne'), 'renderRepertoireArchiveHtml builds printable repertoire report');
+
+    // ---- 9. v1.0.11 Per-Segment Printed Booklet Notes (100% separate from Display Cards, omits pauses & markers) ----
+    const noteProj = createEmptyProject('windows');
+    noteProj.title = 'Classical Stories';
+    const np1 = createItem('mp3', 1); np1.title = 'Moonlight Sonata'; np1.artist = 'Beethoven';
+    np1.programNoteHtml = '<p>Beethoven dedicated this sonata to Countess Giulietta Guicciardi in 1801.</p><p>Notice the serene triplets in the opening movement.</p>';
+    const npPause = createItem('pause', 2, { pauseSeconds: 5 }); npPause.programNoteHtml = '<p>Should never appear</p>';
+    const npStop = createItem('stop', 3); npStop.title = 'Tea Break'; npStop.programNoteHtml = '<p>Should never appear</p>';
+    const npBlank = createItem('mp3', 4); npBlank.title = 'Short Intro'; // no booklet note
+    const npVid = createItem('mp4', 5); npVid.title = 'Vivaldi Winter'; npVid.artist = 'Antonio Vivaldi';
+    npVid.programNoteHtml = '<figure><img src="notes-img://vivaldi.jpg" alt="Vivaldi" /></figure><p>Vivid musical snowstorm depicting icy winds.</p>';
+    noteProj.items = [np1, npPause, npStop, npBlank, npVid];
+    noteProj.nextPanelNum = 6;
+    noteProj.notes = { subtitle: '', presenterName: 'Host', bodyHtml: '<p>Welcome all.</p>', includeOrderOfProgram: true, includeSegmentNotes: true, paperSize: 'A4', layout: 'standard' };
+
+    const rtNotes = parseProject(serializeProject(noteProj)).project;
+    ok(rtNotes.items[0].programNoteHtml?.includes('Giulietta Guicciardi'), 'serializeProject / parseProject preserves verbose programNoteHtml on mp3');
+    eq(rtNotes.items[1].programNoteHtml, undefined, 'parseProject drops programNoteHtml on pause segments');
+    eq(rtNotes.items[2].programNoteHtml, undefined, 'parseProject drops programNoteHtml on stop segments');
+    eq(rtNotes.items[0].displayCards, undefined, 'adding programNoteHtml never creates on-screen displayCards or turns mp3 into mp4');
+
+    const entries = buildSegmentNotesEntries(rtNotes);
+    eq(entries.length, 2, 'buildSegmentNotesEntries includes ONLY Audio/Video segments with text or photo');
+    eq(entries[0].serial, '01', 'first entry serial matches Order of Program (01)');
+    eq(entries[0].title, 'Moonlight Sonata', 'first entry uses exact Segment Name');
+    eq(entries[1].serial, '04', 'video entry serial matches Order of Program (04, counting 01 mp3, 02 pause, 03 blank mp3, 04 mp4)');
+    eq(entries[1].title, 'Vivaldi Winter', 'video entry uses exact Segment Name');
+
+    const htmlWithSeg = renderProgramHandoutHtml(rtNotes, { resolveImageUrl: (f) => `resolved://${f}` });
+    ok(
+      htmlWithSeg.includes('Notes on the Program')
+        && htmlWithSeg.includes('Moonlight Sonata')
+        && htmlWithSeg.includes('Giulietta Guicciardi')
+        && htmlWithSeg.includes('resolved://vivaldi.jpg')
+        && !htmlWithSeg.includes('Should never appear'),
+      'renderProgramHandoutHtml appends Notes on the Program cards with resolved photos and omits pauses/markers',
+    );
+    rtNotes.notes.includeSegmentNotes = false;
+    const htmlWithoutSeg = renderProgramHandoutHtml(rtNotes);
+    ok(!htmlWithoutSeg.includes('Notes on the Program') && !htmlWithoutSeg.includes('Giulietta Guicciardi'), 'includeSegmentNotes: false cleanly omits appended segment notes');
     ok(archHtml.includes('My Repertoire &amp; Past Concerts Archive') && archHtml.includes('24 attended') && archHtml.includes('Chopin Nocturne'), 'renderRepertoireArchiveHtml renders Past Concerts & Repertoire tables cleanly');
   } finally {
     rmSync(dir, { recursive: true, force: true });
