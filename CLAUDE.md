@@ -616,6 +616,7 @@ Screenshot Real?": a payment screenshot or a photo checked for signs of editing;
 **Media**: `video` Video Compressor (both, **BUILT**) · `audio` Audio Recorder (both, **BUILT**) · `tts` Text-to-Speech (both, **BUILT**) ·
 `musictag` Music Tag Editor (both, **BUILT** 21 Dec 2026, potentials #19 — §3 "Music Tag Editor") ·
 `bpmkey` BPM & Key Detector (both, **BUILT** 22 Dec 2026, potentials #11 — §3 "BPM & Key Detector") ·
+`audiofx` Audio Effects (both, **BUILT** 23 Dec 2026, potentials #42 — §3 "Audio Effects") ·
 `worldradio` World Radio (both, **BUILT** 28 Nov 2026, potentials #116 — §3 "World Radio") ·
 `faceblur` Video Face Blur (both, **BUILT** 4 Dec 2026, potentials #17 — §3 "Video Face Blur") ·
 `bestshot` Best Shot from a Video (both, **BUILT** 4 Dec 2026, potentials #99 — §3 "Best Shot from a Video") ·
@@ -4463,6 +4464,28 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Audio Effects — BUILT (potentials #42; group 7 "Media and file formats" — 23 Dec 2026)
+(`audiofx` in `src/tools/audiofx.ts` + `.css`, pure 24-param settings model, 8 studio presets, tail calculation & summary
+helpers in `src/lib/audiofx.ts` (no DOM), environment-neutral WASI loader in `src/wasm/audiofx.ts` (`bindAudioFx` +
+`lazyEngine` `getAudioFx`, zero WASM loaded on open, freed on leave), and our own compact 35 KB C99 studio DSP WebAssembly
+engine `wasm/audiofx/audiofx.c` → `src/wasm/bin/audiofx.wasm` (Zig `0.17.1`, zero external deps — no established SoX/audio
+DSP WASM module exists on npm); paired with existing `audio.wasm` LAME MP3 / 16-bit WAV export via `audio-client.ts`;
+unit `tests/unit/audiofx.test.mjs` 38, e2e `tests/e2e/audiofx.e2e.mjs` 22.)
+- **PC + mobile** (`platform: 'both'`, in **Media** beside `bpmkey`): studio multi-effect DSP processor for MP3, WAV, FLAC,
+  M4A, OGG, Opus & WebM audio — high-pass rumble filter (`40–400 Hz`), Bass Boost (`80 Hz` low-shelf), 5-band RBJ biquad
+  EQ (`100 / 320 / 1k / 3.2k / 8.5k Hz`, double-precision state), quadrature Stereo Chorus, analog-damped Stereo Ping-Pong
+  Echo, Schroeder/Freeverb Stereo Reverb (8 parallel damped combs + 4 series allpasses with optional natural decay tail),
+  Mid/Side Stereo Width (`0–200%`), raised-cosine Fade In/Out, Peak (`−1 dBFS`) & RMS Loudness normalization, Output Gain,
+  and soft-knee brickwall safety limiter. Includes 8 one-click presets, Before/After RMS & Peak dBFS metering, dual 80-bar
+  waveforms, instant A/B Original vs Processed listening, and MP3 (`128`/`192`/`320 kbps`) or 16-bit WAV export. **≈ 0 MB
+  added** (`35 KB` WASM + ~7 KB lazy tab chunk; `dist/` **688.0 MB / 669 MiB** of 1 GB; zero WASM loaded on open).
+- **Verified:** unit `audiofx` 38/38 (HPF attenuation, Bass Boost gain, EQ treble cut, ping-pong echo timing & tail,
+  Freeverb stereo decorrelated tail, chorus widening, stereo-width mono cancellation, raised-cosine fades, Peak & RMS
+  normalize, soft-knee limiter, all 8 presets, error paths; `3,441/3,441` across 5 suites); e2e `audiofx` 22/22 (zero WASM on
+  open, lazy `audiofx.wasm`, Bass Boost/Podcast/Concert Hall presets, 80+80 waveforms, A/B switch, MP3 & WAV downloads,
+  0-byte error, blob URL cleanup, WCAG 2.2 A/AA light & dark = 0 violations, desktop/390px/320px geometry, `phoneLayout`) +
+  `shell` 72 + `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### Hidden Message (Steganography) — BUILT (potentials #37; group 7 "Media and file formats" — 22 Dec 2026)
 (`stego` in `src/tools/stego.ts` + `.css`, pure `SU-STEGO-1` envelope framing, capacity math, lossless 16-bit PCM WAV

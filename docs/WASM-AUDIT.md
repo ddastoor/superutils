@@ -3573,3 +3573,11 @@ Looked at first (STANDING RULE #1):
 - **Size:** **≈ 0 MB added** (7.6 KB WASM + ~5 KB lazy tab chunk; `dist/` **687.9 MB / 669 MiB** of 1 GB; zero WASM loaded on open).
 - **Tests:** unit `tests/unit/stego.test.mjs` 39 (`3,430/3,430` across 5 suites); e2e `tests/e2e/stego.e2e.mjs` 23 + `shell` 72 + `scroll-focus` 10 + full 277-tab sweeps (`lazy` 1,357/1,357, `camera` 66/66, `touch-targets` 4/4); 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC + mobile** (`'both'`, in Security). **Camera:** Photo cover picker uses `imagePicker` (`camera.e2e.mjs` verified).
+
+### 281. `audiofx` — Audio Effects (23 Dec 2026; potentials #42 — group 7 "Media and file formats")
+- **Existing candidates checked (Standing Rule #1):** npm registry searched for `sox wasm` and `audio effects wasm` — only audio format decoders (`@wasm-audio-decoders/*`) exist, with zero established WebAssembly SoX/DSP multi-effect modules.
+- **Our module + reused WASM:** **`wasm/audiofx/audiofx.c` → `src/wasm/bin/audiofx.wasm` (35 KB**, Zig `0.17.1`, zero deps, loaded lazily via `src/wasm/audiofx.ts` + `lazyEngine`) implements high-pass rumble filter, Bass Boost (`80 Hz`), 5-band RBJ biquad EQ (double-precision DF-II state), stereo quadrature chorus, analog-damped stereo ping-pong echo, Schroeder/Freeverb stereo reverb (8 combs + 4 allpasses per channel), Mid/Side stereo width, raised-cosine fades, Peak/RMS normalization, soft-knee limiter, RMS/Peak metering, and 80-bin waveform peaks. Reuses existing `audio.wasm` (LAME MP3 & 16-bit WAV) via `audio-client.ts`.
+- **What stays TS (§7):** `src/lib/audiofx.ts` — 24-param clamping/packing, 8 studio presets, reverb/echo decay-tail calculation, and UI summary formatting.
+- **Size:** **≈ 0 MB added** (35 KB WASM + ~7 KB lazy tab chunk; `dist/` **688.0 MB / 669 MiB** of 1 GB; zero WASM loaded on open).
+- **Tests:** unit `tests/unit/audiofx.test.mjs` 38 (`3,441/3,441` across 5 suites); e2e `tests/e2e/audiofx.e2e.mjs` 22 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC + mobile** (`'both'`, in Media). **No camera** (audio-file picker only).

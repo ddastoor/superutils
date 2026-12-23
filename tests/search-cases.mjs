@@ -325,4 +325,5 @@ export default [
   ['regex from examples', 'regexgen'], ['generate regex', 'regexgen'], ['grex', 'regexgen'], ['strings to regex', 'regexgen'],
   ['avif converter', 'avifjxl'], ['jpeg xl converter', 'avifjxl'], ['jxl to png', 'avifjxl'], ['png to avif', 'avifjxl'],
   ['bpm detector', 'bpmkey'], ['song key finder', 'bpmkey'], ['camelot wheel', 'bpmkey'], ['tap tempo', 'bpmkey'],
+  ['audio effects', 'audiofx'], ['bass boost', 'audiofx'], ['add reverb', 'audiofx'], ['audio equalizer', 'audiofx'], ['normalize audio', 'audiofx'],
 ];

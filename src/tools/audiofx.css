@@ -1,0 +1,67 @@
+.afx-live {
+  font-size: 0.86rem;
+  color: var(--muted);
+  min-height: 1.2em;
+}
+.afx-presets,
+.afx-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.afx-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.afx-badge-ok {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.afx-waves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .afx-waves { grid-template-columns: 1fr; }
+}
+.afx-wave-box {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.afx-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.afx-wbar {
+  flex: 1 1 0;
+  min-width: 1px;
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: 0.65;
+}
+.afx-wave-after .afx-wbar {
+  background: var(--accent);
+  opacity: 0.85;
+}
+.afx-audio {
+  width: 100%;
+  max-width: 100%;
+  height: 40px;
+}
