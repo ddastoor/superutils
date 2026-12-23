@@ -71,6 +71,7 @@
     "@fontsource/dancing-script": "^5.3.0",
     "@fontsource/great-vibes": "^5.3.0",
     "@fontsource/literata": "5.3.0",
+    "@imagemagick/magick-wasm": "^0.0.47",
     "@jitsi/rnnoise-wasm": "0.2.1",
     "@jsquash/avif": "^2.1.1",
     "@jsquash/jpeg": "^1.6.0",

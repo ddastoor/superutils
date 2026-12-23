@@ -3597,3 +3597,10 @@ Looked at first (STANDING RULE #1):
 - **Size:** **+0.96 MB added** (`libraw.wasm` 853 KB + `rawtone.wasm` 6.2 KB + lazy worker/tab; `dist/` **690.3 MB / 671 MiB** of 1 GB; zero WASM loaded on open).
 - **Tests:** unit `tests/unit/rawphoto.test.mjs` 61 (`3,489/3,489` across 5 suites); e2e `tests/e2e/rawphoto.e2e.mjs` 28 + `shell` 72 + `scroll-focus` 10 + full 280-tab site-wide sweeps (`lazy` 1,375/1,375, `camera` 66/66, `touch-targets` 4/4); 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC + mobile** (`'both'`, in Images). **No camera** (camera RAW files only; webcams cannot produce Bayer RAW).
+
+### 284. `imgconv` — Any-Format Image Converter (23 Dec 2026; potentials #39)
+- **Existing candidates checked (Standing Rule #1):** official **`@imagemagick/magick-wasm@0.0.47`** (Dirk Lemstra / ImageMagick 7.1.2-37 Q8, Apache-2.0, **278 formats**, single-threaded 15 MB `dist/x86/magick.wasm` exported as `@imagemagick/magick-wasm/magick.wasm`, zero `SharedArrayBuffer`, zero pthreads, zero CDN). Imported via `?url` inside dedicated lazy worker `src/workers/imgconv.worker.ts` so the duplicate 16 MB `x64` copy is never bundled and zero bytes load on tab open.
+- **What stays TS (§7):** `src/lib/imgconv.ts` — 16-target format registry, magic-byte sniffer, output naming, ZIP deduplication (`fflate`), and pure binary 2-page TIFF & 32-bit TGA 2.0 sample generators.
+- **Size:** **+15.9 MB added** (`magick.wasm` 15 MB + lazy worker/tab; `dist/` **706.2 MB / 686 MiB** of 1 GB; zero WASM loaded on open).
+- **Tests:** unit `tests/unit/imgconv.test.mjs` 34 (`3,475/3,475` across 5 suites); e2e `tests/e2e/imgconv.e2e.mjs` 25 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC + mobile** (`'both'`, in Images). **Camera:** uses `imagePicker` with webcam/camera support.

@@ -328,4 +328,5 @@ export default [
   ['audio effects', 'audiofx'], ['bass boost', 'audiofx'], ['add reverb', 'audiofx'], ['audio equalizer', 'audiofx'], ['normalize audio', 'audiofx'],
   ['lottie viewer', 'lottie'], ['lottie to gif', 'lottie'], ['dotlottie', 'lottie'], ['lottie json', 'lottie'], ['bodymovin', 'lottie'],
   ['raw photo developer', 'rawphoto'], ['cr2 to jpg', 'rawphoto'], ['nef to jpg', 'rawphoto'], ['arw to jpg', 'rawphoto'], ['dng to jpg', 'rawphoto'], ['open camera raw', 'rawphoto'],
+  ['psd to png', 'imgconv'], ['tiff to pdf', 'imgconv'], ['tga to png', 'imgconv'], ['dds converter', 'imgconv'], ['imagemagick', 'imgconv'], ['any format image converter', 'imgconv'],
 ];

@@ -68,6 +68,7 @@ export const TOOLS: Tool[] = [
   t('heic', 'HEIC → JPG', 'Convert iPhone HEIC/HEIF photos to JPG or PNG.', 'images', 'FileImage', () => import('./tools/heic').then((m) => m.mount)),
   t('avifjxl', 'AVIF / JPEG XL Converter', 'Convert AVIF, JPEG XL (.jxl), JPG, PNG, WebP and HEIC photos locally with libavif & libjxl WebAssembly — lossy or lossless, batch ZIP export.', 'images', 'ImageDown', () => import('./tools/avifjxl').then((m) => m.mount)),
   t('rawphoto', 'RAW Photo Developer', 'Develop camera RAW photos (DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2) in 16-bit LibRaw WebAssembly — exposure, white balance, highlights, shadows, histogram and JPG/PNG/WebP export.', 'images', 'Aperture', () => import('./tools/rawphoto').then((m) => m.mount)),
+  t('imgconv', 'Any-Format Image Converter', 'Convert PSD, multi-page TIFF (including TIFF → PDF), TGA, BMP, ICO, DDS, HDR, QOI, PPM, HEIC, AVIF, JXL, PNG, JPG & WebP locally with ImageMagick 7 WebAssembly.', 'images', 'Layers', () => import('./tools/imgconv').then((m) => m.mount)),
   t('passport', 'Passport Photo', 'Take or upload a photo; white background; Indian & world sizes.', 'images', 'SquareUser', () => import('./tools/passport').then((m) => m.mount)),
   t('formphoto', 'Photo & Signature Resizer', 'Exact pixel size and KB limits for exam and job forms.', 'images', 'IdCard', () => import('./tools/formphoto').then((m) => m.mount)),
   t('bgremove', 'Background Remover', 'Remove or replace the background of a portrait.', 'images', 'Eraser', () => import('./tools/bgremove').then((m) => m.mount)),

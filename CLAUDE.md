@@ -487,6 +487,7 @@ themes).
 | `heic` | HEIC → JPG | both | libheif (C++ → wasm, libheif-js) + Little CMS (lcms-wasm: Display P3 → sRGB with the photo's profile) + jSquash |
 | `avifjxl` | AVIF / JPEG XL Converter | both | **BUILT** 22 Dec 2026 (potentials #7 — §3 "AVIF / JPEG XL Converter"): single-thread `@jsquash/avif` (libavif) + `@jsquash/jxl` (libjxl) WebAssembly in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP/Lanczos-3 + `fflate` ZIP |
 | `rawphoto` | RAW Photo Developer | both | **BUILT** 23 Dec 2026 (potentials #38 — §3 "RAW Photo Developer"): single-thread LibRaw 0.22.1 WebAssembly (`@colorhythm/libraw-wasm`, 1,274 cameras) + our 6.2 KB `rawtone.wasm` 16-bit linear tone mapper & histogram in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP |
+| `imgconv` | Any-Format Image Converter | both | **BUILT** 23 Dec 2026 (potentials #39 — §3 "Any-Format Image Converter"): official `@imagemagick/magick-wasm` 7.1.2-37 Q8 (Apache-2.0, 278 formats) in a dedicated lazy worker + `imagePicker` + `fflate` ZIP |
 | `passport` | Passport Photo | both | MediaPipe Face Landmarker (eyes/chin/tilt) + selfie multiclass (person mask, crown via `p_mask_top`) → layout to head-height / eye-height rules (`src/lib/passport.ts`) → crop region only at full res → guided-filter matte + required colour → one homography warp (`p_warp_quad_fill`) → 300 dpi JPEG, digital-upload JPEG (px/KB limits), 4×6 in / A4 sheets |
 | `formphoto` | Photo & Signature Resizer | both | presets (`src/lib/form-specs.ts`: IBPS/SBI/RBI, SSC, UPSC, NTA, PAN — px + KB ranges, all editable, "confirm with the notification"), face auto-framing (BlazeFace), paper clean-up (`imgproc` ink), resize @jsquash/resize, DPI (`metacore`), MozJPEG best quality ≤ max, JPEG comment padding up to the min (`metacore` `m_jpeg_pad`); KB read strictly (max × 1,000, min × 1,024 bytes) |
 | `bgremove` | Background Remover | both | MediaPipe selfie-multiclass (6 categories) → person mask in C (`p_person_mask`: hair+skin+clothes, accessories only next to the person) → `imgproc` guided-filter matte at full res → transparent PNG / colour / blur / another photo (`p_composite_img`) |
@@ -4466,6 +4467,28 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Any-Format Image Converter — BUILT (potentials #39 — 23 Dec 2026)
+(`imgconv` in `src/tools/imgconv.ts` + `.css`, pure zero-DOM format registry, magic-byte sniffer, output naming,
+ZIP deduplication & pure binary 2-page TIFF / 32-bit TGA 2.0 sample generators in `src/lib/imgconv.ts`, dedicated
+lazy Web Worker `src/workers/imgconv.worker.ts` + lifecycle-tracked client `src/lib/imgconv-client.ts` running
+official **`@imagemagick/magick-wasm@0.0.47`** (ImageMagick 7.1.2-37 Q8, Apache-2.0, 278 formats, single-threaded
+15 MB `dist/x86/magick.wasm` imported via `@imagemagick/magick-wasm/magick.wasm?url`, zero `SharedArrayBuffer`,
+zero CDN) with extension read-hints for headerless formats (`.tga`, `.pcx`, `.xbm`, `.ico`, `.cur`, `.dds`, `.qoi`)
+and `imagePicker` with webcam/camera support; unit `tests/unit/imgconv.test.mjs` 34, e2e `tests/e2e/imgconv.e2e.mjs` 25.)
+- **PC + mobile** (`platform: 'both'`, in **Images** beside `rawphoto`): batch-opens & converts PSD, multi-page TIFF
+  (including **multi-page TIFF → single multi-page PDF** or extracted PNG pages), TGA, BMP, ICO (auto-capped ≤256px),
+  DDS, HDR, QOI, PPM/PGM/PBM, PCX, XBM, EPS, HEIC, AVIF, JXL, PNG, JPEG, WebP, GIF & camera photos into **16 output
+  formats** with decoded canvas thumbnails, Smart/All/First multi-page & PSD-layer modes, quality control, max-side
+  resize, transparency flattening matte color, metadata stripping, **Merge all → 1 PDF / 1 TIFF**, Re-convert all,
+  and batch `.zip` export. **+15.9 MB added** (`magick.wasm` 15 MB + worker/tab; `dist/` **706.2 MB / 686 MiB** of 1 GB;
+  zero WASM loaded on open).
+- **Verified:** unit `imgconv` 34/34 (2-page TIFF → PDF & PNGs, 32-bit TGA alpha & white-matte JPEG flatten, PSD/BMP/
+  ICO/DDS/QOI/WebP magic headers, resize, multi-file TIFF merge, ZIP deduplication, corrupt input error; `3,475/3,475`
+  across 5 suites); e2e `imgconv` 25/25 (zero WASM on open, `imagePicker` camera button, lazy `magick.wasm`, 2-page
+  TIFF → PNG ZIP & → multi-page PDF, TGA → PSD, Merge all → 1 PDF, corrupt error isolation, WCAG 2.2 A/AA light & dark
+  = 0 violations, desktop/390px/320px geometry, `phoneLayout`) + `shell` 72 + `scroll-focus` 10; 8-viewport light & dark
+  responsive audit **16/16**.
 
 ### RAW Photo Developer — BUILT (potentials #38; group 7 "Media and file formats" — 23 Dec 2026)
 (`rawphoto` in `src/tools/rawphoto.ts` + `.css`, pure zero-DOM RAW format sniffer, develop parameter/preset model,
