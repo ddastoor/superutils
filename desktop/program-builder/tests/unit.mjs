@@ -1124,7 +1124,9 @@ try {
       assert.equal(linPlan.platform, 'linux-appimage');
       assert.equal(linPlan.relaunchSelfPath, liveAppImg);
       assert.deepEqual(readFileSync(liveAppImg), elfPayload, 'AppImage atomically replaced with new ELF binary');
-      assert.ok((statSync(liveAppImg).mode & 0o111) !== 0, 'swapped AppImage has executable permission');
+      if (process.platform !== 'win32') {
+        assert.ok((statSync(liveAppImg).mode & 0o111) !== 0, 'swapped AppImage has executable permission');
+      }
       assert.deepEqual(readdirSync(appImgDir), ['Program-Builder-Linux.AppImage'], 'zero leftover .tmp/.part files');
 
       // 4. Corrupt HTML error page MUST be rejected & MUST leave existing live AppImage completely intact!

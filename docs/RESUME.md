@@ -14,6 +14,7 @@ pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing r
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (23 Dec, Release `v1.43.1`): Guarded POSIX executable mode bit assertion in Desktop unit Test #14 on Windows NTFS so Windows + Linux CI builds publish `Desktop v1.0.12` cleanly.**
 - **Done (23 Dec, Release `v1.43.0`): Shipped Program Builder Desktop `v1.0.12` — 1-Click In-App Auto-Download & Install Updater (Windows NSIS `.exe` & Linux `.AppImage`):**
   - **In-App Updater (`desktop/program-builder/main/updater.ts` + `pb:downloadAndInstallAppUpdate`):** Reuses the atomic downloader (302 redirects, stall retries, live MB & `%` progress bar, Cancel cleanup), enforces strict official GitHub Release URL allowlist (`ALLOWED_UPDATE_PREFIX`) and PE (`MZ`) / ELF (`\x7fELF`) executable magic-byte verification, flushes any unsaved edits before exiting, and:
     - **Windows:** downloads `Program-Builder-Windows-Setup.exe` into temp, launches the installer cleanly via OS shell (supporting UAC elevation for `C:\Program Files`), and closes the app automatically so the upgrade completes with zero locked-file errors.
