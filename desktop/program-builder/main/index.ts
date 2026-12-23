@@ -684,12 +684,12 @@ app.whenReady().then(() => {
     return new Response('Not found', { status: 404 });
   });
 
-  // Supply clean Referer header on embedded YouTube IFrame requests so YouTube never throws Error 153
+  // Supply clean Referer ONLY on the top-level embedded YouTube IFrame document load (never on YouTube's
+  // internal /youtubei/ API XHRs, which reject foreign Origin/Referer with HTTP 403!).
   session.defaultSession.webRequest.onBeforeSendHeaders(
-    { urls: ['https://*.youtube.com/*', 'https://*.youtube-nocookie.com/*'] },
+    { urls: ['https://www.youtube.com/embed/*', 'https://www.youtube-nocookie.com/embed/*'], types: ['subFrame'] },
     (details, callback) => {
       details.requestHeaders['Referer'] = 'https://ddastoor.github.io/';
-      details.requestHeaders['Origin'] = 'https://ddastoor.github.io';
       callback({ requestHeaders: details.requestHeaders });
     },
   );

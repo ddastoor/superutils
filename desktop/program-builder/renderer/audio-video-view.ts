@@ -305,6 +305,8 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           class: `btn sm ${open ? 'primary' : ''}`,
           disabled: !link || link.kind !== 'video',
           onclick: () => {
+            const liveLink = parseLink(effectiveClipUrl(item.clips, clipIdx));
+            if (!liveLink || liveLink.kind !== 'video') return;
             if (open) ytPickerOpen.delete(key); else ytPickerOpen.add(key);
             ctx.render();
           },
@@ -347,6 +349,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       const ifr = el('iframe', {
         src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vidId)}?enablejsapi=1&rel=0&modestbranding=1`,
         allow: 'autoplay; encrypted-media; picture-in-picture',
+        referrerpolicy: 'strict-origin-when-cross-origin',
         allowfullscreen: true,
       }) as HTMLIFrameElement;
       const sendYt = (func: string, args: any[] = []) => {
@@ -476,22 +479,14 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           if (u && parseLink(u)?.kind === 'video') {
             void checkAlreadyPlayed(item);
             if (!ytMetaCache.has(u)) {
-              busyItemId = item.id;
-              ctx.activeItemProgressId = item.id;
-              ctx.render();
               try {
                 const meta = await ctx.bridge.fetchYouTubeMeta(u);
                 ytMetaCache.set(u, meta);
                 if (/^(Audio|Video)\s+\d+$/i.test(item.title)) {
                   item.title = meta.title.slice(0, 64);
                 }
-                scheduleSave(false);
+                scheduleSave(true);
               } catch { /* ignore preview fail; user can still build */ }
-              finally {
-                busyItemId = null;
-                ctx.activeItemProgressId = null;
-                ctx.render();
-              }
             }
           }
         },

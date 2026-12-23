@@ -79,11 +79,19 @@ function attachAbort(child: ChildProcess, signal?: AbortSignal): () => void {
   return () => signal.removeEventListener('abort', onAbort);
 }
 
+function ytDlpEnv(): NodeJS.ProcessEnv {
+  // Lets yt-dlp invoke Electron's own executable (`process.execPath`) directly as Node 22
+  // on both Windows (.exe) and Linux — zero .cmd shim quoting issues!
+  return { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+}
+
 export function buildYtDlpBaseArgs(tools: ToolPaths, cookiesBrowser: YtBrowserCookies = 'none'): string[] {
-  const args: string[] = ['--no-playlist', '--ffmpeg-location', tools.binDir];
-  if (existsSync(tools.nodeShim)) {
-    args.push('--js-runtimes', `node:${tools.nodeShim}`);
-  }
+  const args: string[] = [
+    '--no-playlist',
+    '--remote-components', 'ejs:github',
+    '--ffmpeg-location', tools.binDir,
+    '--js-runtimes', `node:${process.execPath}`,
+  ];
   if (cookiesBrowser === 'edge' || cookiesBrowser === 'chrome') {
     args.push('--cookies-from-browser', cookiesBrowser);
   }
@@ -114,7 +122,7 @@ export async function fetchYouTubeMeta(
   const args = [...buildYtDlpBaseArgs(tools, cookiesBrowser), '--dump-single-json', '--skip-download', url];
 
   const stdout = await new Promise<string>((resolveP, rejectP) => {
-    const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true });
+    const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, env: ytDlpEnv() });
     const detach = attachAbort(child, signal);
     let out = '', err = '';
     child.stdout.on('data', (d) => { out += d.toString(); });
@@ -151,13 +159,13 @@ export async function resolveYouTubeStreamUrl(
   const url = `https://www.youtube.com/watch?v=${link.id}`;
   const args = [
     ...buildYtDlpBaseArgs(tools, cookiesBrowser),
-    '-f', 'b[ext=mp4][height<=720]/b[ext=mp4]/b',
+    '-f', 'best[ext=mp4][acodec!=none][vcodec!=none]/best[ext=mp4]/best',
     '--print', '%(duration)s\n%(url)s',
     '--skip-download',
     url,
   ];
   const stdout = await new Promise<string>((resolveP, rejectP) => {
-    const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true });
+    const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, env: ytDlpEnv() });
     const detach = attachAbort(child, signal);
     let out = '', err = '';
     child.stdout.on('data', (d) => { out += d.toString(); });
@@ -307,7 +315,7 @@ export async function buildYouTubeRawOutput(
     });
 
     await new Promise<void>((resolveP, rejectP) => {
-      const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true });
+      const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, env: ytDlpEnv() });
       const detach = attachAbort(child, signal);
       let stderr = '';
       let buf = '';
