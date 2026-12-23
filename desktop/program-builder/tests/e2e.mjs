@@ -205,9 +205,16 @@ try {
   ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp4', 'panel header auto-switched to .mp4 when display card added');
 
   // Edit headline, theme, layout, add Card 2, Move Up, Copy to Program Notes -> ALL after autosave!
+  // Scroll button into view, record exact .main-area scrollTop, click button, and assert ZERO scroll jump!
   await win.locator('article.panel-card.active input[placeholder*="Card headline"]').first().fill('Beethoven Bio');
-  await win.locator('article.panel-card.active button.theme-swatch:has-text("Warm Velvet Burgundy")').first().click();
-  await win.waitForTimeout(700); // autosave!
+  const swatchBtn = win.locator('article.panel-card.active button.theme-swatch:has-text("Warm Velvet Burgundy")').first();
+  await swatchBtn.scrollIntoViewIfNeeded();
+  const beforeScroll = await win.evaluate(() => document.querySelector('.main-area')?.scrollTop ?? 0);
+  await swatchBtn.click();
+  await win.waitForTimeout(150);
+  const afterScroll = await win.evaluate(() => document.querySelector('.main-area')?.scrollTop ?? 0);
+  ok(beforeScroll > 200 && Math.abs(afterScroll - beforeScroll) <= 5, `scroll position stayed locked when clicking button inside panel (${Math.round(beforeScroll)}px -> ${Math.round(afterScroll)}px)`);
+  await win.waitForTimeout(600); // autosave!
   await win.locator('article.panel-card.active button:has-text("+ Add Card 2")').click();
   await win.waitForTimeout(700); // autosave!
   ok((await win.locator('article.panel-card.active button:has-text("Remove Card")').count()) === 2, 'added Display Card 2 after autosave');

@@ -14,6 +14,10 @@ pushed with **every** commit. A new session reads `CLAUDE.md` (spec + standing r
 environment), `docs/AGENT-HANDOFF.md`, then this file, and continues from "Next steps" without asking the owner anything
 already decided.
 
+- **Done (23 Dec, Release `v1.39.6`): Fixed scroll jumping back to top on every button click inside panels (`Desktop v1.0.6`):**
+  - Root cause: `renderInner()` replaced `.main-area` and `.order-rail` with fresh DOM nodes (`scrollTop = 0`) on every re-render.
+  - Fixed `renderInner()` in `desktop/program-builder/renderer/main.ts` to capture and synchronously restore `.main-area` scrollTop, `.order-rail` scrollTop, and open `<details>` state whenever staying on the same tab/project (while cleanly resetting to top when switching tabs or opening a different program).
+  - Added scroll-stability regression test in `desktop/program-builder/tests/e2e.mjs` (scrolling `.main-area` down 360px, clicking a theme swatch button, asserting scroll position stays locked; **82/82** passed).
 - **Done (23 Dec, Release `v1.39.5`): Fixed stuck YouTube embedded player (HTTP 403) & 2026 `yt-dlp` EJS JS-challenge downloads (`Desktop v1.0.5`):**
   - Root cause #1 (spinning YouTube embed at `0:00 / 0:00`): `session.defaultSession.webRequest.onBeforeSendHeaders` in `main/index.ts` was overwriting `Origin` and `Referer` on *all* `*.youtube.com/*` / `*.youtube-nocookie.com/*` requests — causing YouTube's internal `/youtubei/v1/...` XHRs to fail with HTTP 403. Narrowed strictly to `Referer` on `subFrame` `/embed/*` document navigations only; also prevented `urlIn.onchange` blur re-render from swallowing immediate clicks on `Watch & Pick Times`.
   - Root cause #2 (`yt-dlp` 2026 YouTube downloads & direct stream fallback): added `--remote-components ejs:github` and switched `--js-runtimes` to invoke `process.execPath` directly with `ELECTRON_RUN_AS_NODE=1` (eliminating Windows `.cmd` shim issues).

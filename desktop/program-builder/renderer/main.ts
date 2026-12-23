@@ -44,6 +44,8 @@ let localCancelFn: (() => void) | null = null;
 let clearProgressTimer: number | null = null;
 let rendering = false;
 let renderQueued = false;
+let lastRenderedTab: ActiveTab | null = null;
+let lastRenderedProjectDir: string | null = null;
 
 function buildActivityBar(job: ProgressEvent): HTMLElement {
   const indet = job.pct < 0 && !job.done;
@@ -273,6 +275,21 @@ function renderInner(): void {
   const loaded = ctx.loaded;
   const project = loaded?.project;
 
+  // Capture current scroll positions & open <details> sections BEFORE replacing DOM so clicking
+  // any button/toggle/input inside a panel NEVER jumps the page back to the top!
+  const sameView = lastRenderedTab === ctx.activeTab && lastRenderedProjectDir === (loaded?.dir || null);
+  const prevMainScroll = sameView ? (appRoot.querySelector('.main-area')?.scrollTop ?? 0) : 0;
+  const prevRailScroll = sameView ? (appRoot.querySelector('.order-rail')?.scrollTop ?? 0) : 0;
+  const prevOpenDetails = new Set<string>();
+  if (sameView) {
+    appRoot.querySelectorAll('details[open]').forEach((det) => {
+      const k = det.getAttribute('data-details-key') || det.querySelector('summary')?.textContent?.trim() || '';
+      if (k) prevOpenDetails.add(k);
+    });
+  }
+  lastRenderedTab = ctx.activeTab;
+  lastRenderedProjectDir = loaded?.dir || null;
+
   const totalSec = loaded
     ? Object.values(loaded.built).reduce((acc, b) => acc + (b.durationSec || 0), 0)
     : 0;
@@ -439,6 +456,24 @@ function renderInner(): void {
   else mainArea.append(renderSettingsTab(ctx));
 
   appRoot.replaceChildren(el('div', { class: 'shell' }, header, updBanner, activitySlot, mainArea));
+
+  // Restore open <details> & exact scroll positions synchronously before browser paint (zero jump!)
+  if (sameView) {
+    if (prevOpenDetails.size) {
+      appRoot.querySelectorAll('details').forEach((det) => {
+        const k = det.getAttribute('data-details-key') || det.querySelector('summary')?.textContent?.trim() || '';
+        if (k && prevOpenDetails.has(k)) det.setAttribute('open', '');
+      });
+    }
+    const restoreScroll = () => {
+      const nextMain = appRoot.querySelector('.main-area') as HTMLElement | null;
+      if (nextMain && prevMainScroll > 0) nextMain.scrollTop = prevMainScroll;
+      const nextRail = appRoot.querySelector('.order-rail') as HTMLElement | null;
+      if (nextRail && prevRailScroll > 0) nextRail.scrollTop = prevRailScroll;
+    };
+    restoreScroll();
+    window.requestAnimationFrame(restoreScroll);
+  }
 }
 
 // ------------------------------------------------------------------ Bootstrap
