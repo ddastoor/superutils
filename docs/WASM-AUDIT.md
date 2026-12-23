@@ -3611,3 +3611,10 @@ Looked at first (STANDING RULE #1):
 - **Size:** **+0.27 MB added** (`raptorq_bg.wasm` 235 KB + lazy tab; `dist/` **706.4 MB / 686 MiB** of 1 GB; zero WASM loaded on open).
 - **Tests:** unit `tests/unit/airgap.test.mjs` 71 (`3,524/3,524` across 5 suites); e2e `tests/e2e/airgap.e2e.mjs` 22 + `shell` 72 + `scroll-focus` 10 + full 282-tab site-wide sweeps (`lazy` 1,387/1,387, `camera` 66/66, `touch-targets` 4/4); 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC + mobile** (`'both'`, in Everyday beside `beam`). **Camera:** live camera scanner + Receive `imagePicker` (`camera.e2e.mjs` verified).
+
+### 286. `upscale` — Photo Upscaler (23 Dec 2026; potentials #2)
+- **Existing engine reused (Standing Rule #1):** reuses existing **ONNX Runtime Web WebAssembly** (`onnxruntime-web/wasm`, single-threaded `numThreads=1`, zero extra WASM bytes) running Xinntao's official **Real-ESRGAN general-x4v3** (`realesr-general-x4v3.onnx`, **4.87 MB**, BSD-3-Clause, SHA-256 pinned in `scripts/assets.json`, fetched into `public/models/realesrgan/` by `scripts/fetch-assets.mjs` — verified 6.65× sharper edge reconstruction than bilinear 4×) inside dedicated lazy worker `src/workers/upscale.worker.ts`, plus existing `imgio.ts` (OxiPNG / MozJPEG / WebP).
+- **What stays TS (§7):** `src/lib/upscale.ts` — seamless overlapping tile planner (`pad=12`), NCHW `[0,1]` RGB packing/stitching, bilinear alpha preservation, 4× → 2× crisp box downsample, AI strength blend, 20 MP memory cap, and 96×72 sample generator.
+- **Size:** **+4.96 MB added** (`realesr-general-x4v3.onnx` 4.87 MB + lazy worker/tab; `dist/` **711.4 MB / 691 MiB** of 1 GB; zero ONNX/WASM loaded on open).
+- **Tests:** unit `tests/unit/upscale.test.mjs` 27 (`3,492/3,492` across 5 suites); e2e `tests/e2e/upscale.e2e.mjs` 19 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC + mobile** (`'both'`, in Images). **Camera:** uses `imagePicker` with webcam/camera support.

@@ -333,5 +333,15 @@
     "note": "EGM96 15' grid (1440 x 721, 16-bit big-endian PGM, Offset -108, Scale 0.003) evaluated by geo.wasm geoid.c",
     "sha256": "2a12f13b6df65cdea52432c7fa1b43f34b007148eb817bf032af5af710905caa",
     "size": 2076888
+  },
+  "realesrgan/realesr-general-x4v3.onnx": {
+    "url": "https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx",
+    "license": "BSD-3-Clause (Real-ESRGAN general-x4v3 by Xintao Wang et al., github.com/xinntao/Real-ESRGAN; ONNX export on Hugging Face)",
+    "usedBy": [
+      "upscale"
+    ],
+    "note": "Real-ESRGAN general-x4v3 dynamic NCHW float32 [0,1] RGB -> 4x super-resolution",
+    "sha256": "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112",
+    "size": 4872894
   }
 }

@@ -161,13 +161,12 @@ before it is built (CLAUDE.md, top).
 9. **Science and makers** (≈ 35 – 45 MB): 45 PARI/GP · U6 GMP in Prime / LCM / GCD · U7 PROJ in Coordinates · 23 Circuit Simulator ·
     46 OpenSCAD → STL · 48 ESP32 Flasher · 47 Offline Wikipedia Reader · 86 Your Handwriting as a Font.
 
-**Bigger — each after its size check:** U3 our own FFmpeg (+ 5 – 15 MB) · 4 Document Converter (Pandoc, 58.6) · 2 Photo Upscaler (4.8;
-the best model 33.7) · 55 Cut Out Anything (14 – 34) · 21 Whiteboard (17.7) · 104 Typst Studio (≈ 15) · 107 Simple Video Editor (5 –
+**Bigger — each after its size check:** U3 our own FFmpeg (+ 5 – 15 MB) · 4 Document Converter (Pandoc, 58.6) · 55 Cut Out Anything (14 – 34) · 21 Whiteboard (17.7) · 104 Typst Studio (≈ 15) · 107 Simple Video Editor (5 –
 10) · 108 Audio Editor (10 – 20) · 40 Panorama Stitcher (10 – 15) · 43 MIDI → MP3 (9 – 33) · 12 CSV / Excel
 SQL (37) · 24 Sky Map (20 – 50) · 144 Bird Song ID (≈ 50) · 28 Code Runner (Lua 0.5; Ruby, PHP and C 30 – 70 each) · 56 Flash Player
 (15.3) · 59 Retro DOS (8 – 18) · 58 Map Converter (40) · U2 Full Python (≈ 45) · 49 R Console (48.7) · 69 Data Notebook (≈ 70) · 50
 Packet Capture (76) · 51 Scratch (87). **Held back for room:** 5 Vocal Remover (180), 67 Object Eraser (208), 22 LaTeX (≈ 175).
-   **Built (bigger):** 39 Any-Format Image Converter (23 Dec 2026 — PC + mobile, Images; official `@imagemagick/magick-wasm` 7.1.2-37 Q8 in a dedicated lazy worker: converts PSD, multi-page TIFF → PDF/PNGs, TGA, BMP, ICO, DDS, HDR, QOI, PPM, PCX, XBM, HEIC, AVIF, JXL, PNG, JPG, WebP & GIF across 16 output formats with Merge → PDF/TIFF, resize, matte flatten, strip metadata & batch ZIP; +15.9 MB; CLAUDE.md §3 "Any-Format Image Converter").
+   **Built (bigger):** 39 Any-Format Image Converter (23 Dec 2026 — PC + mobile, Images; official `@imagemagick/magick-wasm` 7.1.2-37 Q8 in a dedicated lazy worker: converts PSD, multi-page TIFF → PDF/PNGs, TGA, BMP, ICO, DDS, HDR, QOI, PPM, PCX, XBM, HEIC, AVIF, JXL, PNG, JPG, WebP & GIF across 16 output formats with Merge → PDF/TIFF, resize, matte flatten, strip metadata & batch ZIP; +15.9 MB; CLAUDE.md §3 "Any-Format Image Converter"). 2 Photo Upscaler (23 Dec 2026 — PC + mobile, Images; Real-ESRGAN general-x4v3 4.87 MB BSD-3-Clause ONNX on existing ONNX Runtime Web WASM in a lazy tiled worker: 2×/4× AI super-resolution with seamless overlapping tiles, alpha preservation, AI strength blend, interactive Before/After split slider & OxiPNG/MozJPEG/WebP export; +4.96 MB; CLAUDE.md §3 "Photo Upscaler").
 **A data host to approve first:** 29 Breach Check · 52 Food Label · 53 Book Lookup · 167 ISS Overhead · 168 Earthquakes · 169 Air
 Quality · 170 Where Am I? · 171 Nearby by Compass · 178 Wi-Fi Dead-Spot Finder · 187 Song ID (and a key of your own) · 231 Route Watch · 234 Nature Around Me · 235 Planes Overhead · 236 Peak Finder · 237 Talking Surroundings. **Not tabs:**
 74 the JS/TS → WebAssembly sweep · 119 Fetch ahead (needs the owner's word on lazy loading). **Not suggested:** 118 (no gain). **From the older `docs/IDEAS.md`, not above:** 1 Office → PDF (MuPDF, ≈ 0), 8 Grammar Check
@@ -293,7 +292,7 @@ from the sandbox (GitHub is not reachable there): measure it before building.
 ## Round 1 — top picks
 | # | New tab | Open-source project | Engine | Download | Platform | Status |
 |---|---|---|---|---|---|---|
-| 2 | **Photo Upscaler**: 2× / 4×, sharpen blurry or small photos | Real-ESRGAN / Upscayl models | ONNX Runtime Web (already on the site for TTS) | 17–65 MB model | both | waiting |
+| 2 | **Photo Upscaler**: 2× / 4× AI super-resolution, sharpen blurry or small photos | Real-ESRGAN general-x4v3 (BSD-3-Clause) | ONNX Runtime Web (already on the site) | 4.87 MB pinned ONNX | both | **built 23 Dec 2026** — CLAUDE.md §3 "Photo Upscaler" (`upscale`, +4.96 MB) |
 | 4 | **Document Converter**: DOCX ⇄ Markdown / HTML / EPUB / ODT (owner, 20 Nov 2026: "include all the Pandoc uses when you come to the Pandoc app" — when it is built, every popular Pandoc use gets its own button, as in the FFmpeg tab, no command line needed; search the web for the popular uses first; what pandoc.wasm cannot do is added beside it by STANDING RULE #1 or said in the tab) | Pandoc | official pandoc.wasm | ≈ 50 MB | PC | waiting |
 | 5 | **Vocal Remover / Karaoke**: split vocals from music | Demucs (stem separation) | ONNX Runtime Web | 80+ MB model | PC | waiting |
 

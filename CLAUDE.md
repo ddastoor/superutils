@@ -488,6 +488,7 @@ themes).
 | `avifjxl` | AVIF / JPEG XL Converter | both | **BUILT** 22 Dec 2026 (potentials #7 — §3 "AVIF / JPEG XL Converter"): single-thread `@jsquash/avif` (libavif) + `@jsquash/jxl` (libjxl) WebAssembly in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP/Lanczos-3 + `fflate` ZIP |
 | `rawphoto` | RAW Photo Developer | both | **BUILT** 23 Dec 2026 (potentials #38 — §3 "RAW Photo Developer"): single-thread LibRaw 0.22.1 WebAssembly (`@colorhythm/libraw-wasm`, 1,274 cameras) + our 6.2 KB `rawtone.wasm` 16-bit linear tone mapper & histogram in a dedicated lazy worker + jSquash MozJPEG/OxiPNG/WebP |
 | `imgconv` | Any-Format Image Converter | both | **BUILT** 23 Dec 2026 (potentials #39 — §3 "Any-Format Image Converter"): official `@imagemagick/magick-wasm` 7.1.2-37 Q8 (Apache-2.0, 278 formats) in a dedicated lazy worker + `imagePicker` + `fflate` ZIP |
+| `upscale` | Photo Upscaler | both | **BUILT** 23 Dec 2026 (potentials #2 — §3 "Photo Upscaler"): Real-ESRGAN general-x4v3 (`4.87 MB` ONNX, BSD-3-Clause, SHA-256 pinned in `scripts/assets.json`) on existing ONNX Runtime Web WASM in a dedicated lazy tiled worker + `imagePicker` + OxiPNG/MozJPEG/WebP |
 | `passport` | Passport Photo | both | MediaPipe Face Landmarker (eyes/chin/tilt) + selfie multiclass (person mask, crown via `p_mask_top`) → layout to head-height / eye-height rules (`src/lib/passport.ts`) → crop region only at full res → guided-filter matte + required colour → one homography warp (`p_warp_quad_fill`) → 300 dpi JPEG, digital-upload JPEG (px/KB limits), 4×6 in / A4 sheets |
 | `formphoto` | Photo & Signature Resizer | both | presets (`src/lib/form-specs.ts`: IBPS/SBI/RBI, SSC, UPSC, NTA, PAN — px + KB ranges, all editable, "confirm with the notification"), face auto-framing (BlazeFace), paper clean-up (`imgproc` ink), resize @jsquash/resize, DPI (`metacore`), MozJPEG best quality ≤ max, JPEG comment padding up to the min (`metacore` `m_jpeg_pad`); KB read strictly (max × 1,000, min × 1,024 bytes) |
 | `bgremove` | Background Remover | both | MediaPipe selfie-multiclass (6 categories) → person mask in C (`p_person_mask`: hair+skin+clothes, accessories only next to the person) → `imgproc` guided-filter matte at full res → transparent PNG / colour / blur / another photo (`p_composite_img`) |
@@ -4467,6 +4468,29 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### Photo Upscaler — BUILT (potentials #2 — 23 Dec 2026)
+(`upscale` in `src/tools/upscale.ts` + `.css`, pure zero-DOM seamless overlapping tile planner, NCHW `[0,1]` RGB
+packer/unpacker, alpha-channel preservation, 4× → 2× crisp box downsampler, AI-strength blender, 20 MP safety cap
+& low-res sample generator in `src/lib/upscale.ts`, dedicated lazy Web Worker `src/workers/upscale.worker.ts` +
+lifecycle-tracked client `src/lib/upscale-client.ts` running Xinntao's **Real-ESRGAN general-x4v3** (`4.87 MB` ONNX,
+BSD-3-Clause, SHA-256 pinned in `scripts/assets.json`, fetched into `public/models/realesrgan/` by
+`scripts/fetch-assets.mjs`) on existing **ONNX Runtime Web WASM** (`numThreads=1`, zero extra WASM engine, zero CDN)
++ `imagePicker` with webcam/camera + existing `imgio.ts` OxiPNG/MozJPEG/WebP export; unit `tests/unit/upscale.test.mjs`
+27, e2e `tests/e2e/upscale.e2e.mjs` 19.)
+- **PC + mobile** (`platform: 'both'`, in **Images** beside `imgconv`): upscales & sharpens blurry or small photos
+  **2×** (native 4× SR + crisp 2×2 box downscale) or **4×** locally with seamless overlapping tiles (`96/128/192 px`,
+  `12 px` context pad — zero tile seams), live model-fetch & tile-by-tile progress with Cancel, AI detail strength
+  blend (`50%–100%`), alpha transparency preservation for PNG cutouts/logos, 20 MP browser RAM safety cap, interactive
+  pointer/slider Before/After split comparison (`Split compare` / `Upscaled` / `Original`), 1-click 96×72 sample, and
+  PNG/JPEG/WebP export. **+4.96 MB added** (`realesr-general-x4v3.onnx` 4.87 MB + lazy worker/tab; `dist/` **711.4 MB
+  / 691 MiB** of 1 GB; zero ONNX/WASM loaded on open).
+- **Verified:** unit `upscale` 27/27 (tile coverage, NCHW extract/stitch identity, alpha preservation, 2× box downsample,
+  strength blend, 20 MP cap + real multi-tile Real-ESRGAN general-x4v3 ONNX inference verifying sharp reconstructed
+  edges; `3,492/3,492` across 5 suites); e2e `upscale` 19/19 (zero ONNX/WASM on open, `imagePicker` camera button,
+  lazy model load, real 4× `384×288` PNG & 2× `192×144` MozJPEG downloads, Before/After view toggles, 0-byte upload
+  isolation, WCAG 2.2 A/AA light & dark = 0 violations, desktop/390px/320px geometry, `phoneLayout`) + `shell` 72 +
+  `scroll-focus` 10; 8-viewport light & dark responsive audit **16/16**.
 
 ### Air-Gap File Transfer — BUILT (potentials #105; group 8 "Between devices" — 23 Dec 2026)
 (`airgap` in `src/tools/airgap.ts` + `.css`, pure zero-DOM RFC 9285 Base45 codec, IEEE 802.3 CRC-32, `fflate`-compressed
