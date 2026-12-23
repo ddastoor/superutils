@@ -1,0 +1,223 @@
+.cc-live {
+  font-size: 0.85rem;
+  color: var(--muted);
+  min-height: 1.1em;
+}
+.cc-board {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(260px, 340px) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1080px) {
+  .cc-board {
+    grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  }
+  .cc-pane-io {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 720px) {
+  .cc-board {
+    grid-template-columns: 1fr;
+  }
+}
+.cc-pane {
+  min-width: 0;
+}
+.cc-search {
+  width: 100%;
+}
+.cc-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.cc-cat-btn {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cc-cat-btn.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.cc-oplist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cc-op-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+.cc-op-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cc-op-plus {
+  font-weight: 700;
+  color: var(--accent);
+}
+.cc-empty {
+  padding: 14px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  text-align: center;
+}
+.cc-starter-sel {
+  width: 100%;
+}
+.cc-recipe {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cc-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.cc-step.is-disabled {
+  opacity: 0.58;
+  border-style: dashed;
+}
+.cc-step.is-break {
+  border-color: var(--err);
+}
+.cc-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cc-step-title {
+  font-size: 0.86rem;
+}
+.cc-step-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cc-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cc-mini.is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.cc-step-args {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cc-arg {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cc-arg-in {
+  padding: 5px 8px;
+  font-size: 0.84rem;
+}
+.cc-recipe-bar,
+.cc-io-head,
+.cc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-file-banner {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 0.82rem;
+}
+.cc-magic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+.cc-magic-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.cc-magic-prev {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.cc-badge-ok {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.cc-badge-bp {
+  border-color: var(--err);
+  color: var(--err);
+}
+.cc-error {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--err);
+  background: var(--surface-2);
+  color: var(--err);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}

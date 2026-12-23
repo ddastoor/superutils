@@ -3618,3 +3618,10 @@ Looked at first (STANDING RULE #1):
 - **Size:** **+4.96 MB added** (`realesr-general-x4v3.onnx` 4.87 MB + lazy worker/tab; `dist/` **711.4 MB / 691 MiB** of 1 GB; zero ONNX/WASM loaded on open).
 - **Tests:** unit `tests/unit/upscale.test.mjs` 27 (`3,492/3,492` across 5 suites); e2e `tests/e2e/upscale.e2e.mjs` 19 + `shell` 72 + `scroll-focus` 10; 8-viewport responsive audit light & dark 16/16.
 - **Platform:** **PC + mobile** (`'both'`, in Images). **Camera:** uses `imagePicker` with webcam/camera support.
+
+### 287. `cyberchef` — CyberChef Data Recipe Workbench (23 Dec 2026; potentials #70 — group 6 "Small tools for a PC")
+- **Existing package evaluated (Standing Rule #1 & §3a):** evaluated `cyberchef@11.7.0` (Apache-2.0, 20.8 MB unpacked) — **rejected** because it pulls 95 Node/jQuery/Bootstrap4 dependencies (`handlebars` & `jsonata` require `eval`/`new Function` breaking CSP; Node-only `src/node/wrapper.js` entry; duplicates `tesseract.js`, `openpgp`, `jq-web`, `sql-formatter`, `d3`, `crypto-browserify`, adding ~60+ MB).
+- **WASM engines reused + native workbench:** reuses **`hash-wasm`** (C → WebAssembly, loaded lazily only when a Hash/HMAC step runs) for MD5, SHA-1/256/384/512, SHA3-256, BLAKE2b, BLAKE3, CRC-32, Adler-32 & HMAC, **`fflate`** for Gzip/Zlib/Deflate, and native WebCrypto for authenticated AES-256-GCM; 74 composable binary-safe (`Uint8Array`) operations, Magic auto-detection, breakpoints, 6 starter recipes, and shareable `#/cyberchef?recipe=...` URLs in `src/lib/cyberchef.ts`.
+- **Size:** **≈ 0 MB added** (`+78 KB` lazy tab chunk; `dist/` **711.5 MB / 691 MiB** of 1 GB; zero WASM loaded on open).
+- **Tests:** unit `tests/unit/cyberchef.test.mjs` 59 (`3,536/3,536` across 5 suites); e2e `tests/e2e/cyberchef.e2e.mjs` 17 + `other-device` 51 + `shell` 72 + `scroll-focus` 10 + full 284-tab site-wide sweeps (`lazy` 1,396/1,396, `camera` 66/66, `touch-targets` 4/4); 8-viewport responsive audit light & dark 16/16.
+- **Platform:** **PC only** (`'pc'`, in Software beside `regexgen`). **No camera** (text/binary file workbench).

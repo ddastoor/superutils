@@ -644,7 +644,7 @@ Replace · `diff` Text Diff · `fancy` Fancy Text · `emoji` Emoji & Symbols · 
 4 Dec 2026, potentials #103 — §3 "Handwriting Analysis": the measurements real, what graphology reads into them for fun, said so)
 
 **Software** — owner rule: **every Software tool is PC only.** Moved here from the old "Text & Dev": `json` JSON
-Formatter · `regex` Regex Tester · `regexgen` Regex from Examples (**BUILT** 21 Dec 2026, potentials #95 — §3 "Regex from Examples") · `base64` Base64 · `urlenc` URL Encoder · `epoch` Epoch Converter · `uuid` UUID
+Formatter · `regex` Regex Tester · `regexgen` Regex from Examples (**BUILT** 21 Dec 2026, potentials #95 — §3 "Regex from Examples") · `cyberchef` CyberChef (**BUILT** 23 Dec 2026, potentials #70 — §3 "CyberChef") · `base64` Base64 · `urlenc` URL Encoder · `epoch` Epoch Converter · `uuid` UUID
 Generator · `color` Color Converter · `jwt` JWT Decoder. New: `sqlite` SQLite Playground (official SQLite wasm) ·
 `jq` jq Playground (jq C source → wasm) · `yaml` YAML ⇄ JSON ⇄ TOML (our Rust formats-yaml.wasm) · `xml` XML Formatter /
 XPath · `json2types` JSON → Types (TS/Go/Rust/Java/Python) · `jsondiff` JSON Diff · `sqlfmt` SQL Formatter
@@ -4468,6 +4468,29 @@ The owner's row (potentials #245): "the sun's own time where you stand, the equa
   the live readout and chart, the dial following the latitude (gnomon = latitude), the southern dial aiming true south and the near-equator warning,
   Use-my-location (London), the 12 / 24-hour toggle, the PDF read back by MuPDF (one A4 page, "Horizontal sundial", the latitude, the hour labels, the
   noon line, the gnomon and the true-north note), WCAG 2.2 A / AA in both themes, the phone layout.
+
+### CyberChef — BUILT (potentials #70; group 6 "Small tools for a PC" — 23 Dec 2026)
+(`cyberchef` in `src/tools/cyberchef.ts` + `.css`, pure zero-DOM binary-safe `Uint8Array` ("Dish") recipe engine
+with 74 composable operations, Magic Auto-Detect, 6 starter recipes, breakpoints & shareable `#/cyberchef?recipe=...`
+URL serializer in `src/lib/cyberchef.ts`; lazily reuses existing **`hash-wasm`** C → WebAssembly for all 11 hash/HMAC/
+checksum operations (`MD5`, `SHA-1`, `SHA-256`, `SHA-384`, `SHA-512`, `SHA3-256`, `BLAKE2b`, `BLAKE3`, `CRC-32`,
+`Adler-32`, `HMAC`), **`fflate`** for Gzip/Zlib/Deflate, and WebCrypto for authenticated `AES-256-GCM`; evaluated
+upstream `cyberchef@11.7.0` npm package and rejected it due to 95 Node/jQuery/Bootstrap4 dependencies including
+`handlebars`/`jsonata` (`eval` violates CSP) and duplicate Tesseract/OpenPGP/jq/D3 (~60+ MB bloat); unit
+`tests/unit/cyberchef.test.mjs` 59, e2e `tests/e2e/cyberchef.e2e.mjs` 17.)
+- **PC only** (`platform: 'pc'`, in **Software** beside `regexgen` — **completes Group 6 "Small tools for a PC" 100%**):
+  3-pane CyberChef workbench — searchable 74-operation catalog (Popular + 7 categories: Encoding, Crypto & Ciphers,
+  Hashing WASM, Compression, Extract & Forensics, Formats & Net, Text & Bytes), interactive Recipe Pipeline (inline
+  parameters, reorder ↑/↓, On/Off toggle, Breakpoint pause, Auto-bake, 6 starter recipes, Save/Load `.json`, Share link),
+  and binary-safe Input/Output (text or ≤ 10 MB binary file upload, live **Magic Auto-Detect** banner with 1-click Apply
+  detecting multi-layer Base64+Gzip+JSON / JWT / Hex / URL / Binary, Text/Hexdump toggle, Save binary, Output → Input).
+  **≈ 0 MB added** (`+78 KB` lazy tab chunk; `dist/` **711.5 MB / 691 MiB** of 1 GB; zero WASM loaded on open).
+- **Verified:** unit `cyberchef` 59/59 (all encoding round-trips on arbitrary binary, 7-step binary Gzip/XOR/Base64/JSON
+  pipeline, Gzip/Zlib/Deflate, ROT13/ROT47/Caesar/Atbash/Vigenère/RC4/AES-256-GCM/XOR Brute Force, RFC/NIST `hash-wasm`
+  vectors, extractors/Defang/Refang/Entropy/CIDR/CSV/JSON, breakpoints, disabled steps, Magic 3-layer detection, all 6
+  starters, recipe URL round-trip; `3,536/3,536` across 5 suites); e2e `cyberchef` 17/17 + `other-device` 51 + `shell` 72
+  + `scroll-focus` 10 + **full 284-tab site-wide sweeps** (`lazy` **1,396/1,396**, `camera` **66/66**, `touch-targets`
+  **4/4**); 8-viewport light & dark responsive audit **16/16**.
 
 ### Photo Upscaler — BUILT (potentials #2 — 23 Dec 2026)
 (`upscale` in `src/tools/upscale.ts` + `.css`, pure zero-DOM seamless overlapping tile planner, NCHW `[0,1]` RGB

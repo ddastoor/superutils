@@ -162,6 +162,7 @@ export const KEYWORDS: Record<string, string> = {
   'json': 'json, format, pretty, beautify, minify, validate, lint',
   'regex': 'regex, regular expression, pattern, match, test, groups',
   'regexgen': 'regex from examples, generate regex, regex generator, regex builder, build regex from examples, strings to regex, examples to regex, infer regex, grex, auto generate regex, pattern from examples, create regex from samples',
+  'cyberchef': 'cyberchef, cyber chef, gchq, data recipe, recipe pipeline, decode chain, base64 gunzip, xor brute force, magic decode, defang url, refang, shannon entropy, extract urls, extract ips, extract strings, rot13, rot47, vigenere, rc4, aes gcm, blake3, hash analyzer, ctf toolkit, soc analyst, forensics workbench',
   'base64': 'base64, encode, decode, data url',
   'urlenc': 'percent encoding, urlencode, urldecode, url, encode, decode, percent, query string, uri',
   'epoch': 'timestamp to date, date to timestamp, unix time, epoch, unix, timestamp, time, date, milliseconds, iso',
