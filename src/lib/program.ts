@@ -13,7 +13,7 @@ import type {
   AttendanceData,
 } from './program-desktop';
 
-export type ItemKind = 'mp3' | 'mp4' | 'pause' | 'slide';
+export type ItemKind = 'mp3' | 'mp4' | 'pause' | 'slide' | 'stop';
 export type Mp3Source = 'tts' | 'youtube' | 'upload';
 export type Mp4Source = 'youtube' | 'upload';
 export type ClipMode = 'whole' | 'from-start' | 'range';
@@ -184,11 +184,13 @@ export function createItem(
   const title =
     kind === 'pause'
       ? `Pause ${defaults.pauseSeconds ?? 5}s`
-      : kind === 'slide'
-        ? 'Tea Intermission'
-        : kind === 'mp4'
-          ? `Video ${panelNum}`
-          : `Audio ${panelNum}`;
+      : kind === 'stop'
+        ? 'Concert Auto-Pause'
+        : kind === 'slide'
+          ? 'Tea Intermission'
+          : kind === 'mp4'
+            ? `Video ${panelNum}`
+            : `Audio ${panelNum}`;
   return {
     id,
     kind,
@@ -328,7 +330,7 @@ export function safeFileStem(raw: string, fallback = 'Item', maxLen = 48): strin
 }
 
 export function isPlayableKind(kind: ItemKind): boolean {
-  return kind !== 'slide';
+  return kind !== 'slide' && kind !== 'stop';
 }
 
 export function itemExt(item: Pick<ProgramItem, 'kind'>): 'mp3' | 'mp4' {
@@ -665,7 +667,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
   for (let i = 0; i < p.items.length; i++) {
     const it = p.items[i];
     if (!it || typeof it !== 'object') continue;
-    const kind: ItemKind = it.kind === 'mp4' || it.kind === 'pause' || it.kind === 'slide' ? it.kind : 'mp3';
+    const kind: ItemKind = it.kind === 'mp4' || it.kind === 'pause' || it.kind === 'slide' || it.kind === 'stop' ? it.kind : 'mp3';
     const numMatch = typeof it.id === 'string' ? it.id.match(/^p(\d+)$/) : null;
     const num = numMatch ? Number(numMatch[1]) : i + 1;
     if (num > maxNum) maxNum = num;

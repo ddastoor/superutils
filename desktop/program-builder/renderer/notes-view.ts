@@ -275,7 +275,7 @@ export function renderNotesTab(ctx: AppCtx): HTMLElement {
         ctx.loaded = await ctx.bridge.saveProject(dir, project, 'Created spoken note from Program Notes');
         ctx.activeTab = 'program';
         ctx.activeItemId = it.id;
-        ctx.toast('Created a Spoken Announcement panel from your note!', 'ok');
+        ctx.toast('Created a Spoken Announcement segment from your note!', 'ok');
         ctx.render();
       },
     }, 'Speak This in Program →'),

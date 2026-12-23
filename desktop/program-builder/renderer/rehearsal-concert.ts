@@ -89,7 +89,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   const togglePlayPause = () => {
     if (curIndex === -1) { goTo(0, true); return; }
     if (curIndex >= items.length) { cleanup(); opts.onClose(); return; }
-    if (items[curIndex]?.kind === 'slide') { goTo(curIndex + 1, true); return; }
+    if (items[curIndex]?.kind === 'slide' || items[curIndex]?.kind === 'stop') { goTo(curIndex + 1, true); return; }
     if (playing) void smoothPause(); else void smoothPlay();
   };
 
@@ -138,8 +138,11 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     const it = items[curIndex];
     showSideCardLive = Boolean(it?.showVideoSideCard);
     playing = false;
+    if (it?.kind === 'stop') {
+      pauseCueBanner = `Concert Auto-Pause ("${it.title}") — press Spacebar, click Continue Program, or tap Play on Phone Remote when ready.`;
+    }
     renderStageBody();
-    if (autoStart && curIndex >= 0 && curIndex < items.length && it?.kind !== 'slide') {
+    if (autoStart && curIndex >= 0 && curIndex < items.length && it?.kind !== 'slide' && it?.kind !== 'stop') {
       void smoothPlay();
     } else {
       syncAll();
@@ -203,7 +206,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         programTitle: project.title,
         currentIndex: curIndex,
         totalItems: items.length,
-        itemSerial: spec?.serialLabel || (curIndex === -1 ? 'LOBBY' : curIndex >= items.length ? 'END' : 'SLIDE'),
+        itemSerial: spec?.serialLabel || (curIndex === -1 ? 'LOBBY' : curIndex >= items.length ? 'END' : it?.kind === 'stop' ? 'PAUSE' : 'SLIDE'),
         itemTitle: curIndex === -1 ? 'Lobby Welcome Screen' : curIndex >= items.length ? 'Thank You Curtain Slide' : (it?.title || ''),
         artist: it?.artist || '',
         playing,
@@ -240,6 +243,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           title: project.title,
           subtitle: ctx.settings.nextProgramTeaser || 'We hope you enjoyed this evening of music.',
           meta: project.notes?.presenterName ? `Presented by ${project.notes.presenterName}` : '',
+        });
+      } else if (it?.kind === 'stop') {
+        void ctx.bridge.sendStageState({
+          mode: 'slide',
+          kicker: 'Brief Pause',
+          title: it.slideSubtitle?.trim() || project.title,
+          subtitle: 'Program will resume shortly',
         });
       } else if (it?.kind === 'slide') {
         void ctx.bridge.sendStageState({ mode: 'slide', kicker: 'Intermission / Live Talk', title: it.title, subtitle: it.slideSubtitle || '' });
@@ -287,7 +297,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           el('h1', { style: 'font-family:var(--font-serif);font-size:2.4em;margin:0;color:#fff8ec' }, project.title),
           project.notes?.subtitle && el('p', { style: 'font-style:italic;font-size:1.2em;color:#e6d4ba;margin:0' }, project.notes.subtitle),
           el('p', { style: 'color:#d4bfa4;margin:0' }, [project.eventDate ? formatFriendlyDate(project.eventDate) : '', project.venue || '', project.notes?.presenterName ? `Presented by ${project.notes.presenterName}` : ''].filter(Boolean).join(' · ')),
-          el('button', { type: 'button', class: 'oak-btn gold', style: 'margin-top:10px;font-size:1.15em;padding:12px 28px', onclick: () => goTo(0, true) }, '▶ Begin Program (Item 01)'),
+          el('button', { type: 'button', class: 'oak-btn gold', style: 'margin-top:10px;font-size:1.15em;padding:12px 28px', onclick: () => goTo(0, true) }, '▶ Begin Program (Segment 01)'),
         ),
       );
       return;
@@ -307,6 +317,28 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     }
 
     const it = items[curIndex];
+    if (it.kind === 'stop') {
+      const nextIt = items[curIndex + 1];
+      const nextSpec = nextIt ? serialPlan.get(nextIt.id) : undefined;
+      const nextLabel = nextIt
+        ? `Up Next: ${nextSpec ? `${nextSpec.serialLabel}. ` : ''}${nextIt.title}`
+        : 'Up Next: Closing Curtain Slide';
+      viewport.append(
+        el('div', { style: 'text-align:center;padding:40px;max-width:860px;display:flex;flex-direction:column;align-items:center;gap:16px' },
+          el('div', { style: 'color:#f3c778;text-transform:uppercase;letter-spacing:0.14em;font-weight:800' }, '⏸ Concert Auto-Pause'),
+          el('h1', { style: 'font-family:var(--font-serif);font-size:2.3em;margin:0;color:#fff8ec' }, it.slideSubtitle?.trim() || project.title),
+          it.title && it.title !== (it.slideSubtitle?.trim() || project.title) && el('p', { style: 'font-size:1.25em;color:#e6d4ba;margin:0;font-weight:600' }, it.title),
+          el('p', { style: 'color:#d4bfa4;margin:0;font-size:1.02em' }, nextLabel),
+          el('button', {
+            type: 'button',
+            class: 'oak-btn gold',
+            style: 'margin-top:8px;font-size:1.15em;padding:12px 28px',
+            onclick: () => goTo(curIndex + 1, true),
+          }, '▶ Continue Program (Spacebar)'),
+        ),
+      );
+      return;
+    }
     if (it.kind === 'slide') {
       viewport.append(
         el('div', { style: 'text-align:center;padding:40px;display:flex;flex-direction:column;align-items:center;gap:16px' },
@@ -324,7 +356,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       viewport.append(
         el('div', { style: 'text-align:center;padding:32px' },
           el('h2', { style: 'color:#f3c778' }, `"${it.title}" has not been built yet`),
-          el('button', { type: 'button', class: 'oak-btn gold', onclick: () => { cleanup(); opts.onClose(it.id); } }, 'Open & Build This Panel'),
+          el('button', { type: 'button', class: 'oak-btn gold', onclick: () => { cleanup(); opts.onClose(it.id); } }, 'Open & Build This Segment'),
         ),
       );
       return;
@@ -366,7 +398,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     m.onended = () => {
       playing = false;
       if (waitBetween) {
-        pauseCueBanner = 'Finished piece — press Spacebar or Next when you are ready for the next item.';
+        pauseCueBanner = 'Finished piece — press Spacebar or Next when you are ready for the next segment.';
         syncAll();
       } else {
         goTo(curIndex + 1, true);
@@ -407,7 +439,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         el('strong', { style: 'font-size:1.05em;overflow-wrap:anywhere' }, `${serialPlan.get(it.id)?.fileName || it.title}`),
         it.speakingNotes
           ? el('div', { style: 'background:#31231a;padding:12px;border-radius:10px;border-left:4px solid #e3b863;white-space:pre-wrap' }, it.speakingNotes)
-          : el('span', { style: 'color:#bfa991' }, 'No private speaking notes on this item.'),
+          : el('span', { style: 'color:#bfa991' }, 'No private speaking notes on this segment.'),
         (it.talkMarkers?.length || 0) > 0 && el('div', { class: 'col', style: 'gap:4px' },
           el('strong', { style: 'color:#e3b863;font-size:0.9em' }, 'Auto-Pause Talk Markers:'),
           ...(it.talkMarkers || []).map((mk) => el('div', { style: 'font-size:0.92em' }, `• ${fmtMinSec(mk.timeSec)} — ${mk.note || 'Pause & talk'}`)),
@@ -416,7 +448,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       nextIt && el('div', { style: 'border-top:1px solid #4d3b2d;padding-top:10px;color:#d6c4ae' }, `Up Next: ${nextIt.title}`),
       // Quick-jump program strip
       el('div', { class: 'col', style: 'gap:5px;border-top:1px solid #4d3b2d;padding-top:10px' },
-        el('strong', { style: 'color:#e3b863;font-size:0.9em' }, 'Jump to Any Item:'),
+        el('strong', { style: 'color:#e3b863;font-size:0.9em' }, 'Jump to Any Segment:'),
         el('div', { class: 'row', style: 'gap:5px' },
           ...items.map((x, xi) =>
             el('button', {
@@ -424,7 +456,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
               class: `oak-btn ${xi === curIndex ? 'gold' : ''}`,
               style: 'min-height:34px;padding:4px 9px;font-size:0.86em',
               onclick: () => goTo(xi, true),
-            }, serialPlan.get(x.id)?.serialLabel || 'SLIDE'),
+            }, serialPlan.get(x.id)?.serialLabel || (x.kind === 'stop' ? 'PAUSE' : 'SLIDE')),
           ),
         ),
       ),
@@ -447,7 +479,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     controlBar.replaceChildren(
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'oak-btn', onclick: () => goTo(curIndex - 1, true) }, '⏮ Previous'),
-        el('button', { type: 'button', class: 'oak-btn stage', style: 'min-width:170px', onclick: togglePlayPause }, playing ? '⏸ Pause (Space)' : '▶ Play (Space)'),
+        el('button', { type: 'button', class: 'oak-btn stage', style: 'min-width:170px', onclick: togglePlayPause },
+          it?.kind === 'stop' ? '▶ Continue Program (Space)' : playing ? '⏸ Pause (Space)' : '▶ Play (Space)',
+        ),
         el('button', { type: 'button', class: 'oak-btn', onclick: rewind5AndResume }, '↺ Back 5s (R)'),
         el('button', { type: 'button', class: 'oak-btn', onclick: () => goTo(curIndex + 1, !waitBetween) }, 'Next ⏭'),
         hasManualCards && el('button', { type: 'button', class: 'oak-btn', onclick: () => stepCard(-1) }, '◀ Card'),
@@ -476,7 +510,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         }, remoteStatus?.running ? (showRemoteQr ? 'Hide Phone QR' : 'Show Phone QR') : 'Phone Remote (QR)'),
         opts.mode === 'rehearsal' && it && el('button', {
           type: 'button', class: 'oak-btn gold', onclick: () => { cleanup(); opts.onClose(it.id); },
-        }, '✎ Edit This Panel'),
+        }, '✎ Edit This Segment'),
         el('button', { type: 'button', class: 'oak-btn', onclick: () => { cleanup(); opts.onClose(); } }, opts.mode === 'rehearsal' ? 'Exit Rehearsal' : 'Exit Concert (Esc)'),
       ),
     );

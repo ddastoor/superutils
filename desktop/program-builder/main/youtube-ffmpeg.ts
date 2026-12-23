@@ -566,7 +566,7 @@ export async function balanceVolumeWholeShow(
   signal?: AbortSignal,
 ): Promise<number> {
   const targets = project.items.filter(
-    (it) => it.kind !== 'pause' && it.kind !== 'slide' && it.diskFile && existsSync(join(dir, it.diskFile)),
+    (it) => it.kind !== 'pause' && it.kind !== 'slide' && it.kind !== 'stop' && it.diskFile && existsSync(join(dir, it.diskFile)),
   );
   if (!targets.length) return 0;
 

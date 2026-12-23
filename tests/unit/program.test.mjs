@@ -33,6 +33,7 @@ export default async ({ ok, eq }, { load }) => {
     createEmptyProject,
     createExampleProject,
     createItem,
+    isPlayableKind,
     makeClipRow,
     itemFilename,
     stableClipFilename,
@@ -59,6 +60,12 @@ export default async ({ ok, eq }, { load }) => {
     renderSetupWindowsBat,
     renderSetupLinuxSh,
   } = await load('/src/lib/program-scripts.ts');
+  const {
+    computeContiguousSerialPlan,
+    buildOrderOfProgramRows,
+    buildProgramOrderTxt,
+    renderPresenterCueSheetHtml,
+  } = await load('/src/lib/program-notes.ts');
   // ---- 1. New Polished Subtle Indian English Voices & On-Demand HF Voices ----
   const subtleIds = ['in_ananya', 'in_meera', 'in_vikram', 'in_rohan'];
   for (const id of subtleIds) {
@@ -248,6 +255,32 @@ export default async ({ ok, eq }, { load }) => {
       const aBytes = readFileSync(outMp3);
       ok(aBytes.length > 4000, `real ffmpeg stitched 2 MP3 clips with crossfade + warm preset (${aBytes.length} B)`);
     }
+
+    // ---- 7. Concert Auto-Pause Marker ('stop') — Zero File, Zero Serial Gap, Cue Sheet Highlight ----
+    const stopProj = createEmptyProject('windows');
+    stopProj.title = 'Concert With Auto-Pause';
+    const sp1 = createItem('mp3', 1); sp1.title = 'Opening';
+    const spStop = createItem('stop', 2); spStop.title = 'Pause & Introduce Chopin'; spStop.speakingNotes = 'Mention 1831 Paris debut';
+    const sp2 = createItem('mp4', 3); sp2.title = 'Chopin Nocturne';
+    stopProj.items = [sp1, spStop, sp2];
+    stopProj.nextPanelNum = 4;
+
+    eq(isPlayableKind('stop'), false, 'Concert Auto-Pause marker is non-playable (creates no MP3/MP4 file)');
+    const stopPlan = computeContiguousSerialPlan(stopProj.items, true);
+    eq(stopPlan.has(spStop.id), false, 'Concert Auto-Pause marker receives no numbered file');
+    eq(stopPlan.get(sp1.id)?.fileName, '01_Opening.mp3', 'item before Auto-Pause stays 01_');
+    eq(stopPlan.get(sp2.id)?.fileName, '02_Chopin_Nocturne.mp4', 'item after Auto-Pause stays 02_ with zero gap');
+
+    const roundTrippedStop = parseProject(serializeProject(stopProj)).project;
+    eq(roundTrippedStop.items[1].kind, 'stop', 'serializeProject / parseProject preserves kind: stop');
+    eq(roundTrippedStop.items[1].title, 'Pause & Introduce Chopin', 'serializeProject / parseProject preserves Auto-Pause title');
+
+    const oopRows = buildOrderOfProgramRows(stopProj);
+    eq(oopRows.length, 2, 'Audience Order of Program omits Concert Auto-Pause marker');
+    const orderTxt = buildProgramOrderTxt(stopProj);
+    ok(orderTxt.includes('[CONCERT AUTO-PAUSE] Pause & Introduce Chopin (no file on USB)'), 'Program_Order.txt marks Concert Auto-Pause clearly as non-file cue');
+    const cueHtml = renderPresenterCueSheetHtml(stopProj);
+    ok(cueHtml.includes('PAUSE') && cueHtml.includes('AUTO-PAUSE SHOW') && cueHtml.includes('1831 Paris debut'), '16pt Presenter Cue Sheet highlights Concert Auto-Pause marker and speaking notes');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

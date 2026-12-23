@@ -561,7 +561,7 @@ export function findAlreadyPlayed(
     try {
       const { project } = parseProject(readFileSync(projectJsonPath(dir), 'utf8'));
       for (const it of project.items) {
-        if (it.kind === 'pause' || it.kind === 'slide') continue;
+        if (it.kind === 'pause' || it.kind === 'slide' || it.kind === 'stop') continue;
         const itemIds = extractVideoIds((it.clips || []).map((c) => c.url));
         let hit = false;
         for (const wid of wantedIds) if (itemIds.has(wid)) { hit = true; break; }

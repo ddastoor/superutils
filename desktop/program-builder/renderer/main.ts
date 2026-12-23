@@ -455,7 +455,7 @@ function renderInner(): void {
         },
       }),
       el('span', { class: `runtime-pill ${overTarget ? 'over' : ''}` },
-        `${project.items.length} items${totalSec > 0 ? ` · ${fmtHumanDuration(totalSec)}` : ''}${overTarget ? ` (over ${project.targetDurationMin}m goal)` : ''}`,
+        `${project.items.length} ${project.items.length === 1 ? 'segment' : 'segments'}${totalSec > 0 ? ` · ${fmtHumanDuration(totalSec)}` : ''}${overTarget ? ` (over ${project.targetDurationMin}m goal)` : ''}`,
       ),
     ),
   );

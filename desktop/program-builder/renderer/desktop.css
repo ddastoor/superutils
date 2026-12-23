@@ -471,6 +471,7 @@ body.oak-dark .inline-progress {
   background: #3e2719; color: #fdf6e7; font-weight: 700; font-size: 0.88em;
 }
 .rail-num.slide { background: #8c5c32; }
+.rail-num.stop { background: #94590c; color: #fff8ec; }
 .rail-text { flex: 1; min-width: 0; }
 .rail-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rail-sub { font-size: 0.82em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

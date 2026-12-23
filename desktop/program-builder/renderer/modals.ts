@@ -222,7 +222,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               el('strong', { style: 'font-size:1.05em' }, p.title),
               p.isCurrent && el('span', { class: 'badge ok' }, 'Open Now'),
             ),
-            el('span', { class: 'muted' }, [p.eventDate || 'No date', p.venue, `${p.itemCount} items (${p.readyCount} ready)`].filter(Boolean).join(' · ')),
+            el('span', { class: 'muted' }, [p.eventDate || 'No date', p.venue, `${p.itemCount} ${p.itemCount === 1 ? 'segment' : 'segments'} (${p.readyCount} ready)`].filter(Boolean).join(' · ')),
           ),
           el('div', { class: 'row' },
             !p.isCurrent && el('button', {
@@ -613,7 +613,7 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
         el('strong', { style: `font-size:1.08em;color:${report.ok ? 'var(--ok)' : 'var(--warn)'}` },
           report.ok
             ? `✓ "${title}" is 100% Ready Offline on This Laptop!`
-            : `"${title}" Imported (${report.readyCount}/${report.totalPlayable} items ready)`,
+            : `"${title}" Imported (${report.readyCount}/${report.totalPlayable} segments ready)`,
         ),
         el('p', { style: 'margin:0' },
           `${report.readyCount} of ${report.totalPlayable} playable files verified on local hard disk (${fmtHumanDuration(report.totalDurationSec)} total). ${extraHint}`,
@@ -913,7 +913,7 @@ export function showReuseModal(ctx: AppCtx): void {
   const runSearch = async () => {
     const hits: PastShowMatch[] = await ctx.bridge.searchPastShows(loaded.dir, qIn.value);
     if (!hits.length) {
-      list.replaceChildren(el('span', { class: 'muted' }, 'No matching items found in past programs.'));
+      list.replaceChildren(el('span', { class: 'muted' }, 'No matching segments found in past programs.'));
       return;
     }
     list.replaceChildren(
@@ -940,7 +940,7 @@ export function showReuseModal(ctx: AppCtx): void {
   void runSearch();
 
   const body = el('div', { class: 'col' }, qIn, list);
-  const close = showModal('Search All Past Programs & Reuse an Item', body, []);
+  const close = showModal('Search All Past Programs & Reuse a Segment', body, []);
   window.setTimeout(() => qIn.focus(), 50);
 }
 

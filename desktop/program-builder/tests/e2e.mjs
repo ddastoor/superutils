@@ -126,9 +126,10 @@ try {
     bodyText: document.body.innerText,
   }));
   ok(geo1.baseFont >= 16.5, `generous readable base font size (${geo1.baseFont}px >= 17px)`);
-  for (const jargon of ['FFmpeg', 'WASM', 'loudnorm', 'OOXML', 'yt-dlp']) {
-    ok(!geo1.bodyText.includes(jargon), `zero technical jargon "${jargon}" on main screen`);
+  for (const jargon of ['FFmpeg', 'WASM', 'loudnorm', 'OOXML', 'yt-dlp', 'Edit Panel', '+ Insert Panel Here']) {
+    ok(!geo1.bodyText.includes(jargon), `zero technical/old wording "${jargon}" on main screen`);
   }
+  ok(geo1.bodyText.includes('Edit Segment') && geo1.bodyText.includes('+ Insert Segment Here'), 'consistent "Segment" verbiage rendered on main screen');
 
   const scaledFonts = [];
   for (const [w, h] of [[960, 620], [1024, 700], [1280, 720], [1400, 900], [1920, 1080]]) {
@@ -140,7 +141,8 @@ try {
   ok(scaledFonts[4] > scaledFonts[0], `UI typography auto-scales smoothly across desktop sizes (${scaledFonts[0].toFixed(1)}px @ 960w -> ${scaledFonts[4].toFixed(1)}px @ 1920w)`);
   await win.setViewportSize({ width: 1400, height: 900 });
 
-  // Switch Simple View -> All Features and verify Text Scale A -> A+ -> A++ -> A
+  // Verify Concert Auto-Pause button is available even in Simple View before switching to All Features!
+  ok(await win.getByRole('button', { name: '+ Add Concert Auto-Pause' }).isVisible(), 'Concert Auto-Pause button visible right in Simple View');
   await win.getByRole('button', { name: 'Simple View' }).click();
   await win.waitForTimeout(200);
   await win.locator('button[title*="Cycle text size"]').click();
@@ -270,8 +272,8 @@ try {
     ok(Boolean(piperFile), `REAL Piper ONNX TTS synthesized & saved ${piperFile}`);
   }
 
-  // Add Pause -> change preset to 10s -> Move Up -> Remove -> Undo Remove!
-  await win.getByRole('button', { name: '+ Add Pause' }).click();
+  // Add Quiet Pause (MP3) -> change preset to 10s -> Move Up -> Remove -> Undo Remove!
+  await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
   await win.waitForTimeout(700);
   await win.locator('article.panel-card.active button:has-text("10 seconds")').click();
   await win.waitForTimeout(700);
@@ -381,11 +383,20 @@ try {
   const savedVidItem = savedProjJson.project.items.find((x) => x.kind === 'mp4');
   ok((savedVidItem?.talkMarkers?.length || 0) === 0, 'persisted 0 Mid-Track Pause Markers cleanly in program.suprogram.json on disk');
 
-  // ------------------------------------------------------------------ 7. Intermission Slide (Zero Serial Gap) + Reuse from Past Show + Pre-Show Check
-  await win.getByRole('button', { name: '+ Talk / Intermission Slide' }).click();
+  // ------------------------------------------------------------------ 7. Concert Auto-Pause Marker (Zero File on Disk / Zero Serial Gap) + Reuse from Past Show + Pre-Show Check
+  const mediaFilesBeforeStop = readdirSync(testProjDir).filter((f) => /^\d{2}_.+\.(mp3|mp4)$/i.test(f)).sort();
+  await win.getByRole('button', { name: '+ Add Concert Auto-Pause' }).click();
   await win.waitForTimeout(400);
-  const mediaFiles = readdirSync(testProjDir).filter((f) => /^\d{2}_.+\.(mp3|mp4)$/i.test(f)).sort();
-  ok(mediaFiles.every((f, i) => f.startsWith(`${String(i + 1).padStart(2, '0')}_`)), `contiguous serial numbering with zero gaps after adding Slide (${mediaFiles.join(', ')})`);
+  const stopTitleIn = win.locator('article.panel-card.active input[placeholder*="Pause label"]');
+  await stopTitleIn.fill('Pause & Introduce Next Piece');
+  await win.waitForTimeout(550);
+  const mediaFilesAfterStop = readdirSync(testProjDir).filter((f) => /^\d{2}_.+\.(mp3|mp4)$/i.test(f)).sort();
+  ok(
+    mediaFilesAfterStop.length === mediaFilesBeforeStop.length
+      && mediaFilesAfterStop.every((f, i) => f.startsWith(`${String(i + 1).padStart(2, '0')}_`)),
+    `Concert Auto-Pause created ZERO MP3 file & preserved contiguous serial numbering (${mediaFilesAfterStop.join(', ')})`,
+  );
+  ok((await win.locator('.rail .rail-num.stop:has-text("PAUSE")').count()) === 1, 'Program Order rail shows amber PAUSE badge for Concert Auto-Pause marker');
 
   // Reuse from Past Program ("Sample Concert — Evening with Beethoven")
   await win.getByRole('button', { name: 'Reuse from Past Show…' }).click();
@@ -467,9 +478,9 @@ try {
   await win.waitForSelector('.stage-overlay', { timeout: 6000 });
   ok((await win.locator('.stage-overlay').innerText()).includes('Rehearsal Mode'), 'Rehearsal Mode opened cleanly');
   await win.screenshot({ path: join(shotsDir, 'desktop-rehearsal.png') });
-  await win.getByRole('button', { name: '✎ Edit This Panel' }).click();
+  await win.getByRole('button', { name: '✎ Edit This Segment' }).click();
   await win.waitForTimeout(300);
-  ok((await win.locator('.stage-overlay').count()) === 0, 'Edit This Panel returned cleanly to editor');
+  ok((await win.locator('.stage-overlay').count()) === 0, 'Edit This Segment returned cleanly to editor');
 
   await win.getByRole('button', { name: '▶ Concert Mode' }).click();
   await win.waitForSelector('.stage-overlay', { timeout: 6000 });
@@ -477,6 +488,19 @@ try {
   await win.getByRole('button', { name: '▶ Begin Program' }).click();
   await win.waitForTimeout(450);
   ok((await win.locator('.stage-overlay button:has-text("Back 5s")').count()) === 1, 'Concert Mode entered live playback with Rewind 5s control');
+
+  // Jump to Concert Auto-Pause marker -> verify show pauses automatically & Continue/Spacebar resumes cleanly!
+  await win.locator('.stage-overlay button:has-text("PAUSE")').first().click();
+  await win.waitForTimeout(350);
+  const stagePauseText = await win.locator('.stage-overlay').innerText();
+  ok(
+    stagePauseText.includes('CONCERT AUTO-PAUSE') && stagePauseText.includes('Continue Program'),
+    'Concert Mode auto-paused cleanly on Concert Auto-Pause screen with Continue Program button',
+  );
+  await win.keyboard.press('Space');
+  await win.waitForTimeout(350);
+  ok(!(await win.locator('.stage-overlay').innerText()).includes('CONCERT AUTO-PAUSE'), 'Pressing Spacebar resumed past Concert Auto-Pause into next piece');
+
   await win.getByRole('button', { name: 'Phone Remote (QR)' }).click();
   await win.waitForTimeout(450);
   ok((await win.locator('.stage-overlay svg').count()) >= 1, 'Phone Remote generated live LAN QR code');
@@ -548,14 +572,17 @@ try {
     });
   }, { projDir: testProjDir, targetDir: exportParent });
   const exportedEntries = readdirSync(exportRes.destDir).sort();
+  const exportedMediaFiles = exportedEntries.filter((f) => /\.(mp3|mp4)$/i.test(f));
   ok(
-    exportRes.exportedFiles >= 3
+    exportRes.exportedFiles === 3
+      && exportedMediaFiles.length === 3
       && exportedEntries.some((f) => /^01_.*\.mp3$/i.test(f))
+      && !exportedEntries.some((f) => /Introduce_Next_Piece|Auto_Pause/i.test(f))
       && exportedEntries.includes('Program_Notes.pdf')
       && exportedEntries.includes('Program_Notes.docx')
       && exportedEntries.includes('Attendance_Sheet.pdf')
       && existsSync(join(exportRes.destDir, '_program_data', 'concert_package.json')),
-    `Self-Contained Folder export created 01_.. files + Concert Mode package + Program Notes + Attendance Sheet (${exportedEntries.join(', ')})`,
+    `Self-Contained Folder export omitted Concert Auto-Pause file & exported only real 01_..03_ tracks + Notes/Attendance (${exportedEntries.join(', ')})`,
   );
 
   // Concert Laptop Handoff Modal ("Receive Show / Prepare Concert Laptop") + real local import verification!

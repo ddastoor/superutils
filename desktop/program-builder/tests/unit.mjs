@@ -696,6 +696,10 @@ try {
     p1.talkMarkers = [{ id: 'tm_1', timeSec: 12, note: 'Explain K.467' }];
     p1.displayCards = [{ id: 'dc_1', theme: 'navy', layout: 'photo-left', headline: 'Mozart', bodyHtml: '<p>Born 1756</p>', imageFile: 'mozart.png' }];
     dadShow.project.items.push(p1);
+    const pStop = SUT.createItem('stop', dadShow.project.nextPanelNum++);
+    pStop.title = 'Pause & Introduce Mozart';
+    pStop.speakingNotes = 'Mention Vienna premiere';
+    dadShow.project.items.push(pStop);
     const p2 = SUT.createItem('pause', dadShow.project.nextPanelNum++, { pauseSeconds: 5 });
     p2.title = 'Pause 5s';
     dadShow.project.items.push(p2);
@@ -724,8 +728,9 @@ try {
       () => {},
       'exp1',
     );
-    assert.equal(exp.exportedFiles, 2);
-    assert.ok(existsSync(join(exp.destDir, '01_Welcome.mp4')) && existsSync(join(exp.destDir, '02_Pause_5s.mp3')), 'USB has clean 01_/02_ files for VLC');
+    assert.equal(exp.exportedFiles, 2, 'Concert Auto-Pause marker creates ZERO media file on USB');
+    const usbMediaOnly = readdirSync(exp.destDir).filter((f) => /\.(mp3|mp4)$/i.test(f)).sort();
+    assert.deepEqual(usbMediaOnly, ['01_Welcome.mp4', '02_Pause_5s.mp3'], 'USB has only contiguous 01_/02_ files with no Auto-Pause file');
     assert.ok(existsSync(join(exp.destDir, 'Program_Notes.pdf')) && existsSync(join(exp.destDir, 'Program_Notes.docx')) && existsSync(join(exp.destDir, 'Attendance_Sheet.pdf')), 'USB has optional Program Notes & Attendance');
     assert.ok(existsSync(join(exp.destDir, '_program_data/concert_package.json')), 'USB embeds lightweight Concert Mode handoff package');
 
@@ -740,6 +745,8 @@ try {
     const imp1 = SUT.importReadyShowFromFolder(momSettings, scanned[0].sourceDir, 'copy', () => {}, 'imp1');
     assert.equal(imp1.copiedMediaFiles, 2);
     assert.equal(imp1.updatedExisting, false);
+    assert.equal(imp1.state.project.items[1].kind, 'stop', 'Concert Auto-Pause marker transferred intact for Mom Concert Mode');
+    assert.equal(imp1.state.project.items[1].title, 'Pause & Introduce Mozart');
     assert.equal(imp1.state.project.items[0].talkMarkers?.[0]?.note, 'Explain K.467', 'Mid-Track Talk Markers transferred');
     assert.equal(imp1.state.project.items[0].speakingNotes, 'Smile and introduce Mozart', 'Private Speaking Notes transferred');
     assert.ok(existsSync(join(imp1.state.dir, '_program_data/card_images/mozart.png')), 'Display Card photo transferred');

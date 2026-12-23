@@ -87,7 +87,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
 
   root.append(
     el('section', { class: 'card col' },
-      el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '2. Default Presets for New Programs & Items'),
+      el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '2. Default Presets for New Programs & Segments'),
       el('p', { class: 'muted', style: 'margin:0' }, 'Set your favourite voice, pause length, presenter name, and export choices once—every new program inherits them automatically.'),
       el('div', { class: 'row' },
         el('label', { class: 'col', style: 'flex:1;min-width:220px;gap:5px' },
@@ -174,7 +174,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         ),
       ),
       el('div', { class: 'row' },
-        el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultEvenVolume, onchange: (e: Event) => void update({ defaultEvenVolume: (e.target as HTMLInputElement).checked }) }), 'Even out volume on new items'),
+        el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultEvenVolume, onchange: (e: Event) => void update({ defaultEvenVolume: (e.target as HTMLInputElement).checked }) }), 'Even out volume on new segments'),
         el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultFadeInOut, onchange: (e: Event) => void update({ defaultFadeInOut: (e.target as HTMLInputElement).checked }) }), 'Gentle fade in & out'),
         el('label', { class: 'row', style: 'cursor:pointer' }, el('input', { type: 'checkbox', checked: s.defaultConcertWaitBetween, onchange: (e: Event) => void update({ defaultConcertWaitBetween: (e.target as HTMLInputElement).checked }) }), 'Concert Mode waits for Spacebar after each piece'),
       ),

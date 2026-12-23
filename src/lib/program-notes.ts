@@ -295,6 +295,7 @@ export function buildOrderOfProgramRows(
   const rows: OrderRow[] = [];
   let pIdx = 0;
   for (const it of project.items) {
+    if (it.kind === 'stop') continue; // concert auto-pause markers never clutter printed audience handout
     if (it.kind === 'slide') {
       rows.push({
         serial: '—',
@@ -311,7 +312,7 @@ export function buildOrderOfProgramRows(
     const digits = Math.max(2, String(Math.max(1, playable.length)).length);
     rows.push({
       serial: String(curIdx + 1).padStart(digits, '0'),
-      title: it.title || `Item ${curIdx + 1}`,
+      title: it.title || `Segment ${curIdx + 1}`,
       artist: it.artist || '',
       durationSec: Math.round(durations?.get(it.id) || 0),
       kind: it.kind,
@@ -367,6 +368,10 @@ export function buildProgramOrderTxt(
   let pIdx = 0;
   let totalSec = 0;
   for (const it of project.items) {
+    if (it.kind === 'stop') {
+      lines.push(`  --- [CONCERT AUTO-PAUSE] ${it.title} (no file on USB) ---`);
+      continue;
+    }
     if (it.kind === 'slide') {
       lines.push(`  --- [SLIDE] ${it.title}${it.artist ? ` (${it.artist})` : ''} ---`);
       continue;
@@ -641,7 +646,8 @@ export function renderPresenterCueSheetHtml(
   const cards = project.items
     .map((it) => {
       const isSlide = it.kind === 'slide';
-      const numLabel = isSlide ? 'SLIDE' : String(++pIdx).padStart(Math.max(2, String(playable.length).length), '0');
+      const isStop = it.kind === 'stop';
+      const numLabel = isStop ? 'PAUSE' : isSlide ? 'SLIDE' : String(++pIdx).padStart(Math.max(2, String(playable.length).length), '0');
       const dur = Math.round(durations?.get(it.id) ?? (it.kind === 'pause' ? it.pauseSeconds : 0));
       const startMark = fmtMinSec(runningSec);
       runningSec += dur;
@@ -651,11 +657,11 @@ export function renderPresenterCueSheetHtml(
         .map((m) => `<li><strong>Pause at ${escText(fmtMinSec(m.timeSec))}:</strong> ${escText(m.note || 'Talk to audience')}</li>`)
         .join('');
       const notesText = (it.speakingNotes || '').trim();
-      return `<article class="cue-item ${isSlide ? 'cue-slide' : ''}">
+      return `<article class="cue-item ${isStop ? 'cue-stop' : isSlide ? 'cue-slide' : ''}">
         <div class="cue-top">
-          <span class="cue-num">${escText(numLabel)}</span>
-          <span class="cue-title">${escText(it.title)}${it.artist ? ` — <em>${escText(it.artist)}</em>` : ''}</span>
-          <span class="cue-time">${dur > 0 ? `${escText(fmtMinSec(dur))} (at ${escText(startMark)})` : ''}</span>
+          <span class="cue-num ${isStop ? 'cue-num-stop' : ''}">${escText(numLabel)}</span>
+          <span class="cue-title">${isStop ? '⏸ AUTO-PAUSE SHOW: ' : ''}${escText(it.title)}${it.artist ? ` — <em>${escText(it.artist)}</em>` : ''}</span>
+          <span class="cue-time">${isStop ? 'Manual Continue (Spacebar)' : dur > 0 ? `${escText(fmtMinSec(dur))} (at ${escText(startMark)})` : ''}</span>
         </div>
         ${notesText ? `<p class="cue-notes">${escText(notesText).replace(/\n/g, '<br>')}</p>` : ''}
         ${markers ? `<ul class="cue-markers">${markers}</ul>` : ''}
@@ -680,8 +686,10 @@ export function renderPresenterCueSheetHtml(
   header .sub { font-size: 12pt; font-weight: 600; color: #5b4331; }
   .cue-item { border: 2px solid #c9b59a; border-radius: 10px; padding: 12px 16px; margin-bottom: 12px; break-inside: avoid; }
   .cue-slide { background: #fbf5e8; border-color: #8c5c32; }
+  .cue-stop { background: #fdf3dc; border-color: #94590c; border-width: 2.5px; }
   .cue-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .cue-num { background: #3e2719; color: #fff; font-weight: 800; padding: 2px 10px; border-radius: 6px; font-size: 15pt; }
+  .cue-num-stop { background: #94590c; }
   .cue-title { font-weight: 700; flex: 1; }
   .cue-time { font-size: 12pt; color: #5d4736; font-weight: 600; }
   .cue-notes { margin: 10px 0 0; padding: 10px 12px; background: #faf6ee; border-left: 4px solid #7d2632; }
@@ -694,7 +702,7 @@ export function renderPresenterCueSheetHtml(
     <h1>Presenter Cue Sheet — ${escText(project.title || 'Music Program')}</h1>
     <div class="sub">${escText([dateLine, project.venue, `Total runtime: ${fmtHumanDuration(runningSec)}`].filter(Boolean).join('  ·  '))}</div>
   </header>
-  ${cards || '<p>No items in this program yet.</p>'}
+  ${cards || '<p>No segments in this program yet.</p>'}
 </body>
 </html>`;
 }
@@ -703,7 +711,7 @@ export function renderPresenterCueSheetHtml(
 
 export function renderAudienceLinksHtml(project: ProgramProject): string {
   const rows = project.items
-    .filter((it) => it.kind !== 'pause' && it.kind !== 'slide')
+    .filter((it) => it.kind !== 'pause' && it.kind !== 'slide' && it.kind !== 'stop')
     .map((it, idx) => {
       const links = (it.clips || [])
         .map((c) => (c.url || '').trim())
@@ -766,10 +774,10 @@ export function renderQuickGuideHtml(): string {
   <h2>5 Easy Steps to Build a Music Program</h2>
   <ol>
     <li><strong>Start or Open a Program:</strong> Click <strong>My Programs</strong> at the top-left to pick an existing show or click <strong>New Program</strong> and enter the Title &amp; Concert Date.</li>
-    <li><strong>Add Items in Order:</strong> Click <strong>+ Add Audio</strong> (Spoken Announcement, YouTube audio, or your own MP3), <strong>+ Add Video</strong> (YouTube or your own MP4), or <strong>+ Add Pause</strong>.</li>
-    <li><strong>Reorder Anytime:</strong> Use <strong>Move Up / Move Down</strong> or <strong>+ Insert Here</strong> between panels. File numbers (<code>01_</code>, <code>02_</code>, <code>03_</code>) update automatically!</li>
+    <li><strong>Add Segments in Order:</strong> Click <strong>+ Add Audio</strong> (Spoken Announcement, YouTube audio, or your own MP3), <strong>+ Add Video</strong> (YouTube or your own MP4), <strong>+ Add Quiet Pause (MP3)</strong>, or <strong>+ Add Concert Auto-Pause</strong>.</li>
+    <li><strong>Reorder Anytime:</strong> Use <strong>Move Up / Move Down</strong> or <strong>+ Insert Segment Here</strong> between segments. File numbers (<code>01_</code>, <code>02_</code>, <code>03_</code>) update automatically!</li>
     <li><strong>Prepare Handouts &amp; Guest List:</strong> Use <strong>Program Notes</strong> to upload or edit your Word handout and print copies, and <strong>Attendance</strong> to track WhatsApp replies &amp; print the sign-in sheet.</li>
-    <li><strong>Rehearse &amp; Deliver:</strong> Click <strong>Rehearse</strong> at home to preview and tweak any panel, then choose <strong>Concert Mode</strong> on show day or <strong>Deliver → Send to USB Disk</strong>.</li>
+    <li><strong>Rehearse &amp; Deliver:</strong> Click <strong>Rehearse</strong> at home to preview and tweak any segment, then choose <strong>Concert Mode</strong> on show day or <strong>Deliver → Send to USB Disk</strong>.</li>
   </ol>
   <div class="grid">
     <div class="box">
@@ -789,7 +797,7 @@ export function renderQuickGuideHtml(): string {
       <ul>
         <li><strong>All changes save automatically</strong> inside your program's own folder.</li>
         <li>Use <strong>Simple View / All Features</strong> at top-right anytime to keep the screen calm.</li>
-        <li>Add colorful display cards inside an MP3 panel to automatically create a universal slideshow video for TVs &amp; VLC.</li>
+        <li>Add colorful display cards inside an MP3 segment to automatically create a universal slideshow video for TVs &amp; VLC.</li>
         <li>Click <strong>Check &amp; Balance Show</strong> the night before to verify every file &amp; level the hall volume.</li>
       </ul>
     </div>

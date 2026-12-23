@@ -138,7 +138,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
   };
 
   const isItemReady = (it: ProgramItem): boolean => {
-    if (it.kind === 'slide') return true;
+    if (it.kind === 'slide' || it.kind === 'stop') return true;
     return Boolean(loaded.built[it.id]);
   };
 
@@ -335,11 +335,11 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
 
   const buildAllPending = async () => {
     const pending = project.items.filter((it) => isPlayableKind(it.kind) && !isItemReady(it));
-    if (!pending.length) { ctx.toast('All items in this program are already ready!', 'ok'); return; }
+    if (!pending.length) { ctx.toast('All segments in this program are already ready!', 'ok'); return; }
     for (let i = 0; i < pending.length; i++) {
       const it = pending[i];
       ctx.setLocalProgress(
-        { jobId: `batch_${i}`, kind: 'ffmpeg', title: `Building item ${i + 1} of ${pending.length}: ${it.title}`, detail: 'Preparing…', pct: Math.round((i / pending.length) * 100) },
+        { jobId: `batch_${i}`, kind: 'ffmpeg', title: `Building segment ${i + 1} of ${pending.length}: ${it.title}`, detail: 'Preparing…', pct: Math.round((i / pending.length) * 100) },
         { itemId: it.id },
       );
       if (it.kind === 'pause') {
@@ -352,8 +352,8 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, project, it.id);
       }
     }
-    ctx.setLocalProgress({ jobId: 'batch_done', kind: 'ffmpeg', title: `Finished all ${pending.length} pending items!`, detail: '', pct: 100, done: true }, { itemId: null });
-    ctx.toast('Finished building pending items!', 'ok');
+    ctx.setLocalProgress({ jobId: 'batch_done', kind: 'ffmpeg', title: `Finished all ${pending.length} pending segments!`, detail: '', pct: 100, done: true }, { itemId: null });
+    ctx.toast('Finished building pending segments!', 'ok');
     ctx.render();
   };
 
@@ -534,7 +534,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       el('ol', { class: 'yt-picker-steps' },
         el('li', null, el('strong', null, 'Play & pause at the Start: '), 'Play the video on the left and pause right where you want this clip to begin (use −5s / −1s / +1s / +5s to adjust). Click ', el('strong', null, 'Mark Start Here'), '.'),
         el('li', null, el('strong', null, 'Play & pause at the End: '), 'Keep playing and pause where you want this clip to stop. Click ', el('strong', null, 'Mark End Here'), '. Your video stays paused right where you left it!'),
-        el('li', null, el('strong', null, 'Join multiple clips into ONE file: '), 'Need another part of this same video (or a different YouTube video)? Click the button below—all clips in this panel join seamlessly into one numbered file.'),
+        el('li', null, el('strong', null, 'Join multiple clips into ONE file: '), 'Need another part of this same video (or a different YouTube video)? Click the button below—all clips in this segment join seamlessly into one numbered file.'),
       ),
       clipSummaryPill,
       el('p', { class: 'yt-picker-note' },
@@ -724,8 +724,14 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
   // ---- Render Individual Self-Contained Panel Card ----
   function renderPanelCard(item: ProgramItem, idx: number): HTMLElement {
     const plan = serialPlan.get(item.id);
-    const fileLabel = plan ? plan.fileName : 'Intermission / Live Talk Slide';
-    const serialBadge = plan ? plan.serialLabel : 'SLIDE';
+    const isNonFile = item.kind === 'slide' || item.kind === 'stop';
+    const fileLabel = plan
+      ? plan.fileName
+      : item.kind === 'stop'
+        ? 'Concert Auto-Pause Marker (No File Created)'
+        : 'Intermission / Live Talk Slide';
+    const serialBadge = plan ? plan.serialLabel : (item.kind === 'stop' ? 'PAUSE' : 'SLIDE');
+    const badgeClass = `rail-num ${item.kind === 'stop' ? 'stop' : item.kind === 'slide' ? 'slide' : ''}`;
     const built = loaded!.built[item.id];
     const expanded = ctx.activeItemId === item.id;
 
@@ -734,17 +740,23 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       return el('article', { class: 'card panel-card', 'data-panel-id': item.id },
         el('div', { class: 'panel-head' },
           el('div', { class: 'row', style: 'flex:1;min-width:0' },
-            el('span', { class: `rail-num ${item.kind === 'slide' ? 'slide' : ''}` }, serialBadge),
+            el('span', { class: badgeClass }, serialBadge),
             el('div', { class: 'col', style: 'gap:2px;min-width:0' },
               el('strong', { style: 'font-size:1.06em' }, fileLabel),
               el('span', { class: 'muted' }, [item.title, item.artist, built?.durationSec ? fmtMinSec(built.durationSec) : ''].filter(Boolean).join(' · ')),
             ),
           ),
           el('div', { class: 'row' },
-            built ? el('span', { class: 'badge ok' }, 'Ready ✓') : item.kind === 'slide' ? el('span', { class: 'badge ok' }, 'Slide Ready') : el('span', { class: 'badge warn' }, 'Needs Build'),
+            built
+              ? el('span', { class: 'badge ok' }, 'Ready ✓')
+              : item.kind === 'stop'
+                ? el('span', { class: 'badge ok' }, 'Auto-Pause Ready ✓')
+                : item.kind === 'slide'
+                  ? el('span', { class: 'badge ok' }, 'Slide Ready')
+                  : el('span', { class: 'badge warn' }, 'Needs Build'),
             el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, onclick: () => void moveItem(idx, -1) }, '↑ Up'),
             el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, onclick: () => void moveItem(idx, 1) }, '↓ Down'),
-            el('button', { type: 'button', class: 'btn sm primary', onclick: () => { ctx.activeItemId = item.id; ctx.render(); } }, 'Edit Panel'),
+            el('button', { type: 'button', class: 'btn sm primary', onclick: () => { ctx.activeItemId = item.id; ctx.render(); } }, 'Edit Segment'),
           ),
         ),
       );
@@ -753,18 +765,27 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     // Expanded Self-Contained Panel Editor
     const card = el('article', { class: 'card panel-card active', 'data-panel-id': item.id });
 
-    // Prominent Top Header: LIVE SERIAL FILENAME (`01_intro.mp3`, `07_Pause_5s.mp3`, etc.)!
+    // Prominent Top Header: LIVE SERIAL FILENAME (`01_intro.mp3`, `07_Pause_5s.mp3`, etc.) or `PAUSE` marker!
+    const headerSub = item.kind === 'stop'
+      ? 'Automatically pauses Concert & Rehearsal Mode here until someone presses Spacebar or Continue. Creates no MP3 file and is omitted when copying files to USB or a folder.'
+      : item.kind === 'slide'
+        ? 'Displays cleanly during Concert Mode (never breaks 01_/02_ numbering)'
+        : 'Serial prefix updates automatically whenever you reorder or insert segments';
     card.append(
       el('div', { class: 'panel-head', style: 'border-bottom:1.5px solid var(--border);padding-bottom:12px' },
         el('div', { class: 'row' },
-          el('span', { class: `rail-num ${item.kind === 'slide' ? 'slide' : ''}`, style: 'font-size:1.05em;padding:5px 11px' }, serialBadge),
+          el('span', { class: badgeClass, style: 'font-size:1.05em;padding:5px 11px' }, serialBadge),
           el('div', { class: 'col', style: 'gap:2px' },
             el('strong', { 'data-panel-filename': item.id, style: 'font-size:1.15em;color:var(--accent)' }, fileLabel),
-            el('span', { class: 'muted' }, item.kind === 'slide' ? 'Displays cleanly during Concert Mode (never breaks 01_/02_ numbering)' : 'Serial prefix updates automatically whenever you reorder or insert panels'),
+            el('span', { class: 'muted' }, headerSub),
           ),
         ),
         el('div', { class: 'row' },
-          built ? el('span', { class: 'badge ok' }, `Ready ✓${built.durationSec ? ` · ${fmtMinSec(built.durationSec)}` : ''}`) : (item.kind !== 'slide' && el('span', { class: 'badge warn' }, 'Needs Build')),
+          built
+            ? el('span', { class: 'badge ok' }, `Ready ✓${built.durationSec ? ` · ${fmtMinSec(built.durationSec)}` : ''}`)
+            : item.kind === 'stop'
+              ? el('span', { class: 'badge ok' }, 'Auto-Pause Ready ✓')
+              : (!isNonFile && el('span', { class: 'badge warn' }, 'Needs Build')),
           el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, onclick: () => void moveItem(idx, -1) }, '↑ Move Up'),
           el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, onclick: () => void moveItem(idx, 1) }, '↓ Move Down'),
           el('button', { type: 'button', class: 'btn sm danger', onclick: () => void removeItemById(item.id) }, 'Remove'),
@@ -774,11 +795,13 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
 
     const body = el('div', { class: 'panel-body' });
 
-    // Title (the name after the underscore!) & Optional Composer/Artist
+    // Title (the name after the underscore!) & Optional Composer/Artist or Screen Message
     const titleInput = el('input', {
       class: 'input',
       style: 'flex:2;min-width:220px;font-weight:700',
-      placeholder: 'Name after the number (e.g. Intro, Moonlight Sonata, Blank 5s)',
+      placeholder: item.kind === 'stop'
+        ? 'Pause label (e.g. Pause & Introduce Chopin, Q&A Break, Tea Break)'
+        : 'Name after the number (e.g. Intro, Moonlight Sonata, Blank 5s)',
       value: item.title,
       oninput: (e: Event) => {
         item.title = (e.target as HTMLInputElement).value;
@@ -797,17 +820,21 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       ? el('input', {
           class: 'input',
           style: 'flex:1;min-width:180px',
-          placeholder: item.kind === 'slide' ? 'Subtitle (e.g. Refreshments for 10 min)' : 'Composer / Artist (optional)',
-          value: item.kind === 'slide' ? (item.slideSubtitle || '') : (item.artist || ''),
+          placeholder: item.kind === 'stop'
+            ? 'Optional on-screen message while paused (leave blank for Program Title)'
+            : item.kind === 'slide'
+              ? 'Subtitle (e.g. Refreshments for 10 min)'
+              : 'Composer / Artist (optional)',
+          value: isNonFile ? (item.slideSubtitle || '') : (item.artist || ''),
           oninput: (e: Event) => {
             const val = (e.target as HTMLInputElement).value;
-            if (item.kind === 'slide') item.slideSubtitle = val; else item.artist = val;
+            if (isNonFile) item.slideSubtitle = val; else item.artist = val;
             scheduleSave(false);
           },
         })
       : null;
 
-    body.append(el('div', { class: 'row' }, el('strong', null, 'Name:'), titleInput, artistInput));
+    body.append(el('div', { class: 'row' }, el('strong', null, item.kind === 'stop' ? 'Label:' : 'Name:'), titleInput, artistInput));
 
     // "Already Played Before?" whisper badge
     const pastHits = alreadyPlayedCache.get(item.id) || [];
@@ -1047,7 +1074,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
     }
 
     // ---- Built Preview Player + Visual "Listen & Mark Start / End / Talk Pause" ----
-    if (built && item.kind !== 'slide') {
+    if (built && item.kind !== 'slide' && item.kind !== 'stop') {
       const mediaUrl = ctx.bridge.getProjectMediaUrl(dir, built.diskFile);
       const isVidFile = /\.mp4$/i.test(built.diskFile);
       const player = el(isVidFile ? 'video' : 'audio', {
@@ -1222,6 +1249,25 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           }, 'More options (Display Cards, Pause Markers, Polish) ▸'),
         );
       }
+    } else if (item.kind === 'stop') {
+      body.append(
+        el('div', { class: 'card col', style: 'background:var(--warn-bg);border-color:var(--warn);padding:12px 14px;gap:6px' },
+          el('strong', { style: 'color:var(--warn)' }, '⏸ Concert Auto-Pause Marker (Manual Continue — Zero MP3 File)'),
+          el('span', { class: 'muted' },
+            'When the previous piece finishes in Concert Mode or Rehearsal Mode, the show automatically stops and waits here until someone presses Spacebar, clicks Continue, or taps Play on the Phone Remote. No MP3 file is created, so copying ready files to a USB stick or folder leaves only your real numbered 01_, 02_, 03_ tracks.',
+          ),
+        ),
+        el('textarea', {
+          class: 'textarea',
+          placeholder: 'Optional private speaking note for yourself during this pause (appears on your operator screen, Phone Remote & 16pt Presenter Cue Sheet — never on the audience handout)…',
+          value: item.speakingNotes || '',
+          oninput: (e: Event) => {
+            const live = getLiveItem(item.id) || item;
+            live.speakingNotes = (e.target as HTMLTextAreaElement).value;
+            scheduleSave(false);
+          },
+        }),
+      );
     } else if (item.kind === 'slide') {
       body.append(
         el('textarea', {
@@ -1247,7 +1293,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           type: 'button',
           class: 'insert-btn',
           onclick: () => { insertSlotOpen = atIdx; ctx.render(); },
-        }, '+ Insert Panel Here'),
+        }, '+ Insert Segment Here'),
       );
       return wrap;
     }
@@ -1256,8 +1302,8 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
         el('span', { class: 'muted' }, 'Insert here:'),
         el('button', { type: 'button', class: 'btn sm primary', onclick: () => void addItem('mp3', atIdx) }, '+ Audio (MP3)'),
         el('button', { type: 'button', class: 'btn sm primary', onclick: () => void addItem('mp4', atIdx) }, '+ Video (MP4)'),
-        el('button', { type: 'button', class: 'btn sm', onclick: () => void addItem('pause', atIdx) }, '+ Quiet Pause'),
-        !simple && el('button', { type: 'button', class: 'btn sm', onclick: () => void addItem('slide', atIdx) }, '+ Intermission Slide'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => void addItem('pause', atIdx) }, '+ Quiet Pause (MP3)'),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => void addItem('stop', atIdx) }, '+ Concert Auto-Pause'),
         el('button', { type: 'button', class: 'btn sm', onclick: () => { insertSlotOpen = null; ctx.render(); } }, 'Cancel'),
       ),
     );
@@ -1282,7 +1328,7 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           const report = await ctx.bridge.runPreShowCheck(dir, project);
           const summary = report.ok
             ? `All ${report.readyCount} files verified and ready (${fmtMinSec(report.totalDurationSec)} total)!`
-            : `${report.readyCount} of ${report.totalPlayable} ready — ${report.issues.filter((i) => i.level === 'error').length} item(s) need attention.`;
+            : `${report.readyCount} of ${report.totalPlayable} ready — ${report.issues.filter((i) => i.level === 'error').length} segment(s) need attention.`;
           ctx.toast(summary, report.ok ? 'ok' : 'err');
           await ctx.confirm(
             'Pre-Show Readiness Check',
@@ -1310,8 +1356,8 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn primary', onclick: () => void addItem('mp3') }, '+ Add Audio (MP3)'),
         el('button', { type: 'button', class: 'btn primary', onclick: () => void addItem('mp4') }, '+ Add Video (MP4)'),
-        el('button', { type: 'button', class: 'btn', onclick: () => void addItem('pause') }, '+ Add Pause'),
-        !simple && el('button', { type: 'button', class: 'btn', onclick: () => void addItem('slide') }, '+ Talk / Intermission Slide'),
+        el('button', { type: 'button', class: 'btn', onclick: () => void addItem('pause') }, '+ Add Quiet Pause (MP3)'),
+        el('button', { type: 'button', class: 'btn', onclick: () => void addItem('stop') }, '+ Add Concert Auto-Pause'),
         el('button', { type: 'button', class: 'btn', onclick: () => ctx.openReuseModal() }, 'Reuse from Past Show…'),
       ),
       el('div', { class: 'row' },
@@ -1391,10 +1437,10 @@ export function renderAudioVideoTab(ctx: AppCtx): HTMLElement {
           document.querySelector(`[data-panel-id="${it.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         },
       },
-        el('span', { class: `rail-num ${it.kind === 'slide' ? 'slide' : ''}` }, spec ? spec.serialLabel : 'SLIDE'),
+        el('span', { class: `rail-num ${it.kind === 'stop' ? 'stop' : it.kind === 'slide' ? 'slide' : ''}` }, spec ? spec.serialLabel : (it.kind === 'stop' ? 'PAUSE' : 'SLIDE')),
         el('div', { class: 'rail-text' },
           el('div', { class: 'rail-name' }, spec ? spec.fileName : it.title),
-          el('div', { class: 'rail-sub' }, built?.durationSec ? fmtMinSec(built.durationSec) : (it.kind === 'slide' ? 'Intermission Slide' : 'Needs Build')),
+          el('div', { class: 'rail-sub' }, built?.durationSec ? fmtMinSec(built.durationSec) : (it.kind === 'stop' ? 'Concert Auto-Pause (No File)' : it.kind === 'slide' ? 'Intermission Slide' : 'Needs Build')),
         ),
         el('span', { class: `badge ${ready ? 'ok' : 'warn'}` }, ready ? '✓' : '…'),
       ),
