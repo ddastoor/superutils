@@ -319,32 +319,38 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Recording")',
   },
   'mp3:youtube': {
-    how: 'Paste any YouTube video or playlist link and click Check Link and Chapters. Pick the whole song, exact Start and End times with Watch and Pick Times, or split built-in YouTube chapters into separate editable MP3 segments. Need video instead? Click Switch Output to MP4 anytime!',
+    how: 'Paste any YouTube video or playlist link and click Check Link and Chapters. Load checked YouTube chapters right into this segment’s Clip List, or open Watch and Pick Times to mark Start and End, cut with Split Here, duplicate, reorder up or down, preview the sequence, and undo any mistake with one click. All clips in this list join smoothly into one numbered MP3 — or check specific clips below to extract them into separate numbered segments, with optional Concert Card and Printable Note Card copying!',
     demoSetup: async () => {
-      await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=ZPdk5GaIDjo');
-      await win.waitForTimeout(180);
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+      await win.waitForTimeout(260);
+      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.waitForTimeout(220);
     },
-    focusSel: 'article.panel-card.active button:has-text("Check Link & Chapters")',
+    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:upload': {
-    how: 'Pick any MP3, WAV, or M4A recording already saved on your computer. You can preview it right here, optionally mark a Start and End trim, and click Build Segment to save your clean numbered MP3.',
-    focusSel: 'article.panel-card.active button:has-text("Choose Audio File")',
+    how: 'Pick an MP3, WAV, or M4A file from your computer to open your single shared audio player and visual timeline bar. Play your track, mark Start and End times, cut with Split Here, duplicate, add clips from other audio files, reorder up or down, and hear everything in order with Preview Sequence. All clips join into one clean numbered MP3 — or check specific clips to extract them into their own segments with optional Concert Card copying!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:video-extract': {
-    how: 'Have a video file on your PC whose music you want as pure audio? Pick the MP4, MOV, or MKV file here, optionally trim Start and End, and click Build Segment to extract crystal-clear MP3 sound with zero video.',
-    focusSel: 'article.panel-card.active button:has-text("Choose PC Video")',
+    how: 'Pick any MP4, MOV, or MKV video from your computer whose music you want as pure audio. Use the built-in shared player and timeline bar to mark one or more Start and End clips, split, duplicate, add passages from other PC videos, and reorder up or down. Build Segment extracts crystal-clear sound and joins all clips into one MP3 — or check clips below to extract them into separate numbered MP3 segments!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:youtube': {
-    how: 'Paste a YouTube video or playlist link, pick built-in chapters or mark exact Start and End times using Watch and Pick Times, and click Build Segment for a crisp full HD MP4 video. Click Switch Output to MP3 anytime if you only want sound.',
+    how: 'Paste a YouTube video or playlist link and click Check Link and Chapters. Load chapters into this segment’s Clip List or open Watch and Pick Times to mark Start and End, cut with Split Here, duplicate, unmark or swap mistakes without reloading, and reorder clips up or down. Build Segment joins every clip here into one crisp HD MP4 — or check specific clips below to extract them into separate numbered MP4 segments!',
     demoSetup: async () => {
-      await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=ZPdk5GaIDjo');
-      await win.waitForTimeout(180);
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+      await win.waitForTimeout(260);
+      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.waitForTimeout(220);
     },
-    focusSel: 'article.panel-card.active button:has-text("Watch & Pick Times")',
+    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:upload': {
-    how: 'Choose any MP4, MOV, or MKV video already stored on your computer. Preview it right inside this card, optionally set Start and End trim times, and click Build Segment to copy or trim it cleanly.',
-    focusSel: 'article.panel-card.active button:has-text("Choose Video File")',
+    how: 'Choose any MP4, MOV, or MKV video stored on your computer. Inside this single shared video player and visual timeline strip, you can mark exact Start and End ranges, split at the playhead, duplicate, add clips from another PC video, reorder up or down, and preview your sequence. Build Segment saves one numbered MP4 — or check clips to extract them into separate numbered segments anytime!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:photos': {
     how: 'Add two or more photos from your computer or Wikipedia, arrange them in order with captions, and optionally choose background music. Clicking Build Segment creates a smooth 1080p crossfading Photo Tribute video.',
@@ -363,48 +369,69 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Camera")',
   },
   'mp4:audio-scenery': {
-    how: 'Pick any MP3 or WAV recording from your PC, then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall, Moonlit Lake, or Autumn Forest. Click Build Segment to turn audio into a calming scenic video.',
-    focusSel: 'article.panel-card.active button:has-text("Choose Audio File")',
+    how: 'Pick one or more MP3 or WAV recordings from your PC, mark exact Start and End clips, split, duplicate, reorder, and preview the sequence right in the Clip List above — then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall or Moonlit Lake. Build Segment joins your clips and renders one calming scenic video, or check specific clips to extract them into separate scenic segments!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-visualizer': {
-    how: 'Choose an audio file from your computer and select Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render a full 1080p video with live golden motion reacting to every note.',
-    focusSel: 'article.panel-card.active button:has-text("Choose Audio File")',
+    how: 'Pick your PC audio file, build your ordered Clip List with Start and End times, Split Here, and Preview Sequence, then choose Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render one full 1080p video reacting live to every note — or extract checked clips into separate visualizer segments anytime!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-lyrics': {
-    how: 'Pick your song audio file, paste the song lyrics, English translation, or listening notes below, and choose Formatted Page or Auto-Scrolling Guide. Click Build Segment to create a crisp 1080p video your audience can read effortlessly.',
-    focusSel: 'article.panel-card.active textarea',
+    how: 'Pick your song audio file and trim or arrange its Clip List above with Start, End, Split Here, and Preview Sequence — then paste lyrics, translations, or listening notes below. Click Build Segment to create one crisp 1080p reading guide video your audience can follow effortlessly.',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-portrait': {
-    how: 'Choose your audio track and pick one composer portrait or album cover from your computer or Wikipedia. Click Build Segment to create a clean framed 1080p video displaying that portrait while the music plays.',
-    focusSel: 'article.panel-card.active button:has-text("Wikipedia")',
+    how: 'Choose your audio track, trim or arrange multiple passages right inside the Clip List with Start and End markers, and pick a composer portrait or album cover from your computer or Wikipedia. Build Segment joins your audio clips cleanly into one framed 1080p portrait video.',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:tts-portrait': {
     how: 'Pick a composer portrait or photo, choose a classy theme, and type your spoken biography in the script box below. Click Build Segment to combine warm Ananya narration with a framed 1080p story card video.',
     focusSel: 'article.panel-card.active .rte-area',
   },
   'mp4:yt-visual': {
-    how: 'Paste a YouTube music link whose original video is shaky or dark, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Click Build Segment to extract clean audio and pair it with serene 1080p concert visuals.',
-    focusSel: 'article.panel-card.active input[placeholder*="YouTube"]',
+    how: 'Paste any YouTube music link whose original video is shaky or dark, load its chapters or mark multiple Start and End clips in the Clip List with Split Here, Duplicate, and Preview Sequence, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Build Segment joins your clips and pairs clean audio with serene 1080p visuals — or check clips to extract separate visual segments!',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+      await win.waitForTimeout(260);
+      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.waitForTimeout(220);
+    },
+    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:youtube-stitch': {
-    how: 'Add two or more YouTube clips from the same video or different videos, choose a smooth crossfade or gap between them, and click Build Segment to stitch them into one seamless MP3 — or click Split into Separate Segments anytime!',
-    focusSel: 'article.panel-card.active button:has-text("+ Add Another Clip")',
+    how: 'Build an ordered Clip List from one or more YouTube videos using Watch and Pick Times, YouTube Chapters, Split Here, and Duplicate. Reorder clips up or down, hear them back-to-back with Preview Sequence, pick a smooth crossfade or gap, and click Build Segment to join all clips into one seamless MP3 — or check specific clips to extract them into separate numbered segments!',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+      await win.waitForTimeout(260);
+      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.waitForTimeout(220);
+    },
+    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:youtube-stitch': {
-    how: 'Add two or more YouTube video clips with exact Start and End times, reorder them freely, and click Build Segment to join them into one smooth highlight reel MP4 — or click Split into Separate Segments below if you prefer separate tracks.',
-    focusSel: 'article.panel-card.active button:has-text("+ Add Another Clip")',
+    how: 'Build an ordered Clip List from one or more YouTube videos using Watch and Pick Times, YouTube Chapters, Split Here, and Duplicate. Reorder clips freely, check your flow with Preview Sequence, and click Build Segment to join all clips into one smooth highlight reel MP4 — or check specific clips below to extract them into separate numbered MP4 tracks!',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+      await win.waitForTimeout(260);
+      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.waitForTimeout(220);
+    },
+    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:multi-upload': {
-    how: 'Choose two or more MP3 or WAV files from your computer, drag or move them into order, pick a smooth crossfade or brief silence gap, and click Build Segment to join them into one seamless MP3 track.',
-    focusSel: 'article.panel-card.active button:has-text("Add Audio Files")',
+    how: 'Choose two or more MP3 or WAV files from your computer to populate this segment’s Clip List. Trim any clip’s Start and End on the shared player and visual timeline bar, split, duplicate, reorder up or down, test the full order with Preview Sequence, pick a crossfade or brief pause, and click Build Segment to join them into one seamless MP3 — or check specific clips to extract them into separate numbered tracks!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:multi-video-extract': {
-    how: 'Pick two or more video files from your computer, arrange them in order, and click Build Segment — Program Builder strips the video cleanly and stitches all their audio tracks into one seamless MP3.',
-    focusSel: 'article.panel-card.active button:has-text("Add Video Files")',
+    how: 'Pick two or more video files from your computer, trim Start and End ranges in the shared player, reorder clips up or down, and preview your full sequence. Clicking Build Segment strips the video cleanly and joins every audio clip into one seamless MP3 — or check specific clips below to extract them into separate numbered MP3 segments!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:multi-upload': {
-    how: 'Select two or more MP4 or MOV videos from your computer, put them in your chosen sequence, and click Build Segment to stitch them cleanly into one continuous 1080p MP4 video.',
-    focusSel: 'article.panel-card.active button:has-text("Add Video Files")',
+    how: 'Select two or more MP4 or MOV videos from your computer, mark exact Start and End times on the shared video player and timeline bar, split, duplicate, reorder up or down, and click Build Segment to stitch them cleanly into one continuous 1080p MP4 — or check specific clips to extract them into separate numbered segments anytime!',
+    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:combine-segments': {
     how: 'Pick two or more existing segments from this concert — like a Spoken Announcement plus a Music Track. Keep the building-block checkbox checked so only your combined MP3 plays on stage, and any edit to a source segment automatically marks this combined file Needs Rebuild!',

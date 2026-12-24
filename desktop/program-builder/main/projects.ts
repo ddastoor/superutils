@@ -756,11 +756,24 @@ export function reuseItemFromPastShow(
     copyFileSync(srcImg, join(targetDir, DATA_DIR, 'card_images', dstImg));
     return dstImg;
   };
-  if (cloned.uploadedMediaFile) cloned.uploadedMediaFile = copyUploadAsset(cloned.uploadedMediaFile);
-  if (cloned.bgMusicFile) cloned.bgMusicFile = copyUploadAsset(cloned.bgMusicFile);
-  if (cloned.photoAudioFile) cloned.photoAudioFile = copyUploadAsset(cloned.photoAudioFile);
+  const copiedUploadMap = new Map<string, string>();
+  const copyUploadUnique = (rel?: string): string | undefined => {
+    if (!rel) return rel;
+    if (copiedUploadMap.has(rel)) return copiedUploadMap.get(rel);
+    const copied = copyUploadAsset(rel);
+    if (copied) copiedUploadMap.set(rel, copied);
+    return copied;
+  };
+  if (cloned.uploadedMediaFile) cloned.uploadedMediaFile = copyUploadUnique(cloned.uploadedMediaFile);
+  if (cloned.bgMusicFile) cloned.bgMusicFile = copyUploadUnique(cloned.bgMusicFile);
+  if (cloned.photoAudioFile) cloned.photoAudioFile = copyUploadUnique(cloned.photoAudioFile);
   if (cloned.uploadedMediaFiles?.length) {
-    cloned.uploadedMediaFiles = cloned.uploadedMediaFiles.map((f) => copyUploadAsset(f) || f);
+    cloned.uploadedMediaFiles = cloned.uploadedMediaFiles.map((f) => copyUploadUnique(f) || f);
+  }
+  if (cloned.localClips?.length) {
+    for (const lc of cloned.localClips) {
+      if (lc.file) lc.file = copyUploadUnique(lc.file) || lc.file;
+    }
   }
   if (cloned.photoSlides?.length) {
     for (const ps of cloned.photoSlides) {

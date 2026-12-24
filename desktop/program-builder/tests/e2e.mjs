@@ -27,6 +27,7 @@
 //     Help & Guided Video Tours (8 lessons + Printable Quick Guide), and Program Builder-only "About" Releases Modal!
 // 12. Zero uncaught page errors, zero console errors, zero horizontal overflow, zero clipped controls!
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -742,12 +743,16 @@ try {
   await win.waitForSelector('[data-yt-chapters-card="1"]', { timeout: 6000 });
   ok((await win.locator('[data-yt-chapter-cb]').count()) === 3, 'YouTube Chapters checklist detected & rendered all 3 movements');
 
-  // Uncheck Movement II -> Join 2 Checked into THIS One Segment -> automatically upgrades cleanly to Stitch YouTube Clips (2 clip rows + Multi-Clip Expand Bar)!
+  // Uncheck Movement II -> Load 2 Checked into THIS Segment's Clip List -> keeps mp4:youtube calm & intact (2 clip rows + Multi-Clip Expand Bar)!
   await win.locator('[data-yt-chapter-cb="1"]').uncheck();
   await win.waitForTimeout(150);
   await win.locator('[data-yt-join-checked="1"]').click();
   await win.waitForTimeout(300);
-  ok((await win.locator('article.panel-card.active [data-seg-io-banner="mp4:youtube-stitch"]').count()) === 1, 'Join 2 Checked upgraded single YouTube clip cleanly to Stitch YouTube Clips → MP4');
+  ok(
+    (await win.locator('article.panel-card.active [data-seg-io-banner="mp4:youtube"]').count()) === 1
+      && (await win.locator('article.panel-card.active [data-yt-clip-count="2"]').innerText()).includes('Joins into 1 file:'),
+    'Load 2 Checked into THIS Segment’s Clip List kept mp4:youtube calm & intact and showed "2 clips → Joins into 1 file:"',
+  );
   ok((await win.locator('article.panel-card.active button:has-text("Remove Clip")').count()) === 2, 'Join 2 Checked into THIS One Segment created 2 range clip rows cleanly');
   ok((await win.locator('article.panel-card.active [data-yt-multi-clip-bar="1"]').count()) === 1, 'Multi-Clip Expand Bar appeared cleanly once segment has 2+ clips');
 
@@ -783,9 +788,9 @@ try {
   await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
   ok((await win.locator('button:has-text("Pause to Talk Here")').count()) === 0, 'YouTube Time Picker has ZERO Pause to Talk Here clutter');
   await win.evaluate(() => { const f = document.querySelector('.yt-picker-box iframe'); if (f) f.setAttribute('data-stay-alive', 'yes'); });
-  await win.locator('article.panel-card.active button:has-text("Mark Start Here")').click();
+  await win.locator('article.panel-card.active [data-yt-mark-start="1"]').click();
   await win.waitForTimeout(200);
-  ok(await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes'), 'Mark Start Here updated in-place WITHOUT reloading YouTube iframe');
+  ok(await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes'), 'Mark/Unmark Start updated in-place WITHOUT reloading YouTube iframe');
   await win.locator('article.panel-card.active button:has-text("Hide Video Time Picker")').first().click();
 
   // Now create a fresh blank Video segment and test "Create Separate Segments" with "Concert Auto-Pause" between sections + replace-if-empty!
@@ -1364,6 +1369,312 @@ try {
         && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
       'editing upstream building-block Part A Greeting immediately cascaded Needs Rebuild onto Combined Opening Suite',
     );
+  }
+
+  // ------------------------------------------------------------------ 14. v1.0.18: Unified Single-Player YouTube Clip List, 5 Studio Upgrades, Mistake-Proof Unmarking, Selective Checkbox Extraction & Super DAG!
+  await addSegmentFromMenu(win, 'audio', 'mp3:youtube');
+  await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+  // Fetch mocked chapter/duration metadata so Slim Visual Timeline Strip & Chapters checklist are active!
+  await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+  await win.waitForTimeout(350);
+  await win.locator('article.panel-card.active [data-yt-picker-btn="1"]').click();
+  await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
+  ok((await win.locator('article.panel-card.active .yt-picker-box iframe').count()) === 1, 'unified YouTube workspace mounts exact 1 shared player iframe');
+  ok((await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 1, 'YouTube workspace renders Slim Visual Timeline Strip once duration is known');
+  await win.evaluate(() => { const f = document.querySelector('article.panel-card.active .yt-picker-box iframe'); if (f) f.setAttribute('data-v18-alive', 'yes'); });
+
+  // Reproduce exact user-reported bug: mark Start 0:18 and End 0:15 -> MUST show RED invalid warning (NEVER green!), block Build Segment, offer Swap & Clear End!
+  await win.locator('article.panel-card.active [data-yt-clip-start="0"]').fill('0:18');
+  await win.locator('article.panel-card.active [data-yt-clip-end="0"]').fill('0:15');
+  await win.waitForTimeout(200);
+  ok(
+    (await win.locator('article.panel-card.active [data-clip-summary="1"]').getAttribute('data-clip-valid')) === '0'
+      && (await win.locator('article.panel-card.active [data-clip-summary="1"]').innerText()).includes('must be earlier than End'),
+    'Start 0:18 -> End 0:15 displays unmistakable red invalid-range alert (never green!)',
+  );
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await win.waitForTimeout(250);
+  ok(await win.locator('.toast:has-text("invalid time range")').isVisible(), 'Build Segment cleanly refuses invalid 0:18 -> 0:15 clip range with plain-English error');
+
+  // Click ⇄ Swap -> immediately becomes valid green 0:15 -> 0:18 without reloading iframe!
+  await win.locator('article.panel-card.active [data-yt-fix-swap="1"]').click();
+  await win.waitForTimeout(180);
+  ok(
+    (await win.locator('article.panel-card.active [data-clip-summary="1"]').getAttribute('data-clip-valid')) === '1'
+      && (await win.locator('article.panel-card.active [data-yt-clip-start="0"]').inputValue()) === '0:15'
+      && (await win.locator('article.panel-card.active [data-yt-clip-end="0"]').inputValue()) === '0:18',
+    '1-click ⇄ Swap fixed Start 0:18 -> End 0:15 into valid 0:15 -> 0:18 cleanly',
+  );
+  ok(await win.evaluate(() => document.querySelector('article.panel-card.active .yt-picker-box iframe')?.getAttribute('data-v18-alive') === 'yes'), '⇄ Swap kept YouTube iframe alive without reloading');
+
+  // Click ↺ Undo Last Action -> reverts cleanly back to 0:18 -> 0:15!
+  await win.locator('article.panel-card.active [data-yt-undo-mark="1"]').click();
+  await win.waitForTimeout(180);
+  ok((await win.locator('article.panel-card.active [data-clip-summary="1"]').getAttribute('data-clip-valid')) === '0', '1-click ↺ Undo Last Action reverted Swap cleanly');
+
+  // Click ✕ Clear End -> valid open-ended Start 0:18 -> end of video! Then click Start ✕ chip -> reverts cleanly to Whole video!
+  await win.locator('article.panel-card.active [data-yt-fix-clear-end="1"]').click();
+  await win.waitForTimeout(180);
+  ok(
+    (await win.locator('article.panel-card.active [data-clip-summary="1"]').getAttribute('data-clip-valid')) === '1'
+      && (await win.locator('article.panel-card.active [data-yt-clip-end="0"]').inputValue()) === '',
+    '✕ Clear End unmarked invalid End cleanly (valid open-ended range)',
+  );
+  await win.locator('article.panel-card.active [data-yt-clear-start="1"]').click();
+  await win.waitForTimeout(180);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-mode="0"]').inputValue()) === 'whole', 'unmarking both Start and End reverted clip cleanly to Whole video');
+
+  // Smart toggle + ✂ Split Here test: step +5s twice (0:10), Mark Start -> click again at 0:10 toggles off -> Undo restores -> step to 0:20 -> Mark End -> step back to 0:15 -> ✂ Split Here!
+  await win.locator('article.panel-card.active button:has-text("+5s")').click();
+  await win.locator('article.panel-card.active button:has-text("+5s")').click();
+  await win.locator('article.panel-card.active [data-yt-mark-start="1"]').click();
+  await win.waitForTimeout(150);
+  ok((await win.locator('article.panel-card.active [data-yt-mark-start="1"]').innerText()).includes('Unmark Start (0:10)'), 'Mark Start button switches to "✓ Unmark Start (0:10)" while parked on the same second');
+  await win.locator('article.panel-card.active [data-yt-mark-start="1"]').click();
+  await win.waitForTimeout(150);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-mode="0"]').inputValue()) === 'whole', 'clicking Unmark Start toggled Start off cleanly');
+  await win.locator('article.panel-card.active [data-yt-undo-mark="1"]').click();
+  await win.waitForTimeout(150);
+  await win.locator('article.panel-card.active button:has-text("+5s")').click();
+  await win.locator('article.panel-card.active button:has-text("+5s")').click();
+  await win.locator('article.panel-card.active [data-yt-mark-end="1"]').click();
+  await win.waitForTimeout(150);
+  // Step back -5s to 0:15 (inside 0:10 -> 0:20) and click ✂ Split Here!
+  await win.locator('article.panel-card.active button:has-text("−5s")').click();
+  await win.locator('article.panel-card.active [data-yt-split-here="1"]').click();
+  await win.waitForTimeout(200);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2
+      && (await win.locator('article.panel-card.active [data-yt-clip-end="0"]').inputValue()) === '0:15'
+      && (await win.locator('article.panel-card.active [data-yt-clip-start="1"]').inputValue()) === '0:15',
+    '✂ Split Here cleanly cut 0:10 -> 0:20 at 0:15 into two back-to-back clips (0:10->0:15 & 0:15->0:20)',
+  );
+  ok((await win.locator('article.panel-card.active .yt-picker-box iframe').count()) === 1, '2 clips keep EXACT 1 shared player iframe (zero stacked players!)');
+  ok(await win.evaluate(() => document.querySelector('article.panel-card.active .yt-picker-box iframe')?.getAttribute('data-v18-alive') === 'yes'), '✂ Split Here kept YouTube iframe alive without reloading');
+  ok((await win.locator('article.panel-card.active [data-seg-io-banner="mp3:youtube"]').count()) === 1, 'multi-clip YouTube segment keeps chosen mp3:youtube type calm & intact (never auto-switches!)');
+  ok((await win.locator('article.panel-card.active [data-yt-clip-count="2"]').innerText()).includes('Joins into 1 file:'), 'Clip List header clearly states "2 clips → Joins into 1 file:" (Golden Invariant)');
+  ok((await win.locator('article.panel-card.active [data-yt-total-dur="1"]').innerText()).includes('0:10'), 'Live Total Combined Length displays 0:10 cleanly');
+
+  // Test ⧉ Duplicate -> immediately creates overlapping duplicate on same video -> Gentle Overlap Whisper appears!
+  await win.locator('article.panel-card.active [data-yt-clip-duplicate="0"]').click();
+  await win.waitForTimeout(200);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 3, '⧉ Duplicate Clip inserted exact duplicate right below Clip #1');
+  ok(await win.locator('article.panel-card.active [data-yt-overlap-whisper="1"]').isVisible(), 'overlapping same-video clips trigger gentle non-blocking Overlap Whisper');
+  // Undo Duplicate -> back to 2 clean non-overlapping clips!
+  await win.locator('article.panel-card.active [data-yt-undo-mark="1"]').click();
+  await win.waitForTimeout(180);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2, '1-click ↺ Undo Last Action undid Duplicate cleanly');
+
+  // Add Clip #3 from ANOTHER YouTube video -> reorder Clip #3 UP to #1 -> test ▶ Preview Sequence -> Selective Checkbox Extraction + Undo Split!
+  await win.locator('article.panel-card.active [data-yt-add-other-list="1"]').click();
+  await win.waitForTimeout(200);
+  await win.locator('article.panel-card.active [data-yt-clip-url]').last().fill('https://www.youtube.com/watch?v=PB_E2E_CH02');
+  await win.locator('article.panel-card.active [data-yt-clip-label="2"]').fill('Video B Encore');
+  await win.locator('article.panel-card.active [data-yt-clip-start="2"]').fill('0:05');
+  await win.locator('article.panel-card.active [data-yt-clip-end="2"]').fill('0:25');
+  await win.mouse.move(10, 10);
+  await win.waitForTimeout(220);
+
+  // Audit 100% tooltips & capture visual screenshot of our brand-new unified Watch & Pick Times + Timeline + Clip List!
+  await assertAllVisibleButtonsHaveTooltips(win, 'Unified YouTube Watch & Pick Times + Clip List');
+  await assertCleanGeometry(win, 'Unified YouTube Clip List 1400x900');
+  await win.screenshot({ path: join(shotsDir, 'desktop-youtube-cliplist.png') });
+  ok(existsSync(join(shotsDir, 'desktop-youtube-cliplist.png')), 'captured desktop-youtube-cliplist.png');
+
+  // Test ▶ Preview Sequence -> switches to ■ Stop Sequence -> Stop cleanly!
+  await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').click();
+  await win.waitForTimeout(200);
+  ok((await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').innerText()).includes('Stop Sequence'), '▶ Preview Sequence enters live sequence mode cleanly');
+  await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').click();
+  await win.waitForTimeout(150);
+
+  // Move Clip #3 ("Video B Encore") UP twice -> becomes Clip #1, while Clips #2 & #3 STILL point to PB_E2E_CH01!
+  await win.locator('article.panel-card.active [data-yt-clip-up="2"]').click();
+  await win.waitForTimeout(180);
+  await win.locator('article.panel-card.active [data-yt-clip-up="1"]').click();
+  await win.waitForTimeout(200);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-clip-label="0"]').inputValue()) === 'Video B Encore'
+      && (await win.locator('article.panel-card.active [data-yt-primary-url]').inputValue()).includes('PB_E2E_CH02'),
+    'moving Clip #3 up to #1 reordered Clip List & updated primary URL cleanly while preserving remaining clip URLs',
+  );
+
+  // Test Selective Checkbox Extraction guard: check ALL 3 clips -> button disables + calm red warning + Clear Selection!
+  for (let ci = 0; ci < 3; ci++) {
+    await win.locator(`article.panel-card.active [data-yt-clip-check="${ci}"]`).check();
+  }
+  await win.waitForTimeout(150);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-all-checked-warn="1"]').isVisible())
+      && (await win.locator('article.panel-card.active [data-yt-split-clips="1"]').isDisabled()),
+    'checking ALL YouTube clips disables Split button & shows calm "Leave at least 1 clip unchecked" guard',
+  );
+  await win.locator('article.panel-card.active [data-yt-clear-selection="1"]').click();
+  await win.waitForTimeout(150);
+  // Check ONLY Clip #1 ("Video B Encore") -> Extract 1 Selected (Keep 2 Here) -> verify 1 new segment spawned + original kept 2 -> Undo Split!
+  const railBeforeYtExt = await win.locator('.rail .rail-item').count();
+  await win.locator('article.panel-card.active [data-yt-clip-check="0"]').check();
+  await win.waitForTimeout(150);
+  ok((await win.locator('article.panel-card.active [data-yt-split-clips="1"]').innerText()).includes('Extract 1 Selected'), 'checking 1 clip updates button label to "Extract 1 Selected ... (Keep 2 Here)"');
+  await win.locator('article.panel-card.active [data-yt-split-clips="1"]').click();
+  await win.waitForTimeout(350);
+  ok((await win.locator('.rail .rail-item').count()) === railBeforeYtExt + 1, 'Selective YouTube extraction spawned exact 1 new numbered segment below original');
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2, 'original YouTube segment retained the 2 unchecked clips');
+  // Click 1-click Undo Split -> restores exact 3-clip original segment!
+  await win.locator('[data-undo-split-btn="1"]').click();
+  await win.waitForTimeout(350);
+  ok((await win.locator('.rail .rail-item').count()) === railBeforeYtExt && (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 3, '1-click Undo Split restored exact 3-clip YouTube segment');
+
+  // Remove Clip #2 -> assert 2 clips + Undo Remove Clip banner -> click Undo -> back to 3 clips!
+  await win.locator('article.panel-card.active [data-yt-clip-remove="1"]').click();
+  await win.waitForTimeout(200);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2, 'Remove Clip reduced Clip List cleanly from 3 -> 2');
+  ok(await win.locator('article.panel-card.active [data-yt-undo-remove-clip="1"]').isVisible(), '1-click Undo Remove Clip banner appeared');
+  await win.locator('article.panel-card.active [data-yt-undo-remove-clip="1"] button').click();
+  await win.waitForTimeout(200);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 3, 'Undo Remove Clip restored exact 3rd clip cleanly');
+
+  // Verify mp4:yt-visual (YouTube Audio + Concert Visuals) ALSO has the full unified Clip List + reorder controls!
+  await addSegmentFromMenu(win, 'audio-visual', 'mp4:yt-visual');
+  await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+  await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
+  await win.waitForTimeout(200);
+  ok(
+    (await win.locator('article.panel-card.active [data-seg-io-banner="mp4:yt-visual"]').count()) === 1
+      && (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2
+      && (await win.locator('article.panel-card.active [data-yt-clip-up="1"]').count()) === 1,
+    'YouTube Audio + Concert Visuals (mp4:yt-visual) supports full multi-clip Clip List & ↑/↓ reordering',
+  );
+
+  // ------------------------------------------------------------------ 15. v1.0.18: Universal Local PC-File Clip List (mp3:upload + mp4:audio-scenery), 5 Studio Upgrades, Real Native FFmpeg Multi-Clip Build, Super DAG & Selective Extraction w/ Spillover!
+  if (existsSync(ffmpegBin)) {
+    // Generate 2 real valid MP3 files straight into granDir/_program_data/uploads/
+    const upDir = join(granDir, '_program_data/uploads');
+    mkdirSync(upDir, { recursive: true });
+    execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-c:a', 'libmp3lame', join(upDir, '01_Raga_Yaman_Solo.mp3')], { stdio: 'ignore' });
+    execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=587:duration=4', '-c:a', 'libmp3lame', join(upDir, '02_Bhairavi_Encore.mp3')], { stdio: 'ignore' });
+
+    // Add a Ready-Made Audio File (mp3:upload) segment and attach our real local MP3 cleanly via disk save + reopen
+    await addSegmentFromMenu(win, 'audio', 'mp3:upload');
+    await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Evening Raga Live');
+    await win.waitForTimeout(550);
+
+    // Seed localClips, a Concert Card, and a Printable Note Card onto that segment via program.json & reload cleanly!
+    const seedLocInfo = await win.evaluate(async (pDir) => {
+      const st = await window.programDesktop.openProject(pDir);
+      const it = st.project.items.find((x) => x.title === 'Evening Raga Live');
+      if (!it) return null;
+      it.artist = 'Ustad Vilayat Khan';
+      it.uploadedMediaFile = '01_Raga_Yaman_Solo.mp3';
+      it.localClips = [
+        { id: `${it.id}_lc1`, file: '01_Raga_Yaman_Solo.mp3', mode: 'range', startText: '0:00', endText: '0:02', firstSeconds: 60, label: 'Opening Alaap' },
+        { id: `${it.id}_lc2`, file: '01_Raga_Yaman_Solo.mp3', mode: 'range', startText: '0:03', endText: '0:05', firstSeconds: 60, label: 'Jor Climax' },
+        { id: `${it.id}_lc3`, file: '02_Bhairavi_Encore.mp3', mode: 'range', startText: '0:00', endText: '0:02', firstSeconds: 60, label: '' },
+      ];
+      it.displayCards = [{ id: 'dc_loc_1', theme: 'navy', layout: 'story-only', headline: 'Raga Yaman', bodyHtml: '<p>Evening melody</p>' }];
+      it.programNoteHtml = '<p>Printable booklet story for Evening Raga Live.</p>';
+      await window.programDesktop.saveProject(pDir, st.project, 'Seeded local multi-clip test');
+      return it.id;
+    }, granDir);
+    ok(Boolean(seedLocInfo), 'seeded 3-clip Local PC Audio segment (with Concert Card & Printable Note Card)');
+
+    // Reload renderer cleanly straight from disk (just like reopening the app!) so seeded localClips load from program.json
+    await win.reload({ waitUntil: 'domcontentloaded' });
+    await win.waitForSelector('.rail .rail-item', { timeout: 10000 });
+    await win.locator('.rail .rail-item', { hasText: 'Evening_Raga_Live' }).click();
+    await win.waitForTimeout(500);
+
+    // Wait for shared HTML5 <audio> metadata to load so Slim Visual Timeline Strip renders!
+    await win.waitForSelector('article.panel-card.active [data-local-shared-player]', { timeout: 6000 });
+    await win.waitForSelector('article.panel-card.active [data-clip-timeline="1"]', { timeout: 6000 });
+    ok((await win.locator('article.panel-card.active [data-local-shared-player]').count()) === 1, 'Local PC-File workspace mounts exact 1 shared <audio> player');
+    ok((await win.locator('article.panel-card.active [data-seg-io-banner="mp3:upload"]').count()) === 1, '3-clip local audio keeps chosen mp3:upload type calm & intact');
+    ok((await win.locator('article.panel-card.active [data-local-clip-count="3"]').innerText()).includes('Joins into 1 file:'), 'Local Clip List header displays "3 clips → Joins into 1 file:"');
+    ok((await win.locator('article.panel-card.active [data-local-total-dur="1"]').innerText()).includes('0:06'), 'Local Live Total Combined Length accurately sums 2s + 2s + 2s = 0:06');
+
+    // Audit 100% plain-English tooltips, geometry & capture screenshot desktop-local-cliplist.png!
+    await assertAllVisibleButtonsHaveTooltips(win, 'Universal Local PC-File Clip List + Timeline');
+    await assertCleanGeometry(win, 'Local PC-File Clip List 1400x900');
+    await win.screenshot({ path: join(shotsDir, 'desktop-local-cliplist.png') });
+    ok(existsSync(join(shotsDir, 'desktop-local-cliplist.png')), 'captured desktop-local-cliplist.png');
+
+    // Test invalid-range guard (0:04 -> 0:01) -> red alert -> ⇄ Swap -> ↺ Undo -> restore valid 0:00 -> 0:02!
+    await win.locator('article.panel-card.active [data-local-clip-start="0"]').fill('0:04');
+    await win.locator('article.panel-card.active [data-local-clip-end="0"]').fill('0:01');
+    await win.waitForTimeout(180);
+    ok((await win.locator('article.panel-card.active [data-local-clip-summary="1"]').getAttribute('data-clip-valid')) === '0', 'Local PC-file invalid range 0:04 -> 0:01 triggers red alert immediately');
+    await win.locator('article.panel-card.active [data-local-fix-swap="1"]').click();
+    await win.waitForTimeout(180);
+    ok((await win.locator('article.panel-card.active [data-local-clip-summary="1"]').getAttribute('data-clip-valid')) === '1', 'Local 1-click ⇄ Swap fixes 0:04 -> 0:01 to valid 0:01 -> 0:04');
+    await win.locator('article.panel-card.active [data-local-clip-start="0"]').fill('0:00');
+    await win.locator('article.panel-card.active [data-local-clip-end="0"]').fill('0:02');
+    await win.waitForTimeout(200);
+
+    // Test ⧉ Duplicate -> Overlap Whisper -> ↺ Undo Last Action!
+    await win.locator('article.panel-card.active [data-local-clip-dup="0"]').click();
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 4, 'Local ⧉ Duplicate inserted 4th clip cleanly');
+    ok(await win.locator('article.panel-card.active [data-local-overlap-whisper="1"]').isVisible(), 'Local same-file overlap displays gentle non-blocking Overlap Whisper');
+    await win.locator('article.panel-card.active [data-local-undo-mark="1"]').click();
+    await win.waitForTimeout(180);
+    ok((await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 3, 'Local 1-click ↺ Undo Last Action restored 3 clips cleanly');
+
+    // Click REAL Build Segment -> native FFmpeg slices all 3 clips & stitches + bakes Concert Card -> Ready ✓!
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await waitForSegmentBuildDone(win, 60000);
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓')
+        && (await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
+      'REAL native FFmpeg built 3-clip Local PC-File segment cleanly -> Ready ✓ & grayed out Build button',
+    );
+
+    // Super Merkle DAG check: reorder Clip #2 UP -> flips Needs Rebuild immediately -> reorder back -> restores Ready ✓!
+    await win.locator('article.panel-card.active [data-local-clip-up="1"]').click();
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild'), 'reordering local clips immediately flipped Ready ✓ -> Needs Rebuild');
+    await win.locator('article.panel-card.active [data-local-clip-down="0"]').click();
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'reordering local clips back immediately restored Ready ✓');
+
+    // Super Merkle DAG check: edit Clip #1 label -> flips Needs Rebuild -> revert label -> restores Ready ✓!
+    await win.locator('article.panel-card.active [data-local-clip-label="0"]').fill('Alaap Renamed');
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild'), 'editing local clip label immediately flipped Ready ✓ -> Needs Rebuild');
+    await win.locator('article.panel-card.active [data-local-clip-label="0"]').fill('Opening Alaap');
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'reverting local clip label immediately restored Ready ✓');
+
+    // Spillover checkboxes + Selective Checkbox Extraction (Extract ONLY Clip #3 from different file, keeping Clips #1 & #2 here!) + Undo Split!
+    ok(
+      (await win.locator('article.panel-card.active [data-local-copy-cards="1"]').isVisible())
+        && (await win.locator('article.panel-card.active [data-local-copy-notes="1"]').isVisible()),
+      'conditional "Copy Concert Cards" & "Copy Printable Note Cards" spillover checkboxes appear cleanly',
+    );
+    // Since clips come from DIFFERENT files, Copy Concert Cards defaults UNCHECKED -> check it explicitly to verify cloning!
+    ok(!(await win.locator('article.panel-card.active [data-local-copy-cards="1"]').isChecked()), 'Copy Concert Cards defaults unchecked when clips span different files');
+    await win.locator('article.panel-card.active [data-local-copy-cards="1"]').check();
+    const railBeforeLocExt = await win.locator('.rail .rail-item').count();
+    // Check all 3 -> verify disabled guard + Clear Selection!
+    for (let ci = 0; ci < 3; ci++) {
+      await win.locator(`article.panel-card.active [data-local-clip-cb="${ci}"]`).check();
+    }
+    await win.waitForTimeout(150);
+    ok(
+      (await win.locator('article.panel-card.active [data-local-all-checked-warn="1"]').isVisible())
+        && (await win.locator('article.panel-card.active [data-local-split-clips="1"]').isDisabled()),
+      'checking ALL local clips disables Split button & shows calm "Leave at least 1 clip unchecked" guard',
+    );
+    await win.locator('article.panel-card.active [data-local-clear-sel="1"]').click();
+    await win.waitForTimeout(150);
+    await win.locator('article.panel-card.active [data-local-clip-cb="2"]').check();
+    await win.waitForTimeout(150);
+    await win.locator('article.panel-card.active [data-local-split-clips="1"]').click();
+    await win.waitForTimeout(400);
+    ok((await win.locator('.rail .rail-item').count()) === railBeforeLocExt + 1, 'Selective local extraction spawned 1 new segment below while keeping 2 unchecked clips here');
+    ok((await win.locator('.rail .rail-item', { hasText: 'Bhairavi_Encore' }).count()) === 1, 'Smart Naming titled extracted different-file segment cleanly from filename ("Bhairavi Encore")');
+    await win.locator('[data-undo-split-btn="1"]').click();
+    await win.waitForTimeout(350);
+    ok((await win.locator('.rail .rail-item').count()) === railBeforeLocExt, '1-click Undo Split restored local multi-clip segment cleanly');
   }
 
   // Final zero-errors audit

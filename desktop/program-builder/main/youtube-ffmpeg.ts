@@ -15,10 +15,12 @@ import {
   defaultVisualEnhance,
   effectiveClipUrl,
   getBuildingBlockSourceIds,
+  getEffectiveLocalClips,
   isPlayableKind,
   needsAudioProcessing,
   needsVideoProcessing,
   stableClipFilename,
+  validateYouTubeClip,
   type ProgramItem,
   type ProgramProject,
 } from '../../../src/lib/program';
@@ -376,12 +378,15 @@ export async function buildYouTubeRawOutput(
       const dur = Math.max(1, Number(row.firstSeconds) || 60);
       args.push('--download-sections', `*0-${dur}`, '--force-keyframes-at-cuts');
     } else if (row.mode === 'range') {
-      const s = parseTime(row.startText);
-      const e = parseTime(row.endText);
-      if (s === null || e === null || e <= s) {
-        throw new Error(`Clip ${idx + 1}: Enter valid Start and End times (like 0:30 to 2:15).`);
+      const chk = validateYouTubeClip(row);
+      if (!chk.valid) {
+        throw new Error(`Clip ${idx + 1}: ${chk.error || 'Enter valid Start and End times (like 0:30 to 2:15).'}`);
       }
-      args.push('--download-sections', `*${s}-${e}`, '--force-keyframes-at-cuts');
+      if (chk.startSec !== null || chk.endSec !== null) {
+        const sVal = chk.startSec ?? 0;
+        const eVal = chk.endSec !== null ? String(chk.endSec) : 'inf';
+        args.push('--download-sections', `*${sVal}-${eVal}`, '--force-keyframes-at-cuts');
+      }
     }
 
     if (isAudio) {
@@ -487,7 +492,162 @@ export async function buildYouTubeRawOutput(
   return { rawPath, ext, durationSec: finalDur };
 }
 
-/** Processes an uploaded ready-made MP3/MP4 into `_program_data/raw_outputs/<id>.<ext>` (instant copy if no polish). */
+/**
+ * Unified Native FFmpeg Local PC-File Clip Slicer & Stitcher across all 10 local PC-file segment types:
+ * - Instant 0ms pass-through copy when 1 whole matching file has no polish/conversion needed.
+ * - Multi-clip or trimmed slices (`mode === 'range'` / `'from-start'`, including open-ended `0:30 → EOF`):
+ *   extracts each clip cleanly via FFmpeg `-ss`/`-t` in exact Clip List order and joins with `buildAudioStitchArgs`
+ *   (crossfade/gap/loudnorm) or `buildVideoStitchArgs` (resolution/transition/fade/loudnorm)!
+ */
+export async function buildLocalClipsRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  item: ProgramItem,
+  targetExt: 'mp3' | 'mp4',
+  outRawPath: string,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  const clips = getEffectiveLocalClips(item).filter((c) => Boolean(c.file));
+  if (!clips.length) {
+    throw new Error('Please choose an audio or video file from your computer first.');
+  }
+
+  // Validate every clip's Start/End range & verify every file exists on disk before running FFmpeg!
+  const resolved: Array<{ clip: (typeof clips)[number]; absPath: string; probe: MediaProbe; check: ReturnType<typeof validateYouTubeClip> }> = [];
+  for (let i = 0; i < clips.length; i++) {
+    const c = clips[i];
+    const check = validateYouTubeClip(c);
+    if (!check.valid) {
+      throw new Error(`Clip ${i + 1}: ${check.error || 'Enter valid Start and End times (like 0:15 to 1:30).'}`);
+    }
+    const absPath = join(dir, DATA_DIR, 'uploads', c.file);
+    if (!existsSync(absPath)) {
+      throw new Error(`Clip ${i + 1}: Source file "${c.file}" could not be found inside this concert folder.`);
+    }
+    const probe = probeMediaFile(tools.ffprobe, absPath);
+    resolved.push({ clip: c, absPath, probe, check });
+  }
+
+  const isAudioTarget = targetExt === 'mp3';
+  const single = resolved.length === 1 ? resolved[0] : null;
+  if (single && single.clip.mode === 'whole') {
+    const srcExt = extname(single.absPath).slice(1).toLowerCase();
+    const needsProc = isAudioTarget
+      ? (item.mp3Source === 'video-extract' || item.audioPolishEnabled || srcExt !== 'mp3')
+      : (item.videoPolishEnabled || srcExt !== 'mp4');
+    if (!needsProc) {
+      copyFileSync(single.absPath, outRawPath);
+      return { rawPath: outRawPath, ext: targetExt, durationSec: single.probe.durationSec };
+    }
+  }
+
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-localclips-'));
+  try {
+    const partPaths: string[] = [];
+    const partDurs: number[] = [];
+    const total = resolved.length;
+
+    for (let i = 0; i < total; i++) {
+      if (signal?.aborted) throw new Error('Cancelled.');
+      const { clip, absPath, probe, check } = resolved[i];
+      const needsSlice = clip.mode === 'from-start'
+        || (clip.mode === 'range' && (check.startSec !== null || check.endSec !== null));
+
+      if (!needsSlice && (isAudioTarget || probe.hasAudio)) {
+        partPaths.push(absPath);
+        partDurs.push(Math.max(0.2, probe.durationSec || 1));
+        continue;
+      }
+
+      const startSec = clip.mode === 'range' ? (check.startSec ?? 0) : 0;
+      const endSec = clip.mode === 'range' ? check.endSec : (clip.mode === 'from-start' ? check.endSec : null);
+      if (probe.durationSec > 0 && startSec >= probe.durationSec) {
+        throw new Error(`Clip ${i + 1}: Start time (${clip.startText || '0:00'}) is past the end of "${clip.file}" (${hms(Math.round(probe.durationSec))}).`);
+      }
+      const sliceDur = endSec !== null
+        ? Math.max(0.1, endSec - startSec)
+        : Math.max(0.1, (probe.durationSec || 10) - startSec);
+      const sliceOut = join(workDir, `slice_${String(i).padStart(2, '0')}.${targetExt}`);
+
+      emit({
+        jobId,
+        kind: 'ffmpeg',
+        title: `Preparing "${item.title}"`,
+        detail: `Slicing clip ${i + 1} of ${total}…`,
+        pct: Math.max(5, Math.round((i / total) * 55)),
+        cancellable: true,
+      });
+
+      const sliceArgs: string[] = isAudioTarget
+        ? [
+            ...(startSec > 0 ? ['-ss', startSec.toFixed(3)] : []),
+            '-i', absPath,
+            ...(endSec !== null ? ['-t', sliceDur.toFixed(3)] : []),
+            '-vn', '-ar', '44100', '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k',
+            sliceOut,
+          ]
+        : [
+            ...(startSec > 0 ? ['-ss', startSec.toFixed(3)] : []),
+            '-i', absPath,
+            ...(endSec !== null ? ['-t', sliceDur.toFixed(3)] : []),
+            ...(!probe.hasAudio ? ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo'] : []),
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
+            ...(probe.hasAudio
+              ? ['-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '192k']
+              : ['-map', '0:v:0', '-map', '1:a:0', '-shortest', '-c:a', 'aac', '-b:a', '192k']),
+            '-movflags', '+faststart',
+            sliceOut,
+          ];
+
+      await runFfmpegWithProgress(tools.ffmpeg, sliceArgs, sliceDur, () => {}, signal);
+      partPaths.push(sliceOut);
+      partDurs.push(probeMediaFile(tools.ffprobe, sliceOut).durationSec || sliceDur);
+    }
+
+    const sumDur = partDurs.reduce((a, b) => a + b, 0);
+    const hasPostPolish = isAudioTarget
+      ? (partPaths.length > 1 || item.audioPolishEnabled)
+      : (partPaths.length > 1 || item.videoPolishEnabled);
+
+    if (partPaths.length === 1 && partPaths[0].startsWith(workDir) && !hasPostPolish) {
+      copyFileSync(partPaths[0], outRawPath);
+    } else {
+      const cleanAudioPolish = { ...item.audioPolish, trimStartSec: 0, trimEndSec: 0 };
+      const cleanVideoPolish = { ...item.videoPolish, trimStartSec: 0, trimEndSec: 0 };
+      const ffArgs = isAudioTarget
+        ? buildAudioStitchArgs(partPaths, outRawPath, cleanAudioPolish)
+        : buildVideoStitchArgs(partPaths, outRawPath, cleanVideoPolish, { clipDurations: partDurs });
+
+      await runFfmpegWithProgress(
+        tools.ffmpeg,
+        ffArgs,
+        sumDur,
+        (pct) => {
+          emit({
+            jobId,
+            kind: 'ffmpeg',
+            title: partPaths.length > 1
+              ? `Joining ${partPaths.length} clips for "${item.title}"`
+              : (item.mp3Source === 'video-extract' ? `Extracting MP3 audio from "${item.title}"` : `Finishing "${item.title}"`),
+            detail: pct >= 0 ? `Processing… ${pct}%` : 'Processing…',
+            pct: Math.min(96, 55 + Math.round((Math.max(0, pct) / 100) * 41)),
+            cancellable: true,
+          });
+        },
+        signal,
+      );
+    }
+
+    return { rawPath: outRawPath, ext: targetExt, durationSec: probeMediaFile(tools.ffprobe, outRawPath).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Processes 1..N local PC audio/video clips into `_program_data/raw_outputs/<id>.<ext>` (instant copy if 1 whole unpolished file). */
 export async function buildUploadRawOutput(
   tools: ToolPaths,
   dir: string,
@@ -497,47 +657,9 @@ export async function buildUploadRawOutput(
   signal?: AbortSignal,
 ): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
   ensureProgramScaffold(dir);
-  if (!item.uploadedMediaFile) throw new Error('Please choose an audio or video file from your computer first.');
-  const srcPath = join(dir, DATA_DIR, 'uploads', item.uploadedMediaFile);
-  if (!existsSync(srcPath)) throw new Error('The uploaded source file could not be found inside this program folder.');
-
-  const isAudio = item.kind === 'mp3';
-  const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
+  const ext: 'mp3' | 'mp4' = item.kind === 'mp3' ? 'mp3' : 'mp4';
   const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
-  const srcExt = extname(srcPath).slice(1).toLowerCase();
-  const hasAudioTrim = (Number(item.audioPolish.trimStartSec) || 0) > 0 || (Number(item.audioPolish.trimEndSec) || 0) > 0;
-  const hasVideoTrim = (Number(item.videoPolish.trimStartSec) || 0) > 0 || (Number(item.videoPolish.trimEndSec) || 0) > 0;
-  const needsProcess = isAudio
-    ? (item.mp3Source === 'video-extract' || item.audioPolishEnabled || hasAudioTrim || srcExt !== 'mp3')
-    : (item.videoPolishEnabled || hasVideoTrim || srcExt !== 'mp4');
-  const srcDur = probeMediaFile(tools.ffprobe, srcPath).durationSec;
-
-  if (!needsProcess) {
-    copyFileSync(srcPath, rawPath);
-    return { rawPath, ext, durationSec: srcDur };
-  }
-
-  const ffArgs = isAudio
-    ? buildAudioStitchArgs([srcPath], rawPath, item.audioPolish)
-    : buildVideoStitchArgs([srcPath], rawPath, item.videoPolish, { clipDurations: [srcDur] });
-
-  await runFfmpegWithProgress(
-    tools.ffmpeg,
-    ffArgs,
-    srcDur,
-    (pct) => {
-      emit({
-        jobId,
-        kind: 'ffmpeg',
-        title: item.mp3Source === 'video-extract' ? `Extracting MP3 audio from "${item.title}"` : `Polishing "${item.title}"`,
-        detail: pct >= 0 ? `Processing… ${pct}%` : 'Processing…',
-        pct: Math.max(5, Math.min(95, pct)),
-        cancellable: true,
-      });
-    },
-    signal,
-  );
-  return { rawPath, ext, durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  return buildLocalClipsRawOutput(tools, dir, item, ext, rawPath, emit, jobId, signal);
 }
 
 /**
@@ -597,7 +719,7 @@ export async function mixVoiceWithSoftMusicMp3(
   return { durationSec: probeMediaFile(tools.ffprobe, destMp3Path).durationSec };
 }
 
-/** Joins 2+ uploaded local audio or video files (`mp3:multi-upload`, `mp3:multi-video-extract`, `mp4:multi-upload`). */
+/** Joins 1..N local PC audio or video clips (`mp3:multi-upload`, `mp3:multi-video-extract`, `mp4:multi-upload`). */
 export async function buildMultiUploadRawOutput(
   tools: ToolPaths,
   dir: string,
@@ -607,41 +729,11 @@ export async function buildMultiUploadRawOutput(
   signal?: AbortSignal,
 ): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
   ensureProgramScaffold(dir);
-  const relFiles = (item.uploadedMediaFiles || []).filter(Boolean);
-  if (relFiles.length < 2) throw new Error('Please add at least 2 files from your computer before building.');
-  const absPaths = relFiles.map((f) => {
-    const p = join(dir, DATA_DIR, 'uploads', f);
-    if (!existsSync(p)) throw new Error(`Source file "${f}" could not be found inside this concert folder.`);
-    return p;
-  });
-
-  const isAudio = item.kind === 'mp3';
-  const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
+  const clips = getEffectiveLocalClips(item).filter((c) => Boolean(c.file));
+  if (clips.length < 1) throw new Error('Please add at least 1 audio or video file from your computer before building.');
+  const ext: 'mp3' | 'mp4' = item.kind === 'mp3' ? 'mp3' : 'mp4';
   const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
-  const durs = absPaths.map((p) => probeMediaFile(tools.ffprobe, p).durationSec);
-  const sumDur = durs.reduce((a, b) => a + b, 0);
-
-  const ffArgs = isAudio
-    ? buildAudioStitchArgs(absPaths, rawPath, item.audioPolish)
-    : buildVideoStitchArgs(absPaths, rawPath, item.videoPolish, { clipDurations: durs });
-
-  await runFfmpegWithProgress(
-    tools.ffmpeg,
-    ffArgs,
-    sumDur,
-    (pct) => {
-      emit({
-        jobId,
-        kind: 'ffmpeg',
-        title: `Joining ${absPaths.length} files for "${item.title}"`,
-        detail: pct >= 0 ? `Stitching cleanly… ${pct}%` : 'Stitching cleanly…',
-        pct: Math.max(8, Math.min(96, pct)),
-        cancellable: true,
-      });
-    },
-    signal,
-  );
-  return { rawPath, ext, durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  return buildLocalClipsRawOutput(tools, dir, item, ext, rawPath, emit, jobId, signal);
 }
 
 /** Generates a warm harmonic 2.2-second concert hall chime WAV/MP3 (C5 + E5 + G5 soft bell decay) completely offline! */

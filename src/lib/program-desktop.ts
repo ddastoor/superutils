@@ -9,14 +9,21 @@ import {
   defaultVisualEnhance,
   effectiveClipUrl,
   getBuildingBlockSourceIds,
+  getEffectiveLocalClips,
   isCombineSegment,
+  isLocalClipSegment,
   isPlayableKind,
   itemFilename,
   makeClipRow,
+  makeLocalClipRow,
   richHtmlToNarration,
   supportsOnScreenDisplayCards,
+  syncLegacyLocalFieldsFromClips,
+  validateItemLocalClips,
+  validateItemYouTubeClips,
   type ConcertVisualTheme,
   type ItemKind,
+  type LocalClipRow,
   type Mp3Source,
   type Mp4Source,
   type ProgramItem,
@@ -1308,10 +1315,28 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   },
 ];
 
+const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
+  seg_06_youtube_audio_clip: 2,
+  seg_07_audio_file_pc: 2,
+  seg_08_extract_audio_pc_video: 2,
+  seg_09_youtube_video_clip: 2,
+  seg_10_video_file_pc: 2,
+  seg_15_audio_calm_scenery: 2,
+  seg_16_audio_music_visualizer: 2,
+  seg_17_audio_lyrics_guide: 2,
+  seg_18_song_portrait_cover: 2,
+  seg_20_youtube_audio_visuals: 2,
+  seg_21_stitch_youtube_mp3: 2,
+  seg_22_join_local_audio: 2,
+  seg_23_extract_join_videos_mp3: 2,
+  seg_25_stitch_youtube_mp4: 2,
+  seg_26_join_local_video: 2,
+};
+
 const SEGMENT_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = SEGMENT_TYPE_CATALOG.map((spec, idx) => ({
   id: spec.tutorialId,
   number: CORE_TUTORIAL_ENTRIES.length + idx + 1,
-  rev: 1,
+  rev: UPDATED_SEG_TUTORIAL_REVS[spec.tutorialId] || 1,
   category: spec.group,
   segmentTypeId: spec.id,
   title: `${spec.name} (${spec.pill})`,
@@ -2339,30 +2364,34 @@ function computeSingleSegmentFingerprints(
         polish: fullPolish,
       };
     } else if (src === 'youtube' || src === 'youtube-stitch') {
+      const clips = item.clips || [];
       rawSpec = {
         k: 'mp3',
         src,
-        clips: (item.clips || []).map((c) => ({
-          u: (c.url || '').trim(),
+        clips: clips.map((c, idx) => ({
+          u: effectiveClipUrl(clips, idx),
           m: c.mode || 'range',
           s: (c.startText || '').trim(),
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
+          lbl: (c.label || '').trim(),
         })),
         polish: fullPolish,
       };
     } else if (src === 'video-extract') {
+      const lClips = getEffectiveLocalClips(item);
       rawSpec = {
         k: 'mp3',
         src: 'video-extract',
-        up: item.uploadedMediaFile || '',
+        lclips: lClips.map((c) => ({ f: c.file, m: c.mode, s: (c.startText || '').trim(), e: (c.endText || '').trim(), fs: Number(c.firstSeconds) || 0, lbl: (c.label || '').trim() })),
         polish: fullPolish,
       };
     } else if (src === 'multi-upload' || src === 'multi-video-extract') {
+      const lClips = getEffectiveLocalClips(item);
       rawSpec = {
         k: 'mp3',
         src,
-        files: item.uploadedMediaFiles || [],
+        lclips: lClips.map((c) => ({ f: c.file, m: c.mode, s: (c.startText || '').trim(), e: (c.endText || '').trim(), fs: Number(c.firstSeconds) || 0, lbl: (c.label || '').trim() })),
         polish: fullPolish,
       };
     } else if (src === 'combine-segments') {
@@ -2377,11 +2406,13 @@ function computeSingleSegmentFingerprints(
         polish: fullPolish,
       };
     } else {
+      const lClips = getEffectiveLocalClips(item);
+      const needsLocalProc = lClips.length > 1 || lClips.some((c) => c.mode !== 'whole');
       rawSpec = {
         k: 'mp3',
         src: 'upload',
-        up: item.uploadedMediaFile || '',
-        polish: uploadPolish,
+        lclips: lClips.map((c) => ({ f: c.file, m: c.mode, s: (c.startText || '').trim(), e: (c.endText || '').trim(), fs: Number(c.firstSeconds) || 0, lbl: (c.label || '').trim() })),
+        polish: needsLocalProc ? fullPolish : uploadPolish,
       };
     }
   } else if (item.kind === 'mp4') {
@@ -2391,23 +2422,26 @@ function computeSingleSegmentFingerprints(
     const uploadVPolish = (item.videoPolishEnabled || hasVTrim) ? fullVPolish : null;
 
     if (src === 'youtube' || src === 'youtube-stitch') {
+      const clips = item.clips || [];
       rawSpec = {
         k: 'mp4',
         src,
-        clips: (item.clips || []).map((c) => ({
-          u: (c.url || '').trim(),
+        clips: clips.map((c, idx) => ({
+          u: effectiveClipUrl(clips, idx),
           m: c.mode || 'range',
           s: (c.startText || '').trim(),
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
+          lbl: (c.label || '').trim(),
         })),
         polish: fullVPolish,
       };
     } else if (src === 'multi-upload') {
+      const lClips = getEffectiveLocalClips(item);
       rawSpec = {
         k: 'mp4',
         src: 'multi-upload',
-        files: item.uploadedMediaFiles || [],
+        lclips: lClips.map((c) => ({ f: c.file, m: c.mode, s: (c.startText || '').trim(), e: (c.endText || '').trim(), fs: Number(c.firstSeconds) || 0, lbl: (c.label || '').trim() })),
         polish: fullVPolish,
       };
     } else if (src === 'photos') {
@@ -2462,10 +2496,13 @@ function computeSingleSegmentFingerprints(
       };
     } else if (src === 'audio-scenery' || src === 'audio-visualizer' || src === 'audio-lyrics' || src === 'audio-portrait') {
       const ve = item.visualEnhance || defaultVisualEnhance();
+      const lClips = getEffectiveLocalClips(item);
+      const aJoin = serializeFullAudioPolish(item.audioPolish);
       rawSpec = {
         k: 'mp4',
         src,
-        up: item.uploadedMediaFile || '',
+        lclips: lClips.map((c) => ({ f: c.file, m: c.mode, s: (c.startText || '').trim(), e: (c.endText || '').trim(), fs: Number(c.firstSeconds) || 0, lbl: (c.label || '').trim() })),
+        aj: lClips.length > 1 ? { gp: aJoin.gp, cf: aJoin.cf } : null,
         t: (item.title || '').trim(),
         a: (item.artist || '').trim(),
         sc: ve.sceneryPreset,
@@ -2503,16 +2540,20 @@ function computeSingleSegmentFingerprints(
       };
     } else if (src === 'yt-visual') {
       const ve = item.visualEnhance || defaultVisualEnhance();
+      const clips = item.clips || [];
+      const aJoin = serializeFullAudioPolish(item.audioPolish);
       rawSpec = {
         k: 'mp4',
         src: 'yt-visual',
-        clips: (item.clips || []).map((c) => ({
-          u: (c.url || '').trim(),
+        clips: clips.map((c, idx) => ({
+          u: effectiveClipUrl(clips, idx),
           m: c.mode || 'range',
           s: (c.startText || '').trim(),
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
+          lbl: (c.label || '').trim(),
         })),
+        aj: clips.length > 1 ? { gp: aJoin.gp, cf: aJoin.cf } : null,
         t: (item.title || '').trim(),
         a: (item.artist || '').trim(),
         vk: ve.ytVisualKind,
@@ -2545,11 +2586,13 @@ function computeSingleSegmentFingerprints(
         polish: fullVPolish,
       };
     } else {
+      const lClips = getEffectiveLocalClips(item);
+      const needsLocalProc = lClips.length > 1 || lClips.some((c) => c.mode !== 'whole');
       rawSpec = {
         k: 'mp4',
         src: 'upload',
-        up: item.uploadedMediaFile || '',
-        polish: uploadVPolish,
+        lclips: lClips.map((c) => ({ f: c.file, m: c.mode, s: (c.startText || '').trim(), e: (c.endText || '').trim(), fs: Number(c.firstSeconds) || 0, lbl: (c.label || '').trim() })),
+        polish: needsLocalProc ? fullVPolish : uploadVPolish,
       };
     }
   } else {
@@ -2891,6 +2934,30 @@ export function evaluateSegmentBuildStatus(
     return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'No file needed', rawHash, finalHash };
   }
 
+  // Catch invalid YouTube OR local PC-file clip ranges (e.g. Start 0:18 >= End 0:15) immediately in the Super Makefile DAG!
+  const invalidYtClip = validateItemYouTubeClips(item);
+  if (invalidYtClip) {
+    return {
+      status: 'needs-build',
+      needsRawBuild: true,
+      needsCardBakeOnly: false,
+      reason: `Fix Clip ${invalidYtClip.clipIndex + 1} time range (${invalidYtClip.check.error}) before building`,
+      rawHash,
+      finalHash,
+    };
+  }
+  const invalidLocalClip = validateItemLocalClips(item);
+  if (invalidLocalClip) {
+    return {
+      status: 'needs-build',
+      needsRawBuild: true,
+      needsCardBakeOnly: false,
+      reason: `Fix Clip ${invalidLocalClip.clipIndex + 1} time range (${invalidLocalClip.check.error}) before building`,
+      rawHash,
+      finalHash,
+    };
+  }
+
   // Topological upstream check for `Combine Existing Segments`!
   const staleSourceIds: string[] = [];
   if (isCombineSegment(item) && allItems) {
@@ -3130,11 +3197,15 @@ export interface MultiClipExpandUndo {
 export interface MultiClipExpandResult {
   nextItems: ProgramItem[];
   nextPanelNum: number;
-  /** All split media segment IDs in playback order (Clip 1's original itemId + new Clip 2..N IDs). */
+  /** Number of clips kept inside the original segment. */
+  keptCount: number;
+  /** Number of clips extracted into new separate segments below. */
+  extractedCount: number;
+  /** All split media segment IDs in playback order (original itemId + newly spawned segment IDs). */
   segmentIds: string[];
-  /** Only the newly inserted item IDs (Clips 2..N + any inserted pause/stop segments). */
+  /** Only the newly inserted item IDs (spawned clips + any inserted pause/stop segments). */
   insertedIds: string[];
-  /** Playable segment IDs created/kept (Clip 1..N + any Quiet Pause MP3s — excludes non-file Concert Auto-Pauses). */
+  /** Playable segment IDs created/kept (original + spawned clips + any Quiet Pause MP3s — excludes non-file Concert Auto-Pauses). */
   buildableIds: string[];
   undoSnapshot: MultiClipExpandUndo;
 }
@@ -3147,6 +3218,35 @@ export interface MultiClipExpandResult {
  * - Optional Quiet Pause (MP3) or Concert Auto-Pause (no file) is placed between consecutive split clips.
  * Returns null safely if the segment does not exist, is not a YouTube mp3/mp4 segment, or has fewer than 2 clips.
  */
+/** Extracts a clean human-readable title from an uploaded filename like `p3_m0_01_Chopin_Nocturne_ab12.mp3` -> `"Chopin Nocturne"`. */
+export function friendlyLocalFilenameTitle(fileName: string): string {
+  const base = String(fileName || '').split(/[/\\]/).pop() || '';
+  const noExt = base.replace(/\.[a-z0-9]{1,6}$/i, '');
+  // Strip internal upload prefixes `p<N>_` (and optional `m<M>_`), leading serial/timestamp digits (`01_`, `1734567890_`) when followed by letters, and 4-char random suffix `_xxxx`
+  const stripped = noExt
+    .replace(/^p\d+_(?:m\d+_)?/i, '')
+    .replace(/^\d{1,13}[_\-\s]+(?=[a-z])/i, '')
+    .replace(/_[a-z0-9]{4}$/i, '');
+  const clean = stripped.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean.slice(0, 80);
+}
+
+function cloneDisplayCardsForSpawned(
+  orig: ProgramItem,
+  segId: string,
+  copyConcertCards: boolean,
+): Pick<ProgramItem, 'displayCards' | 'cardAdvanceMode' | 'showVideoSideCard'> {
+  if (!copyConcertCards || !Array.isArray(orig.displayCards) || orig.displayCards.length === 0) return {};
+  return {
+    displayCards: orig.displayCards.map((c, idx) => ({
+      ...c,
+      id: `${segId}_dc${idx + 1}_${Math.random().toString(36).slice(2, 5)}`,
+    })),
+    ...(orig.cardAdvanceMode ? { cardAdvanceMode: orig.cardAdvanceMode } : {}),
+    ...(typeof orig.showVideoSideCard === 'boolean' ? { showVideoSideCard: orig.showVideoSideCard } : {}),
+  };
+}
+
 export function expandMultiClipSegment(
   items: ProgramItem[],
   itemId: string,
@@ -3157,6 +3257,14 @@ export function expandMultiClipSegment(
     defaultVoiceId?: string;
     defaultSpeed?: number;
     defaultAccentWarmth?: number;
+    /** Optional subset of clip IDs to extract into separate segments (leaving unchecked clips in this segment). If all clips are selected, returns null cleanly. */
+    selectedClipIds?: readonly string[];
+    /** Copy live Concert Cards (`displayCards`) to newly spawned segments. */
+    copyConcertCards?: boolean;
+    /** Copy Printable Note Cards (`programNoteHtml`) to newly spawned segments. */
+    copyPrintableNotes?: boolean;
+    /** Optional map or record of YouTube URL -> known video title for Smart Naming clips drawn from different YouTube videos. */
+    sourceTitles?: ReadonlyMap<string, string> | Record<string, string>;
   },
 ): MultiClipExpandResult | null {
   const curIdx = items.findIndex((x) => x.id === itemId);
@@ -3165,7 +3273,7 @@ export function expandMultiClipSegment(
   if (orig.kind !== 'mp3' && orig.kind !== 'mp4') return null;
   const isYt = orig.kind === 'mp3'
     ? (orig.mp3Source === 'youtube' || orig.mp3Source === 'youtube-stitch')
-    : (orig.mp4Source === 'youtube' || orig.mp4Source === 'youtube-stitch');
+    : (orig.mp4Source === 'youtube' || orig.mp4Source === 'youtube-stitch' || orig.mp4Source === 'yt-visual');
   if (!isYt || !Array.isArray(orig.clips) || orig.clips.length < 2) return null;
 
   const origClone: ProgramItem = JSON.parse(JSON.stringify(orig));
@@ -3173,34 +3281,43 @@ export function expandMultiClipSegment(
   const pauseSec = Math.max(1, Math.round(opts.pauseSeconds || 5));
   let panelNum = Math.max(1, Math.round(opts.nextPanelNum || items.length + 1));
 
-  // Resolve every clip's effective URL upfront BEFORE mutating Clip 1!
+  // Resolve every clip's effective URL upfront BEFORE mutating original segment!
   const resolvedClips = orig.clips.map((c, idx) => ({
     ...c,
     url: effectiveClipUrl(orig.clips, idx),
   }));
 
+  const selSet = new Set((opts.selectedClipIds || []).filter((id) => resolvedClips.some((c) => c.id === id)));
+  const isSelective = selSet.size > 0;
+  // Guard: never allow leaving 0 clips inside the original segment when extracting selected clips!
+  if (isSelective && selSet.size >= resolvedClips.length) return null;
+
+  const keptClips = isSelective
+    ? resolvedClips.filter((c) => !selSet.has(c.id))
+    : [resolvedClips[0]];
+  const extractedClips = isSelective
+    ? resolvedClips.filter((c) => selSet.has(c.id))
+    : resolvedClips.slice(1);
+
+  const primaryUrl = resolvedClips[0]?.url || '';
   const rawTitle = (orig.title || '').trim();
-  const isGenericTitle = !rawTitle || /^(Audio|Video)\s+\d+$/i.test(rawTitle);
+  const isGenericTitle = !rawTitle || /^(Audio|Video|YouTube\b.*|Stitch\s+YouTube\b.*)\s+\d+$/i.test(rawTitle);
   const baseTitle = rawTitle || (orig.kind === 'mp4' ? 'Video' : 'Audio');
 
-  // Keep Clip 1 inside the current segment (retaining its ID, Display Cards, Printed Notes & polish settings)
-  const firstClip = resolvedClips[0];
+  // Keep remaining clip(s) inside the current segment (retaining its ID, chosen type, Concert Cards, Printable Notes & polish settings)
   const keptFirst: ProgramItem = JSON.parse(JSON.stringify(orig));
-  // Now a clean single-clip segment! (Undo Split restores original youtube-stitch + all clips)
-  if (keptFirst.kind === 'mp3') keptFirst.mp3Source = 'youtube';
-  else keptFirst.mp4Source = 'youtube';
-  keptFirst.clips = [makeClipRow(`${keptFirst.id}_c1`, {
-    url: firstClip.url,
-    mode: firstClip.mode,
-    firstSeconds: firstClip.firstSeconds,
-    startText: firstClip.startText,
-    endText: firstClip.endText,
-    label: firstClip.label,
-  })];
-  if (firstClip.label?.trim() && isGenericTitle) {
-    keptFirst.title = firstClip.label.trim().slice(0, 80);
+  keptFirst.clips = keptClips.map((c, ci) => makeClipRow(c.id || `${keptFirst.id}_c${ci + 1}`, {
+    url: c.url,
+    mode: c.mode,
+    firstSeconds: c.firstSeconds,
+    startText: c.startText,
+    endText: c.endText,
+    label: c.label,
+  }));
+  if (!isSelective && keptClips[0]?.label?.trim() && isGenericTitle) {
+    keptFirst.title = keptClips[0].label.trim().slice(0, 80);
   }
-  // Clear built hashes so Makefile DAG immediately sees Clip 1 needs rebuild (was previously N stitched clips!)
+  // Clear built hashes so Super Makefile DAG immediately sees the original segment needs rebuild!
   delete keptFirst.builtRawHash;
   delete keptFirst.builtFinalHash;
 
@@ -3208,11 +3325,19 @@ export function expandMultiClipSegment(
   const segmentIds: string[] = [keptFirst.id];
   const buildableIds: string[] = [keptFirst.id];
 
-  for (let i = 1; i < resolvedClips.length; i++) {
-    const cl = resolvedClips[i];
+  for (let i = 0; i < extractedClips.length; i++) {
+    const cl = extractedClips[i];
+    const origNum = resolvedClips.findIndex((x) => x.id === cl.id) + 1;
+    const sameSource = Boolean(primaryUrl && cl.url === primaryUrl);
+    const rawMappedTitle = opts.sourceTitles
+      ? (opts.sourceTitles instanceof Map ? opts.sourceTitles.get(cl.url) : (opts.sourceTitles as Record<string, string>)[cl.url])
+      : '';
+    const diffSrcTitle = !sameSource ? (rawMappedTitle || '').trim() : '';
     const segTitle = (cl.label && cl.label.trim())
       ? cl.label.trim().slice(0, 80)
-      : `${baseTitle} — Part ${i + 1}`.slice(0, 80);
+      : diffSrcTitle
+        ? diffSrcTitle.slice(0, 80)
+        : `${baseTitle} — Part ${origNum || (i + 2)}`.slice(0, 80);
 
     if (between !== 'none') {
       const pauseItem = createItem(between, panelNum++, {
@@ -3235,13 +3360,19 @@ export function expandMultiClipSegment(
       pauseSeconds: pauseSec,
     });
     seg.title = segTitle;
-    seg.artist = orig.artist || '';
+    // Inherit Composer/Artist ONLY when extracted from the same source video!
+    seg.artist = sameSource ? (orig.artist || '') : '';
     if (orig.kind === 'mp3') seg.mp3Source = 'youtube';
-    else seg.mp4Source = 'youtube';
+    else seg.mp4Source = orig.mp4Source === 'yt-visual' ? 'yt-visual' : 'youtube';
+    if (orig.visualEnhance) seg.visualEnhance = { ...orig.visualEnhance };
     seg.audioPolish = { ...orig.audioPolish };
     seg.audioPolishEnabled = Boolean(orig.audioPolishEnabled);
     seg.videoPolish = { ...orig.videoPolish };
     seg.videoPolishEnabled = Boolean(orig.videoPolishEnabled);
+    Object.assign(seg, cloneDisplayCardsForSpawned(orig, seg.id, Boolean(opts.copyConcertCards)));
+    if (opts.copyPrintableNotes && orig.programNoteHtml?.trim()) {
+      seg.programNoteHtml = orig.programNoteHtml;
+    }
     seg.clips = [makeClipRow(`${seg.id}_c1`, {
       url: cl.url,
       mode: cl.mode,
@@ -3261,6 +3392,168 @@ export function expandMultiClipSegment(
   return {
     nextItems,
     nextPanelNum: panelNum,
+    keptCount: keptClips.length,
+    extractedCount: extractedClips.length,
+    segmentIds,
+    insertedIds: insertedItems.map((x) => x.id),
+    buildableIds,
+    undoSnapshot: {
+      originalItem: origClone,
+      insertedIds: insertedItems.map((x) => x.id),
+      prevNextPanelNum: opts.nextPanelNum,
+    },
+  };
+}
+
+/**
+ * Expands ANY of the 10 Local PC-File segment types containing 2+ clips into separate editable numbered
+ * segments directly below it (supporting both Split All N and Selective Checkbox Extraction via `selectedClipIds`,
+ * optional Concert Card & Printable Note Card spillover, and Smart Naming + same-source Composer inheritance!).
+ * Invalidates Super Makefile DAG hashes cleanly and is 100% reversible via `undoExpandedMultiClipSegment`!
+ */
+export function expandMultiLocalClipSegment(
+  items: ProgramItem[],
+  itemId: string,
+  opts: {
+    nextPanelNum: number;
+    between?: MultiClipBetweenMode;
+    pauseSeconds?: number;
+    defaultVoiceId?: string;
+    defaultSpeed?: number;
+    defaultAccentWarmth?: number;
+    /** Optional subset of clip IDs to extract into separate segments (leaving unchecked clips in this segment). If all clips are selected, returns null cleanly. */
+    selectedClipIds?: readonly string[];
+    /** Copy live Concert Cards (`displayCards`) to newly spawned segments. */
+    copyConcertCards?: boolean;
+    /** Copy Printable Note Cards (`programNoteHtml`) to newly spawned segments. */
+    copyPrintableNotes?: boolean;
+  },
+): MultiClipExpandResult | null {
+  const curIdx = items.findIndex((x) => x.id === itemId);
+  if (curIdx < 0) return null;
+  const orig = items[curIdx];
+  if (!isLocalClipSegment(orig)) return null;
+  const resolvedClips: LocalClipRow[] = getEffectiveLocalClips(orig).filter((c) => Boolean(c.file));
+  if (resolvedClips.length < 2) return null;
+
+  const origClone: ProgramItem = JSON.parse(JSON.stringify(orig));
+  const between: MultiClipBetweenMode = opts.between || 'none';
+  const pauseSec = Math.max(1, Math.round(opts.pauseSeconds || 5));
+  let panelNum = Math.max(1, Math.round(opts.nextPanelNum || items.length + 1));
+
+  const selSet = new Set((opts.selectedClipIds || []).filter((id) => resolvedClips.some((c) => c.id === id)));
+  const isSelective = selSet.size > 0;
+  // Guard: never allow leaving 0 clips inside the original segment when extracting selected clips!
+  if (isSelective && selSet.size >= resolvedClips.length) return null;
+
+  const keptClips = isSelective
+    ? resolvedClips.filter((c) => !selSet.has(c.id))
+    : [resolvedClips[0]];
+  const extractedClips = isSelective
+    ? resolvedClips.filter((c) => selSet.has(c.id))
+    : resolvedClips.slice(1);
+
+  // Target single-clip source for newly spawned child segments
+  const childMp3Source: Mp3Source =
+    orig.mp3Source === 'multi-video-extract' || orig.mp3Source === 'video-extract'
+      ? 'video-extract'
+      : 'upload';
+  const childMp4Source: Mp4Source =
+    orig.mp4Source === 'multi-upload' ? 'upload' : orig.mp4Source;
+
+  const primaryFile = resolvedClips[0]?.file || '';
+  const rawTitle = (orig.title || '').trim();
+  const isGenericTitle = !rawTitle || /^(Audio|Video|Joined|Extracted|Scenic|Music|Song)\b.*\d+$/i.test(rawTitle);
+  const baseTitle = rawTitle || (orig.kind === 'mp4' ? 'Video' : 'Audio');
+
+  // Keep remaining unchecked clip(s) inside the original segment (retaining its chosen type, Concert Cards & Printable Notes!)
+  const keptFirst: ProgramItem = JSON.parse(JSON.stringify(orig));
+  keptFirst.localClips = keptClips.map((c, ci) => makeLocalClipRow(c.id || `${keptFirst.id}_lc${ci + 1}`, {
+    file: c.file,
+    mode: c.mode,
+    firstSeconds: c.firstSeconds,
+    startText: c.startText,
+    endText: c.endText,
+    label: c.label,
+  }));
+  syncLegacyLocalFieldsFromClips(keptFirst);
+  if (!isSelective && keptClips[0]?.label?.trim() && isGenericTitle) {
+    keptFirst.title = keptClips[0].label.trim().slice(0, 80);
+  }
+  delete keptFirst.builtRawHash;
+  delete keptFirst.builtFinalHash;
+
+  const insertedItems: ProgramItem[] = [];
+  const segmentIds: string[] = [keptFirst.id];
+  const buildableIds: string[] = [keptFirst.id];
+
+  for (let i = 0; i < extractedClips.length; i++) {
+    const cl = extractedClips[i];
+    const origNum = resolvedClips.findIndex((x) => x.id === cl.id) + 1;
+    const sameSource = Boolean(primaryFile && cl.file === primaryFile);
+    const diffFileTitle = !sameSource ? friendlyLocalFilenameTitle(cl.file) : '';
+    const segTitle = (cl.label && cl.label.trim())
+      ? cl.label.trim().slice(0, 80)
+      : diffFileTitle
+        ? diffFileTitle.slice(0, 80)
+        : `${baseTitle} — Part ${origNum || (i + 2)}`.slice(0, 80);
+
+    if (between !== 'none') {
+      const pauseItem = createItem(between, panelNum++, {
+        pauseSeconds: pauseSec,
+        voiceId: opts.defaultVoiceId,
+        speed: opts.defaultSpeed,
+        accentWarmth: opts.defaultAccentWarmth,
+      });
+      if (between === 'stop') {
+        pauseItem.title = `Pause before ${segTitle.slice(0, 42)}`;
+      }
+      insertedItems.push(pauseItem);
+      if (between === 'pause') buildableIds.push(pauseItem.id);
+    }
+
+    const seg = createItem(orig.kind, panelNum++, {
+      voiceId: orig.voiceId || opts.defaultVoiceId,
+      speed: orig.speed || opts.defaultSpeed,
+      accentWarmth: orig.accentWarmth ?? opts.defaultAccentWarmth,
+      pauseSeconds: pauseSec,
+    });
+    seg.title = segTitle;
+    // Inherit Composer/Artist ONLY when extracted from the same source PC file!
+    seg.artist = sameSource ? (orig.artist || '') : '';
+    if (orig.kind === 'mp3') seg.mp3Source = childMp3Source;
+    else seg.mp4Source = childMp4Source;
+    if (orig.visualEnhance) seg.visualEnhance = { ...orig.visualEnhance };
+    seg.audioPolish = { ...orig.audioPolish, trimStartSec: 0, trimEndSec: 0 };
+    seg.audioPolishEnabled = Boolean(orig.audioPolishEnabled);
+    seg.videoPolish = { ...orig.videoPolish, trimStartSec: 0, trimEndSec: 0 };
+    seg.videoPolishEnabled = Boolean(orig.videoPolishEnabled);
+    Object.assign(seg, cloneDisplayCardsForSpawned(orig, seg.id, Boolean(opts.copyConcertCards)));
+    if (opts.copyPrintableNotes && orig.programNoteHtml?.trim()) {
+      seg.programNoteHtml = orig.programNoteHtml;
+    }
+    seg.localClips = [makeLocalClipRow(`${seg.id}_lc1`, {
+      file: cl.file,
+      mode: cl.mode,
+      firstSeconds: cl.firstSeconds,
+      startText: cl.startText,
+      endText: cl.endText,
+      label: cl.label,
+    })];
+    syncLegacyLocalFieldsFromClips(seg);
+    insertedItems.push(seg);
+    segmentIds.push(seg.id);
+    buildableIds.push(seg.id);
+  }
+
+  const nextItems = [...items];
+  nextItems.splice(curIdx, 1, keptFirst, ...insertedItems);
+
+  return {
+    nextItems,
+    nextPanelNum: panelNum,
+    keptCount: keptClips.length,
+    extractedCount: extractedClips.length,
     segmentIds,
     insertedIds: insertedItems.map((x) => x.id),
     buildableIds,

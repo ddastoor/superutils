@@ -5,6 +5,7 @@
 // & import (with bundled Windows .bat & Linux .sh scripts, never raw MP3/MP4 blobs), and .m3u playlists.
 import { unzipSync } from 'fflate';
 import { escText } from './richtext';
+import { parseTime } from './ytclip';
 import type {
   TalkMarker,
   DisplayCard,
@@ -110,14 +111,22 @@ export interface VisualEnhanceConfig {
   ytVisualKind: 'scenery' | 'visualizer' | 'portrait';
 }
 
-export interface YtClipRow {
+export interface MediaClipBase {
   id: string;
-  url: string;
   mode: ClipMode;
   startText: string;  // e.g. "0:45" or "45"
   endText: string;    // e.g. "3:10"
   firstSeconds: number; // used when mode === 'from-start'
   label: string;
+}
+
+export interface YtClipRow extends MediaClipBase {
+  url: string;
+}
+
+export interface LocalClipRow extends MediaClipBase {
+  /** Filename inside `_program_data/uploads/`. */
+  file: string;
 }
 
 export interface AudioPolish {
@@ -200,6 +209,8 @@ export interface ProgramItem {
   bgMusicVolume?: number;
   /** Ordered uploaded filenames inside `_program_data/uploads/` for `multi-upload` & `multi-video-extract`. */
   uploadedMediaFiles?: string[];
+  /** Ordered local PC-file clip slices across one or more files in `_program_data/uploads/` (all 10 local-file segment types). */
+  localClips?: LocalClipRow[];
   /** Ordered photo slides for `photos` (Photo Tribute Video). */
   photoSlides?: PhotoSlideEntry[];
   photoSlideDefaultSec?: number;
@@ -334,6 +345,49 @@ export function makeClipRow(id = `c${Math.random().toString(36).slice(2, 7)}`, p
     label: '',
     ...partial,
   };
+}
+
+export function makeLocalClipRow(id = `lc${Math.random().toString(36).slice(2, 7)}`, partial: Partial<LocalClipRow> = {}): LocalClipRow {
+  return {
+    id,
+    file: '',
+    mode: 'whole',
+    startText: '',
+    endText: '',
+    firstSeconds: 60,
+    label: '',
+    ...partial,
+  };
+}
+
+/** Formats seconds cleanly as `M:SS` or `H:MM:SS` for clip Start/End timestamps. */
+export function formatClipClock(sec: number): string {
+  const n = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const s = n % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    : `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** True for all 10 primary local PC-file segment types (6 Audio-Input + 4 Video-Input) supporting the unified Clip List. */
+export function isLocalClipSegment(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
+  if (item.kind === 'mp3') {
+    return item.mp3Source === 'upload'
+      || item.mp3Source === 'video-extract'
+      || item.mp3Source === 'multi-upload'
+      || item.mp3Source === 'multi-video-extract';
+  }
+  if (item.kind === 'mp4') {
+    return item.mp4Source === 'upload'
+      || item.mp4Source === 'multi-upload'
+      || item.mp4Source === 'audio-scenery'
+      || item.mp4Source === 'audio-visualizer'
+      || item.mp4Source === 'audio-lyrics'
+      || item.mp4Source === 'audio-portrait';
+  }
+  return false;
 }
 
 export function createItem(
@@ -621,6 +675,417 @@ export function effectiveClipUrl(clips: readonly YtClipRow[], clipIndex: number)
   return '';
 }
 
+export interface ClipValidationResult {
+  valid: boolean;
+  startSec: number | null;
+  endSec: number | null;
+  durationSec: number | null;
+  error?: string;
+  canSwap?: boolean;
+}
+
+/** Validates a YouTube clip row's mode & Start/End timestamps (catching Start >= End & malformed times cleanly!). */
+export function validateYouTubeClip(row: Pick<YtClipRow, 'mode' | 'startText' | 'endText' | 'firstSeconds'>): ClipValidationResult {
+  if (row.mode === 'whole') {
+    return { valid: true, startSec: null, endSec: null, durationSec: null };
+  }
+  if (row.mode === 'from-start') {
+    const sec = Number(row.firstSeconds);
+    if (!Number.isFinite(sec) || sec <= 0) {
+      return { valid: false, startSec: 0, endSec: null, durationSec: null, error: 'Enter a positive number of seconds from the start.' };
+    }
+    return { valid: true, startSec: 0, endSec: Math.round(sec), durationSec: Math.round(sec) };
+  }
+  const sRaw = (row.startText || '').trim();
+  const eRaw = (row.endText || '').trim();
+  const sNum = sRaw ? parseTime(sRaw) : NaN;
+  const eNum = eRaw ? parseTime(eRaw) : NaN;
+  const s = sRaw && Number.isFinite(sNum) && sNum >= 0 ? sNum : null;
+  const e = eRaw && Number.isFinite(eNum) && eNum >= 0 ? eNum : null;
+  if (sRaw && s === null) {
+    return { valid: false, startSec: null, endSec: e, durationSec: null, error: `Start time "${sRaw}" is not a valid timestamp (try 0:30 or 1:15).` };
+  }
+  if (eRaw && e === null) {
+    return { valid: false, startSec: s, endSec: null, durationSec: null, error: `End time "${eRaw}" is not a valid timestamp (try 1:45 or 3:10).` };
+  }
+  const effStart = s ?? 0;
+  if (e !== null && e <= effStart) {
+    const sLbl = sRaw || '0:00';
+    return {
+      valid: false,
+      startSec: effStart,
+      endSec: e,
+      durationSec: null,
+      canSwap: s !== null && s > e,
+      error: `Start (${sLbl}) must be earlier than End (${eRaw})`,
+    };
+  }
+  const durationSec = e !== null ? Math.max(0, e - effStart) : null;
+  return { valid: true, startSec: s, endSec: e, durationSec };
+}
+
+/** Checks all clip rows on a YouTube segment; returns the first invalid clip's index + validation result, or null when valid. */
+export function validateItemYouTubeClips(
+  item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source' | 'clips'>,
+): { clipIndex: number; check: ClipValidationResult } | null {
+  const isYt =
+    (item.kind === 'mp3' && (item.mp3Source === 'youtube' || item.mp3Source === 'youtube-stitch'))
+    || (item.kind === 'mp4' && (item.mp4Source === 'youtube' || item.mp4Source === 'youtube-stitch' || item.mp4Source === 'yt-visual'));
+  if (!isYt) return null;
+  const clips = item.clips || [];
+  for (let i = 0; i < clips.length; i++) {
+    const check = validateYouTubeClip(clips[i]);
+    if (!check.valid) return { clipIndex: i, check };
+  }
+  return null;
+}
+
+/** Materializes every clip's inherited URL into a concrete `url` string so reordering or deleting Clip 1 never shifts another clip's video! */
+export function materializeClipUrls(clips: readonly YtClipRow[]): YtClipRow[] {
+  return clips.map((c, idx) => ({
+    ...c,
+    url: effectiveClipUrl(clips, idx),
+  }));
+}
+
+/** Safely reorders YouTube clips within a segment (preserving exact resolved video URLs across every move). */
+export function reorderYouTubeClips(clips: readonly YtClipRow[], fromIdx: number, toIdx: number): YtClipRow[] {
+  if (fromIdx < 0 || fromIdx >= clips.length || toIdx < 0 || toIdx >= clips.length || fromIdx === toIdx) {
+    return clips.map((c) => ({ ...c }));
+  }
+  const next = materializeClipUrls(clips);
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+/** Safely removes one YouTube clip from a multi-clip segment (preserving resolved URLs on remaining clips & returning an exact Undo snapshot). */
+export function removeYouTubeClip(
+  clips: readonly YtClipRow[],
+  removeIdx: number,
+): { nextClips: YtClipRow[]; removed: YtClipRow; removedIndex: number } | null {
+  if (clips.length <= 1 || removeIdx < 0 || removeIdx >= clips.length) return null;
+  const materialized = materializeClipUrls(clips);
+  const [removed] = materialized.splice(removeIdx, 1);
+  return { nextClips: materialized, removed, removedIndex: removeIdx };
+}
+
+/** Unmarks/clears either Start or End on a clip; if both endpoints are now blank, cleanly reverts mode to Whole video/file. */
+export function unmarkClipEndpoint(row: MediaClipBase, which: 'start' | 'end'): void {
+  if (which === 'start') row.startText = '';
+  else row.endText = '';
+  if (!row.startText.trim() && !row.endText.trim()) {
+    row.mode = 'whole';
+  } else {
+    row.mode = 'range';
+  }
+}
+
+/** Swaps Start ↔ End on a clip (1-click fix when Start was accidentally marked later than End). */
+export function swapClipEndpoints(row: MediaClipBase): void {
+  const prevStart = (row.startText || '').trim();
+  const prevEnd = (row.endText || '').trim();
+  row.startText = prevEnd;
+  row.endText = prevStart;
+  row.mode = 'range';
+}
+
+/**
+ * Resolves the effective ordered `LocalClipRow[]` for any of the 10 local PC-file segment types.
+ * Transparently falls back to legacy `uploadedMediaFiles` or `uploadedMediaFile` + `trimStartSec`/`trimEndSec`
+ * so existing saved concerts load with zero migration friction!
+ */
+export function getEffectiveLocalClips(
+  item: Pick<ProgramItem, 'id' | 'kind' | 'mp3Source' | 'mp4Source' | 'localClips' | 'uploadedMediaFile' | 'uploadedMediaFiles' | 'audioPolish' | 'videoPolish'>,
+): LocalClipRow[] {
+  if (Array.isArray(item.localClips) && item.localClips.length > 0) {
+    let lastFile = (item.uploadedMediaFile || '').trim();
+    return item.localClips.map((c, idx) => {
+      const own = (c.file || '').trim();
+      if (own) lastFile = own;
+      return makeLocalClipRow(c.id || `${item.id}_lc${idx + 1}`, {
+        file: own || lastFile,
+        mode: c.mode || 'whole',
+        startText: c.startText || '',
+        endText: c.endText || '',
+        firstSeconds: Number.isFinite(Number(c.firstSeconds)) ? Math.max(1, Number(c.firstSeconds)) : 60,
+        label: c.label || '',
+      });
+    });
+  }
+  const isMulti =
+    (item.kind === 'mp3' && (item.mp3Source === 'multi-upload' || item.mp3Source === 'multi-video-extract'))
+    || (item.kind === 'mp4' && item.mp4Source === 'multi-upload');
+  if (isMulti && Array.isArray(item.uploadedMediaFiles) && item.uploadedMediaFiles.length > 0) {
+    return item.uploadedMediaFiles
+      .filter((f) => typeof f === 'string' && f.trim())
+      .map((f, idx) => makeLocalClipRow(`${item.id}_lc${idx + 1}`, { file: f.trim(), mode: 'whole' }));
+  }
+  if (item.uploadedMediaFile && item.uploadedMediaFile.trim()) {
+    const t0 = item.kind === 'mp3' ? Number(item.audioPolish?.trimStartSec) || 0 : Number(item.videoPolish?.trimStartSec) || 0;
+    const t1 = item.kind === 'mp3' ? Number(item.audioPolish?.trimEndSec) || 0 : Number(item.videoPolish?.trimEndSec) || 0;
+    const hasTrim = t0 > 0 || t1 > 0;
+    return [
+      makeLocalClipRow(`${item.id}_lc1`, {
+        file: item.uploadedMediaFile.trim(),
+        mode: hasTrim ? 'range' : 'whole',
+        startText: t0 > 0 ? formatClipClock(t0) : '',
+        endText: t1 > 0 ? formatClipClock(t1) : '',
+      }),
+    ];
+  }
+  return [];
+}
+
+/** Keeps legacy `uploadedMediaFile` / `uploadedMediaFiles` mirrored cleanly from `item.localClips`. */
+export function syncLegacyLocalFieldsFromClips(item: ProgramItem): void {
+  if (!Array.isArray(item.localClips)) return;
+  const files = item.localClips.map((c) => (c.file || '').trim()).filter(Boolean);
+  if (files.length > 0) {
+    item.uploadedMediaFile = files[0];
+    item.uploadedMediaFiles = files;
+  } else {
+    delete item.uploadedMediaFile;
+    if (Array.isArray(item.uploadedMediaFiles)) item.uploadedMediaFiles = [];
+  }
+  // Clear legacy single-trim fields once explicit localClips take over so nothing double-trims!
+  if (item.localClips.length > 0) {
+    if (item.audioPolish) {
+      item.audioPolish.trimStartSec = 0;
+      item.audioPolish.trimEndSec = 0;
+    }
+    if (item.videoPolish) {
+      item.videoPolish.trimStartSec = 0;
+      item.videoPolish.trimEndSec = 0;
+    }
+  }
+}
+
+/** Validates every local PC-file clip row across all 10 local-file segment types (rejecting Start >= End & malformed times). */
+export function validateItemLocalClips(
+  item: Pick<ProgramItem, 'id' | 'kind' | 'mp3Source' | 'mp4Source' | 'localClips' | 'uploadedMediaFile' | 'uploadedMediaFiles' | 'audioPolish' | 'videoPolish'>,
+): { clipIndex: number; check: ClipValidationResult } | null {
+  if (!isLocalClipSegment(item)) return null;
+  const clips = getEffectiveLocalClips(item);
+  for (let i = 0; i < clips.length; i++) {
+    const check = validateYouTubeClip(clips[i]);
+    if (!check.valid) return { clipIndex: i, check };
+  }
+  return null;
+}
+
+/** Safely reorders local PC-file clips within a segment (preserving every clip's exact file & time range). */
+export function reorderLocalClips(clips: readonly LocalClipRow[], fromIdx: number, toIdx: number): LocalClipRow[] {
+  if (fromIdx < 0 || fromIdx >= clips.length || toIdx < 0 || toIdx >= clips.length || fromIdx === toIdx) {
+    return clips.map((c) => ({ ...c }));
+  }
+  const next = clips.map((c) => ({ ...c }));
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+/** Safely removes one local PC-file clip from a multi-clip list (returning an exact Undo snapshot). */
+export function removeLocalClip(
+  clips: readonly LocalClipRow[],
+  removeIdx: number,
+  allowLast = false,
+): { nextClips: LocalClipRow[]; removed: LocalClipRow; removedIndex: number } | null {
+  if ((!allowLast && clips.length <= 1) || removeIdx < 0 || removeIdx >= clips.length) return null;
+  const next = clips.map((c) => ({ ...c }));
+  const [removed] = next.splice(removeIdx, 1);
+  return { nextClips: next, removed, removedIndex: removeIdx };
+}
+
+function materializeGenericClips<T extends MediaClipBase>(clips: readonly T[]): T[] {
+  if (clips.length > 0 && 'url' in (clips[0] as any)) {
+    return materializeClipUrls(clips as unknown as readonly YtClipRow[]) as unknown as T[];
+  }
+  return clips.map((c) => ({ ...c }));
+}
+
+/**
+ * 1-click Duplicate Clip (`⧉`): inserts an exact cloned copy directly after `clipIdx`
+ * with a fresh unique ID and materialized URL/file (works identically on YouTube & Local PC clips!).
+ */
+export function duplicateMediaClip<T extends MediaClipBase>(
+  clips: readonly T[],
+  clipIdx: number,
+): { nextClips: T[]; inserted: T; insertedIndex: number } | null {
+  if (clipIdx < 0 || clipIdx >= clips.length) return null;
+  const next = materializeGenericClips(clips);
+  const src = next[clipIdx];
+  const inserted: T = {
+    ...src,
+    id: `${src.id}_dup_${Math.random().toString(36).slice(2, 6)}`,
+  };
+  next.splice(clipIdx + 1, 0, inserted);
+  return { nextClips: next, inserted, insertedIndex: clipIdx + 1 };
+}
+
+/**
+ * 1-click Split Clip Here (`✂`): cleanly splits `clips[clipIdx]` at `splitSec` into two back-to-back clips
+ * (`Start → splitSec` and `splitSec → End`) while keeping URL/file materialized and validating bounds!
+ */
+export function splitMediaClipAtTime<T extends MediaClipBase>(
+  clips: readonly T[],
+  clipIdx: number,
+  splitSec: number,
+  sourceDurationSec?: number | null,
+): { nextClips: T[]; first: T; second: T; splitClock: string } | { nextClips: null; error: string } {
+  if (clipIdx < 0 || clipIdx >= clips.length) {
+    return { nextClips: null, error: 'Select a valid clip first.' };
+  }
+  const src = clips[clipIdx];
+  const chk = validateYouTubeClip(src);
+  if (!chk.valid) {
+    return { nextClips: null, error: `Fix Clip #${clipIdx + 1}’s Start & End times before splitting it.` };
+  }
+  const cut = Math.round(Number(splitSec));
+  if (!Number.isFinite(cut) || cut < 1) {
+    return { nextClips: null, error: 'Play past 0:01 first so there is room to split this clip into two parts.' };
+  }
+
+  const effStart = src.mode === 'range' ? (chk.startSec ?? 0) : 0;
+  const knownDur = sourceDurationSec && Number.isFinite(sourceDurationSec) && sourceDurationSec > 0
+    ? Math.floor(sourceDurationSec)
+    : null;
+  const explicitEnd = src.mode === 'range'
+    ? chk.endSec
+    : (src.mode === 'from-start' ? chk.endSec : null);
+  const effEnd = explicitEnd ?? knownDur;
+
+  if (cut <= effStart) {
+    return {
+      nextClips: null,
+      error: `Move the player past Clip #${clipIdx + 1}’s Start (${formatClipClock(effStart)}) before clicking Split Here.`,
+    };
+  }
+  if (effEnd !== null && cut >= effEnd) {
+    return {
+      nextClips: null,
+      error: `Move the player earlier than Clip #${clipIdx + 1}’s End (${formatClipClock(effEnd)}) before clicking Split Here.`,
+    };
+  }
+
+  const next = materializeGenericClips(clips);
+  const mat = next[clipIdx];
+  const splitClock = formatClipClock(cut);
+  const firstStartText = mat.mode === 'range'
+    ? (mat.startText || '').trim()
+    : '0:00';
+  const secondEndText = mat.mode === 'range'
+    ? (mat.endText || '').trim()
+    : (mat.mode === 'from-start' && chk.endSec !== null ? formatClipClock(chk.endSec) : '');
+
+  const first: T = {
+    ...mat,
+    mode: 'range',
+    startText: firstStartText,
+    endText: splitClock,
+  };
+  const second: T = {
+    ...mat,
+    id: `${mat.id}_sp_${Math.random().toString(36).slice(2, 6)}`,
+    mode: 'range',
+    startText: splitClock,
+    endText: secondEndText,
+    label: mat.label?.trim() ? `${mat.label.trim()} (Part 2)` : '',
+  };
+  next.splice(clipIdx, 1, first, second);
+  return { nextClips: next, first, second, splitClock };
+}
+
+export interface ClipOverlapWarning {
+  clipAIdx: number;
+  clipBIdx: number;
+  overlapSec: number | null;
+}
+
+export interface ClipListStats {
+  totalDurationSec: number;
+  hasUnknownDuration: boolean;
+  hasInvalid: boolean;
+  overlaps: ClipOverlapWarning[];
+}
+
+/**
+ * Computes live total combined duration across all valid clips AND detects gentle overlap whispers
+ * strictly between clips drawn from the exact same video/audio source!
+ */
+export function computeClipListStats<T extends MediaClipBase>(
+  clips: readonly T[],
+  getSourceKey: (clip: T, idx: number) => string,
+  getSourceDurationSec: (sourceKey: string) => number | null,
+): ClipListStats {
+  let totalDurationSec = 0;
+  let hasUnknownDuration = false;
+  let hasInvalid = false;
+
+  const intervals: Array<{ idx: number; key: string; startSec: number; endSec: number | null }> = [];
+  for (let i = 0; i < clips.length; i++) {
+    const c = clips[i];
+    const chk = validateYouTubeClip(c);
+    if (!chk.valid) {
+      hasInvalid = true;
+      continue;
+    }
+    const key = (getSourceKey(c, i) || '').trim();
+    const srcDur = key ? getSourceDurationSec(key) : null;
+    const validSrcDur = srcDur !== null && Number.isFinite(srcDur) && srcDur > 0 ? srcDur : null;
+
+    let startSec = 0;
+    let endSec: number | null = null;
+    if (c.mode === 'whole') {
+      startSec = 0;
+      endSec = validSrcDur;
+    } else if (c.mode === 'from-start') {
+      startSec = 0;
+      endSec = chk.endSec !== null ? (validSrcDur !== null ? Math.min(chk.endSec, validSrcDur) : chk.endSec) : null;
+    } else {
+      startSec = chk.startSec ?? 0;
+      endSec = chk.endSec !== null ? chk.endSec : validSrcDur;
+    }
+
+    if (endSec !== null && endSec >= startSec) {
+      totalDurationSec += Math.max(0, endSec - startSec);
+    } else {
+      hasUnknownDuration = true;
+    }
+
+    if (key) {
+      intervals.push({ idx: i, key, startSec, endSec });
+    }
+  }
+
+  const overlaps: ClipOverlapWarning[] = [];
+  for (let a = 0; a < intervals.length; a++) {
+    for (let b = a + 1; b < intervals.length; b++) {
+      const ia = intervals[a];
+      const ib = intervals[b];
+      if (ia.key !== ib.key) continue;
+      const aEnd = ia.endSec ?? Infinity;
+      const bEnd = ib.endSec ?? Infinity;
+      const ovStart = Math.max(ia.startSec, ib.startSec);
+      const ovEnd = Math.min(aEnd, bEnd);
+      if (ovEnd > ovStart) {
+        overlaps.push({
+          clipAIdx: ia.idx,
+          clipBIdx: ib.idx,
+          overlapSec: Number.isFinite(ovEnd) ? Math.max(1, Math.round(ovEnd - ovStart)) : null,
+        });
+      }
+    }
+  }
+
+  return {
+    totalDurationSec: Math.round(totalDurationSec),
+    hasUnknownDuration,
+    hasInvalid,
+    overlaps,
+  };
+}
+
 export interface ClipMatchResult {
   matched: Array<{ itemId: string; clipIndex: number | 'joined'; fileName: string; fileIndex: number }>;
   unmatched: number[];
@@ -856,6 +1321,7 @@ export function serializeProject(project: ProgramProject, scripts?: BundledScrip
       ...(it.talkMarkers ? { talkMarkers: it.talkMarkers.map((m) => ({ ...m })) } : {}),
       ...(it.displayCards ? { displayCards: it.displayCards.map((d) => ({ ...d })) } : {}),
       ...(it.uploadedMediaFiles ? { uploadedMediaFiles: [...it.uploadedMediaFiles] } : {}),
+      ...(it.localClips ? { localClips: it.localClips.map((c) => ({ ...c })) } : {}),
       ...(it.photoSlides ? { photoSlides: it.photoSlides.map((s) => ({ ...s })) } : {}),
       ...(it.curtainCard ? { curtainCard: { ...it.curtainCard } } : {}),
       ...(it.countdownConfig ? { countdownConfig: { ...it.countdownConfig } } : {}),
@@ -933,11 +1399,8 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       'audio-portrait', 'tts-portrait', 'yt-visual',
       'combine-segments', 'video-swap-audio',
     ]);
-    let parsedMp3Source: Mp3Source = validMp3Sources.has(it.mp3Source) ? it.mp3Source : 'tts';
-    let parsedMp4Source: Mp4Source = validMp4Sources.has(it.mp4Source) ? it.mp4Source : 'youtube';
-    // Backward compatibility: older multi-clip YouTube segments upgrade cleanly to `youtube-stitch`
-    if (kind === 'mp3' && parsedMp3Source === 'youtube' && clips.length >= 2) parsedMp3Source = 'youtube-stitch';
-    if (kind === 'mp4' && parsedMp4Source === 'youtube' && clips.length >= 2) parsedMp4Source = 'youtube-stitch';
+    const parsedMp3Source: Mp3Source = validMp3Sources.has(it.mp3Source) ? it.mp3Source : 'tts';
+    const parsedMp4Source: Mp4Source = validMp4Sources.has(it.mp4Source) ? it.mp4Source : 'youtube';
 
     const validVisualThemes = new Set<ConcertVisualTheme>(['oak', 'navy', 'burgundy', 'cream', 'emerald']);
     const validScenery = new Set<SceneryPresetId>(['concert-hall', 'moonlit-lake', 'golden-forest', 'antique-piano', 'starlit-mountains', 'ocean-sunset']);
@@ -1010,6 +1473,23 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ...(Number.isFinite(Number(it.bgMusicVolume)) ? { bgMusicVolume: Math.max(0.04, Math.min(0.45, Number(it.bgMusicVolume))) } : {}),
       ...(Array.isArray(it.uploadedMediaFiles)
         ? { uploadedMediaFiles: it.uploadedMediaFiles.filter((f: any) => typeof f === 'string' && f.trim()).slice(0, 30) }
+        : {}),
+      ...(Array.isArray(it.localClips)
+        ? {
+            localClips: it.localClips
+              .filter((c: any) => c && typeof c === 'object' && typeof c.file === 'string' && c.file.trim())
+              .slice(0, 40)
+              .map((c: any, ci: number) =>
+                makeLocalClipRow(typeof c.id === 'string' ? c.id : `${base.id}_lc${ci + 1}`, {
+                  file: String(c.file).trim(),
+                  mode: c.mode === 'range' || c.mode === 'from-start' ? c.mode : 'whole',
+                  startText: typeof c.startText === 'string' ? c.startText : '',
+                  endText: typeof c.endText === 'string' ? c.endText : '',
+                  firstSeconds: Number.isFinite(Number(c.firstSeconds)) ? Math.max(1, Number(c.firstSeconds)) : 60,
+                  label: typeof c.label === 'string' ? c.label.slice(0, 100) : '',
+                }),
+              ),
+          }
         : {}),
       ...(Array.isArray(it.photoSlides)
         ? {

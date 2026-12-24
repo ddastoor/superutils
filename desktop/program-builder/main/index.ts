@@ -27,11 +27,15 @@ import {
   effectiveOutputExt,
   extractUploadedDocumentToHtml,
   getBuildingBlockSourceIds,
+  getEffectiveLocalClips,
+  isLocalClipSegment,
   isPlayableKind,
+  makeLocalClipRow,
   parseProject,
   safeFileStem,
   serializeProject,
   supportsOnScreenDisplayCards,
+  syncLegacyLocalFieldsFromClips,
   type ProgramProject,
 } from '../../../src/lib/program';
 import {
@@ -124,6 +128,7 @@ import {
   balanceVolumeWholeShow,
   buildCombinedSegmentsRawOutput,
   buildCountdownRawOutput,
+  buildLocalClipsRawOutput,
   buildMultiUploadRawOutput,
   buildNativeSilenceMp3,
   buildPhotoTributeRawOutput,
@@ -1418,8 +1423,12 @@ function registerIpcHandlers(): void {
       it.mp3Source = 'video-extract';
     } else if (kind === 'mp3' && it.kind === 'mp3') {
       it.mp3Source = 'upload';
-    } else if (kind === 'mp4' && it.kind === 'mp4' && it.mp4Source !== 'video-swap-audio') {
+    } else if (kind === 'mp4' && it.kind === 'mp4' && it.mp4Source !== 'video-swap-audio' && it.mp4Source !== 'audio-scenery' && it.mp4Source !== 'audio-visualizer' && it.mp4Source !== 'audio-lyrics' && it.mp4Source !== 'audio-portrait') {
       it.mp4Source = 'upload';
+    }
+    if (isLocalClipSegment(it)) {
+      it.localClips = [makeLocalClipRow(`${itemId}_lc1`, { file: copiedFile, mode: 'whole' })];
+      syncLegacyLocalFieldsFromClips(it);
     }
     delete it.builtRawHash;
     delete it.builtFinalHash;
@@ -1451,7 +1460,12 @@ function registerIpcHandlers(): void {
       copyFileSync(src, join(dir, DATA_DIR, 'uploads', rel));
       copiedFiles.push(rel);
     }
-    it.uploadedMediaFiles = [...(it.uploadedMediaFiles || []), ...copiedFiles].slice(0, 30);
+    const existingClips = getEffectiveLocalClips(it);
+    const newRows = copiedFiles.map((rel, i) =>
+      makeLocalClipRow(`${itemId}_lc_${Date.now().toString(36).slice(-4)}_${i}`, { file: rel, mode: 'whole' }),
+    );
+    it.localClips = [...existingClips, ...newRows].slice(0, 40);
+    syncLegacyLocalFieldsFromClips(it);
     delete it.builtRawHash;
     delete it.builtFinalHash;
     atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
@@ -1558,6 +1572,19 @@ function registerIpcHandlers(): void {
           };
           emitProgress({ jobId, kind: 'youtube', title: 'YouTube details loaded!', detail: mockMeta.title, pct: 100, done: true });
           return mockMeta;
+        }
+        if (uStr.includes('PB_E2E_CH02')) {
+          const mockMeta2: YtVideoMeta = {
+            id: 'PB_E2E_CH02',
+            title: 'Chopin Nocturne Op. 9 No. 2',
+            channel: 'Classic Symphony Hall',
+            durationSec: 270,
+            thumbnailUrl: '',
+            url: 'https://www.youtube.com/watch?v=PB_E2E_CH02',
+            chapters: [],
+          };
+          emitProgress({ jobId, kind: 'youtube', title: 'YouTube details loaded!', detail: mockMeta2.title, pct: 100, done: true });
+          return mockMeta2;
         }
         if (uStr.includes('PL_PB_E2E_LIST01')) {
           const mockPl: YtVideoMeta = {
@@ -1795,14 +1822,26 @@ function registerIpcHandlers(): void {
     if (!it) throw new Error('Segment not found.');
     const { jobId, controller } = newJob();
     updateSleepBlocker();
+    let tmpAudioMp3 = '';
     try {
-      const audioAbs = it.uploadedMediaFile ? join(dir, DATA_DIR, 'uploads', it.uploadedMediaFile) : '';
+      const lClips = getEffectiveLocalClips(it).filter((c) => Boolean(c.file));
+      if (!lClips.length) {
+        throw new Error('Please choose an audio file from your computer first before building.');
+      }
+      let audioAbs = join(dir, DATA_DIR, 'uploads', lClips[0].file);
+      if (lClips.length > 1 || lClips[0].mode !== 'whole') {
+        ensureProgramScaffold(dir);
+        tmpAudioMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}_vis_audio_tmp.mp3`);
+        await buildLocalClipsRawOutput(getEffectiveTools(), dir, it, 'mp3', tmpAudioMp3, emitProgress, jobId, controller.signal);
+        audioAbs = tmpAudioMp3;
+      }
       const raw = await buildVisualEnhanceRawOutput(getEffectiveTools(), dir, project, it, audioAbs, renderHtmlToPng, emitProgress, jobId, controller.signal);
       await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
     } finally {
+      if (tmpAudioMp3) rmSync(tmpAudioMp3, { force: true });
       finishJob(jobId);
       updateSleepBlocker();
     }

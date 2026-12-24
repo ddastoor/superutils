@@ -1814,6 +1814,78 @@ try {
     assert.ok(packDeb.includes('StartupWMClass=program-builder-desktop'), 'pack-deb.mjs sets Linux StartupWMClass');
     assert.ok(mainTs.includes('app.setAppUserModelId(APP_USER_MODEL_ID)') && mainTs.includes('setAppDetails({'), 'main/index.ts sets Windows AUMID + setAppDetails relaunchCommand');
     assert.ok(mainTs.includes("setDesktopName?.('program-builder-desktop.desktop')"), 'main/index.ts sets Linux desktop name for taskbar pinning');
+
+    // 3. v1.0.18: Pre-Show Readiness Check catches invalid YouTube AND Local PC-file clip ranges cleanly!
+    const badYtProj = SUT.createNewProject(settings, { title: 'Invalid Clip Range Check', eventDate: '2026-12-31' });
+    const badYt = SUT.createItemOfSegmentType('mp3:youtube', 1);
+    badYt.title = 'Bad Clip Range';
+    badYt.clips = [SUT.makeClipRow('c1', { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', mode: 'range', startText: '0:18', endText: '0:15' })];
+    const badLoc = SUT.createItemOfSegmentType('mp3:upload', 2);
+    badLoc.title = 'Bad Local Clip Range';
+    badLoc.uploadedMediaFile = 't1.mp3';
+    badLoc.localClips = [SUT.makeLocalClipRow('lc_bad', { file: 't1.mp3', mode: 'range', startText: '0:09', endText: '0:04' })];
+    badYtProj.project.items.push(badYt, badLoc);
+    SUT.saveBuiltItemBytes(badYtProj.dir, badYtProj.project, badYt.id, new Uint8Array(readFileSync(wavTone1)), 'mp3', true);
+    SUT.saveBuiltItemBytes(badYtProj.dir, badYtProj.project, badLoc.id, new Uint8Array(readFileSync(wavTone1)), 'mp3', true);
+    const badCheck = SUT.runPreShowCheck(ffTools, badYtProj.dir, badYtProj.project);
+    assert.equal(badCheck.ok, false, 'runPreShowCheck catches invalid YouTube + Local clip ranges even if older files exist on disk');
+    assert.ok(badCheck.issues.some((i) => i.level === 'error' && /Bad Clip Range/i.test(i.title) && /Clip 1/i.test(i.message)), 'Pre-Show Check names invalid YouTube Clip 1');
+    assert.ok(badCheck.issues.some((i) => i.level === 'error' && /Bad Local Clip Range/i.test(i.title) && /Clip 1/i.test(i.message)), 'Pre-Show Check names invalid Local PC Clip 1');
+
+    // 4. v1.0.18: Real Native FFmpeg Multi-Clip Local Audio, Video-Extract & Audio->Visual Slicing + Stitching!
+    if (hasFfmpeg) {
+      const longTone = join(dir, '_program_data/uploads/long_raga.mp3');
+      const longVid = join(dir, '_program_data/uploads/long_concert.mp4');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4.5', '-c:a', 'libmp3lame', longTone], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#334466:s=640x360:d=4.5:r=24', '-f', 'lavfi', '-i', 'sine=frequency=523:duration=4.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', longVid], { stdio: 'ignore' });
+
+      // 4a. mp3:upload with 2 slices from SAME local MP3 (0:00->0:01 + 0:02->0:03) + 1 slice from 2nd MP3 (0:00->0:01) -> ~3.0s stitched MP3!
+      const multiSliceAud = SUT.createItemOfSegmentType('mp3:upload', proj.nextPanelNum++);
+      multiSliceAud.title = 'Three Slices Joined';
+      multiSliceAud.uploadedMediaFile = 'long_raga.mp3';
+      multiSliceAud.audioJoin = 'direct';
+      multiSliceAud.localClips = [
+        SUT.makeLocalClipRow('ms1', { file: 'long_raga.mp3', mode: 'range', startText: '0:00', endText: '0:01', label: 'Slice 1' }),
+        SUT.makeLocalClipRow('ms2', { file: 'long_raga.mp3', mode: 'range', startText: '0:02', endText: '0:03', label: 'Slice 2' }),
+        SUT.makeLocalClipRow('ms3', { file: 't2.mp3', mode: 'range', startText: '0:00', endText: '0:01', label: 'Slice 3' }),
+      ];
+      const msOut = await SUT.buildUploadRawOutput(ffTools, dir, multiSliceAud, () => {}, 'j_ms1');
+      const msProbe = SUT.probeMediaFile('ffprobe', msOut.rawPath);
+      assert.ok(msProbe.hasAudio && !msProbe.hasVideo, 'multi-slice local mp3:upload produces pure MP3');
+      assert.ok(msProbe.durationSec >= 2.6 && msProbe.durationSec <= 3.5, `3x1s sliced+stitched local MP3 duration ${msProbe.durationSec}s`);
+
+      // 4b. mp3:video-extract with 2 slices from SAME local MP4 (0:00->0:01 + 0:02->0:03.5) -> pure MP3 ~2.5s!
+      const extSlices = SUT.createItemOfSegmentType('mp3:video-extract', proj.nextPanelNum++);
+      extSlices.title = 'Extracted Two Passages';
+      extSlices.uploadedMediaFile = 'long_concert.mp4';
+      extSlices.audioJoin = 'direct';
+      extSlices.localClips = [
+        SUT.makeLocalClipRow('ex1', { file: 'long_concert.mp4', mode: 'range', startText: '0:00', endText: '0:01', label: 'Opening' }),
+        SUT.makeLocalClipRow('ex2', { file: 'long_concert.mp4', mode: 'range', startText: '0:02', endText: '0:03.5', label: 'Finale' }),
+      ];
+      const exOut = await SUT.buildUploadRawOutput(ffTools, dir, extSlices, () => {}, 'j_ex2');
+      const exProbe = SUT.probeMediaFile('ffprobe', exOut.rawPath);
+      assert.ok(exProbe.hasAudio && !exProbe.hasVideo, 'multi-slice mp3:video-extract yields pure MP3 (zero video stream)');
+      assert.ok(exProbe.durationSec >= 2.1 && exProbe.durationSec <= 2.9, `multi-slice extracted MP3 duration ${exProbe.durationSec}s`);
+
+      // 4c. mp4:audio-scenery with 2 slices from local MP3 -> buildLocalClipsRawOutput -> 1080p MP4 matching combined audio!
+      const scenSlices = SUT.createItemOfSegmentType('mp4:audio-scenery', proj.nextPanelNum++);
+      scenSlices.title = 'Scenery Two Clips';
+      scenSlices.uploadedMediaFile = 'long_raga.mp3';
+      scenSlices.audioJoin = 'direct';
+      scenSlices.localClips = [
+        SUT.makeLocalClipRow('sc1', { file: 'long_raga.mp3', mode: 'range', startText: '0:00', endText: '0:01', label: 'A' }),
+        SUT.makeLocalClipRow('sc2', { file: 'long_raga.mp3', mode: 'range', startText: '0:02', endText: '0:03', label: 'B' }),
+      ];
+      const stubRenderPng2 = async (_html, w, h, dest) => {
+        execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', `color=c=#241811:s=${w}x${h}:d=1`, '-frames:v', '1', dest], { stdio: 'ignore' });
+      };
+      const slicedAud = await SUT.buildLocalClipsRawOutput(ffTools, dir, scenSlices, 'mp3', join(sandbox, 'sc_sliced.mp3'), () => {}, 'j_sc_a');
+      const scVidOut = await SUT.buildVisualEnhanceRawOutput(ffTools, dir, proj, scenSlices, slicedAud.rawPath, stubRenderPng2, () => {}, 'j_sc_v');
+      const scPr = SUT.probeMediaFile('ffprobe', scVidOut.rawPath);
+      assert.ok(scPr.hasVideo && scPr.hasAudio && scPr.width === 1920 && scPr.height === 1080, 'multi-slice mp4:audio-scenery yields 1080p MP4');
+      assert.ok(scPr.durationSec >= 1.7 && scPr.durationSec <= 2.6, `multi-slice Audio->Visual MP4 duration ${scPr.durationSec}s`);
+    }
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

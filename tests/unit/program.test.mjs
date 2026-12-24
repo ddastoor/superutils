@@ -406,14 +406,15 @@ export default async ({ ok, eq }, { load }) => {
       eq(getSegmentTypeId(all31Rt.items[idx]), SEGMENT_TYPE_CATALOG[idx].id, `round-tripped type #${idx + 1} stays ${SEGMENT_TYPE_CATALOG[idx].id}`);
     }
 
-    // Legacy multi-clip YouTube item auto-upgrades to youtube-stitch on parseProject
+    // Multi-clip YouTube item preserves its chosen segment type calmly (Decision A2: NEVER auto-switches mp4:youtube!)
     const legacyYtProj = createEmptyProject('linux');
     const legacyYt = createItem('mp4', 1);
     legacyYt.mp4Source = 'youtube';
     legacyYt.clips = [makeClipRow('c1', { url: 'https://youtu.be/dQw4w9WgXcQ' }), makeClipRow('c2', { url: 'https://youtu.be/jNQXAC9IVRw' })];
     legacyYtProj.items = [legacyYt];
-    const upgradedLegacy = parseProject(serializeProject(legacyYtProj)).project;
-    eq(upgradedLegacy.items[0].mp4Source, 'youtube-stitch', 'legacy 2-clip YouTube item auto-upgrades cleanly to youtube-stitch');
+    const preservedLegacy = parseProject(serializeProject(legacyYtProj)).project;
+    eq(preservedLegacy.items[0].mp4Source, 'youtube', '2-clip YouTube item keeps chosen mp4:youtube segment type intact across round-trip');
+    eq(preservedLegacy.items[0].clips.length, 2, '2-clip YouTube item preserves both clips cleanly');
 
     // Verify buildItemScriptPlan outputs .%(ext)s template (preventing .mp3.mp3 bug!)
     const ytMp3Script = buildItemScriptPlan(ytMp3);
@@ -480,6 +481,343 @@ export default async ({ ok, eq }, { load }) => {
     eq(getSegmentTypeId(ytSwitch), 'mp4:youtube', 'applySegmentTypeToItem switches mp3:youtube -> mp4:youtube');
     eq(ytSwitch.clips[0].url, 'https://youtu.be/dQw4w9WgXcQ', 'YouTube clip URL preserved across type switch');
     eq(ytSwitch.builtFinalHash, undefined, 'switching segment type invalidates builtFinalHash cleanly');
+
+    // ---- 11. v1.0.18: Unified YouTube Clip List, Safe Reorder/Delete, Mistake-Proof Unmark/Swap & Super DAG ----
+    const {
+      validateYouTubeClip,
+      validateItemYouTubeClips,
+      materializeClipUrls,
+      reorderYouTubeClips,
+      removeYouTubeClip,
+      unmarkClipEndpoint,
+      swapClipEndpoints,
+    } = await load('/src/lib/program.ts');
+
+    // Validation: inverted 0:18 -> 0:15, equal 0:18 -> 0:18, malformed, open-ended & valid
+    const vInv = validateYouTubeClip(makeClipRow('vi1', { mode: 'range', startText: '0:18', endText: '0:15' }));
+    eq(vInv.valid, false, 'Start 0:18 -> End 0:15 rejected as invalid');
+    eq(vInv.canSwap, true, 'Start 0:18 -> End 0:15 offers 1-click Swap');
+    const vEq = validateYouTubeClip(makeClipRow('vi2', { mode: 'range', startText: '0:18', endText: '0:18' }));
+    eq(vEq.valid, false, 'Start 0:18 -> End 0:18 rejected as invalid');
+    eq(vEq.canSwap, false, 'equal timestamps do not offer Swap');
+    const vBad = validateYouTubeClip(makeClipRow('vi3', { mode: 'range', startText: 'not-a-time', endText: '1:00' }));
+    eq(vBad.valid, false, 'malformed timestamp rejected cleanly');
+    const vOpenStart = validateYouTubeClip(makeClipRow('vi4', { mode: 'range', startText: '0:30', endText: '' }));
+    eq(vOpenStart.valid, true, 'open-ended Start 0:30 -> End blank is valid');
+    const vOpenEnd = validateYouTubeClip(makeClipRow('vi5', { mode: 'range', startText: '', endText: '1:30' }));
+    eq(vOpenEnd.valid, true, 'open-ended Start blank -> End 1:30 is valid');
+    eq(vOpenEnd.durationSec, 90, 'open-ended 0:00 -> 1:30 computes 90s duration');
+
+    // Unmark & Swap helpers
+    const mutClip = makeClipRow('mc1', { mode: 'range', startText: '0:18', endText: '0:15' });
+    swapClipEndpoints(mutClip);
+    eq(mutClip.startText, '0:15', 'swapClipEndpoints swaps Start -> 0:15');
+    eq(mutClip.endText, '0:18', 'swapClipEndpoints swaps End -> 0:18');
+    eq(validateYouTubeClip(mutClip).valid, true, 'swapped clip 0:15 -> 0:18 is now valid');
+    unmarkClipEndpoint(mutClip, 'end');
+    eq(mutClip.endText, '', 'unmarkClipEndpoint(end) clears End cleanly');
+    eq(mutClip.mode, 'range', 'clearing only End keeps mode=range while Start remains');
+    unmarkClipEndpoint(mutClip, 'start');
+    eq(mutClip.startText, '', 'unmarkClipEndpoint(start) clears Start cleanly');
+    eq(mutClip.mode, 'whole', 'clearing both Start and End reverts cleanly to Whole Video');
+
+    // URL Materialization across Reorder & Delete Clip 1 (ZERO wrong-video drift!)
+    const urlA = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const urlB = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+    const mixedClips = [
+      makeClipRow('m1', { url: urlA, mode: 'range', startText: '0:10', endText: '0:25', label: 'First A' }),
+      makeClipRow('m2', { url: '', mode: 'range', startText: '0:40', endText: '1:00', label: 'Second A (inherited)' }),
+      makeClipRow('m3', { url: urlB, mode: 'range', startText: '0:05', endText: '0:15', label: 'Clip B' }),
+    ];
+    const mat = materializeClipUrls(mixedClips);
+    eq(mat[1].url, urlA, 'materializeClipUrls resolves blank Clip 2 URL to Video A');
+
+    // Move Clip 3 (Video B) up to position 0 -> Clip 2 (now index 2) MUST STILL keep Video A (NOT inherit Video B!)
+    const movedUp = reorderYouTubeClips(mixedClips, 2, 0);
+    eq(movedUp[0].id, 'm3', 'Clip B moved cleanly to index 0');
+    eq(movedUp[0].url, urlB, 'index 0 keeps Video B');
+    eq(movedUp[2].id, 'm2', 'Second A shifted to index 2');
+    eq(movedUp[2].url, urlA, 'Second A STILL points to Video A after Video B moved above it!');
+
+    // Delete Clip 1 (Video A) -> Clip 2 (now index 0) MUST STILL keep Video A!
+    const remRes = removeYouTubeClip(mixedClips, 0);
+    ok(Boolean(remRes && remRes.nextClips.length === 2), 'removeYouTubeClip removes Clip 1 cleanly');
+    eq(remRes.nextClips[0].id, 'm2', 'Clip 2 became index 0');
+    eq(remRes.nextClips[0].url, urlA, 'Clip 2 retained Video A after Clip 1 was deleted!');
+    eq(remRes.removed.id, 'm1', 'Undo snapshot preserved deleted Clip 1');
+    eq(removeYouTubeClip([mixedClips[0]], 0), null, 'refuses to remove the last remaining clip');
+
+    // Super Makefile DAG: Clip Reorder, Unmark & Invalid Range Cascade!
+    const ytDagProj = createEmptyProject('linux');
+    const ytSeg = createItemOfSegmentType('mp3:youtube-stitch', 1);
+    ytSeg.title = 'Beethoven Mashup';
+    ytSeg.clips = materializeClipUrls(mixedClips);
+    const combDown = createItemOfSegmentType('mp3:combine-segments', 2);
+    combDown.title = 'Finale Mix';
+    combDown.sourceSegmentIds = [ytSeg.id];
+    ytDagProj.items = [ytSeg, combDown];
+
+    const yFps0 = computeSegmentFingerprintsMap(ytDagProj.items);
+    ytSeg.builtRawHash = yFps0.get(ytSeg.id).rawHash;
+    ytSeg.builtFinalHash = yFps0.get(ytSeg.id).finalHash;
+    combDown.builtRawHash = yFps0.get(combDown.id).rawHash;
+    combDown.builtFinalHash = yFps0.get(combDown.id).finalHash;
+    const yBuilt = { [ytSeg.id]: { diskFile: '01_Beethoven_Mashup.mp3' }, [combDown.id]: { diskFile: '02_Finale_Mix.mp3' } };
+    const yRaw = { [ytSeg.id]: { rawFile: 'p1.mp3' }, [combDown.id]: { rawFile: 'p2.mp3' } };
+    ytDagProj.builtProjectHash = evaluateProjectBuildStatus(ytDagProj, yBuilt, yRaw).projectHash;
+    eq(evaluateProjectBuildStatus(ytDagProj, yBuilt, yRaw).status, 'ready', 'multi-clip YouTube + downstream Combine starts Project Ready');
+
+    // Reorder Clip 0 <-> Clip 1 -> flips ytSeg, combDown & Project to Needs Build!
+    ytSeg.clips = reorderYouTubeClips(ytSeg.clips, 0, 1);
+    eq(evaluateSegmentBuildStatus(ytSeg, yBuilt[ytSeg.id], yRaw[ytSeg.id], undefined, ytDagProj.items, yBuilt, yRaw).status, 'needs-build', 'reordering YouTube clips immediately flips Ready -> Needs Build');
+    eq(evaluateSegmentBuildStatus(combDown, yBuilt[combDown.id], yRaw[combDown.id], undefined, ytDagProj.items, yBuilt, yRaw).status, 'needs-build', 'reordering YouTube clips cascades to downstream Combine segment');
+    eq(evaluateProjectBuildStatus(ytDagProj, yBuilt, yRaw).status, 'needs-build', 'reordering YouTube clips cascades to whole Project');
+
+    // Reorder back to original order -> restores Ready ✓ cleanly!
+    ytSeg.clips = reorderYouTubeClips(ytSeg.clips, 1, 0);
+    eq(evaluateSegmentBuildStatus(ytSeg, yBuilt[ytSeg.id], yRaw[ytSeg.id], undefined, ytDagProj.items, yBuilt, yRaw).status, 'ready', 'reordering clips back to built order restores Ready ✓');
+
+    // Mark an invalid Start 0:30 -> End 0:15 -> DAG flags exact invalid clip error!
+    ytSeg.clips[0].startText = '0:30'; ytSeg.clips[0].endText = '0:15';
+    ok(Boolean(validateItemYouTubeClips(ytSeg)), 'validateItemYouTubeClips catches invalid Clip 1 range');
+    const badEv = evaluateSegmentBuildStatus(ytSeg, yBuilt[ytSeg.id], yRaw[ytSeg.id]);
+    eq(badEv.status, 'needs-build', 'invalid clip range marks segment Needs Build');
+    ok(badEv.reason.includes('Clip 1'), `invalid clip DAG reason names Clip 1 (${badEv.reason})`);
+
+    // Real yt-dlp verification for open-ended --download-sections (*30-inf & *0-90)!
+    if (existsSync(py) && existsSync(checker)) {
+      const openOut = execFileSync(py, [checker], {
+        input: JSON.stringify({
+          cmds: [
+            ['--download-sections', '*30-inf', '-x', '--audio-format', 'mp3', '-o', '/tmp/open1.%(ext)s', urlA],
+            ['--download-sections', '*0-90', '-x', '--audio-format', 'mp3', '-o', '/tmp/open2.%(ext)s', urlA],
+          ],
+        }),
+        encoding: 'utf8',
+      });
+      const openParsed = JSON.parse(openOut);
+      ok(openParsed.results.every((r) => !r.error), 'real yt-dlp accepts open-ended *30-inf and *0-90 download sections cleanly');
+    }
+
+    // ---- 12. v1.0.18: Universal Local PC-File Clip Lists, 5 Studio Helpers, Selective Checkbox Extraction, Spillover, Smart Naming & Super DAG ----
+    const {
+      makeLocalClipRow,
+      isLocalClipSegment,
+      getEffectiveLocalClips,
+      syncLegacyLocalFieldsFromClips,
+      validateItemLocalClips,
+      reorderLocalClips,
+      removeLocalClip,
+      duplicateMediaClip,
+      splitMediaClipAtTime,
+      computeClipListStats,
+      formatClipClock,
+    } = await load('/src/lib/program.ts');
+    const {
+      friendlyLocalFilenameTitle,
+      expandMultiClipSegment,
+      expandMultiLocalClipSegment,
+      undoExpandedMultiClipSegment,
+    } = await load('/src/lib/program-desktop.ts');
+
+    // LocalClipRow serialization round-trip & legacy fallback (uploadedMediaFile + uploadedMediaFiles + trim)
+    const locProj = createEmptyProject('linux');
+    const locSingle = createItemOfSegmentType('mp3:upload', 1);
+    locSingle.title = 'Evening Raga';
+    locSingle.artist = 'Ustad Bismillah Khan';
+    locSingle.uploadedMediaFile = '01_raga_yaman.mp3';
+    locSingle.audioPolish.trimStartSec = 10;
+    locSingle.audioPolish.trimEndSec = 45;
+    const legacyDerived = getEffectiveLocalClips(locSingle);
+    eq(legacyDerived.length, 1, 'legacy single-upload + trim synthesizes 1 LocalClipRow');
+    eq(legacyDerived[0].file, '01_raga_yaman.mp3', 'derived row preserves uploadedMediaFile');
+    eq(legacyDerived[0].mode, 'range', 'derived row preserves range mode from trim');
+    eq(legacyDerived[0].startText, '0:10', 'derived row formats trimStartSec as 0:10');
+    eq(legacyDerived[0].endText, '0:45', 'derived row formats trimEndSec as 0:45');
+
+    const locMultiLegacy = createItemOfSegmentType('mp3:multi-upload', 2);
+    locMultiLegacy.uploadedMediaFiles = ['track_a.mp3', 'track_b.mp3'];
+    eq(getEffectiveLocalClips(locMultiLegacy).length, 2, 'legacy uploadedMediaFiles synthesizes 2 LocalClipRows');
+
+    ok(isLocalClipSegment(createItemOfSegmentType('mp3:upload', 3)), 'mp3:upload supports local clip list');
+    ok(isLocalClipSegment(createItemOfSegmentType('mp4:audio-scenery', 4)), 'mp4:audio-scenery supports local clip list');
+    ok(isLocalClipSegment(createItemOfSegmentType('mp3:video-extract', 5)), 'mp3:video-extract supports local clip list');
+    ok(!isLocalClipSegment(createItemOfSegmentType('mp3:tts', 6)), 'mp3:tts is not a local clip segment');
+
+    // Explicit localClips persistence across serializeProject -> parseProject
+    locSingle.localClips = [
+      makeLocalClipRow('lc1', { file: '01_raga_yaman.mp3', mode: 'range', startText: '0:05', endText: '0:25', label: 'Alaap' }),
+      makeLocalClipRow('lc2', { file: '01_raga_yaman.mp3', mode: 'range', startText: '0:20', endText: '0:50', label: 'Jor' }),
+      makeLocalClipRow('lc3', { file: '02_drut_gat.mp3', mode: 'range', startText: '0:00', endText: '0:30', label: '' }),
+    ];
+    syncLegacyLocalFieldsFromClips(locSingle);
+    eq(locSingle.uploadedMediaFile, '01_raga_yaman.mp3', 'syncLegacyLocalFieldsFromClips updates uploadedMediaFile');
+    eq(locSingle.uploadedMediaFiles.length, 3, 'syncLegacyLocalFieldsFromClips mirrors ordered clip filenames');
+    locProj.items = [locSingle];
+    const locRt = parseProject(serializeProject(locProj)).project;
+    eq(locRt.items[0].localClips.length, 3, 'parseProject preserves all 3 LocalClipRows');
+    eq(locRt.items[0].localClips[1].label, 'Jor', 'parseProject preserves local clip label');
+    eq(locRt.items[0].mp3Source, 'upload', '3-clip local upload keeps chosen mp3:upload segment type intact');
+
+    // Studio Helper 1: splitMediaClipAtTime (valid split + boundary rejections!)
+    const splitOk = splitMediaClipAtTime(locSingle.localClips, 0, 15, 120);
+    ok(Boolean(splitOk.nextClips && splitOk.nextClips.length === 4), 'splitMediaClipAtTime splits 0:05->0:25 at 0:15 into 2 clips');
+    eq(splitOk.nextClips[0].startText, '0:05', 'first half keeps Start 0:05');
+    eq(splitOk.nextClips[0].endText, '0:15', 'first half ends at split point 0:15');
+    eq(splitOk.nextClips[1].startText, '0:15', 'second half starts at split point 0:15');
+    eq(splitOk.nextClips[1].endText, '0:25', 'second half keeps End 0:25');
+    eq(splitOk.nextClips[1].label, 'Alaap (Part 2)', 'second half derives clean Part 2 label');
+    eq(splitMediaClipAtTime(locSingle.localClips, 0, 5, 120).nextClips, null, 'splitMediaClipAtTime rejects split right on Start boundary');
+    eq(splitMediaClipAtTime(locSingle.localClips, 0, 25, 120).nextClips, null, 'splitMediaClipAtTime rejects split right on End boundary');
+    eq(splitMediaClipAtTime(locSingle.localClips, 0, 0, 120).nextClips, null, 'splitMediaClipAtTime rejects 0s split');
+
+    // Studio Helper 2: duplicateMediaClip
+    const dupRes = duplicateMediaClip(locSingle.localClips, 0);
+    ok(Boolean(dupRes && dupRes.nextClips.length === 4), 'duplicateMediaClip inserts duplicate directly after source clip');
+    eq(dupRes.insertedIndex, 1, 'duplicate inserted at index 1');
+    eq(dupRes.nextClips[1].file, '01_raga_yaman.mp3', 'duplicate preserves file');
+    ok(dupRes.nextClips[1].id !== locSingle.localClips[0].id, 'duplicate gets fresh unique ID');
+
+    // Studio Helper 3: computeClipListStats (total duration + same-source overlaps + different-source non-overlaps!)
+    const stats = computeClipListStats(locSingle.localClips, (c) => c.file, () => 100);
+    eq(stats.totalDurationSec, 80, 'total duration = 20s + 30s + 30s = 80s');
+    eq(stats.overlaps.length, 1, 'detects exactly 1 overlap between lc1 (0:05-0:25) & lc2 (0:20-0:50) on same file');
+    eq(stats.overlaps[0].clipAIdx, 0, 'overlap clipAIdx is index 0');
+    eq(stats.overlaps[0].clipBIdx, 1, 'overlap clipBIdx is index 1 (lc3 on different file does NOT overlap!)');
+    eq(formatClipClock(3665), '1:01:05', 'formatClipClock formats H:MM:SS cleanly');
+
+    // Studio Helper 4: reorderLocalClips & removeLocalClip & validateItemLocalClips
+    const reLoc = reorderLocalClips(locSingle.localClips, 2, 0);
+    eq(reLoc[0].id, 'lc3', 'reorderLocalClips moves lc3 cleanly to index 0');
+    eq(removeLocalClip(locSingle.localClips, 1).nextClips.length, 2, 'removeLocalClip removes index 1 cleanly');
+    eq(removeLocalClip([locSingle.localClips[0]], 0), null, 'removeLocalClip refuses to remove final clip');
+    const badLocItem = createItemOfSegmentType('mp3:upload', 7);
+    badLocItem.localClips = [makeLocalClipRow('b1', { file: 'a.mp3', mode: 'range', startText: '0:40', endText: '0:20' })];
+    ok(Boolean(validateItemLocalClips(badLocItem)), 'validateItemLocalClips rejects Start 0:40 >= End 0:20');
+
+    // Smart Filename Title helper
+    eq(friendlyLocalFilenameTitle('01_Raga_Yaman_Evening.mp3'), 'Raga Yaman Evening', 'friendlyLocalFilenameTitle cleans prefix, underscores & extension');
+    eq(friendlyLocalFilenameTitle('1734567890_Beethoven-Sonata.mp4'), 'Beethoven Sonata', 'friendlyLocalFilenameTitle strips timestamp prefix cleanly');
+
+    // Selective Checkbox Extraction + Spillover (Concert Cards + Printable Note Cards) + Smart Naming + Same/Diff Source Artist + 1-Click Undo!
+    const spItem = createItemOfSegmentType('mp3:upload', 10);
+    spItem.title = 'Evening Recital';
+    spItem.artist = 'Pandit Ravi Shankar';
+    spItem.displayCards = [{ id: 'dc_orig', title: 'Raga Yaman', body: 'Evening melody', theme: 'oak', timingSec: 0 }];
+    spItem.programNoteHtml = '<p>Detailed concert booklet story.</p>';
+    spItem.speakingNotes = 'Private stage cue — never copied!';
+    spItem.localClips = [
+      makeLocalClipRow('s1', { file: 'raga_yaman.mp3', mode: 'range', startText: '0:00', endText: '0:30', label: 'Opening Alaap' }),
+      makeLocalClipRow('s2', { file: 'raga_yaman.mp3', mode: 'range', startText: '0:30', endText: '1:00', label: '' }),
+      makeLocalClipRow('s3', { file: '02_Bhairavi_Thumri.mp3', mode: 'range', startText: '0:00', endText: '0:45', label: '' }),
+    ];
+
+    // Guard: selecting ALL 3 clips returns null (forces at least 1 unchecked clip to stay!)
+    eq(
+      expandMultiLocalClipSegment([spItem], spItem.id, { nextPanelNum: 20, selectedClipIds: ['s1', 's2', 's3'] }),
+      null,
+      'selective extraction blocks all-clips-checked cleanly (returns null)',
+    );
+
+    // Extract ONLY clips s2 (same file, no label) & s3 (different file, no label), keeping s1 here!
+    const selRes = expandMultiLocalClipSegment([spItem], spItem.id, {
+      nextPanelNum: 20,
+      selectedClipIds: ['s2', 's3'],
+      copyConcertCards: true,
+      copyPrintableNotes: false,
+      between: 'pause',
+      pauseSeconds: 4,
+    });
+    ok(Boolean(selRes), 'selective local extraction succeeds cleanly');
+    eq(selRes.keptCount, 1, 'keptCount = 1 (s1 stays in original segment)');
+    eq(selRes.extractedCount, 2, 'extractedCount = 2 (s2 & s3 spawned below)');
+    // nextItems = [orig(s1), pause, new(s2), pause, new(s3)] -> 5 items!
+    eq(selRes.nextItems.length, 5, 'selective extraction with pauses creates 5 items (orig + 2 pauses + 2 new)');
+    eq(selRes.nextItems[0].localClips.length, 1, 'original segment retains only unchecked clip s1');
+    eq(selRes.nextItems[0].localClips[0].id, 's1', 'original segment kept s1');
+    eq(selRes.nextItems[0].title, 'Evening Recital', 'original segment preserves its title');
+    eq(selRes.nextItems[2].title, 'Evening Recital — Part 2', 'same-source unlabeled extracted clip uses "<Original> — Part N"');
+    eq(selRes.nextItems[2].artist, 'Pandit Ravi Shankar', 'same-source extracted clip inherits artist cleanly');
+    eq(selRes.nextItems[4].title, 'Bhairavi Thumri', 'different-file unlabeled extracted clip uses cleaned PC filename');
+    eq(selRes.nextItems[4].artist, '', 'different-file extracted clip leaves artist blank (no wrong composer!)');
+    eq(selRes.nextItems[2].displayCards.length, 1, 'copyConcertCards=true clones Concert Cards onto extracted segment');
+    ok(selRes.nextItems[2].displayCards[0].id !== 'dc_orig', 'cloned Concert Card gets fresh unique ID');
+    eq(selRes.nextItems[2].programNoteHtml, undefined, 'copyPrintableNotes=false keeps Printable Note Cards off extracted segment');
+    eq(selRes.nextItems[2].speakingNotes || '', '', 'Private Speaking Notes NEVER spill over to extracted segments');
+
+    // 1-Click Undo Split restores exact original multi-clip segment!
+    const undone = undoExpandedMultiClipSegment(selRes.nextItems, selRes.undoSnapshot);
+    ok(Boolean(undone && undone.length === 1 && undone[0].localClips.length === 3), '1-click Undo Split restores exact 3-clip original segment');
+
+    // YouTube Selective Extraction + Smart Naming with sourceTitles + Copy Printable Note Cards!
+    const ytSp = createItemOfSegmentType('mp3:youtube', 30);
+    ytSp.title = 'Mozart Gala';
+    ytSp.artist = 'W. A. Mozart';
+    ytSp.programNoteHtml = '<p>Booklet template</p>';
+    ytSp.clips = [
+      makeClipRow('y1', { url: urlA, mode: 'range', startText: '0:00', endText: '0:20', label: 'Overture' }),
+      makeClipRow('y2', { url: urlB, mode: 'range', startText: '0:10', endText: '0:30', label: '' }),
+    ];
+    eq(
+      expandMultiClipSegment([ytSp], ytSp.id, { nextPanelNum: 40, selectedClipIds: ['y1', 'y2'] }),
+      null,
+      'YouTube selective extraction blocks all-clips-checked cleanly',
+    );
+    const ytSel = expandMultiClipSegment([ytSp], ytSp.id, {
+      nextPanelNum: 40,
+      selectedClipIds: ['y2'],
+      copyConcertCards: false,
+      copyPrintableNotes: true,
+      sourceTitles: { [urlB]: 'Eine Kleine Nachtmusik' },
+    });
+    ok(Boolean(ytSel && ytSel.nextItems.length === 2), 'YouTube selective extraction spawns 1 new segment below original');
+    eq(ytSel.nextItems[0].clips.length, 1, 'original YouTube segment retains unchecked y1');
+    eq(ytSel.nextItems[1].title, 'Eine Kleine Nachtmusik', 'different YouTube video uses fetched video title via sourceTitles');
+    eq(ytSel.nextItems[1].artist, '', 'different YouTube video clears artist cleanly');
+    eq(ytSel.nextItems[1].programNoteHtml, '<p>Booklet template</p>', 'copyPrintableNotes=true copies Printable Note Cards cleanly');
+    eq(ytSel.nextItems[1].mp3Source, 'youtube', 'extracted YouTube audio segment preserves mp3:youtube type');
+
+    // Super Makefile DAG for Local PC-File Clip List: Reorder, Split, Duplicate, Label Edit & Cascade!
+    const lDagProj = createEmptyProject('linux');
+    const lSeg = createItemOfSegmentType('mp4:audio-scenery', 1);
+    lSeg.title = 'Scenery Montage';
+    lSeg.localClips = [
+      makeLocalClipRow('ld1', { file: 'raga_yaman.mp3', mode: 'range', startText: '0:00', endText: '0:15', label: 'Part A' }),
+      makeLocalClipRow('ld2', { file: 'raga_yaman.mp3', mode: 'range', startText: '0:20', endText: '0:35', label: 'Part B' }),
+    ];
+    const lDown = createItemOfSegmentType('mp4:combine-segments', 2);
+    lDown.title = 'Full Evening Video';
+    lDown.sourceSegmentIds = [lSeg.id];
+    lDagProj.items = [lSeg, lDown];
+
+    const lFps0 = computeSegmentFingerprintsMap(lDagProj.items);
+    lSeg.builtRawHash = lFps0.get(lSeg.id).rawHash;
+    lSeg.builtFinalHash = lFps0.get(lSeg.id).finalHash;
+    lDown.builtRawHash = lFps0.get(lDown.id).rawHash;
+    lDown.builtFinalHash = lFps0.get(lDown.id).finalHash;
+    const lBuilt = { [lSeg.id]: { diskFile: '01_Scenery_Montage.mp4' }, [lDown.id]: { diskFile: '02_Full_Evening_Video.mp4' } };
+    const lRaw = { [lSeg.id]: { rawFile: 'p1.mp4' }, [lDown.id]: { rawFile: 'p2.mp4' } };
+    lDagProj.builtProjectHash = evaluateProjectBuildStatus(lDagProj, lBuilt, lRaw).projectHash;
+    eq(evaluateProjectBuildStatus(lDagProj, lBuilt, lRaw).status, 'ready', 'local Audio->Visual multi-clip + Combine starts Project Ready');
+
+    // 1. Reorder local clips -> cascades to segment, Combine & Project!
+    lSeg.localClips = reorderLocalClips(lSeg.localClips, 0, 1);
+    eq(evaluateSegmentBuildStatus(lSeg, lBuilt[lSeg.id], lRaw[lSeg.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'needs-build', 'reordering local clips flips Ready -> Needs Build');
+    eq(evaluateSegmentBuildStatus(lDown, lBuilt[lDown.id], lRaw[lDown.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'needs-build', 'reordering local clips cascades to downstream Combine');
+    eq(evaluateProjectBuildStatus(lDagProj, lBuilt, lRaw).status, 'needs-build', 'reordering local clips cascades to whole Project');
+    // Reorder back -> Ready ✓!
+    lSeg.localClips = reorderLocalClips(lSeg.localClips, 1, 0);
+    eq(evaluateSegmentBuildStatus(lSeg, lBuilt[lSeg.id], lRaw[lSeg.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'ready', 'reordering local clips back restores Ready ✓');
+
+    // 2. Edit clip label text -> strictly flips Ready -> Needs Build (zero silent untracked edits!)
+    lSeg.localClips[0].label = 'Renamed Opening';
+    eq(evaluateSegmentBuildStatus(lSeg, lBuilt[lSeg.id], lRaw[lSeg.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'needs-build', 'editing local clip label flips Ready -> Needs Build');
+    lSeg.localClips[0].label = 'Part A';
+    eq(evaluateSegmentBuildStatus(lSeg, lBuilt[lSeg.id], lRaw[lSeg.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'ready', 'reverting local clip label restores Ready ✓');
+
+    // 3. Duplicate local clip -> flips Ready -> Needs Build!
+    lSeg.localClips = duplicateMediaClip(lSeg.localClips, 0).nextClips;
+    eq(evaluateSegmentBuildStatus(lSeg, lBuilt[lSeg.id], lRaw[lSeg.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'needs-build', 'duplicating local clip flips Ready -> Needs Build');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
