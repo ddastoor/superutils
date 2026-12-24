@@ -1,5 +1,6 @@
 // Main Entrypoint for Program Builder Desktop ("Aged Oak & Classy Concert Hall" Shell).
 import { setIdle } from '../../../src/lifecycle';
+import { isPlayableKind } from '../../../src/lib/program';
 import {
   evaluateProjectBuildStatus,
   todayIsoDate,
@@ -58,6 +59,8 @@ let stageOverlayEl: HTMLElement | null = null;
 let updateBannerVersion: string | null = null;
 let updateBannerUrl = '';
 let updateInstalling = false;
+let updateErrorMsg = '';
+let projectBuildCancelled = false;
 let localCancelFn: (() => void) | null = null;
 let clearProgressTimer: number | null = null;
 let rendering = false;
@@ -136,7 +139,34 @@ function buildActivityBar(job: ProgressEvent): HTMLElement {
 }
 
 function buildUpdateSlotBar(): HTMLElement | null {
-  if (!updateBannerVersion) return null;
+  if (!updateBannerVersion && !updateErrorMsg) return null;
+  if (updateErrorMsg) {
+    return el('div', { class: 'activity-bar', 'data-update-banner': '1', 'data-update-error-banner': '1', role: 'status' },
+      el('div', { class: 'activity-info' },
+        el('strong', { class: 'activity-title', style: 'color:var(--err)' }, 'Update could not finish:'),
+        el('span', { class: 'activity-detail' }, updateErrorMsg),
+      ),
+      el('button', {
+        type: 'button',
+        class: 'btn sm primary',
+        'data-install-update-btn': '1',
+        'data-tip': 'Try downloading and installing the update again.',
+        onclick: () => void ctx.installAppUpdateNow(updateBannerUrl, updateBannerVersion || undefined),
+      }, 'Retry Update'),
+      updateBannerUrl && el('button', {
+        type: 'button',
+        class: 'btn sm',
+        'data-tip': 'Download the installer directly in your web browser instead.',
+        onclick: () => void bridge.openExternalUrl(updateBannerUrl),
+      }, 'Open in Browser ↗'),
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        'data-tip': 'Dismiss this update error notice.',
+        onclick: () => { updateErrorMsg = ''; syncProgressDom(ctx.activeJob); },
+      }, 'Dismiss'),
+    );
+  }
   return el('div', { class: 'activity-bar', 'data-update-banner': '1', role: 'status' },
     el('div', { class: 'activity-info' },
       el('strong', { class: 'activity-title' }, `New Program Builder version (${updateBannerVersion}) is available!`),
@@ -172,7 +202,7 @@ function syncProgressDom(job: ProgressEvent | null): void {
       slot.classList.add('is-active');
       slot.classList.remove('is-update');
       slot.replaceChildren(buildActivityBar(job));
-    } else if (updateBannerVersion) {
+    } else if (updateBannerVersion || updateErrorMsg) {
       slot.classList.remove('is-active');
       slot.classList.add('is-update');
       const upd = buildUpdateSlotBar();
@@ -240,17 +270,24 @@ const ctx: AppCtx = {
     const btn = document.querySelector('[data-build-project-btn]') as HTMLButtonElement | null;
     if (!projEval) return;
     if (pill) {
-      const cls = projEval.status === 'ready' ? 'ok' : projEval.status === 'empty' ? 'empty' : 'warn';
-      pill.className = `project-dag-pill ${cls}`;
-      pill.textContent = projEval.status === 'ready'
-        ? 'Project Ready ✓'
-        : projEval.status === 'empty'
-          ? 'No Segments Yet'
-          : projEval.pendingSegmentCount > 0
-            ? `Project Needs Build (${projEval.pendingSegmentCount})`
-            : 'Project Needs Rebuild';
-      pill.setAttribute('data-project-dag-status', projEval.status);
-      pill.setAttribute('data-tip', projEval.reason);
+      if (ctx.projectBuilding) {
+        pill.className = 'project-dag-pill warn';
+        pill.textContent = 'Building Project…';
+        pill.setAttribute('data-project-dag-status', 'building');
+        pill.setAttribute('data-tip', 'Building project segments and finalizing Program Notes & running order…');
+      } else {
+        const cls = projEval.status === 'ready' ? 'ok' : projEval.status === 'empty' ? 'empty' : 'warn';
+        pill.className = `project-dag-pill ${cls}`;
+        pill.textContent = projEval.status === 'ready'
+          ? 'Project Ready ✓'
+          : projEval.status === 'empty'
+            ? 'No Segments Yet'
+            : projEval.pendingSegmentCount > 0
+              ? `Project Needs Build (${projEval.pendingSegmentCount})`
+              : 'Project Needs Rebuild';
+        pill.setAttribute('data-project-dag-status', projEval.status);
+        pill.setAttribute('data-tip', projEval.reason);
+      }
     }
     if (btn) {
       const needsBuild = projEval.status === 'needs-build';
@@ -268,14 +305,26 @@ const ctx: AppCtx = {
               : 'Add at least one Audio, Video, or Quiet Pause segment first to build the project.',
       );
     }
+    const railPendingBtn = document.querySelector('[data-rail-build-pending="1"]') as HTMLButtonElement | null;
+    if (railPendingBtn) {
+      const canPending = projEval.pendingSegmentCount > 0 && !ctx.projectBuilding;
+      railPendingBtn.disabled = !canPending;
+      railPendingBtn.className = `btn sm ${canPending ? 'ok' : ''}`;
+      railPendingBtn.textContent = ctx.projectBuilding ? 'Building…' : `Build Pending (${projEval.pendingSegmentCount})`;
+    }
+    const railRebuildAllBtn = document.querySelector('[data-rail-rebuild-all="1"]') as HTMLButtonElement | null;
+    if (railRebuildAllBtn) {
+      railRebuildAllBtn.disabled = ctx.projectBuilding || projEval.playableCount === 0;
+    }
   },
 
-  async buildProjectNow(): Promise<boolean> {
+  async buildProjectNow(opts?: { forceRebuildAll?: boolean }): Promise<boolean> {
     if (!ctx.loaded) return false;
     if (ctx.projectBuilding) {
       ctx.toast('Project build is already running…', 'info');
       return false;
     }
+    const forceAll = Boolean(opts?.forceRebuildAll);
     await flushPendingAudioSave(ctx);
     await flushPendingNotesSave(ctx);
     const initialEval = ctx.getProjectDagEval();
@@ -284,34 +333,59 @@ const ctx: AppCtx = {
       ctx.toast('Add at least one Audio, Video, or Quiet Pause segment before building the project.', 'info');
       return false;
     }
-    if (initialEval.status === 'ready') {
+    if (!forceAll && initialEval.status === 'ready') {
       ctx.toast('Entire project is already built and up to date ✓', 'ok');
       return true;
     }
 
+    if (forceAll && initialEval.readySegmentCount > 0) {
+      const okConfirm = await ctx.confirm(
+        `Rebuild All ${initialEval.playableCount} Segment${initialEval.playableCount === 1 ? '' : 's'} from Scratch?`,
+        `This will rebuild ALL ${initialEval.playableCount} playable segment${initialEval.playableCount === 1 ? '' : 's'} in "${ctx.loaded.project.title}" from scratch (including ${initialEval.readySegmentCount} already marked Ready ✓) and re-finalize your whole project.\n\nYou can cancel anytime from the top progress bar.`,
+        `Rebuild All ${initialEval.playableCount} Segment${initialEval.playableCount === 1 ? '' : 's'}`,
+      );
+      if (!okConfirm) return false;
+    }
+
+    const targets = forceAll
+      ? ctx.loaded.project.items
+          .filter((it) => isPlayableKind(it.kind))
+          .map((it, idx) => ({ id: it.id, title: it.title || `Segment ${idx + 1}`, fileName: it.diskFile || it.title || `Segment ${idx + 1}` }))
+      : initialEval.pendingSegments;
+
     ctx.projectBuilding = true;
+    projectBuildCancelled = false;
     ctx.syncProjectDagDom();
-    const totalPending = initialEval.pendingSegments.length;
+    const totalToBuild = targets.length;
     let builtCount = 0;
 
     try {
-      for (let i = 0; i < initialEval.pendingSegments.length; i++) {
-        const seg = initialEval.pendingSegments[i];
+      for (let i = 0; i < targets.length; i++) {
+        if (projectBuildCancelled) {
+          ctx.toast(`Build cancelled after ${builtCount} of ${totalToBuild} segment${totalToBuild === 1 ? '' : 's'}.`, 'info');
+          return false;
+        }
+        const seg = targets[i];
         ctx.setLocalProgress(
           {
             jobId: `proj_seg_${i}`,
             kind: 'ffmpeg',
-            title: `Building Project (${i + 1} of ${totalPending}): ${seg.title}`,
+            title: `${forceAll ? 'Rebuilding All' : 'Building Project'} (${i + 1} of ${totalToBuild}): ${seg.title}`,
             detail: `Compiling ${seg.fileName}…`,
-            pct: Math.round((i / (totalPending + 1)) * 90),
+            pct: Math.round((i / (totalToBuild + 1)) * 90),
+            cancellable: true,
           },
-          { itemId: seg.id },
+          { itemId: seg.id, onCancel: () => { projectBuildCancelled = true; } },
         );
-        const ok = await buildSegmentForCtx(ctx, seg.id, { quiet: true, skipRender: true });
+        const ok = await buildSegmentForCtx(ctx, seg.id, { quiet: true, skipRender: true, force: forceAll });
+        if (projectBuildCancelled) {
+          ctx.toast(`Build cancelled after ${builtCount} of ${totalToBuild} segment${totalToBuild === 1 ? '' : 's'}.`, 'info');
+          return false;
+        }
         if (!ok) {
           ctx.activeTab = 'program';
           ctx.activeItemId = seg.id;
-          ctx.toast(`Stopped project build at "${seg.title}" — fix this segment and click Build Project again.`, 'err');
+          ctx.toast(`Stopped project build at "${seg.title}" — fix this segment and try again.`, 'err');
           return false;
         }
         builtCount++;
@@ -337,9 +411,11 @@ const ctx: AppCtx = {
       }
 
       ctx.toast(
-        builtCount > 0
-          ? `Project built & ready ✓ (rebuilt ${builtCount} segment${builtCount === 1 ? '' : 's'} & synced Program Notes!)`
-          : 'Project finalized & ready ✓ (all segments were already up to date!)',
+        forceAll
+          ? `Rebuilt all ${builtCount} segment${builtCount === 1 ? '' : 's'} & finalized project ✓`
+          : builtCount > 0
+            ? `Project built & ready ✓ (built ${builtCount} pending segment${builtCount === 1 ? '' : 's'} & synced Program Notes!)`
+            : 'Project finalized & ready ✓ (all segments were already up to date!)',
         'ok',
       );
       ctx.scheduleIdleGDriveSync('project-build');
@@ -349,6 +425,7 @@ const ctx: AppCtx = {
       return false;
     } finally {
       ctx.projectBuilding = false;
+      projectBuildCancelled = false;
       ctx.activeItemProgressId = null;
       render();
     }
@@ -402,6 +479,7 @@ const ctx: AppCtx = {
   },
 
   cancelActiveJob() {
+    if (ctx.projectBuilding) projectBuildCancelled = true;
     if (localCancelFn) {
       const fn = localCancelFn;
       localCancelFn = null;
@@ -704,26 +782,45 @@ const ctx: AppCtx = {
       ctx.toast('Update download is already in progress…', 'info');
       return;
     }
+    const targetUrl = downloadUrl || updateBannerUrl;
+    const targetVer = latestVersion || updateBannerVersion || undefined;
+    if (targetUrl) updateBannerUrl = targetUrl;
+    if (targetVer) updateBannerVersion = targetVer;
+    updateErrorMsg = '';
     updateInstalling = true;
-    render();
+    // Immediate millisecond-0 visual feedback in the permanent 44px status strip (zero full-DOM tear-down!)
+    ctx.setLocalProgress({
+      jobId: `upd_init_${Date.now().toString(36)}`,
+      kind: 'setup',
+      title: `Downloading Program Builder ${targetVer || 'update'}…`,
+      detail: 'Connecting to GitHub…',
+      pct: -1,
+      cancellable: true,
+    });
     try {
       if (ctx.loaded) {
         try { await ctx.saveProjectNow(); } catch { /* non-fatal */ }
       }
-      const res = await bridge.downloadAndInstallAppUpdate(downloadUrl || updateBannerUrl, latestVersion || updateBannerVersion || undefined);
+      const res = await bridge.downloadAndInstallAppUpdate(targetUrl, targetVer);
       ctx.toast(res.message, 'ok');
       if (!res.launched) {
         updateInstalling = false;
-        render();
+        syncProgressDom(ctx.activeJob);
       }
     } catch (e: any) {
       updateInstalling = false;
-      render();
-      const msg = String(e?.message || 'Update download could not finish.');
-      if (/cancelled/i.test(msg)) {
+      ctx.activeJob = null;
+      const rawMsg = String(e?.message || 'Update download could not finish.')
+        .replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '')
+        .trim();
+      if (/cancelled/i.test(rawMsg)) {
+        updateErrorMsg = '';
+        syncProgressDom(null);
         ctx.toast('Update download cancelled.', 'info');
       } else {
-        ctx.toast(msg, 'err');
+        updateErrorMsg = rawMsg || 'Could not download update right now.';
+        syncProgressDom(null);
+        ctx.toast(updateErrorMsg, 'err');
       }
     }
   },
@@ -1224,18 +1321,20 @@ function renderInner(): void {
       ),
       projEval && el('div', { class: 'project-dag-group', 'data-project-dag-group': '1' },
         el('span', {
-          class: `project-dag-pill ${projEval.status === 'ready' ? 'ok' : projEval.status === 'empty' ? 'empty' : 'warn'}`,
+          class: `project-dag-pill ${ctx.projectBuilding ? 'warn' : projEval.status === 'ready' ? 'ok' : projEval.status === 'empty' ? 'empty' : 'warn'}`,
           'data-project-dag-pill': '1',
-          'data-project-dag-status': projEval.status,
-          'data-tip': projEval.reason,
+          'data-project-dag-status': ctx.projectBuilding ? 'building' : projEval.status,
+          'data-tip': ctx.projectBuilding ? 'Building project segments and finalizing Program Notes & running order…' : projEval.reason,
         },
-          projEval.status === 'ready'
-            ? 'Project Ready ✓'
-            : projEval.status === 'empty'
-              ? 'No Segments Yet'
-              : projEval.pendingSegmentCount > 0
-                ? `Project Needs Build (${projEval.pendingSegmentCount})`
-                : 'Project Needs Rebuild',
+          ctx.projectBuilding
+            ? 'Building Project…'
+            : projEval.status === 'ready'
+              ? 'Project Ready ✓'
+              : projEval.status === 'empty'
+                ? 'No Segments Yet'
+                : projEval.pendingSegmentCount > 0
+                  ? `Project Needs Build (${projEval.pendingSegmentCount})`
+                  : 'Project Needs Rebuild',
         ),
         el('button', {
           type: 'button',
@@ -1255,8 +1354,8 @@ function renderInner(): void {
     ),
   );
 
-  // ---- Permanent Fixed-Height (48px) Status & Update Strip (Zero Vertical Layout Shift!) ----
-  const slotClass = ctx.activeJob ? 'is-active' : (updateBannerVersion ? 'is-update' : '');
+  // ---- Permanent Fixed-Height (44px) Status & Update Strip (Zero Vertical Layout Shift!) ----
+  const slotClass = ctx.activeJob ? 'is-active' : ((updateBannerVersion || updateErrorMsg) ? 'is-update' : '');
   const activitySlot = el('div', { id: 'pb-activity-slot', class: slotClass },
     ctx.activeJob ? buildActivityBar(ctx.activeJob) : buildUpdateSlotBar(),
   );

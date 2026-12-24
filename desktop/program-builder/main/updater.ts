@@ -6,7 +6,7 @@ import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { ProgressEvent } from '../../../src/lib/program-desktop';
-import { downloadFile } from './downloader';
+import { downloadFile, type FetchLike } from './downloader';
 
 export const ALLOWED_UPDATE_PREFIX = 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/';
 
@@ -29,6 +29,8 @@ export interface PerformUpdateOpts {
   emit: (ev: ProgressEvent) => void;
   jobId: string;
   signal?: AbortSignal;
+  /** Optional Electron native `net.fetch` transport for OS proxy & cert-store reliability on Windows/Linux. */
+  fetchImpl?: FetchLike;
   /** Internal test hook: allow local loopback URL & lower min size during unit tests only. */
   _testAllowLocalUrl?: boolean;
 }
@@ -87,13 +89,24 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
     });
   };
 
+  // Emit an immediate connecting event BEFORE DNS/TLS/302 handshake so the top strip responds on millisecond 0!
+  opts.emit({
+    jobId: opts.jobId,
+    kind: 'setup',
+    title: `Downloading Program Builder ${ver}…`,
+    detail: 'Connecting to GitHub…',
+    pct: -1,
+    cancellable: true,
+  });
+
   // ---- Windows NSIS Installer (.exe) ----
   if (opts.platform === 'win32') {
-    const destPath = join(baseTmp, `Program-Builder-Windows-Setup-${ver}.exe`);
+    const destPath = join(baseTmp, `Program-Builder-Windows-Setup-${ver}-${Date.now().toString(36)}.exe`);
     await downloadFile({
       url,
       destPath,
       signal: opts.signal,
+      fetchImpl: opts.fetchImpl,
       onProgress: (p) => emitProgress(p.loadedBytes, p.totalBytes, p.pct),
     });
     if (!hasValidExecutableHeader(destPath, 'pe', minBytes)) {
@@ -127,6 +140,7 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
         url,
         destPath: stagedPath,
         signal: opts.signal,
+        fetchImpl: opts.fetchImpl,
         onProgress: (p) => emitProgress(p.loadedBytes, p.totalBytes, p.pct),
       });
       if (!hasValidExecutableHeader(stagedPath, 'elf', minBytes)) {
@@ -166,6 +180,7 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
     url,
     destPath,
     signal: opts.signal,
+    fetchImpl: opts.fetchImpl,
     onProgress: (p) => emitProgress(p.loadedBytes, p.totalBytes, p.pct),
   });
   if (fileName.endsWith('.AppImage')) {

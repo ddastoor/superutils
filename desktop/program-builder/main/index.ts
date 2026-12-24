@@ -6,6 +6,7 @@ import {
   clipboard,
   dialog,
   ipcMain,
+  net,
   powerSaveBlocker,
   protocol,
   safeStorage,
@@ -860,7 +861,16 @@ function registerIpcHandlers(): void {
       return false;
     };
     try {
-      const meta = await fetchJson<{ version?: string }>('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json');
+      let meta: { version?: string } | null = null;
+      try {
+        const resp = await net.fetch('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json', {
+          headers: { Accept: 'application/json', 'User-Agent': `ProgramBuilderDesktop/${cur}` },
+        });
+        if (resp.ok) meta = await resp.json() as { version?: string };
+      } catch { /* fallback to Node https.get below */ }
+      if (!meta) {
+        meta = await fetchJson<{ version?: string }>('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json');
+      }
       const latest = String(meta?.version || cur);
       return { currentVersion: cur, latestVersion: latest, updateAvailable: isNewerSemver(latest, cur), downloadUrl };
     } catch {
@@ -958,12 +968,14 @@ function registerIpcHandlers(): void {
         emit: emitProgress,
         jobId,
         signal: controller.signal,
+        fetchImpl: (u, init) => net.fetch(u, init as any),
       });
 
       if (plan.platform === 'windows') {
         const openErr = await shell.openPath(plan.destPath);
         if (openErr) {
-          throw new Error(`Could not start installer automatically (${openErr}). Saved at: ${plan.destPath}`);
+          shell.showItemInFolder(plan.destPath);
+          throw new Error(`Downloaded installer, but Windows blocked auto-launch (${openErr}). Opened folder so you can double-click ${basename(plan.destPath)}.`);
         }
         setTimeout(() => app.quit(), 650);
         return {

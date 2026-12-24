@@ -591,6 +591,22 @@ body.oak-dark .inline-progress {
 }
 .rail-pill.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
+.rail-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.rail-actions .btn.sm {
+  flex: 1 1 108px;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .rail-item {
   display: flex;
   align-items: center;

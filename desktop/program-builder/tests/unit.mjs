@@ -1088,22 +1088,41 @@ try {
         /unrecognized URL/i,
       );
 
-      // 2. Windows: follows 302 redirect, verifies MZ header, emits live progress, returns shouldQuitAndLaunch
-      let sawWinProg = false;
+      // 2. Windows: emits immediate Connecting event, follows 302 redirect, uses native fetchImpl cleanly, verifies MZ header & unique temp filename!
+      const winEvents = [];
       const winPlan = await SUT.downloadAndStageAppUpdate({
         url: `http://127.0.0.1:${port}/redir-win`,
-        latestVersion: '1.0.12',
+        latestVersion: '1.0.16',
         platform: 'win32',
         downloadsDir: dlDir,
         tempDir: tmpDir,
-        emit: (ev) => { if (ev.pct >= 0) sawWinProg = true; },
+        fetchImpl: (u, init) => fetch(u, init),
+        emit: (ev) => winEvents.push(ev),
         jobId: 'updWin',
         _testAllowLocalUrl: true,
       });
-      assert.ok(sawWinProg, 'emitted live progress during Windows update download');
+      assert.ok(winEvents.length >= 2, 'emitted immediate connecting + completion progress events');
+      assert.equal(winEvents[0].pct, -1, 'first event is immediate Connecting indicator before download bytes arrive');
+      assert.ok(/Connecting/i.test(winEvents[0].detail), 'first event detail tells user it is connecting');
+      assert.ok(winEvents.some((ev) => ev.pct >= 0), 'emitted live percentage progress during Windows update download');
       assert.equal(winPlan.platform, 'windows');
       assert.equal(winPlan.shouldQuitAndLaunch, true);
-      assert.deepEqual(readFileSync(winPlan.destPath), pePayload, 'staged Windows .exe matches exact bytes');
+      assert.deepEqual(readFileSync(winPlan.destPath), pePayload, 'staged Windows .exe matches exact bytes via fetchImpl');
+
+      // Second consecutive Windows download gets a unique timestamped filename (never EBUSY/EPERM colliding with locked installer!)
+      await new Promise((r) => setTimeout(r, 15));
+      const winPlan2 = await SUT.downloadAndStageAppUpdate({
+        url: `http://127.0.0.1:${port}/redir-win`,
+        latestVersion: '1.0.16',
+        platform: 'win32',
+        downloadsDir: dlDir,
+        tempDir: tmpDir,
+        emit: () => {},
+        jobId: 'updWin2',
+        _testAllowLocalUrl: true,
+      });
+      assert.notEqual(winPlan2.destPath, winPlan.destPath, 'each Windows update download uses a unique non-colliding .exe path');
+      assert.deepEqual(readFileSync(winPlan2.destPath), pePayload, 'fallback Node https.get path also writes exact PE bytes');
 
       // 3. Linux AppImage: atomically swaps running AppImage in-place, chmods 0o755, zero .tmp leftovers!
       const appImgDir = join(updDir, 'appimage-home');

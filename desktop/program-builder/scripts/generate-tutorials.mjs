@@ -383,7 +383,7 @@ try {
       spotlightSelector: 'article.panel-card.active [data-tts-preview-bar]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, adjust accent warmth, fine-tune speaking pace from fifty percent to one hundred twenty-five percent with the dropdown or smooth slider, and add breath pauses. Preview right here with Play, Pause, or From Start—then click the green Build Segment button, or click Build Project at the very top whenever you want to rebuild all pending segments and finalize the whole concert in one go!' });
+    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, adjust accent warmth, fine-tune speaking pace from fifty percent to one hundred twenty-five percent with the dropdown or smooth slider, and add breath pauses. Preview right here with Play, Pause, or From Start—then click Build Segment, or use Build Pending and Rebuild All in the left Program Order panel whenever you want to compile multiple segments in one click!' });
 
     // Actually build Spoken Audio 01 via the unified header Build Segment button so later lessons have a real playable track!
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
@@ -556,11 +556,11 @@ try {
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
       lessonLabel: 'Lesson 4', stepLabel: 'Step 1 of 4',
-      caption: 'Quiet Pause (MP3) creates a timed silent MP3 file (2s to 20s or custom). Click Build Segment at the top — changing seconds marks Needs Rebuild automatically!',
-      spotlightSelector: 'article.panel-card.active [data-build-segment-btn]',
+      caption: 'Build any single segment with Build Segment — or click Build Pending (N) and Rebuild All right inside Program Order to compile everything in one click!',
+      spotlightSelector: '[data-rail-actions="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'A Quiet Pause creates a short, silent MP3 file, like five seconds or ten seconds. Click Build Segment at the top—it grays out once built, and whenever you change any input on any segment, it lights right back up green and switches status to Needs Rebuild so nothing ever goes out of date.' });
+    beats.push({ png: p1, narration: 'A Quiet Pause creates a short, silent MP3 file, like five seconds or ten seconds. Click Build Segment on a single card, or use Build Pending and Rebuild All right inside the Program Order list on the left to build all unfinished segments—or force a fresh rebuild of every piece in one click!' });
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
       () => {

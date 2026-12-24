@@ -978,7 +978,7 @@ try {
   await win.waitForSelector('[data-about-version="1"]', { timeout: 12000 });
   const aboutText = await win.locator('[data-about-modal="1"]').innerText();
   const commitShort = (await win.locator('[data-about-commit="1"]').innerText()).trim();
-  ok(aboutText.includes('Program Builder Desktop v1.0.15'), 'About modal shows installed version v1.0.15');
+  ok(aboutText.includes('Program Builder Desktop v1.0.16'), 'About modal shows installed version v1.0.16');
   ok(/^[0-9a-f]{7}$/i.test(commitShort) || commitShort === 'unknown', `About modal shows build Git commit hash (${commitShort})`);
   ok(!aboutText.includes('FFmpeg Creator Set'), 'About modal filters strictly to Program Builder releases (zero unrelated web-only releases)');
   await assertAllVisibleButtonsHaveTooltips(win, 'About Releases Modal');
@@ -1142,6 +1142,61 @@ try {
         && !(await win.locator('[data-build-project-btn="1"]').isDisabled()),
       'adding a matching Pronunciation Rule in Settings automatically marked BOTH Spoken Audio segment and entire Project Needs Build',
     );
+
+    // ------------------------------------------------------------------ 12. Program Order Left-Rail "Build Pending (K)" & "Rebuild All" (make -B) E2E!
+    // Add 2 brand-new unbuilt Quiet Pause segments on Legacy DDTest1 (which already has 1 pending TTS -> total 3 pending? Wait: let's switch to clean finished Test Concert so we verify 2/2 pending skipped-ready exactness!)
+    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await win.waitForSelector('.modal [data-my-program-card="Test Concert"]', { timeout: 6000 });
+    await win.locator('.modal [data-my-program-card="Test Concert"] button:has-text("Open")').click();
+    await win.waitForTimeout(450);
+
+    // On clean finalized Test Concert: Build Pending (0) is grayed out, Rebuild All is ENABLED!
+    ok(await win.locator('[data-rail-build-pending="1"]').isDisabled() && (await win.locator('[data-rail-build-pending="1"]').innerText()) === 'Build Pending (0)', 'left rail shows grayed-out Build Pending (0) when all segments are built');
+    ok(!(await win.locator('[data-rail-rebuild-all="1"]').isDisabled()), 'left rail Rebuild All button stays enabled when segments are Ready ✓');
+
+    // Add 2 unbuilt Quiet Pause segments -> Build Pending (2) immediately lights up green!
+    await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
+    await win.waitForTimeout(300);
+    await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
+    await win.waitForTimeout(300);
+    ok(!(await win.locator('[data-rail-build-pending="1"]').isDisabled()) && (await win.locator('[data-rail-build-pending="1"]').innerText()) === 'Build Pending (2)', 'adding 2 unbuilt Quiet Pauses activated left-rail Build Pending (2) button');
+
+    // Filter to Needs Build (2) and click Build Pending (2) -> builds ONLY the 2 pending pauses + finalizes whole project!
+    await win.locator('[data-rail-pill="todo"]').click();
+    await win.waitForTimeout(200);
+    await win.locator('[data-rail-build-pending="1"]').click();
+    await win.waitForFunction(
+      () => {
+        const pill = document.querySelector('[data-project-dag-pill="1"]');
+        const bp = document.querySelector('[data-rail-build-pending="1"]');
+        return Boolean(pill?.textContent?.includes('Project Ready ✓') && bp?.disabled && bp.textContent === 'Build Pending (0)');
+      },
+      null,
+      { timeout: 30000 },
+    );
+    ok(true, 'clicking Build Pending (2) built both pending pauses, finalized project to Project Ready ✓, and grayed out Build Pending (0)');
+
+    // Click Rebuild All -> opens 1-click confirmation modal with tooltips -> confirm -> forces fresh rebuild of ALL playable segments & restores Project Ready ✓!
+    const pauseFilePath = join(testProjDir, '02_Pause_10s.mp3');
+    const mtimeBefore = existsSync(pauseFilePath) ? statSync(pauseFilePath).mtimeMs : 0;
+    await win.waitForTimeout(80);
+    await win.locator('[data-rail-rebuild-all="1"]').click();
+    await win.waitForSelector('.modal button:has-text("Rebuild All")', { timeout: 6000 });
+    await assertAllVisibleButtonsHaveTooltips(win, 'Rebuild All Confirmation Modal');
+    await win.locator('.modal button:has-text("Rebuild All")').click();
+    await win.waitForSelector('.toast:has-text("Rebuilt all")', { timeout: 90000 });
+    await win.waitForFunction(
+      () => {
+        const pill = document.querySelector('[data-project-dag-pill="1"]');
+        const btn = document.querySelector('[data-build-project-btn="1"]');
+        return Boolean(pill?.getAttribute('data-project-dag-status') === 'ready' && btn?.disabled);
+      },
+      null,
+      { timeout: 15000 },
+    );
+    await win.waitForTimeout(200);
+    const mtimeAfter = existsSync(pauseFilePath) ? statSync(pauseFilePath).mtimeMs : 0;
+    ok(mtimeAfter > mtimeBefore, `Rebuild All forced a genuine fresh rebuild of already-ready segments (${mtimeBefore} -> ${mtimeAfter}) and restored Project Ready ✓`);
   }
 
   // Final zero-errors audit

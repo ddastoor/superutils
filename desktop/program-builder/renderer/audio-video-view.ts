@@ -389,15 +389,39 @@ export function syncBuildStatusDomForCtx(ctx: AppCtx, changedItemId?: string): v
   const pillReady = document.querySelector('[data-rail-pill="ready"]');
   if (pillReady) pillReady.textContent = `Ready (${readyPlayable})`;
 
+  const railPendingBtn = document.querySelector('[data-rail-build-pending="1"]') as HTMLButtonElement | null;
+  if (railPendingBtn) {
+    const canBuildPending = pendingCount > 0 && !ctx.projectBuilding;
+    railPendingBtn.disabled = !canBuildPending;
+    railPendingBtn.className = `btn sm ${canBuildPending ? 'ok' : ''}`;
+    railPendingBtn.textContent = ctx.projectBuilding ? 'Building…' : `Build Pending (${pendingCount})`;
+    railPendingBtn.setAttribute(
+      'data-tip',
+      pendingCount > 0
+        ? `Build all ${pendingCount} pending or modified segment${pendingCount === 1 ? '' : 's'} (skipping already-ready segments) and finalize the whole project.`
+        : 'All playable segments are already built and up to date.',
+    );
+  }
+  const railRebuildAllBtn = document.querySelector('[data-rail-rebuild-all="1"]') as HTMLButtonElement | null;
+  if (railRebuildAllBtn) {
+    railRebuildAllBtn.disabled = ctx.projectBuilding || totalPlayable === 0;
+    railRebuildAllBtn.setAttribute(
+      'data-tip',
+      totalPlayable > 0
+        ? `Force a clean rebuild of ALL ${totalPlayable} playable segment${totalPlayable === 1 ? '' : 's'} from scratch (even ones already marked Ready ✓) and finalize the whole project.`
+        : 'Add at least one Audio, Video, or Quiet Pause segment first.',
+    );
+  }
+
   // Cascade segment DAG status up to the persistent top-bar Project DAG indicator & Build Project button!
   ctx.syncProjectDagDom();
 }
 
-/** Unified Makefile DAG single-segment builder — callable from any segment card OR whole-project Build Project! */
+/** Unified Makefile DAG single-segment builder — callable from any segment card OR whole-project Build Project / Rebuild All! */
 export async function buildSegmentForCtx(
   ctx: AppCtx,
   itemId: string,
-  opts: { quiet?: boolean; skipRender?: boolean } = {},
+  opts: { quiet?: boolean; skipRender?: boolean; force?: boolean } = {},
 ): Promise<boolean> {
   if (!ctx.loaded) return false;
   const dir = ctx.loaded.dir;
@@ -409,7 +433,7 @@ export async function buildSegmentForCtx(
   const liveItem = getLive(itemId) || initialItem;
   const ev = getDagEvalForCtx(ctx, liveItem);
 
-  if (ev.status === 'ready') {
+  if (!opts.force && ev.status === 'ready') {
     if (!opts.quiet) ctx.toast(`"${liveItem.title}" is already built and up to date!`, 'info');
     return true;
   }
@@ -427,7 +451,7 @@ export async function buildSegmentForCtx(
   };
 
   // Fast Path (Real Makefile DAG!): Stage 1 raw output is already fresh — ONLY bake/update Stage 2 Display Cards!
-  if (ev.needsCardBakeOnly) {
+  if (!opts.force && ev.needsCardBakeOnly) {
     busyItemId = liveItem.id;
     ctx.setLocalProgress(
       { jobId: `cards_${Date.now()}`, kind: 'ffmpeg', title: `Updating Display Cards for "${liveItem.title}"…`, detail: 'Reusing existing audio/video (no re-download needed!)', pct: 15, cancellable: true },
@@ -496,7 +520,7 @@ export async function buildSegmentForCtx(
       let durationSec: number;
       let reusedPreview = false;
 
-      if (ttsPreview && ttsPreview.itemId === liveItem.id && ttsPreview.cacheKey === input.cacheKey && !ttsPreview.isSampleFallback) {
+      if (!opts.force && ttsPreview && ttsPreview.itemId === liveItem.id && ttsPreview.cacheKey === input.cacheKey && !ttsPreview.isSampleFallback) {
         ttsPreview.audio.pause();
         mp3Blob = ttsPreview.blob;
         durationSec = ttsPreview.durationSec;
@@ -2796,6 +2820,28 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           onclick: () => { filterMode = m; ctx.render(); },
         }, lbl),
       ),
+    ),
+    el('div', { class: 'rail-actions', 'data-rail-actions': '1' },
+      el('button', {
+        type: 'button',
+        class: `btn sm ${pendingCount > 0 && !ctx.projectBuilding ? 'ok' : ''}`,
+        disabled: ctx.projectBuilding || pendingCount === 0,
+        'data-rail-build-pending': '1',
+        'data-tip': pendingCount > 0
+          ? `Build all ${pendingCount} pending or modified segment${pendingCount === 1 ? '' : 's'} (skipping already-ready segments) and finalize the whole project.`
+          : 'All playable segments are already built and up to date.',
+        onclick: () => void ctx.buildProjectNow({ forceRebuildAll: false }),
+      }, ctx.projectBuilding ? 'Building…' : `Build Pending (${pendingCount})`),
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        disabled: ctx.projectBuilding || totalPlayable === 0,
+        'data-rail-rebuild-all': '1',
+        'data-tip': totalPlayable > 0
+          ? `Force a clean rebuild of ALL ${totalPlayable} playable segment${totalPlayable === 1 ? '' : 's'} from scratch (even ones already marked Ready ✓) and finalize the whole project.`
+          : 'Add at least one Audio, Video, or Quiet Pause segment first.',
+        onclick: () => void ctx.buildProjectNow({ forceRebuildAll: true }),
+      }, 'Rebuild All'),
     ),
   );
 

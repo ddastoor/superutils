@@ -61,7 +61,7 @@ export interface AppCtx {
   render(): void;
   getProjectDagEval(): ProjectBuildEval | null;
   syncProjectDagDom(): void;
-  buildProjectNow(): Promise<boolean>;
+  buildProjectNow(opts?: { forceRebuildAll?: boolean }): Promise<boolean>;
   ensureProjectReadyOrConfirm(actionLabel: string, onProceed: () => void | Promise<void>, opts?: { allowWhenEmpty?: boolean }): Promise<void>;
   setLocalProgress(ev: ProgressEvent | null, opts?: { itemId?: string | null; onCancel?: () => void }): void;
   cancelActiveJob(): void;
