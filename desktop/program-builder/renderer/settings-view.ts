@@ -43,7 +43,16 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
   // ---- Card 1: Projects Folder & Organization ----
   root.append(
     el('section', { class: 'card col' },
-      el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '1. Where Your Music Programs Are Saved'),
+      el('div', { class: 'row-between' },
+        el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '1. Where Your Music Programs Are Saved'),
+        el('button', {
+          type: 'button',
+          class: 'howto-link',
+          'data-howto-lesson': '08_usb_transfer_sync_updates',
+          'data-tip': 'Watch Guided Video: Settings, Folders, Google Drive Cloud Sync, Tooltips, USB Delivery & Updates.',
+          onclick: () => ctx.openQuickGuideModal('08_usb_transfer_sync_updates'),
+        }, '▶ Watch Guide'),
+      ),
       el('p', { class: 'muted', style: 'margin:0' }, 'Each concert program lives in its own self-contained folder containing all numbered files, handouts, photos, and uploads.'),
       el('div', { class: 'row' },
         el('input', { class: 'input', style: 'flex:1;min-width:260px', value: s.projectsDir, readonly: true, 'data-tip': 'The main folder on your computer where all your music programs are kept.' }),

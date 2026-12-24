@@ -14,14 +14,101 @@ import type {
 } from './program-desktop';
 
 export type ItemKind = 'mp3' | 'mp4' | 'pause' | 'slide' | 'stop';
-export type Mp3Source = 'tts' | 'youtube' | 'upload' | 'record';
-export type Mp4Source = 'youtube' | 'upload';
+export type Mp3Source =
+  | 'tts'
+  | 'docx-tts'
+  | 'tts-music'
+  | 'record'
+  | 'record-music'
+  | 'youtube'
+  | 'youtube-stitch'
+  | 'upload'
+  | 'multi-upload'
+  | 'video-extract'
+  | 'multi-video-extract'
+  | 'combine-segments';
+export type Mp4Source =
+  | 'youtube'
+  | 'youtube-stitch'
+  | 'upload'
+  | 'multi-upload'
+  | 'photos'
+  | 'title-card'
+  | 'countdown'
+  | 'webcam'
+  | 'audio-scenery'
+  | 'audio-visualizer'
+  | 'audio-lyrics'
+  | 'audio-portrait'
+  | 'tts-portrait'
+  | 'yt-visual'
+  | 'combine-segments'
+  | 'video-swap-audio';
 export type ClipMode = 'whole' | 'from-start' | 'range';
 export type TargetOS = 'windows' | 'linux';
 export type VideoTransition = 'cut' | 'crossfade' | 'fadeblack';
 export type VideoResolution = '720' | '1080' | 'keep';
 export type SoundPreset = 'none' | 'voice' | 'warm' | 'music';
 export type VideoLook = 'none' | 'bright' | 'warm' | 'cinema';
+export type ConcertVisualTheme = 'oak' | 'navy' | 'burgundy' | 'cream' | 'emerald';
+export type SceneryPresetId =
+  | 'concert-hall'
+  | 'moonlit-lake'
+  | 'golden-forest'
+  | 'antique-piano'
+  | 'starlit-mountains'
+  | 'ocean-sunset';
+export type VisualizerStyleId = 'golden-wave' | 'brass-bars' | 'dual-ribbon';
+export type CurtainAudioMode = 'chime' | 'silence' | 'upload';
+
+export interface PhotoSlideEntry {
+  id: string;
+  /** Relative filename inside `_program_data/card_images/`. */
+  imageFile: string;
+  caption?: string;
+  /** Optional explicit duration in seconds (used when `photoTimingMode === 'fixed'`). */
+  durationSec?: number;
+}
+
+export interface CurtainCardConfig {
+  theme: ConcertVisualTheme;
+  headline: string;
+  subtitle: string;
+  footer?: string;
+  /** Optional photo inside `_program_data/card_images/`. */
+  imageFile?: string;
+  durationSec: number;
+  audioMode: CurtainAudioMode;
+  /** Optional uploaded chime/music inside `_program_data/uploads/` when `audioMode === 'upload'`. */
+  audioFile?: string;
+}
+
+export interface CountdownConfig {
+  theme: ConcertVisualTheme;
+  headline: string;
+  subtitle: string;
+  /** Countdown length in seconds (e.g., 300 for 5 minutes; 5..3600). */
+  durationSec: number;
+  /** Optional looping soft background music inside `_program_data/uploads/`. */
+  musicFile?: string;
+  endChime: boolean;
+}
+
+export interface VisualEnhanceConfig {
+  sceneryPreset: SceneryPresetId;
+  visualizerStyle: VisualizerStyleId;
+  theme: ConcertVisualTheme;
+  gentleMotion: boolean;
+  showTitleOverlay: boolean;
+  /** Optional portrait/album cover inside `_program_data/card_images/`. */
+  portraitImageFile?: string;
+  portraitCaption?: string;
+  /** Lyrics, poem, translation, or listening notes text for `audio-lyrics`. */
+  lyricsText?: string;
+  lyricsMode: 'page' | 'scroll';
+  /** Which visual style `yt-visual` renders behind extracted YouTube audio. */
+  ytVisualKind: 'scenery' | 'visualizer' | 'portrait';
+}
 
 export interface YtClipRow {
   id: string;
@@ -41,6 +128,8 @@ export interface AudioPolish {
   gapSeconds: number;       // 0..10s quiet gap between clips (when crossfadeSec === 0)
   crossfadeSeconds: number; // 0..3s smooth blend between clips
   speed: number;            // 0.75..1.5 (1 = normal)
+  trimStartSec?: number;    // optional local audio / video-extract start trim (seconds)
+  trimEndSec?: number;      // optional local audio / video-extract end trim (seconds, 0 = full end)
 }
 
 export interface TitleCardOpts {
@@ -103,6 +192,30 @@ export interface ProgramItem {
   diskFile?: string;
   /** Relative filename inside `_program_data/uploads/` when user uploaded a local MP3/MP4. */
   uploadedMediaFile?: string;
+  /** Original `.docx` / `.txt` filename loaded into a `docx-tts` segment. */
+  docxSourceFile?: string;
+  /** Secondary audio inside `_program_data/uploads/` (background music bed for `tts-music`/`record-music`, or replacement sound for `video-swap-audio`). */
+  bgMusicFile?: string;
+  /** Background music relative gain (0.04..0.45, default 0.16) for `tts-music` / `record-music`. */
+  bgMusicVolume?: number;
+  /** Ordered uploaded filenames inside `_program_data/uploads/` for `multi-upload` & `multi-video-extract`. */
+  uploadedMediaFiles?: string[];
+  /** Ordered photo slides for `photos` (Photo Tribute Video). */
+  photoSlides?: PhotoSlideEntry[];
+  photoSlideDefaultSec?: number;
+  photoTimingMode?: 'fit-audio' | 'fixed';
+  /** Optional background music/voice inside `_program_data/uploads/` for `photos`. */
+  photoAudioFile?: string;
+  /** Settings for `title-card` (Title / Curtain Card Video). */
+  curtainCard?: CurtainCardConfig;
+  /** Settings for `countdown` (Intermission Countdown Video). */
+  countdownConfig?: CountdownConfig;
+  /** Settings for the 6 `Audio → Visual` video types (`audio-scenery`, `audio-visualizer`, `audio-lyrics`, `audio-portrait`, `tts-portrait`, `yt-visual`). */
+  visualEnhance?: VisualEnhanceConfig;
+  /** Ordered upstream segment IDs referenced by `combine-segments` (true topological Makefile DAG!). */
+  sourceSegmentIds?: string[];
+  /** When true (default), referenced source segments act as building blocks only (omitted from 01_ playback/USB). */
+  combineHideSources?: boolean;
   /** Deterministic Makefile Stage-1 fingerprint of base media inputs when raw output was built. */
   builtRawHash?: string;
   /** Deterministic Makefile Stage-2 fingerprint (Stage-1 + Display Cards) when final diskFile was built. */
@@ -163,6 +276,36 @@ export const defaultAudioPolish = (): AudioPolish => ({
   gapSeconds: 0,
   crossfadeSeconds: 0,
   speed: 1,
+  trimStartSec: 0,
+  trimEndSec: 0,
+});
+
+export const defaultCurtainCard = (headline = 'Evening Concert', subtitle = 'Welcome — Please relax and enjoy the music'): CurtainCardConfig => ({
+  theme: 'oak',
+  headline,
+  subtitle,
+  footer: '',
+  durationSec: 7,
+  audioMode: 'chime',
+});
+
+export const defaultCountdownConfig = (): CountdownConfig => ({
+  theme: 'oak',
+  headline: 'Tea & Conversation Intermission',
+  subtitle: 'Part Two begins shortly — please take your seats when the chime sounds',
+  durationSec: 300,
+  endChime: true,
+});
+
+export const defaultVisualEnhance = (): VisualEnhanceConfig => ({
+  sceneryPreset: 'concert-hall',
+  visualizerStyle: 'golden-wave',
+  theme: 'oak',
+  gentleMotion: true,
+  showTitleOverlay: true,
+  lyricsText: '',
+  lyricsMode: 'scroll',
+  ytVisualKind: 'scenery',
 });
 
 export const defaultVideoPolish = (): VideoPolish => ({
@@ -351,6 +494,65 @@ export function isPlayableKind(kind: ItemKind): boolean {
   return kind !== 'slide' && kind !== 'stop';
 }
 
+export function isCombineSegment(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
+  return (item.kind === 'mp3' && item.mp3Source === 'combine-segments')
+    || (item.kind === 'mp4' && item.mp4Source === 'combine-segments');
+}
+
+/**
+ * Returns the set of segment IDs currently used strictly as building-block sources inside one or more
+ * `Combine Existing Segments` items with `combineHideSources !== false`.
+ * Building-block sources stay editable in Program Order with a calm `SOURCE` badge, build cleanly into
+ * `_program_data/sources/<id>.<ext>`, and are excluded from 01_/02_ serial playback, USB, and Printed Order.
+ */
+export function getBuildingBlockSourceIds(items: readonly ProgramItem[]): Set<string> {
+  const hidden = new Set<string>();
+  const validIds = new Set(items.map((it) => it.id));
+  for (const it of items) {
+    if (!isCombineSegment(it)) continue;
+    if (it.combineHideSources === false) continue;
+    for (const sid of it.sourceSegmentIds || []) {
+      if (sid && sid !== it.id && validIds.has(sid)) hidden.add(sid);
+    }
+  }
+  return hidden;
+}
+
+const SELF_VISUALIZING_MP4_SOURCES = new Set<Mp4Source>([
+  'photos',
+  'title-card',
+  'countdown',
+  'audio-scenery',
+  'audio-visualizer',
+  'audio-lyrics',
+  'audio-portrait',
+  'tts-portrait',
+  'yt-visual',
+]);
+
+/**
+ * Live On-Screen TV / Projector Display Cards appear ONLY where they add real value:
+ * - All 12 Audio-output (.mp3) segment types (optional slideshow MP4 baking)
+ * - The 7 Real Motion Video (.mp4) segment types (optional 30% right-hand side info card)
+ * Hidden cleanly on all 9 self-visualizing MP4 types and all 3 Pause / Stage types!
+ */
+export function supportsOnScreenDisplayCards(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
+  if (item.kind === 'mp3') return true;
+  if (item.kind === 'mp4') return !SELF_VISUALIZING_MP4_SOURCES.has(item.mp4Source || 'youtube');
+  return false;
+}
+
+/**
+ * Printed Program Booklet Note ("Segment Explain List") appears on all 26 musical/spoken/video/visual/combined
+ * segments, and is hidden cleanly on wait/interval/curtain segments (Quiet Pause, Concert Auto-Pause,
+ * Intermission Slide, Intermission Countdown Video, and Title / Curtain Card Video).
+ */
+export function supportsPrintedBookletNote(item: Pick<ProgramItem, 'kind' | 'mp4Source'>): boolean {
+  if (item.kind === 'pause' || item.kind === 'stop' || item.kind === 'slide') return false;
+  if (item.kind === 'mp4' && (item.mp4Source === 'countdown' || item.mp4Source === 'title-card')) return false;
+  return true;
+}
+
 export function itemExt(item: Pick<ProgramItem, 'kind'>): 'mp3' | 'mp4' {
   return item.kind === 'mp4' ? 'mp4' : 'mp3';
 }
@@ -363,11 +565,11 @@ export function itemExt(item: Pick<ProgramItem, 'kind'>): 'mp3' | 'mp4' {
  *   slideshow videos in Desktop mode whenever ≥1 colorful display card is attached!
  */
 export function effectiveOutputExt(
-  item: Pick<ProgramItem, 'kind' | 'displayCards'>,
+  item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source' | 'displayCards'>,
   desktopMode = false,
 ): 'mp3' | 'mp4' {
   if (item.kind === 'mp4') return 'mp4';
-  if (item.kind === 'mp3' && desktopMode && (item.displayCards?.length || 0) > 0) return 'mp4';
+  if (item.kind === 'mp3' && desktopMode && supportsOnScreenDisplayCards(item) && (item.displayCards?.length || 0) > 0) return 'mp4';
   return 'mp3';
 }
 
@@ -375,7 +577,7 @@ export function effectiveOutputExt(
 export function itemFilename(
   index: number,
   total: number,
-  item: Pick<ProgramItem, 'kind' | 'title' | 'pauseSeconds' | 'displayCards'>,
+  item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source' | 'title' | 'pauseSeconds' | 'displayCards'>,
   desktopMode = false,
 ): string {
   const digits = Math.max(2, String(Math.max(1, total)).length);
@@ -462,10 +664,14 @@ export function matchUploadedClips(
 
 /** Whether a panel needs FFmpeg re-encoding vs instant zero-wait pass-through. */
 export function needsAudioProcessing(item: ProgramItem, clipCount: number): boolean {
-  if (item.mp3Source === 'upload') return item.audioPolishEnabled;
-  if (clipCount > 1) return true;
   const p = item.audioPolish;
-  return p.fadeInOut || p.evenVolume || p.trimSilence || p.soundPreset !== 'none' || Math.abs(p.speed - 1) > 0.01;
+  const hasTrim = (Number(p.trimStartSec) || 0) > 0 || (Number(p.trimEndSec) || 0) > 0;
+  if (item.mp3Source === 'video-extract' || item.mp3Source === 'multi-video-extract' || item.mp3Source === 'multi-upload' || item.mp3Source === 'tts-music' || item.mp3Source === 'record-music' || item.mp3Source === 'combine-segments') {
+    return true;
+  }
+  if (item.mp3Source === 'upload') return item.audioPolishEnabled || hasTrim;
+  if (clipCount > 1) return true;
+  return hasTrim || p.fadeInOut || p.evenVolume || p.trimSilence || p.soundPreset !== 'none' || Math.abs(p.speed - 1) > 0.01;
 }
 
 export function needsVideoProcessing(item: ProgramItem, clipCount: number): boolean {
@@ -649,6 +855,12 @@ export function serializeProject(project: ProgramProject, scripts?: BundledScrip
       clips: it.clips.map((c) => ({ ...c })),
       ...(it.talkMarkers ? { talkMarkers: it.talkMarkers.map((m) => ({ ...m })) } : {}),
       ...(it.displayCards ? { displayCards: it.displayCards.map((d) => ({ ...d })) } : {}),
+      ...(it.uploadedMediaFiles ? { uploadedMediaFiles: [...it.uploadedMediaFiles] } : {}),
+      ...(it.photoSlides ? { photoSlides: it.photoSlides.map((s) => ({ ...s })) } : {}),
+      ...(it.curtainCard ? { curtainCard: { ...it.curtainCard } } : {}),
+      ...(it.countdownConfig ? { countdownConfig: { ...it.countdownConfig } } : {}),
+      ...(it.visualEnhance ? { visualEnhance: { ...it.visualEnhance } } : {}),
+      ...(it.sourceSegmentIds ? { sourceSegmentIds: [...it.sourceSegmentIds] } : {}),
     })),
     ...(project.eventDate !== undefined ? { eventDate: project.eventDate } : {}),
     ...(project.eventTime !== undefined ? { eventTime: project.eventTime } : {}),
@@ -709,18 +921,40 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
           }),
         )
       : base.clips;
+    const validMp3Sources = new Set<Mp3Source>([
+      'tts', 'docx-tts', 'tts-music', 'record', 'record-music',
+      'youtube', 'youtube-stitch', 'upload', 'multi-upload',
+      'video-extract', 'multi-video-extract', 'combine-segments',
+    ]);
+    const validMp4Sources = new Set<Mp4Source>([
+      'youtube', 'youtube-stitch', 'upload', 'multi-upload',
+      'photos', 'title-card', 'countdown', 'webcam',
+      'audio-scenery', 'audio-visualizer', 'audio-lyrics',
+      'audio-portrait', 'tts-portrait', 'yt-visual',
+      'combine-segments', 'video-swap-audio',
+    ]);
+    let parsedMp3Source: Mp3Source = validMp3Sources.has(it.mp3Source) ? it.mp3Source : 'tts';
+    let parsedMp4Source: Mp4Source = validMp4Sources.has(it.mp4Source) ? it.mp4Source : 'youtube';
+    // Backward compatibility: older multi-clip YouTube segments upgrade cleanly to `youtube-stitch`
+    if (kind === 'mp3' && parsedMp3Source === 'youtube' && clips.length >= 2) parsedMp3Source = 'youtube-stitch';
+    if (kind === 'mp4' && parsedMp4Source === 'youtube' && clips.length >= 2) parsedMp4Source = 'youtube-stitch';
+
+    const validVisualThemes = new Set<ConcertVisualTheme>(['oak', 'navy', 'burgundy', 'cream', 'emerald']);
+    const validScenery = new Set<SceneryPresetId>(['concert-hall', 'moonlit-lake', 'golden-forest', 'antique-piano', 'starlit-mountains', 'ocean-sunset']);
+    const validVis = new Set<VisualizerStyleId>(['golden-wave', 'brass-bars', 'dual-ribbon']);
+
     items.push({
       ...base,
       id: `p${num}`,
       title: typeof it.title === 'string' && it.title.trim() ? it.title.trim().slice(0, 80) : base.title,
-      mp3Source: it.mp3Source === 'youtube' || it.mp3Source === 'upload' || it.mp3Source === 'record' ? it.mp3Source : 'tts',
+      mp3Source: parsedMp3Source,
       ttsHtml: typeof it.ttsHtml === 'string' ? it.ttsHtml : '',
       voiceId: typeof it.voiceId === 'string' && it.voiceId ? it.voiceId : base.voiceId,
       speed: Number.isFinite(Number(it.speed)) ? Math.max(0.5, Math.min(2, Number(it.speed))) : 1,
       accentWarmth: Number.isFinite(Number(it.accentWarmth)) ? Math.max(0.05, Math.min(0.75, Number(it.accentWarmth))) : 0.3,
       audioPolish: { ...defaultAudioPolish(), ...(it.audioPolish && typeof it.audioPolish === 'object' ? it.audioPolish : {}) },
       audioPolishEnabled: Boolean(it.audioPolishEnabled),
-      mp4Source: it.mp4Source === 'upload' ? 'upload' : 'youtube',
+      mp4Source: parsedMp4Source,
       videoPolish: {
         ...defaultVideoPolish(),
         ...(it.videoPolish && typeof it.videoPolish === 'object' ? it.videoPolish : {}),
@@ -771,6 +1005,77 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
         : {}),
       ...(typeof it.diskFile === 'string' && it.diskFile ? { diskFile: it.diskFile } : {}),
       ...(typeof it.uploadedMediaFile === 'string' && it.uploadedMediaFile ? { uploadedMediaFile: it.uploadedMediaFile } : {}),
+      ...(typeof it.docxSourceFile === 'string' && it.docxSourceFile ? { docxSourceFile: it.docxSourceFile.slice(0, 140) } : {}),
+      ...(typeof it.bgMusicFile === 'string' && it.bgMusicFile ? { bgMusicFile: it.bgMusicFile.slice(0, 160) } : {}),
+      ...(Number.isFinite(Number(it.bgMusicVolume)) ? { bgMusicVolume: Math.max(0.04, Math.min(0.45, Number(it.bgMusicVolume))) } : {}),
+      ...(Array.isArray(it.uploadedMediaFiles)
+        ? { uploadedMediaFiles: it.uploadedMediaFiles.filter((f: any) => typeof f === 'string' && f.trim()).slice(0, 30) }
+        : {}),
+      ...(Array.isArray(it.photoSlides)
+        ? {
+            photoSlides: it.photoSlides
+              .filter((s: any) => s && typeof s.imageFile === 'string' && s.imageFile.trim())
+              .slice(0, 30)
+              .map((s: any, si: number) => ({
+                id: typeof s.id === 'string' ? s.id : `ps_${si + 1}`,
+                imageFile: String(s.imageFile),
+                ...(typeof s.caption === 'string' && s.caption ? { caption: s.caption.slice(0, 140) } : {}),
+                ...(Number.isFinite(Number(s.durationSec)) && Number(s.durationSec) > 0 ? { durationSec: Math.max(1, Math.min(60, Number(s.durationSec))) } : {}),
+              })),
+          }
+        : {}),
+      ...(Number.isFinite(Number(it.photoSlideDefaultSec)) ? { photoSlideDefaultSec: Math.max(1, Math.min(60, Number(it.photoSlideDefaultSec))) } : {}),
+      ...(it.photoTimingMode === 'fit-audio' || it.photoTimingMode === 'fixed' ? { photoTimingMode: it.photoTimingMode } : {}),
+      ...(typeof it.photoAudioFile === 'string' && it.photoAudioFile ? { photoAudioFile: it.photoAudioFile.slice(0, 160) } : {}),
+      ...(it.curtainCard && typeof it.curtainCard === 'object'
+        ? {
+            curtainCard: {
+              ...defaultCurtainCard(),
+              theme: validVisualThemes.has(it.curtainCard.theme) ? it.curtainCard.theme : 'oak',
+              headline: typeof it.curtainCard.headline === 'string' ? it.curtainCard.headline.slice(0, 120) : 'Evening Concert',
+              subtitle: typeof it.curtainCard.subtitle === 'string' ? it.curtainCard.subtitle.slice(0, 180) : '',
+              ...(typeof it.curtainCard.footer === 'string' && it.curtainCard.footer ? { footer: it.curtainCard.footer.slice(0, 120) } : {}),
+              ...(typeof it.curtainCard.imageFile === 'string' && it.curtainCard.imageFile ? { imageFile: it.curtainCard.imageFile } : {}),
+              durationSec: Number.isFinite(Number(it.curtainCard.durationSec)) ? Math.max(2, Math.min(30, Number(it.curtainCard.durationSec))) : 7,
+              audioMode: it.curtainCard.audioMode === 'silence' || it.curtainCard.audioMode === 'upload' ? it.curtainCard.audioMode : 'chime',
+              ...(typeof it.curtainCard.audioFile === 'string' && it.curtainCard.audioFile ? { audioFile: it.curtainCard.audioFile } : {}),
+            },
+          }
+        : {}),
+      ...(it.countdownConfig && typeof it.countdownConfig === 'object'
+        ? {
+            countdownConfig: {
+              ...defaultCountdownConfig(),
+              theme: validVisualThemes.has(it.countdownConfig.theme) ? it.countdownConfig.theme : 'oak',
+              headline: typeof it.countdownConfig.headline === 'string' ? it.countdownConfig.headline.slice(0, 120) : 'Intermission',
+              subtitle: typeof it.countdownConfig.subtitle === 'string' ? it.countdownConfig.subtitle.slice(0, 180) : '',
+              durationSec: Number.isFinite(Number(it.countdownConfig.durationSec)) ? Math.max(3, Math.min(3600, Math.round(Number(it.countdownConfig.durationSec)))) : 300,
+              ...(typeof it.countdownConfig.musicFile === 'string' && it.countdownConfig.musicFile ? { musicFile: it.countdownConfig.musicFile } : {}),
+              endChime: it.countdownConfig.endChime !== false,
+            },
+          }
+        : {}),
+      ...(it.visualEnhance && typeof it.visualEnhance === 'object'
+        ? {
+            visualEnhance: {
+              ...defaultVisualEnhance(),
+              sceneryPreset: validScenery.has(it.visualEnhance.sceneryPreset) ? it.visualEnhance.sceneryPreset : 'concert-hall',
+              visualizerStyle: validVis.has(it.visualEnhance.visualizerStyle) ? it.visualEnhance.visualizerStyle : 'golden-wave',
+              theme: validVisualThemes.has(it.visualEnhance.theme) ? it.visualEnhance.theme : 'oak',
+              gentleMotion: it.visualEnhance.gentleMotion !== false,
+              showTitleOverlay: it.visualEnhance.showTitleOverlay !== false,
+              ...(typeof it.visualEnhance.portraitImageFile === 'string' && it.visualEnhance.portraitImageFile ? { portraitImageFile: it.visualEnhance.portraitImageFile } : {}),
+              ...(typeof it.visualEnhance.portraitCaption === 'string' && it.visualEnhance.portraitCaption ? { portraitCaption: it.visualEnhance.portraitCaption.slice(0, 140) } : {}),
+              ...(typeof it.visualEnhance.lyricsText === 'string' ? { lyricsText: it.visualEnhance.lyricsText.slice(0, 12000) } : {}),
+              lyricsMode: it.visualEnhance.lyricsMode === 'page' ? 'page' : 'scroll',
+              ytVisualKind: it.visualEnhance.ytVisualKind === 'visualizer' || it.visualEnhance.ytVisualKind === 'portrait' ? it.visualEnhance.ytVisualKind : 'scenery',
+            },
+          }
+        : {}),
+      ...(Array.isArray(it.sourceSegmentIds)
+        ? { sourceSegmentIds: it.sourceSegmentIds.filter((s: any) => typeof s === 'string' && s.trim()).slice(0, 40) }
+        : {}),
+      ...(typeof it.combineHideSources === 'boolean' ? { combineHideSources: it.combineHideSources } : {}),
       ...(typeof it.builtRawHash === 'string' && it.builtRawHash ? { builtRawHash: it.builtRawHash } : {}),
       ...(typeof it.builtFinalHash === 'string' && it.builtFinalHash ? { builtFinalHash: it.builtFinalHash } : {}),
     });
@@ -807,7 +1112,8 @@ export function buildM3uPlaylist(
   durations?: ReadonlyMap<string, number>,
   desktopMode = false,
 ): string {
-  const playable = items.filter((it) => isPlayableKind(it.kind));
+  const hidden = getBuildingBlockSourceIds(items);
+  const playable = items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id));
   const lines = ['#EXTM3U'];
   playable.forEach((it, idx) => {
     const dur = Math.round(durations?.get(it.id) ?? (it.kind === 'pause' ? it.pauseSeconds : -1));

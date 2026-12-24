@@ -7,6 +7,8 @@ import {
   itemFilename,
   isPlayableKind,
   effectiveOutputExt,
+  getBuildingBlockSourceIds,
+  supportsPrintedBookletNote,
   safeFileStem,
   type ProgramProject,
   type ProgramItem,
@@ -292,10 +294,12 @@ export function buildOrderOfProgramRows(
   durations?: ReadonlyMap<string, number>,
   desktopMode = true,
 ): OrderRow[] {
-  const playable = project.items.filter((it) => isPlayableKind(it.kind));
+  const hidden = getBuildingBlockSourceIds(project.items);
+  const playable = project.items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id));
   const rows: OrderRow[] = [];
   let pIdx = 0;
   for (const it of project.items) {
+    if (hidden.has(it.id)) continue; // building-block sources belong inside their combined concert segment
     if (it.kind === 'stop') continue; // concert auto-pause markers never clutter printed audience handout
     if (it.kind === 'slide') {
       rows.push({
@@ -368,13 +372,16 @@ export function buildSegmentNotesEntries(
   project: ProgramProject,
   durations?: ReadonlyMap<string, number>,
 ): SegmentNoteEntry[] {
-  const playable = project.items.filter((it) => isPlayableKind(it.kind));
+  const hidden = getBuildingBlockSourceIds(project.items);
+  const playable = project.items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id));
   const digits = Math.max(2, String(Math.max(1, playable.length)).length);
   const out: SegmentNoteEntry[] = [];
   let pIdx = 0;
   for (const it of project.items) {
+    if (hidden.has(it.id)) continue;
     if (it.kind === 'stop' || it.kind === 'slide') continue;
     const curIdx = pIdx++;
+    if (!supportsPrintedBookletNote(it)) continue;
     if (it.kind !== 'mp3' && it.kind !== 'mp4') continue;
     const clean = sanitizeRichHtml(it.programNoteHtml || '');
     const hasContent = stripHtmlToPlain(clean).length > 0 || /<img\b/i.test(clean);
@@ -448,10 +455,12 @@ export function buildProgramOrderTxt(
   if (project.notes?.presenterName) lines.push(`Presented by: ${project.notes.presenterName}`);
   lines.push('');
 
-  const playable = project.items.filter((it) => isPlayableKind(it.kind));
+  const hidden = getBuildingBlockSourceIds(project.items);
+  const playable = project.items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id));
   let pIdx = 0;
   let totalSec = 0;
   for (const it of project.items) {
+    if (hidden.has(it.id)) continue;
     if (it.kind === 'stop') {
       lines.push(`  --- [CONCERT AUTO-PAUSE] ${it.title} (no file on USB) ---`);
       continue;
@@ -760,11 +769,13 @@ export function renderPresenterCueSheetHtml(
   durations?: ReadonlyMap<string, number>,
   paperSize: PaperSize = 'A4',
 ): string {
-  const playable = project.items.filter((it) => isPlayableKind(it.kind));
+  const hidden = getBuildingBlockSourceIds(project.items);
+  const playable = project.items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id));
   let pIdx = 0;
   let runningSec = 0;
 
   const cards = project.items
+    .filter((it) => !hidden.has(it.id))
     .map((it) => {
       const isSlide = it.kind === 'slide';
       const isStop = it.kind === 'stop';
@@ -1316,7 +1327,8 @@ export function computeContiguousSerialPlan(
   items: readonly ProgramItem[],
   desktopMode = true,
 ): Map<string, { serialIndex: number; serialLabel: string; fileName: string; ext: 'mp3' | 'mp4' }> {
-  const playable = items.filter((it) => isPlayableKind(it.kind));
+  const hidden = getBuildingBlockSourceIds(items);
+  const playable = items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id));
   const total = playable.length;
   const digits = Math.max(2, String(Math.max(1, total)).length);
   const usedNames = new Set<string>();

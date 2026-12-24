@@ -25,10 +25,13 @@ import mammoth from 'mammoth';
 import {
   buildM3uPlaylist,
   effectiveOutputExt,
+  extractUploadedDocumentToHtml,
+  getBuildingBlockSourceIds,
   isPlayableKind,
   parseProject,
   safeFileStem,
   serializeProject,
+  supportsOnScreenDisplayCards,
   type ProgramProject,
 } from '../../../src/lib/program';
 import {
@@ -119,16 +122,35 @@ import {
   bakeMp3SlideshowToMp4,
   bakeMp4WithRightSideCard,
   balanceVolumeWholeShow,
+  buildCombinedSegmentsRawOutput,
+  buildCountdownRawOutput,
+  buildMultiUploadRawOutput,
   buildNativeSilenceMp3,
+  buildPhotoTributeRawOutput,
+  buildTitleCurtainRawOutput,
   buildUploadRawOutput,
+  buildVideoSwapAudioRawOutput,
+  buildVisualEnhanceRawOutput,
   buildYouTubeRawOutput,
   exportWholeShowMovie,
   fetchYouTubeMeta,
+  mixVoiceWithSoftMusicMp3,
   probeMediaFile,
   processRecordedVoiceToMp3,
+  processRecordedWebcamToMp4,
   resolveYouTubeStreamUrl,
   runPreShowCheck,
 } from './youtube-ffmpeg';
+
+// Taskbar & Start Menu / Dock pinning identity (MUST match electron-builder.yml `appId` on Windows
+// and `program-builder-desktop.desktop` / `StartupWMClass` on Linux so pinned icons persist after closing!)
+const APP_USER_MODEL_ID = 'io.github.ddastoor.programbuilder';
+app.setName('Program Builder');
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_USER_MODEL_ID);
+} else if (process.platform === 'linux') {
+  try { (app as any).setDesktopName?.('program-builder-desktop.desktop'); } catch { /* ignore */ }
+}
 
 // Allow isolated test userData override for automated headless Electron E2E tests
 if (process.env.PROGRAM_BUILDER_USER_DATA) {
@@ -318,11 +340,13 @@ function serveFileWithRange(req: Request, absPath: string): Response {
 // ------------------------------------------------------------------ Offscreen Card PNG & PDF / Print Helpers
 
 async function renderHtmlToPng(html: string, width: number, height: number, outPngPath: string): Promise<void> {
+  const safeH = Math.max(100, Math.min(3600, Math.round(height)));
   const win = new BrowserWindow({
     show: false,
     width,
-    height,
+    height: safeH,
     useContentSize: true,
+    enableLargerThanScreen: true,
     backgroundColor: '#10203a',
     webPreferences: {
       offscreen: true,
@@ -336,8 +360,8 @@ async function renderHtmlToPng(html: string, width: number, height: number, outP
     writeFileSync(tmpHtml, html, 'utf8');
     try {
       await win.loadFile(tmpHtml);
-      await new Promise((r) => setTimeout(r, 140));
-      const img = await win.webContents.capturePage({ x: 0, y: 0, width, height });
+      await new Promise((r) => setTimeout(r, 150));
+      const img = await win.webContents.capturePage({ x: 0, y: 0, width, height: safeH });
       writeFileSync(outPngPath, img.toPNG());
     } finally {
       rmSync(tmpHtml, { force: true });
@@ -437,6 +461,50 @@ function buildPrintableHtmlForKind(
 }
 
 /** Applies or clears Colorful Display Cards on an item's built output (keeping untouched raw media in `_program_data/raw_outputs/`!). */
+function targetOutputRelPath(
+  project: ProgramProject,
+  itemId: string,
+  ext: 'mp3' | 'mp4',
+): { relPath: string; serialLabel: string } {
+  const hidden = getBuildingBlockSourceIds(project.items);
+  if (hidden.has(itemId)) {
+    return { relPath: `${DATA_DIR}/sources/${itemId}.${ext}`, serialLabel: 'SRC' };
+  }
+  const plan = computeContiguousSerialPlan(project.items, true).get(itemId);
+  return {
+    relPath: plan ? plan.fileName : `${itemId}.${ext}`,
+    serialLabel: plan ? plan.serialLabel : '01',
+  };
+}
+
+async function finalizeBuiltRawItem(
+  dir: string,
+  project: ProgramProject,
+  itemId: string,
+  rawPath: string,
+  ext: 'mp3' | 'mp4',
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const it = project.items.find((x) => x.id === itemId);
+  if (!it) return;
+  const allowCards = supportsOnScreenDisplayCards(it);
+  const hasCards = allowCards && (it.displayCards?.length || 0) > 0;
+  const needsComposite = (it.kind === 'mp3' && hasCards) || (it.kind === 'mp4' && Boolean(it.showVideoSideCard) && hasCards);
+  if (needsComposite) {
+    await compositeDisplayCardsForItem(dir, project, itemId, emit, jobId, signal);
+  } else {
+    const out = targetOutputRelPath(project, itemId, ext);
+    const outAbs = join(dir, out.relPath);
+    mkdirSync(resolve(outAbs, '..'), { recursive: true });
+    if (it.diskFile && it.diskFile !== out.relPath) rmSync(join(dir, it.diskFile), { force: true });
+    copyFileSync(rawPath, outAbs);
+    it.diskFile = out.relPath;
+    reconcileSerialFilesOnDisk(dir, project);
+  }
+}
+
 async function compositeDisplayCardsForItem(
   dir: string,
   project: ProgramProject,
@@ -448,11 +516,15 @@ async function compositeDisplayCardsForItem(
   const it = project.items.find((x) => x.id === itemId);
   if (!it || !isPlayableKind(it.kind)) return;
   const tools = getEffectiveTools();
-  const plan = computeContiguousSerialPlan(project.items, true).get(itemId);
-  if (!plan) return;
-  const finalPath = join(dir, plan.fileName);
+  const desiredExt = effectiveOutputExt(it, true);
+  const target = targetOutputRelPath(project, itemId, desiredExt);
+  const finalPath = join(dir, target.relPath);
+  mkdirSync(resolve(finalPath, '..'), { recursive: true });
 
-  const cards = (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile));
+  const allowCards = supportsOnScreenDisplayCards(it);
+  const cards = allowCards
+    ? (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile))
+    : [];
   const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
   const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp4`);
 
@@ -473,9 +545,9 @@ async function compositeDisplayCardsForItem(
     }
     if (!cards.length) {
       // Zero cards -> plain .mp3 restored instantaneously from raw_outputs!
-      if (it.diskFile && it.diskFile !== plan.fileName) rmSync(join(dir, it.diskFile), { force: true });
+      if (it.diskFile && it.diskFile !== target.relPath) rmSync(join(dir, it.diskFile), { force: true });
       copyFileSync(rawMp3, finalPath);
-      it.diskFile = plan.fileName;
+      it.diskFile = target.relPath;
       reconcileSerialFilesOnDisk(dir, project);
       return;
     }
@@ -501,7 +573,7 @@ async function compositeDisplayCardsForItem(
           programTitle: project.title,
           itemTitle: it.title,
           artist: it.artist,
-          serialLabel: plan.serialLabel,
+          serialLabel: target.serialLabel,
           slideIndex: i,
           slideTotal: schedule.length,
           imageSrc: resolveCardImgDataUri(schedule[i].card.imageFile),
@@ -510,9 +582,9 @@ async function compositeDisplayCardsForItem(
         slidePngs.push({ pngPath, durationSec: schedule[i].durationSec });
       }
 
-      if (it.diskFile && it.diskFile !== plan.fileName) rmSync(join(dir, it.diskFile), { force: true });
+      if (it.diskFile && it.diskFile !== target.relPath) rmSync(join(dir, it.diskFile), { force: true });
       await bakeMp3SlideshowToMp4(tools, rawMp3, slidePngs, finalPath, emit, jobId, it.title, signal);
-      it.diskFile = plan.fileName;
+      it.diskFile = target.relPath;
       reconcileSerialFilesOnDisk(dir, project);
     } finally {
       rmSync(workDir, { recursive: true, force: true });
@@ -532,7 +604,7 @@ async function compositeDisplayCardsForItem(
     if (!wantSideCard) {
       // Restore crisp full-screen video instantly without re-downloading YouTube!
       copyFileSync(rawMp4, finalPath);
-      it.diskFile = plan.fileName;
+      it.diskFile = target.relPath;
       reconcileSerialFilesOnDisk(dir, project);
       return;
     }
@@ -545,12 +617,12 @@ async function compositeDisplayCardsForItem(
         programTitle: project.title,
         itemTitle: it.title,
         artist: it.artist,
-        serialLabel: plan.serialLabel,
+        serialLabel: target.serialLabel,
         imageSrc: resolveCardImgDataUri(cards[0].imageFile),
       });
       await renderHtmlToPng(html, 576, 1080, pngPath);
       await bakeMp4WithRightSideCard(tools, rawMp4, pngPath, finalPath, emit, jobId, it.title, signal);
-      it.diskFile = plan.fileName;
+      it.diskFile = target.relPath;
       reconcileSerialFilesOnDisk(dir, project);
     } finally {
       rmSync(workDir, { recursive: true, force: true });
@@ -643,7 +715,13 @@ function rendererHtmlPath(file: 'index.html' | 'stage.html'): string {
 
 function createMainWindow(): void {
   const preloadPath = join(__dirname, 'preload.cjs');
-  const iconPath = join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const iconCandidates = [
+    join(app.getAppPath(), 'build', iconFile),
+    join(process.resourcesPath || '', 'build', iconFile),
+    join(resolve(__dirname, '..'), 'build', iconFile),
+  ];
+  const iconPath = iconCandidates.find((p) => existsSync(p));
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const initWidth = Math.max(820, Math.min(1480, Math.round(workArea.width * 0.92)));
   const initHeight = Math.max(580, Math.min(940, Math.round(workArea.height * 0.92)));
@@ -654,7 +732,7 @@ function createMainWindow(): void {
     minHeight: 560,
     title: 'Program Builder',
     backgroundColor: '#fbf7ef',
-    icon: existsSync(iconPath) ? iconPath : undefined,
+    icon: iconPath,
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -663,6 +741,20 @@ function createMainWindow(): void {
       webSecurity: true,
     },
   });
+
+  // Explicitly bind Windows Taskbar relaunch command, icon & AppUserModelId so pinning from Start Menu
+  // or the running Taskbar icon persists permanently after closing the app and across upgrades!
+  if (process.platform === 'win32' && typeof (mainWin as any).setAppDetails === 'function') {
+    try {
+      (mainWin as any).setAppDetails({
+        appId: APP_USER_MODEL_ID,
+        appIconPath: process.execPath,
+        appIconIndex: 0,
+        relaunchCommand: `"${process.execPath}"`,
+        relaunchDisplayName: 'Program Builder',
+      });
+    } catch { /* non-fatal on dev electron */ }
+  }
 
   mainWin.setMenuBarVisibility(false);
   // Auto-maximize cleanly on compact 720p/768p or high-DPI laptops so Dad gets full breathing room
@@ -1181,17 +1273,48 @@ function registerIpcHandlers(): void {
       writeFileSync(rawCapPath, buf);
       it.uploadedMediaFile = capFile;
       const destRawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
-      await processRecordedVoiceToMp3(getEffectiveTools(), rawCapPath, destRawMp3, it.title, emitProgress, jobId, controller.signal);
-      const mp3Bytes = new Uint8Array(readFileSync(destRawMp3));
-      let state = saveBuiltItemBytes(dir, project, itemId, mp3Bytes, 'mp3', true, probeSec);
-      const liveIt = state.project.items.find((x) => x.id === itemId);
-      if (liveIt && (liveIt.displayCards?.length || 0) > 0) {
-        await compositeDisplayCardsForItem(dir, state.project, itemId, emitProgress, jobId, controller.signal);
-        atomicWriteFile(projectJsonPath(dir), serializeProject(state.project));
-        state = buildLoadedState(dir, state.project, probeSec);
+      if (it.mp3Source === 'record-music' && it.bgMusicFile) {
+        const cleanVoiceTmp = join(dir, DATA_DIR, 'raw_outputs', `${itemId}_voice_tmp.mp3`);
+        await processRecordedVoiceToMp3(getEffectiveTools(), rawCapPath, cleanVoiceTmp, it.title, emitProgress, jobId, controller.signal);
+        const musAbs = join(dir, DATA_DIR, 'uploads', it.bgMusicFile);
+        if (existsSync(musAbs)) {
+          await mixVoiceWithSoftMusicMp3(getEffectiveTools(), cleanVoiceTmp, musAbs, destRawMp3, { title: it.title, musicVolume: it.bgMusicVolume, evenVolume: it.audioPolish.evenVolume }, emitProgress, jobId, controller.signal);
+        } else {
+          copyFileSync(cleanVoiceTmp, destRawMp3);
+        }
+        rmSync(cleanVoiceTmp, { force: true });
+      } else {
+        await processRecordedVoiceToMp3(getEffectiveTools(), rawCapPath, destRawMp3, it.title, emitProgress, jobId, controller.signal);
       }
+      await finalizeBuiltRawItem(dir, project, itemId, destRawMp3, 'mp3', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `Saved voice recording for "${it.title}"!`, detail: '', pct: 100, done: true });
-      return state;
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:saveRecordedWebcamForItem', async (_e, dir: string, project: ProgramProject, itemId: string, videoBytes: Uint8Array, ext = 'webm') => {
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      ensureProgramScaffold(dir);
+      const it = project.items.find((x) => x.id === itemId);
+      if (!it) throw new Error('Video segment not found.');
+      const buf = videoBytes instanceof Uint8Array ? videoBytes : new Uint8Array(videoBytes as any);
+      const safeExt = String(ext || 'webm').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'webm';
+      const capFile = `${itemId}_webcam_${Date.now().toString(36)}.${safeExt}`;
+      const rawCapPath = join(dir, DATA_DIR, 'uploads', capFile);
+      writeFileSync(rawCapPath, buf);
+      it.uploadedMediaFile = capFile;
+      const destRawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp4`);
+      await processRecordedWebcamToMp4(getEffectiveTools(), rawCapPath, destRawMp4, it.title, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, destRawMp4, 'mp4', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Saved webcam video for "${it.title}"!`, detail: '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1265,20 +1388,25 @@ function registerIpcHandlers(): void {
     return buildLoadedState(dir, project, probeSec);
   });
 
-  ipcMain.handle('pb:importUploadedMediaForItem', async (_e, dir: string, itemId: string, kind: 'mp3' | 'mp4') => {
-    const filters = kind === 'mp4'
-      ? [{ name: 'Video Files', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi'] }]
+  ipcMain.handle('pb:importUploadedMediaForItem', async (_e, dir: string, itemId: string, kind: 'mp3' | 'mp4' | 'video-extract') => {
+    const isVidPick = kind === 'mp4' || kind === 'video-extract';
+    const filters = isVidPick
+      ? [{ name: 'Video Files', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v'] }]
       : [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac'] }];
     const res = await dialog.showOpenDialog(mainWin!, {
-      title: kind === 'mp4' ? 'Choose a Video File from your computer' : 'Choose an Audio File from your computer',
+      title: kind === 'video-extract'
+        ? 'Choose a Video File to Extract Audio (.mp3) From'
+        : kind === 'mp4'
+          ? 'Choose a Video File from your computer'
+          : 'Choose an Audio File from your computer',
       properties: ['openFile'],
       filters,
     });
     if (res.canceled || !res.filePaths[0]) return null;
     ensureProgramScaffold(dir);
     const src = res.filePaths[0];
-    const ext = extname(src).toLowerCase() || (kind === 'mp4' ? '.mp4' : '.mp3');
-    const copiedFile = `${itemId}_${safeFileStem(basename(src, ext), kind, 36)}${ext}`;
+    const ext = extname(src).toLowerCase() || (isVidPick ? '.mp4' : '.mp3');
+    const copiedFile = `${itemId}_${safeFileStem(basename(src, ext), kind, 36)}_${Date.now().toString(36).slice(-4)}${ext}`;
     const dstUpload = join(dir, DATA_DIR, 'uploads', copiedFile);
     copyFileSync(src, dstUpload);
 
@@ -1286,14 +1414,110 @@ function registerIpcHandlers(): void {
     const it = loaded.project.items.find((x) => x.id === itemId);
     if (!it) throw new Error('Segment not found.');
     it.uploadedMediaFile = copiedFile;
-    if (kind === 'mp3') it.mp3Source = 'upload'; else it.mp4Source = 'upload';
-    // Strict Makefile consistency: staging a new uploaded file marks the segment "Needs Build" until user clicks Build Segment!
+    if (kind === 'video-extract') {
+      it.mp3Source = 'video-extract';
+    } else if (kind === 'mp3' && it.kind === 'mp3') {
+      it.mp3Source = 'upload';
+    } else if (kind === 'mp4' && it.kind === 'mp4' && it.mp4Source !== 'video-swap-audio') {
+      it.mp4Source = 'upload';
+    }
     delete it.builtRawHash;
     delete it.builtFinalHash;
     atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
     const durationSec = probeSec(dstUpload);
     const state = buildLoadedState(dir, loaded.project, probeSec);
     return { state, copiedFile, durationSec };
+  });
+
+  ipcMain.handle('pb:importMultipleMediaForItem', async (_e, dir: string, itemId: string, kind: 'audio' | 'video') => {
+    const filters = kind === 'video'
+      ? [{ name: 'Video Files', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v'] }]
+      : [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac'] }];
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: kind === 'video' ? 'Choose Video Files to Join Together' : 'Choose Audio Files to Join Together',
+      properties: ['openFile', 'multiSelections'],
+      filters,
+    });
+    if (res.canceled || !res.filePaths.length) return null;
+    ensureProgramScaffold(dir);
+    const loaded = openExistingProject(dir, probeSec);
+    const it = loaded.project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const copiedFiles: string[] = [];
+    for (let i = 0; i < res.filePaths.length; i++) {
+      const src = res.filePaths[i];
+      const ext = extname(src).toLowerCase() || (kind === 'video' ? '.mp4' : '.mp3');
+      const rel = `${itemId}_m${i}_${safeFileStem(basename(src, ext), kind, 28)}_${Date.now().toString(36).slice(-4)}${ext}`;
+      copyFileSync(src, join(dir, DATA_DIR, 'uploads', rel));
+      copiedFiles.push(rel);
+    }
+    it.uploadedMediaFiles = [...(it.uploadedMediaFiles || []), ...copiedFiles].slice(0, 30);
+    delete it.builtRawHash;
+    delete it.builtFinalHash;
+    atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
+    return { state: buildLoadedState(dir, loaded.project, probeSec), copiedFiles };
+  });
+
+  ipcMain.handle('pb:importExtraAudioForItem', async (_e, dir: string, itemId: string, purpose: 'bg-music' | 'photo-audio' | 'curtain-audio' | 'countdown-music' | 'swap-audio') => {
+    const titleMap = {
+      'bg-music': 'Choose Soft Background Music (.mp3 / .wav)',
+      'photo-audio': 'Choose Background Music / Voice for Photo Tribute (.mp3 / .wav)',
+      'curtain-audio': 'Choose Custom Chime / Music for Curtain Card (.mp3 / .wav)',
+      'countdown-music': 'Choose Soft Music for Intermission Countdown (.mp3 / .wav)',
+      'swap-audio': 'Choose Clean Replacement Audio Track (.mp3 / .wav)',
+    };
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: titleMap[purpose] || 'Choose Audio File',
+      properties: ['openFile'],
+      filters: [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    ensureProgramScaffold(dir);
+    const src = res.filePaths[0];
+    const ext = extname(src).toLowerCase() || '.mp3';
+    const copiedFile = `${itemId}_${purpose.replace(/[^a-z]/g, '')}_${safeFileStem(basename(src, ext), 'audio', 28)}_${Date.now().toString(36).slice(-4)}${ext}`;
+    const dst = join(dir, DATA_DIR, 'uploads', copiedFile);
+    copyFileSync(src, dst);
+    const loaded = openExistingProject(dir, probeSec);
+    const it = loaded.project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    if (purpose === 'bg-music' || purpose === 'swap-audio') {
+      it.bgMusicFile = copiedFile;
+    } else if (purpose === 'photo-audio') {
+      it.photoAudioFile = copiedFile;
+    } else if (purpose === 'curtain-audio') {
+      it.curtainCard = { ...(it.curtainCard || { theme: 'oak', headline: it.title, subtitle: '', durationSec: 7, audioMode: 'upload' }), audioMode: 'upload', audioFile: copiedFile };
+    } else if (purpose === 'countdown-music') {
+      it.countdownConfig = { ...(it.countdownConfig || { theme: 'oak', headline: 'Intermission', subtitle: '', durationSec: 300, endChime: true }), musicFile: copiedFile };
+    }
+    delete it.builtRawHash;
+    delete it.builtFinalHash;
+    atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
+    return { state: buildLoadedState(dir, loaded.project, probeSec), copiedFile, durationSec: probeSec(dst) };
+  });
+
+  ipcMain.handle('pb:importDocxForTtsItem', async (_e, dir: string, itemId: string) => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose a Word Document (.docx) or Text File (.txt) to Read Aloud',
+      properties: ['openFile'],
+      filters: [{ name: 'Word & Text Documents', extensions: ['docx', 'txt', 'md'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const src = res.filePaths[0];
+    const fileName = basename(src);
+    const bytes = new Uint8Array(readFileSync(src));
+    const html = extractUploadedDocumentToHtml(bytes, fileName);
+    ensureProgramScaffold(dir);
+    const loaded = openExistingProject(dir, probeSec);
+    const it = loaded.project.items.find((x) => x.id === itemId);
+    if (it) {
+      it.docxSourceFile = fileName;
+      it.ttsHtml = html;
+      delete it.builtRawHash;
+      delete it.builtFinalHash;
+      atomicWriteFile(projectJsonPath(dir), serializeProject(loaded.project));
+    }
+    return { fileName, html };
   });
 
   ipcMain.handle('pb:stashDeletedItem', (_e, dir: string, itemId: string) => {
@@ -1389,16 +1613,11 @@ function registerIpcHandlers(): void {
     updateSleepBlocker();
     try {
       const raw = await buildYouTubeRawOutput(getEffectiveTools(), dir, it, settings.ytCookiesBrowser, emitProgress, jobId, controller.signal);
-      const hasCards = (it.displayCards?.length || 0) > 0;
-      const needsComposite = (it.kind === 'mp3' && hasCards) || (it.kind === 'mp4' && Boolean(it.showVideoSideCard) && hasCards);
-      if (needsComposite) {
-        await compositeDisplayCardsForItem(dir, project, itemId, emitProgress, jobId, controller.signal);
+      if (it.kind === 'mp4' && it.mp4Source === 'yt-visual') {
+        const vis = await buildVisualEnhanceRawOutput(getEffectiveTools(), dir, project, it, raw.rawPath, renderHtmlToPng, emitProgress, jobId, controller.signal);
+        await finalizeBuiltRawItem(dir, project, itemId, vis.rawPath, 'mp4', emitProgress, jobId, controller.signal);
       } else {
-        const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
-        if (it.diskFile && it.diskFile !== plan.fileName) rmSync(join(dir, it.diskFile), { force: true });
-        copyFileSync(raw.rawPath, join(dir, plan.fileName));
-        it.diskFile = plan.fileName;
-        reconcileSerialFilesOnDisk(dir, project);
+        await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
       }
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'youtube', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
@@ -1416,17 +1635,206 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
-      const raw = await buildUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
-      const hasCards = (it.displayCards?.length || 0) > 0;
-      const needsComposite = (it.kind === 'mp3' && hasCards) || (it.kind === 'mp4' && Boolean(it.showVideoSideCard) && hasCards);
-      if (needsComposite) {
-        await compositeDisplayCardsForItem(dir, project, itemId, emitProgress, jobId, controller.signal);
+      if (it.kind === 'mp3' && it.mp3Source === 'record-music' && it.uploadedMediaFile) {
+        const capAbs = join(dir, DATA_DIR, 'uploads', it.uploadedMediaFile);
+        if (!existsSync(capAbs)) throw new Error('Recorded voice capture could not be found.');
+        const cleanVoiceTmp = join(dir, DATA_DIR, 'raw_outputs', `${itemId}_voice_tmp.mp3`);
+        const destRawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
+        await processRecordedVoiceToMp3(getEffectiveTools(), capAbs, cleanVoiceTmp, it.title, emitProgress, jobId, controller.signal);
+        const musAbs = it.bgMusicFile ? join(dir, DATA_DIR, 'uploads', it.bgMusicFile) : '';
+        if (musAbs && existsSync(musAbs)) {
+          await mixVoiceWithSoftMusicMp3(getEffectiveTools(), cleanVoiceTmp, musAbs, destRawMp3, { title: it.title, musicVolume: it.bgMusicVolume, evenVolume: it.audioPolish.evenVolume }, emitProgress, jobId, controller.signal);
+        } else {
+          copyFileSync(cleanVoiceTmp, destRawMp3);
+        }
+        rmSync(cleanVoiceTmp, { force: true });
+        await finalizeBuiltRawItem(dir, project, itemId, destRawMp3, 'mp3', emitProgress, jobId, controller.signal);
       } else {
-        const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
-        copyFileSync(raw.rawPath, join(dir, plan.fileName));
-        it.diskFile = plan.fileName;
-        reconcileSerialFilesOnDisk(dir, project);
+        const raw = await buildUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
+        await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
       }
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildMultiUploadItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildMultiUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildTtsWithMusicItem', async (_e, dir: string, project: ProgramProject, itemId: string, speechBytes: Uint8Array) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      ensureProgramScaffold(dir);
+      const buf = speechBytes instanceof Uint8Array ? speechBytes : new Uint8Array(speechBytes as any);
+      const voiceTmp = join(dir, DATA_DIR, 'raw_outputs', `${itemId}_speech_tmp.mp3`);
+      const destRawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
+      writeFileSync(voiceTmp, buf);
+      const musAbs = it.bgMusicFile ? join(dir, DATA_DIR, 'uploads', it.bgMusicFile) : '';
+      if (musAbs && existsSync(musAbs)) {
+        await mixVoiceWithSoftMusicMp3(getEffectiveTools(), voiceTmp, musAbs, destRawMp3, { title: it.title, musicVolume: it.bgMusicVolume, evenVolume: it.audioPolish.evenVolume }, emitProgress, jobId, controller.signal);
+      } else {
+        copyFileSync(voiceTmp, destRawMp3);
+      }
+      rmSync(voiceTmp, { force: true });
+      await finalizeBuiltRawItem(dir, project, itemId, destRawMp3, 'mp3', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildTtsPortraitItem', async (_e, dir: string, project: ProgramProject, itemId: string, speechBytes: Uint8Array) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      ensureProgramScaffold(dir);
+      const buf = speechBytes instanceof Uint8Array ? speechBytes : new Uint8Array(speechBytes as any);
+      const voiceTmp = join(dir, DATA_DIR, 'raw_outputs', `${itemId}_story_speech.mp3`);
+      writeFileSync(voiceTmp, buf);
+      try {
+        const raw = await buildVisualEnhanceRawOutput(getEffectiveTools(), dir, project, it, voiceTmp, renderHtmlToPng, emitProgress, jobId, controller.signal);
+        await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
+      } finally {
+        rmSync(voiceTmp, { force: true });
+      }
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildPhotoTributeItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildPhotoTributeRawOutput(getEffectiveTools(), dir, project, it, renderHtmlToPng, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildTitleCurtainItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildTitleCurtainRawOutput(getEffectiveTools(), dir, project, it, renderHtmlToPng, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildCountdownItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildCountdownRawOutput(getEffectiveTools(), dir, project, it, renderHtmlToPng, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildVisualEnhanceItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const audioAbs = it.uploadedMediaFile ? join(dir, DATA_DIR, 'uploads', it.uploadedMediaFile) : '';
+      const raw = await buildVisualEnhanceRawOutput(getEffectiveTools(), dir, project, it, audioAbs, renderHtmlToPng, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildVideoSwapAudioItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildVideoSwapAudioRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, 'mp4', emitProgress, jobId, controller.signal);
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
+      return buildLoadedState(dir, project, probeSec);
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:buildCombinedSegmentsItem', async (_e, dir: string, project: ProgramProject, itemId: string) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const it = project.items.find((x) => x.id === itemId);
+    if (!it) throw new Error('Segment not found.');
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const raw = await buildCombinedSegmentsRawOutput(getEffectiveTools(), dir, project, it, renderHtmlToPng, emitProgress, jobId, controller.signal);
+      await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
@@ -1444,15 +1852,17 @@ function registerIpcHandlers(): void {
     try {
       it.pauseSeconds = seconds;
       ensureProgramScaffold(dir);
-      const plan = computeContiguousSerialPlan(project.items, true).get(itemId)!;
       const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${itemId}.mp3`);
       await buildNativeSilenceMp3(getEffectiveTools().ffmpeg, rawPath, seconds);
-      emitProgress({ jobId, kind: 'ffmpeg', title: `Saving ${plan.fileName}…`, detail: `${seconds}s silence ready`, pct: 90 });
-      copyFileSync(rawPath, join(dir, plan.fileName));
-      it.diskFile = plan.fileName;
+      const out = targetOutputRelPath(project, itemId, 'mp3');
+      const outAbs = join(dir, out.relPath);
+      mkdirSync(resolve(outAbs, '..'), { recursive: true });
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Saving ${basename(out.relPath)}…`, detail: `${seconds}s silence ready`, pct: 90 });
+      copyFileSync(rawPath, outAbs);
+      it.diskFile = out.relPath;
       reconcileSerialFilesOnDisk(dir, project);
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
-      emitProgress({ jobId, kind: 'ffmpeg', title: `Pause ready (${plan.fileName})`, detail: `${seconds}s silence`, pct: 100, done: true });
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Pause ready (${basename(out.relPath)})`, detail: `${seconds}s silence`, pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
     } finally {
       finishJob(jobId);
@@ -1658,6 +2068,23 @@ function registerIpcHandlers(): void {
     copyFileSync(src, join(dir, DATA_DIR, bucket, relFile));
     const dirB64 = Buffer.from(dir, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
     return { relFile, url: `su-local://project/${dirB64}/${DATA_DIR}/${bucket}/${encodeURIComponent(relFile)}` };
+  });
+
+  ipcMain.handle('pb:pickAndStoreImages', async (_e, dir: string, bucket: 'card_images' | 'notes_images') => {
+    const res = await dialog.showOpenDialog(mainWin!, {
+      title: 'Choose Photos from your computer',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+    });
+    if (res.canceled || !res.filePaths.length) return [];
+    ensureProgramScaffold(dir);
+    const dirB64 = Buffer.from(dir, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    return res.filePaths.map((src, idx) => {
+      const ext = extname(src).toLowerCase() || '.jpg';
+      const relFile = `${safeFileStem(basename(src, ext), 'photo', 28)}_${Date.now().toString(36)}_${idx}${ext}`;
+      copyFileSync(src, join(dir, DATA_DIR, bucket, relFile));
+      return { relFile, url: `su-local://project/${dirB64}/${DATA_DIR}/${bucket}/${encodeURIComponent(relFile)}` };
+    });
   });
 
   ipcMain.handle('pb:searchWikipedia', (_e, query: string) => searchWikipedia(query));

@@ -1,34 +1,77 @@
-// Automated 8-Video Studio Tutorial Generator for Program Builder Desktop.
+// Automated 37-Video Studio Tutorial Generator for Program Builder Desktop.
 // Drives the REAL built Program Builder Desktop app via Playwright + Electron at 1280x720 HD,
 // synthesizes warm Ananya (ultra-subtle Indian English, calm 0.93x pace) studio voiceover via
 // the app's own real Kokoro ONNX engine, adds glowing antique-gold spotlight highlights & large
-// high-contrast captions, and masters 8 crisp H.264/AAC MP4 lessons via native FFmpeg!
+// high-contrast captions, and masters:
+//   - 6 Core Workflow Guides (Overall Structure & Intent, On-Screen vs Printout Cards,
+//     Program Order & Makefile DAG, Attendance & WhatsApp, Rehearsal & Concert Mode,
+//     USB Delivery / Cloud Sync / Updates)
+//   - 31 Dedicated Per-Segment-Type Micro-Guides (~28-36s each) covering EVERY Input -> Output type!
 //
 // Output dir (outside Git): /home/dastoor/.cache/superutils-test-artifacts/program-builder-tutorials/
-// Run all 8:      xvfb-run -a --server-args='-screen 0 1440x900x24' node desktop/program-builder/scripts/generate-tutorials.mjs
-// Run selective:  xvfb-run -a --server-args='-screen 0 1440x900x24' node desktop/program-builder/scripts/generate-tutorials.mjs --lessons 2,7
+// Run all 37:         xvfb-run -a --server-args='-screen 0 1440x900x24' node desktop/program-builder/scripts/generate-tutorials.mjs
+// Run core 6 only:    ... --core
+// Run segments 31:    ... --segments
+// Run selective IDs:  ... --only 01_start_to_finish,seg_01_spoken_announcement
+// Run selective nums: ... --lessons 1,2,7
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build as esbuild } from 'esbuild';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
-
-// Optional `--lessons 2,5` filter so future feature updates only re-encode affected lessons!
-const lessonsArgIdx = process.argv.findIndex((a) => a === '--lessons' || a === '--only');
-const onlyLessons = lessonsArgIdx >= 0 && process.argv[lessonsArgIdx + 1]
-  ? new Set(process.argv[lessonsArgIdx + 1].split(',').map((n) => parseInt(n.trim(), 10)).filter((n) => n >= 1 && n <= 8))
-  : null;
-const wantLesson = (n) => !onlyLessons || onlyLessons.has(n);
 
 const desktopRoot = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(desktopRoot, '../..');
 const electronExe = join(desktopRoot, 'node_modules/electron/dist/electron');
 const ffmpegBin = existsSync('/home/dastoor/.local/bin/ffmpeg') ? '/home/dastoor/.local/bin/ffmpeg' : 'ffmpeg';
 const ffprobeBin = existsSync('/home/dastoor/.local/bin/ffprobe') ? '/home/dastoor/.local/bin/ffprobe' : 'ffprobe';
+
+// Load authoritative SEGMENT_TYPE_CATALOG & DESKTOP_TUTORIAL_CATALOG directly from TypeScript source
+const tmpCatBundle = join(tmpdir(), `pb-tut-cat-${process.pid}.mjs`);
+await esbuild({
+  stdin: {
+    contents: `
+      export { SEGMENT_GROUP_META, SEGMENT_TYPE_CATALOG, DESKTOP_TUTORIAL_CATALOG } from './src/lib/program-desktop.ts';
+      export { supportsOnScreenDisplayCards, supportsPrintedBookletNote, isPlayableKind } from './src/lib/program.ts';
+    `,
+    resolveDir: repoRoot,
+    loader: 'ts',
+  },
+  outfile: tmpCatBundle,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+});
+const CAT = await import(pathToFileURL(tmpCatBundle).href);
+rmSync(tmpCatBundle, { force: true });
+
+// CLI filtering (--core, --segments, --only id1,id2, --lessons 1,2,7)
+const args = process.argv.slice(2);
+const flagCoreOnly = args.includes('--core');
+const flagSegsOnly = args.includes('--segments');
+const onlyIdx = args.indexOf('--only');
+const onlyIds = onlyIdx >= 0 && args[onlyIdx + 1]
+  ? new Set(args[onlyIdx + 1].split(',').map((s) => s.trim()).filter(Boolean))
+  : null;
+const lessonsIdx = args.indexOf('--lessons');
+const onlyNums = lessonsIdx >= 0 && args[lessonsIdx + 1]
+  ? new Set(args[lessonsIdx + 1].split(',').map((n) => parseInt(n.trim(), 10)).filter((n) => Number.isFinite(n)))
+  : null;
+
+function wantVideo(id, number, isCore) {
+  if (onlyIds) return onlyIds.has(id);
+  if (onlyNums) return onlyNums.has(number);
+  if (flagCoreOnly && !isCore) return false;
+  if (flagSegsOnly && isCore) return false;
+  return true;
+}
 
 const outDir = process.env.PB_TUTORIALS_DIR || '/home/dastoor/.cache/superutils-test-artifacts/program-builder-tutorials';
 const audioCacheDir = join(outDir, '.audio-cache');
@@ -41,14 +84,12 @@ mkdirSync(audioCacheDir, { recursive: true });
 mkdirSync(join(userData, 'models'), { recursive: true });
 mkdirSync(projsDir, { recursive: true });
 
-// Link local Kokoro model files for real Ananya studio narration!
 const localKokoro = join(repoRoot, 'public/models/kokoro');
 if (!existsSync(localKokoro)) {
   throw new Error(`Missing local Kokoro model directory at ${localKokoro}`);
 }
 symlinkSync(localKokoro, join(userData, 'models/kokoro'));
 
-// Locate Vite's built program-media ES module inside dist-renderer/assets/
 const distAssetsDir = join(desktopRoot, 'dist-renderer/assets');
 const pmFile = readdirSync(distAssetsDir).find((f) => /^program-media-.*\.js$/.test(f));
 if (!pmFile) {
@@ -66,7 +107,7 @@ function probeSec(filePath) {
   }
 }
 
-console.log('\nProgram Builder Desktop — 8-Video Studio Tutorial Generator (Ananya 0.93x · 1280x720 HD)\n');
+console.log('\nProgram Builder Desktop — 37-Video Studio Tutorial Generator (Ananya 0.93x · 1280x720 HD)\n');
 
 const app = await electron.launch({
   executablePath: electronExe,
@@ -87,7 +128,14 @@ const win = await app.firstWindow();
 await win.setViewportSize({ width: 1280, height: 720 });
 await win.waitForSelector('.oak-header', { timeout: 15000 });
 
-// Synthesize real Ananya Kokoro studio voiceover MP3 (cached by text hash for super-fast reruns!)
+async function addSegmentFromMenu(groupId, typeId) {
+  await win.locator(`[data-add-group-btn="${groupId}"]`).click();
+  await win.waitForSelector(`[data-add-group-pop="${groupId}"]`, { timeout: 5000 });
+  await win.locator(`[data-add-group-pop="${groupId}"] [data-add-seg-type="${typeId}"]`).click();
+  await win.waitForTimeout(260);
+}
+
+// Synthesize real Ananya Kokoro studio voiceover MP3 (cached by text hash for instant reruns!)
 async function synthAnanyaMp3(text) {
   const hash = createHash('sha256').update(`in_ananya:0.93:0.16:${text}`).digest('hex').slice(0, 16);
   const cachedMp3 = join(audioCacheDir, `${hash}.mp3`);
@@ -108,7 +156,6 @@ async function synthAnanyaMp3(text) {
   return { path: cachedMp3, durationSec: probeSec(cachedMp3) };
 }
 
-// Clear any injected tutorial overlay before interacting with real buttons
 async function clearOverlay() {
   await win.evaluate(() => {
     document.getElementById('pb-tut-overlay')?.remove();
@@ -116,28 +163,26 @@ async function clearOverlay() {
   });
 }
 
-// Render a classy full-screen Aged Oak & Brass title or closing card and capture PNG
 async function captureTitleCard(outPng, { kicker, title, subtitle, footer }) {
   await clearOverlay();
   await win.evaluate(({ kicker, title, subtitle, footer }) => {
     const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const d = document.createElement('div');
     d.id = 'pb-tut-card';
-    d.style.cssText = 'position:fixed;inset:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:64px;gap:18px;background:radial-gradient(circle at 50% 35%,#4d2f1c 0%,#26170e 70%,#150c07 100%);border:14px solid #3c2516;outline:3px solid #d4a652;outline-offset:-24px;color:#fff8ec;font-family:"Literata",Georgia,serif;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:56px;gap:16px;background:radial-gradient(circle at 50% 35%,#4d2f1c 0%,#26170e 70%,#150c07 100%);border:14px solid #3c2516;outline:3px solid #d4a652;outline-offset:-24px;color:#fff8ec;font-family:"Literata",Georgia,serif;';
     d.innerHTML = `
-      <div style="font-family:'Noto Sans',sans-serif;font-size:20px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:#f3c778">${esc(kicker)}</div>
-      <h1 style="margin:0;font-size:48px;line-height:1.18;max-width:980px;color:#fffaf0;text-shadow:0 4px 18px rgba(0,0,0,0.4)">${esc(title)}</h1>
-      <p style="margin:0;font-family:'Noto Sans',sans-serif;font-size:24px;line-height:1.45;max-width:860px;color:#e9d8be;font-weight:500">${esc(subtitle)}</p>
-      ${footer ? `<div style="margin-top:18px;padding:10px 22px;border-radius:999px;background:rgba(243,199,120,0.16);border:1.5px solid #d4a652;font-family:'Noto Sans',sans-serif;font-size:19px;font-weight:700;color:#f8dfa4">${esc(footer)}</div>` : ''}
+      <div style="font-family:'Noto Sans',sans-serif;font-size:19px;font-weight:800;letter-spacing:0.15em;text-transform:uppercase;color:#f3c778">${esc(kicker)}</div>
+      <h1 style="margin:0;font-size:44px;line-height:1.18;max-width:1020px;color:#fffaf0;text-shadow:0 4px 18px rgba(0,0,0,0.4)">${esc(title)}</h1>
+      <p style="margin:0;font-family:'Noto Sans',sans-serif;font-size:23px;line-height:1.45;max-width:920px;color:#e9d8be;font-weight:500">${esc(subtitle)}</p>
+      ${footer ? `<div style="margin-top:16px;padding:10px 22px;border-radius:999px;background:rgba(243,199,120,0.16);border:1.5px solid #d4a652;font-family:'Noto Sans',sans-serif;font-size:18px;font-weight:700;color:#f8dfa4">${esc(footer)}</div>` : ''}
     `;
     document.body.append(d);
   }, { kicker, title, subtitle, footer });
-  await win.waitForTimeout(80);
+  await win.waitForTimeout(70);
   await win.screenshot({ path: outPng });
   await clearOverlay();
 }
 
-// Inject glowing antique-gold spotlight + step badge + large readable bottom caption bar and capture live UI PNG!
 async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true }) {
   await clearOverlay();
   let box = null;
@@ -145,10 +190,10 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     try {
       const loc = win.locator(spotlightSelector).nth(spotlightIndex);
       if (scrollIntoView) {
-        await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-        await win.waitForTimeout(120);
+        await loc.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
+        await win.waitForTimeout(100);
       }
-      box = await loc.boundingBox({ timeout: 3000 }).catch(() => null);
+      box = await loc.boundingBox({ timeout: 2500 }).catch(() => null);
     } catch {
       box = null;
     }
@@ -177,7 +222,7 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     `;
 
     const captionHtml = `
-      <div style="position:fixed;left:36px;right:36px;bottom:16px;padding:14px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:21px;line-height:1.38;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
+      <div style="position:fixed;left:36px;right:36px;bottom:14px;padding:13px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:20px;line-height:1.38;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
         ${esc(caption)}
       </div>
     `;
@@ -186,18 +231,17 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     document.body.append(wrap);
   }, { lessonLabel, stepLabel, caption, box });
 
-  await win.waitForTimeout(80);
+  await win.waitForTimeout(70);
   await win.screenshot({ path: outPng });
   await clearOverlay();
 }
 
-// Assemble beats [{ png, text }] into one crisp mastered 1280x720 H.264/AAC MP4 (or skip if filtered out by --lessons)!
-async function buildLessonMp4(lessonId, lessonNum, title, beats) {
+async function buildLessonMp4(lessonId, lessonNum, title, isCore, beats) {
   const finalMp4 = join(outDir, `${lessonId}.mp4`);
-  if (!wantLesson(lessonNum)) {
+  if (!wantVideo(lessonId, lessonNum, isCore)) {
     const existingDur = existsSync(finalMp4) ? Math.round(probeSec(finalMp4)) : 0;
     const existingBytes = existsSync(finalMp4) ? statSync(finalMp4).size : 0;
-    console.log(`  ↷ Skipped Lesson ${lessonNum} (--lessons filter; keeping existing ${lessonId}.mp4)`);
+    console.log(`  ↷ Skipped #${lessonNum} (${lessonId})`);
     return { id: lessonId, number: lessonNum, title, fileName: `${lessonId}.mp4`, durationSec: existingDur, sizeBytes: existingBytes };
   }
   const lessonWork = join(workRoot, lessonId);
@@ -207,20 +251,19 @@ async function buildLessonMp4(lessonId, lessonNum, title, beats) {
   for (let i = 0; i < beats.length; i++) {
     const b = beats[i];
     const audio = await synthAnanyaMp3(b.narration);
-    const padTail = i === 0 || i === beats.length - 1 ? 0.65 : 0.75;
-    const totalDur = Math.max(3.0, Number((audio.durationSec + padTail).toFixed(2)));
+    const padTail = i === 0 || i === beats.length - 1 ? 0.55 : 0.65;
+    const totalDur = Math.max(2.8, Number((audio.durationSec + padTail).toFixed(2)));
     const segMp4 = join(lessonWork, `seg_${String(i).padStart(2, '0')}.mp4`);
 
-    // Pad audio with slight 0.25s lead-in silence + tail silence so narration breathes comfortably!
     execFileSync(ffmpegBin, [
       '-y',
-      '-loop', '1', '-framerate', '30', '-t', String(totalDur), '-i', b.png,
+      '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', b.png,
       '-i', audio.path,
       '-filter_complex',
-      `[0:v]scale=1280:720,format=yuv420p,fade=t=in:st=0:d=0.28,fade=t=out:st=${Math.max(0.3, totalDur - 0.28).toFixed(2)}:d=0.28[v];`
-      + `[1:a]adelay=220|220,apad=whole_dur=${totalDur},aresample=44100,aformat=channel_layouts=stereo[a]`,
+      `[0:v]scale=1280:720,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st=${Math.max(0.25, totalDur - 0.25).toFixed(2)}:d=0.25[v];`
+      + `[1:a]adelay=200|200,apad=whole_dur=${totalDur},aresample=44100,aformat=channel_layouts=stereo[a]`,
       '-map', '[v]', '-map', '[a]',
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-r', '30', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '24', '-r', '24', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
       '-shortest',
       segMp4,
@@ -241,742 +284,837 @@ async function buildLessonMp4(lessonId, lessonNum, title, beats) {
     finalMp4,
   ], { stdio: 'ignore' });
 
+  rmSync(lessonWork, { recursive: true, force: true });
   const dur = probeSec(finalMp4);
   const mb = (statSync(finalMp4).size / 1048576).toFixed(2);
-  console.log(`  ✓ Lesson ${lessonNum}: ${lessonId}.mp4 (${Math.round(dur)}s · ${mb} MB) — ${title}`);
+  console.log(`  ✓ #${String(lessonNum).padStart(2, '0')}: ${lessonId}.mp4 (${Math.round(dur)}s · ${mb} MB) — ${title}`);
   return { id: lessonId, number: lessonNum, title, fileName: `${lessonId}.mp4`, durationSec: Math.round(dur), sizeBytes: statSync(finalMp4).size };
 }
+
+// Tailored plain-English step instructions & card tips for every one of the 31 Input -> Output segment types
+const SEGMENT_GUIDE_SPECS = {
+  'mp3:tts': {
+    how: 'Type or paste your spoken introduction, pick a warm studio voice like Ananya, adjust accent warmth and speaking pace with the slider, and click Play to hear your whole box before clicking Build Segment.',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Welcome Introduction');
+      await win.locator('article.panel-card.active .rte-area').first().fill('Good evening dear friends, and welcome to our Beethoven music program.');
+      await win.waitForTimeout(200);
+    },
+    focusSel: 'article.panel-card.active [data-tts-preview-bar]',
+  },
+  'mp3:docx-tts': {
+    how: 'Click Load Word Document or Text File to import a speech you already wrote in Microsoft Word. It fills the script box cleanly so you can tweak pauses, preview aloud, and build your spoken MP3.',
+    focusSel: 'article.panel-card.active button:has-text("Load Word")',
+  },
+  'mp3:tts-music': {
+    how: 'First pick a gentle instrumental MP3 as your soft music bed and set its volume slider, then type your script below. When you click Build Segment, the app fades the music in, lowers it gently beneath your narration, and fades out smoothly.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Background Music")',
+  },
+  'mp3:record': {
+    how: 'Click Start Recording to speak in your own voice. You can pause to turn a page, play your take back, and click Build Segment — background hum is gently cleaned and volume balanced for the hall.',
+    focusSel: 'article.panel-card.active button:has-text("Start Recording")',
+  },
+  'mp3:record-music': {
+    how: 'Choose a soft instrumental music file first, then record your own spoken introduction with your microphone. Click Build Segment to blend your warm voice smoothly over the gentle music bed.',
+    focusSel: 'article.panel-card.active button:has-text("Start Recording")',
+  },
+  'mp3:youtube': {
+    how: 'Paste any YouTube video or playlist link and click Check Link and Chapters. Pick the whole song, exact Start and End times with Watch and Pick Times, or split built-in YouTube chapters into separate editable MP3 segments. Need video instead? Click Switch Output to MP4 anytime!',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=ZPdk5GaIDjo');
+      await win.waitForTimeout(180);
+    },
+    focusSel: 'article.panel-card.active button:has-text("Check Link & Chapters")',
+  },
+  'mp3:upload': {
+    how: 'Pick any MP3, WAV, or M4A recording already saved on your computer. You can preview it right here, optionally mark a Start and End trim, and click Build Segment to save your clean numbered MP3.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Audio File")',
+  },
+  'mp3:video-extract': {
+    how: 'Have a video file on your PC whose music you want as pure audio? Pick the MP4, MOV, or MKV file here, optionally trim Start and End, and click Build Segment to extract crystal-clear MP3 sound with zero video.',
+    focusSel: 'article.panel-card.active button:has-text("Choose PC Video")',
+  },
+  'mp4:youtube': {
+    how: 'Paste a YouTube video or playlist link, pick built-in chapters or mark exact Start and End times using Watch and Pick Times, and click Build Segment for a crisp full HD MP4 video. Click Switch Output to MP3 anytime if you only want sound.',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=ZPdk5GaIDjo');
+      await win.waitForTimeout(180);
+    },
+    focusSel: 'article.panel-card.active button:has-text("Watch & Pick Times")',
+  },
+  'mp4:upload': {
+    how: 'Choose any MP4, MOV, or MKV video already stored on your computer. Preview it right inside this card, optionally set Start and End trim times, and click Build Segment to copy or trim it cleanly.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Video File")',
+  },
+  'mp4:photos': {
+    how: 'Add two or more photos from your computer or Wikipedia, arrange them in order with captions, and optionally choose background music. Clicking Build Segment creates a smooth 1080p crossfading Photo Tribute video.',
+    focusSel: 'article.panel-card.active button:has-text("Add Photos")',
+  },
+  'mp4:title-card': {
+    how: 'Type your opening or closing headline, pick a classy concert hall theme, choose how many seconds it stays on screen, and pick the built-in gentle concert chime or silence. Click Build Segment to render a crisp 1080p curtain video.',
+    focusSel: 'article.panel-card.active [data-curtain-headline]',
+  },
+  'mp4:countdown': {
+    how: 'Tap a quick duration like 5, 10, or 15 minutes, add optional soft intermission music, and keep the gentle ending chime checked. Click Build Segment to create a real ticking 1080p countdown video for your tea break.',
+    focusSel: 'article.panel-card.active [data-countdown-headline]',
+  },
+  'mp4:webcam': {
+    how: 'Click Start Camera to record a warm personal welcome or introduction video right from your laptop webcam. Preview your recording, then click Build Segment to save a crisp balanced MP4 video.',
+    focusSel: 'article.panel-card.active button:has-text("Start Camera")',
+  },
+  'mp4:audio-scenery': {
+    how: 'Pick any MP3 or WAV recording from your PC, then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall, Moonlit Lake, or Autumn Forest. Click Build Segment to turn audio into a calming scenic video.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Audio File")',
+  },
+  'mp4:audio-visualizer': {
+    how: 'Choose an audio file from your computer and select Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render a full 1080p video with live golden motion reacting to every note.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Audio File")',
+  },
+  'mp4:audio-lyrics': {
+    how: 'Pick your song audio file, paste the song lyrics, English translation, or listening notes below, and choose Formatted Page or Auto-Scrolling Guide. Click Build Segment to create a crisp 1080p video your audience can read effortlessly.',
+    focusSel: 'article.panel-card.active textarea',
+  },
+  'mp4:audio-portrait': {
+    how: 'Choose your audio track and pick one composer portrait or album cover from your computer or Wikipedia. Click Build Segment to create a clean framed 1080p video displaying that portrait while the music plays.',
+    focusSel: 'article.panel-card.active button:has-text("Wikipedia")',
+  },
+  'mp4:tts-portrait': {
+    how: 'Pick a composer portrait or photo, choose a classy theme, and type your spoken biography in the script box below. Click Build Segment to combine warm Ananya narration with a framed 1080p story card video.',
+    focusSel: 'article.panel-card.active .rte-area',
+  },
+  'mp4:yt-visual': {
+    how: 'Paste a YouTube music link whose original video is shaky or dark, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Click Build Segment to extract clean audio and pair it with serene 1080p concert visuals.',
+    focusSel: 'article.panel-card.active input[placeholder*="YouTube"]',
+  },
+  'mp3:youtube-stitch': {
+    how: 'Add two or more YouTube clips from the same video or different videos, choose a smooth crossfade or gap between them, and click Build Segment to stitch them into one seamless MP3 — or click Split into Separate Segments anytime!',
+    focusSel: 'article.panel-card.active button:has-text("+ Add Another Clip")',
+  },
+  'mp4:youtube-stitch': {
+    how: 'Add two or more YouTube video clips with exact Start and End times, reorder them freely, and click Build Segment to join them into one smooth highlight reel MP4 — or click Split into Separate Segments below if you prefer separate tracks.',
+    focusSel: 'article.panel-card.active button:has-text("+ Add Another Clip")',
+  },
+  'mp3:multi-upload': {
+    how: 'Choose two or more MP3 or WAV files from your computer, drag or move them into order, pick a smooth crossfade or brief silence gap, and click Build Segment to join them into one seamless MP3 track.',
+    focusSel: 'article.panel-card.active button:has-text("Add Audio Files")',
+  },
+  'mp3:multi-video-extract': {
+    how: 'Pick two or more video files from your computer, arrange them in order, and click Build Segment — Program Builder strips the video cleanly and stitches all their audio tracks into one seamless MP3.',
+    focusSel: 'article.panel-card.active button:has-text("Add Video Files")',
+  },
+  'mp4:multi-upload': {
+    how: 'Select two or more MP4 or MOV videos from your computer, put them in your chosen sequence, and click Build Segment to stitch them cleanly into one continuous 1080p MP4 video.',
+    focusSel: 'article.panel-card.active button:has-text("Add Video Files")',
+  },
+  'mp3:combine-segments': {
+    how: 'Pick two or more existing segments from this concert — like a Spoken Announcement plus a Music Track. Keep the building-block checkbox checked so only your combined MP3 plays on stage, and any edit to a source segment automatically marks this combined file Needs Rebuild!',
+    focusSel: 'article.panel-card.active [data-combine-add-select]',
+  },
+  'mp4:combine-segments': {
+    how: 'Combine two or more existing segments from this concert — even mixing audio segments with video segments — into one seamless 1080p MP4 movie! Upstream source edits automatically cascade Needs Rebuild through the Makefile DAG.',
+    focusSel: 'article.panel-card.active [data-combine-add-select]',
+  },
+  'mp4:video-swap-audio': {
+    how: 'Choose a visual concert or scenery video from your computer, then pick a superior clean MP3 or WAV recording as its new soundtrack. Click Build Segment to replace the original audio cleanly.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Video")',
+  },
+  pause: {
+    how: 'Choose 3, 5, 10, or 15 seconds — or type any exact number of seconds — then click Build Segment to create a clean silent MP3 file that gives natural breathing room between pieces on both Concert Mode and USB sticks.',
+    focusSel: 'article.panel-card.active button:has-text("5 sec")',
+  },
+  stop: {
+    how: 'Give this pause a friendly reminder title like Pause and Introduce Chopin. Whenever Concert Mode reaches it, the Big Pause button lights up automatically until you click Continue — and zero MP3 file is created on your USB stick.',
+    focusSel: 'article.panel-card.active input[placeholder*="Pause label"]',
+  },
+  slide: {
+    how: 'Type a warm headline and message for your tea break or live talk. Concert Mode displays this big screen slide while you speak live to the room — and creates zero MP3 or MP4 file on USB.',
+    focusSel: 'article.panel-card.active input[placeholder*="Intermission"]',
+  },
+};
 
 const manifest = [];
 
 try {
   // =========================================================================
-  // LESSON 1: Making a Complete Concert (Start to Finish)
+  // CORE GUIDE 1: Overall Program Structure & Intent of Program Builder
   // =========================================================================
   {
-    const lDir = join(workRoot, 'f_01'); mkdirSync(lDir, { recursive: true });
+    const lDir = join(workRoot, 'core_01'); mkdirSync(lDir, { recursive: true });
     const beats = [];
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Lesson 1 of 8 · Program Builder Guide',
-      title: 'Making a Complete Concert (Start to Finish)',
-      subtitle: 'See how easy it is to create a music evening from beginning to end—saved neatly in one folder.',
-      footer: 'Calm Step-by-Step Tour · Narrated by Ananya',
+      kicker: 'Core Guide 1 of 6 · Program Builder Overview',
+      title: 'Overall Program Structure & Intent of Program Builder',
+      subtitle: 'How the whole app fits together: 5 calm Input → Output menus, bold card banners, big yellow help tips, and strict Makefile DAG builds.',
+      footer: 'Narrated by Ananya · 1280×720 HD',
     });
-    beats.push({ png: p0, narration: 'Welcome to Program Builder! In this first short lesson, let us walk through making a complete music concert from beginning to end.' });
+    beats.push({ png: p0, narration: 'Welcome to Program Builder! In this opening guide, let us look at the overall structure and purpose of the app so everything feels calm, simple, and crystal clear.' });
 
     // Beat 1: Fresh Welcome Screen
     const p1 = join(lDir, '01.png');
     await win.waitForSelector('[data-welcome-screen="1"]', { timeout: 10000 });
     await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 1', stepLabel: 'Step 1 of 5',
-      caption: 'Start by typing your Concert Title, Date, and Venue right on the Welcome Screen, then click Create My First Program.',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 1 of 5: Welcome Screen',
+      caption: 'Every concert lives neatly in its own self-contained folder on your PC. Type your Title, Date, and Venue to begin!',
       spotlightSelector: '[data-welcome-screen="1"] section:nth-of-type(1)',
       spotlightIndex: 1,
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'When you first open Program Builder, you see this warm Welcome Screen. Simply type your concert name, date, and hall, then click Create My First Program.' });
+    beats.push({ png: p1, narration: 'When you first open Program Builder, you see this warm Welcome Screen. Simply type your concert name, date, and venue, then click Create My First Program. Every concert lives inside one self-contained folder on your computer.' });
 
-    // Fill Welcome form and create a real concert!
+    // Create real concert
     await win.locator('input[aria-label="First program title"]').fill('Evening with Beethoven');
     await win.locator('input[aria-label="First program venue"]').fill('Community Music Hall');
     await win.locator('button:has-text("+ Create My First Program")').click();
-    await win.waitForSelector('.av-toolbar', { timeout: 10000 });
-    await win.waitForTimeout(300);
-
-    // Switch to All Features for full tour richness, add 3 sample segments so the rail looks alive!
+    await win.waitForSelector('[data-av-toolbar="1"]', { timeout: 10000 });
+    await win.waitForTimeout(260);
     await win.getByRole('button', { name: 'Simple View' }).click();
     await win.waitForTimeout(200);
-    await win.getByRole('button', { name: '+ Add Audio (MP3)' }).click();
-    await win.waitForTimeout(300);
+
+    // Add 3 classic segments via the new 5 calm grouped menus
+    await addSegmentFromMenu('audio', 'mp3:tts');
     await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Welcome Introduction');
     await win.locator('article.panel-card.active input[placeholder*="Composer"]').fill('Host');
-    await win.locator('article.panel-card.active .rte-area').first().fill('Good evening dear friends, and welcome to our Beethoven concert.');
-    await win.waitForTimeout(550);
+    await win.locator('article.panel-card.active .rte-area').first().fill('Good evening dear friends, and welcome to our Beethoven music program.');
+    await win.waitForTimeout(450);
 
-    // Beat 2: Top Toolbar & Adding Segments
+    // Beat 2: The 5 Calm Grouped Input -> Output Toolbar Menus!
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 1', stepLabel: 'Step 2 of 5',
-      caption: 'Build your concert piece by piece using the top buttons: Audio, Video, Quiet Pause, or Concert Auto-Pause.',
-      spotlightSelector: '.av-toolbar',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 2 of 5: 5 Calm Menus',
+      caption: 'Choose from 5 calm menus: + Add Audio, + Add Video, + Audio → Visual, + Stitch / Combine, and + Pause / Stage!',
+      spotlightSelector: '[data-av-toolbar="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'Inside Audio and Video, add each part of your evening using these top buttons: Audio, Video, Quiet Pause, or Concert Auto-Pause.' });
+    beats.push({ png: p2, narration: 'Instead of confusing hidden tabs, every job has its own simple segment type grouped cleanly across five top menus: Add Audio, Add Video, Audio to Visual, Stitch or Combine, and Pause or Stage.' });
 
-    // Beat 3: Program Order Rail & Automatic Numbering
-    await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
-    await win.waitForTimeout(700);
-    await win.getByRole('button', { name: '+ Add Video (MP4)' }).click();
-    await win.waitForTimeout(300);
-    await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Moonlight Sonata');
-    await win.locator('article.panel-card.active input[placeholder*="Composer"]').fill('Ludwig van Beethoven');
-    await win.waitForTimeout(550);
-
+    // Beat 3: Bold INPUT -> OUTPUT Card Banner & Contextual ▶ Watch Guide Button!
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 1', stepLabel: 'Step 3 of 5',
-      caption: 'Every segment automatically gets a neat serial number on the left: 01, 02, 03 — saved in one folder on your PC.',
-      spotlightSelector: '.order-rail',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 3 of 5: INPUT → OUTPUT Banner',
+      caption: 'Every segment clearly displays its INPUT → OUTPUT banner at the top — plus a dedicated ▶ Watch Guide button for that exact type!',
+      spotlightSelector: 'article.panel-card.active [data-seg-io-banner]',
       scrollIntoView: false,
     });
-    beats.push({ png: p3, narration: 'Every segment appears in order on the left, automatically numbered zero one, zero two, zero three, and saved inside its own clean concert folder.' });
+    beats.push({ png: p3, narration: 'Whenever you open a segment, a clear banner right at the top tells you exactly what the input is and what the output file will be—alongside a dedicated Watch Guide button made specifically for that exact segment type.' });
 
-    // Beat 4: Four Main Tabs (Audio & Video, Program Notes, Attendance, Settings)
+    // Add Quiet Pause & YouTube Video so rail looks rich
+    await addSegmentFromMenu('pause-stage', 'pause');
+    await addSegmentFromMenu('video', 'mp4:youtube');
+    await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Moonlight Sonata');
+    await win.locator('article.panel-card.active input[placeholder*="Composer"]').fill('Ludwig van Beethoven');
+    await win.waitForTimeout(450);
+
+    // Beat 4: Program Order Rail + 4 Main Tabs + Top Project DAG Status!
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 1', stepLabel: 'Step 4 of 5',
-      caption: 'Use the 4 tabs at the top to prepare your Audio & Video, printable Program Notes, Attendance list, and Settings.',
-      spotlightSelector: '.oak-tabs',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 4 of 5: Tabs & Project DAG',
+      caption: 'Four tabs hold your whole show: Audio & Video, Program Notes, Attendance, and Settings — while the top bar tracks Project Ready ✓!',
+      spotlightSelector: '[data-project-dag-group="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Across the top, four simple tabs hold your entire evening: Audio and Video, printable Program Notes, your Attendance guest list, and Settings.' });
+    beats.push({ png: p4, narration: 'Across the top, four tabs hold your entire evening: Audio and Video, Program Notes, Attendance, and Settings. The top right tracks whether your whole project is Ready or Needs Build, just like a smart checklist.' });
 
-    // Beat 5: Rehearse, Concert Mode, Deliver / USB, ▶ Tutorials & Helpful Yellow Tooltips!
+    // Beat 5: Big Pale-Yellow Tooltips + ▶ Tutorials Gallery
     const p5 = join(lDir, '05.png');
     await captureLiveBeat(p5, {
-      lessonLabel: 'Lesson 1', stepLabel: 'Step 5 of 5',
-      caption: 'Rest your mouse on ANY button for a big yellow explanation! Click ▶ Tutorials anytime to rewatch these guides, or launch Concert Mode & Deliver / USB.',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 5 of 5: Tooltips & 37 Guides',
+      caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Click ▶ Tutorials anytime to browse all 37 short guides.',
       spotlightSelector: '[data-tutorials-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p5, narration: 'If you ever wonder what any button or menu choice does, simply rest your mouse over it for a large yellow explanation, or click Tutorials at the top anytime to rewatch these guides. When ready, click Build Segment, Rehearse, Concert Mode, or Deliver for USB.' });
+    beats.push({ png: p5, narration: 'If you ever wonder what any button does, simply rest your mouse over it for a large pale-yellow explanation, or click Tutorials at the top anytime to watch any of our thirty-seven short narrated guides.' });
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
-      kicker: 'Lesson 1 Complete ✓',
-      title: 'Everything Lives Neatly in One Folder',
-      subtitle: 'All your changes save automatically, and you can also click Save anytime for extra peace of mind.',
-      footer: 'Up Next: Lesson 2 — Audio Segments (Voice, Mic, YouTube & MP3s)',
+      kicker: 'Core Guide 1 Complete ✓',
+      title: 'Simple Single-Purpose Segments, One Clean Folder',
+      subtitle: 'Pick the exact Input → Output type you want, click Build Segment, and enjoy a stress-free musical evening.',
+      footer: 'Up Next: Core Guide 2 — Program Notes, On-Screen Cards & Printout Cards',
     });
-    beats.push({ png: pEnd, narration: 'Everything saves automatically as you work. Next, watch Lesson 2 to see all four ways to create an Audio segment.' });
+    beats.push({ png: pEnd, narration: 'Everything saves automatically as you work. Next, watch Core Guide 2 to see how On-Screen TV Cards and Printed Program Booklet Cards work side by side.' });
 
-    manifest.push(await buildLessonMp4('01_start_to_finish', 1, 'Making a Complete Concert (Start to Finish)', beats));
+    manifest.push(await buildLessonMp4('01_start_to_finish', 1, 'Overall Program Structure & Intent of Program Builder', true, beats));
   }
 
+  // Build Segment 01 (Welcome Introduction) & Segment 02 (Quiet Pause) so later guides have real built media!
+  await win.locator('.rail-item').first().click();
+  await win.waitForTimeout(250);
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await win.waitForFunction(() => Boolean(document.querySelector('article.panel-card.active [data-build-segment-btn]')?.disabled && document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent === 'Build Segment'), null, { timeout: 60000 });
+  await win.locator('.rail-item').nth(1).click();
+  await win.waitForTimeout(250);
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await win.waitForFunction(() => Boolean(document.querySelector('article.panel-card.active [data-build-segment-btn]')?.disabled && document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent === 'Build Segment'), null, { timeout: 25000 });
+
   // =========================================================================
-  // LESSON 2: Audio Segments — Spoken Voice, Mic Recording, YouTube & MP3s
+  // CORE GUIDE 2: Program Notes, On-Screen Cards & Per-Segment Printout Cards
   // =========================================================================
   {
-    const lDir = join(workRoot, 'f_02'); mkdirSync(lDir, { recursive: true });
+    const lDir = join(workRoot, 'core_02'); mkdirSync(lDir, { recursive: true });
     const beats = [];
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Lesson 2 of 8 · Audio Segments',
-      title: 'Audio Segments: Voice, Mic, YouTube & MP3s',
-      subtitle: 'Choose any of 4 simple ways to build an Audio segment inside your program.',
-      footer: 'Spoken Voice · Your Own Mic · YouTube Audio · Ready-Made MP3',
+      kicker: 'Core Guide 2 of 6 · Cards & Printed Handouts',
+      title: 'Program Notes, On-Screen Cards & Printout Cards',
+      subtitle: 'Brief colorful slides for the hall TV — completely separate from rich printed stories & Word .docx handouts.',
+      footer: 'Shown Automatically Only Where Each Card Type Makes Sense',
     });
-    beats.push({ png: p0, narration: 'Lesson 2: Audio Segments. Every Audio segment gives you four clear ways to create your track.' });
+    beats.push({ png: p0, narration: 'Core Guide 2: Program Notes, On-Screen Cards, and Printed Booklet Cards. Let us see how both card types work cleanly without ever mixing up.' });
 
-    // Select Segment 01 (Welcome Introduction)
     await win.locator('.rail-item').first().click();
-    await win.waitForTimeout(300);
+    await win.waitForTimeout(260);
 
-    // Beat 1: Spoken Voice (Read Text Aloud) with the Mini Preview Player + Unified Header Build Segment!
-    const p1 = join(lDir, '01.png');
-    await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 2', stepLabel: 'Option 1: Read Text Aloud',
-      caption: 'Option 1 — Read Text Aloud: Pick a voice, add breath pauses (+1s, +2s), preview the whole box with Play / Pause / From Start, then click Build Segment!',
-      spotlightSelector: 'article.panel-card.active [data-tts-preview-bar]',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, adjust accent warmth, fine-tune speaking pace from fifty percent to one hundred twenty-five percent with the dropdown or smooth slider, and add breath pauses. Preview right here with Play, Pause, or From Start—then click Build Segment, or use Build Pending and Rebuild All in the left Program Order panel whenever you want to compile multiple segments in one click!' });
-
-    // Actually build Spoken Audio 01 via the unified header Build Segment button so later lessons have a real playable track!
-    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
-    await win.waitForFunction(
-      () => {
-        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
-        return Boolean(b && b.disabled && b.textContent?.includes('Build Segment'));
-      },
-      null,
-      { timeout: 60000 },
-    );
-    await win.waitForTimeout(250);
-
-    // Beat 2: Record My Own Voice Studio
-    await win.locator('article.panel-card.active button:has-text("Record My Own Voice")').click();
-    await win.waitForTimeout(300);
-    const p2 = join(lDir, '02.png');
-    await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 2', stepLabel: 'Option 2: Record My Own Voice',
-      caption: 'Option 2 — Record My Own Voice: Click Start Recording, pause to turn a page, listen back, and save with automatic sound polish!',
-      spotlightSelector: 'article.panel-card.active button:has-text("Start Recording")',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p2, narration: 'Second, click Record My Own Voice to speak in your own warm voice. You can pause while turning a page, listen back, and save—the app gently cleans background hum and balances volume for the hall.' });
-
-    // Beat 3: Sound from YouTube
-    await win.locator('article.panel-card.active button:has-text("Sound from YouTube")').click();
-    await win.waitForTimeout(300);
-    const p3 = join(lDir, '03.png');
-    await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 2', stepLabel: 'Option 3: Sound from YouTube',
-      caption: 'Option 3 — Sound from YouTube: Paste any YouTube link to extract crystal-clear music audio automatically — zero command line!',
-      spotlightSelector: 'article.panel-card.active button:has-text("Sound from YouTube")',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p3, narration: 'Third, choose Sound from YouTube to paste any YouTube music link, pick the whole song or just the exact minutes you want, and download pure MP3 audio in one click.' });
-
-    // Beat 4: Ready-Made Audio File
-    await win.locator('article.panel-card.active button:has-text("Ready-Made Audio File")').click();
-    await win.waitForTimeout(300);
-    const p4 = join(lDir, '04.png');
-    await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 2', stepLabel: 'Option 4: Ready-Made Audio File',
-      caption: 'Option 4 — Ready-Made Audio File: Already have an MP3 or WAV on your computer? Choose it once and it copies safely into your concert.',
-      spotlightSelector: 'article.panel-card.active button:has-text("Choose Audio File")',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p4, narration: 'Fourth, if you already have an MP3 on your computer, pick Ready-Made Audio File. It copies safely right into your program folder so it never goes missing.' });
-
-    // Switch Segment 01 back to Read Text Aloud cleanly
-    await win.locator('article.panel-card.active button:has-text("Read Text Aloud")').click();
-    await win.waitForTimeout(200);
-
-    const pEnd = join(lDir, '99.png');
-    await captureTitleCard(pEnd, {
-      kicker: 'Lesson 2 Complete ✓',
-      title: 'Four Ways to Build Any Audio Segment',
-      subtitle: 'Voice synthesis, your own microphone, YouTube audio, or your existing MP3s — all numbered automatically.',
-      footer: 'Up Next: Lesson 3 — Video Segments & YouTube Time Picker',
-    });
-    beats.push({ png: pEnd, narration: 'Whichever option you pick, your finished audio plays right inside the segment so you can hear it immediately. Next up: Video Segments!' });
-
-    manifest.push(await buildLessonMp4('02_audio_segments', 2, 'Audio Segments: Voice, Mic, YouTube & MP3s', beats));
-  }
-
-  // =========================================================================
-  // LESSON 3: Video Segments — YouTube Time Picker & Multiple Clips
-  // =========================================================================
-  {
-    const lDir = join(workRoot, 'f_03'); mkdirSync(lDir, { recursive: true });
-    const beats = [];
-
-    const p0 = join(lDir, '00.png');
-    await captureTitleCard(p0, {
-      kicker: 'Lesson 3 of 8 · Video Segments',
-      title: 'YouTube Chapters, Playlists & Splitting Clips',
-      subtitle: 'Pick built-in YouTube chapters or playlist tracks, stitch multiple clips into 1 file, OR split them into separate numbered segments below.',
-      footer: 'Chapters & Playlists · Visual Time Picker · Stitch or Split Clips',
-    });
-    beats.push({ png: p0, narration: 'Lesson 3: Video Segments, YouTube Chapters, and Multi-Clip Options. Let us see how easy it is to pull exact moments from YouTube, stitch clips together, or split them into separate numbered segments.' });
-
-    // Select Segment 03 (Moonlight Sonata MP4)
-    await win.locator('.rail-item').nth(2).click();
-    await win.waitForTimeout(300);
-
-    // Beat 1: Paste YouTube Video OR Playlist Link (Auto-Detects Chapters & Playlists!)
-    await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=ZPdk5GaIDjo');
-    await win.waitForTimeout(250);
-    const p1 = join(lDir, '01.png');
-    await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 3', stepLabel: 'Step 1 of 4',
-      caption: 'Paste any YouTube video or playlist link here — if the video has built-in Chapters or is a Playlist, a checklist pops up automatically!',
-      spotlightSelector: 'article.panel-card.active button:has-text("Check Link & Chapters")',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p1, narration: 'Paste any YouTube video or playlist link right here and click Check Link and Chapters. If a symphony or album already has built-in YouTube chapters or playlist tracks, you can simply check the ones you want and create separate numbered files in one click!' });
-
-    // Beat 2: Open Watch & Pick Times with 3-Step Guide beside video!
-    await win.locator('article.panel-card.active button:has-text("Watch & Pick Times")').click();
-    await win.waitForSelector('article.panel-card.active .yt-picker-box', { timeout: 6000 });
-    await win.waitForTimeout(600);
-    const p2 = join(lDir, '02.png');
-    await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 3', stepLabel: 'Step 2 of 4',
-      caption: 'Click Watch & Pick Times to preview right here! Play, pause, and click Mark Start Here and Mark End Here using the 3-step guide on the right.',
-      spotlightSelector: 'article.panel-card.active .yt-picker-guide',
-      scrollIntoView: true,
-    });
-    beats.push({ png: p2, narration: 'Want to pick custom moments yourself? Click Watch and Pick Times to preview right inside the app, pause where you want, and click Mark Start Here and Mark End Here using the simple guide on the right.' });
-
-    // Close picker so multi-clip button is super clean
-    await win.locator('article.panel-card.active button:has-text("Hide Video Time Picker")').click();
-    await win.waitForTimeout(250);
-
-    // Beat 3: Multiple Clips — Stitch into ONE File OR Split into Separate Numbered Segments Below!
-    await win.locator('article.panel-card.active button:has-text("+ Add Another Clip")').click();
-    await win.waitForTimeout(300);
-    const p3 = join(lDir, '03.png');
-    await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 3', stepLabel: 'Step 3 of 4',
-      caption: 'Added 2+ clips (from the same or different videos)? Click Build Segment above to stitch into ONE file — OR click Split into Separate Segments below!',
-      spotlightSelector: 'article.panel-card.active [data-yt-multi-clip-bar="1"]',
-      scrollIntoView: true,
-    });
-    beats.push({ png: p3, narration: 'Whenever you add two or more clips—from the same video or different videos—you get both choices! Click Build Segment at the top to stitch them into one smooth file, or click Split into Separate Segments right here to expand them one after the other below, with optional pauses and one-click Undo Split.' });
-
-    // Remove extra clip cleanly & highlight Ready-Made Video File option
-    await win.locator('article.panel-card.active button:has-text("Remove Clip")').first().click();
-    await win.waitForTimeout(250);
-    const p4 = join(lDir, '04.png');
-    await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 3', stepLabel: 'Step 4 of 4',
-      caption: 'Already have an MP4 video on your PC? Switch to Ready-Made Video File to include it directly with zero waiting.',
-      spotlightSelector: 'article.panel-card.active button:has-text("Ready-Made Video File")',
-      scrollIntoView: true,
-    });
-    beats.push({ png: p4, narration: 'And if you already have a finished MP4 file on your computer, simply click Ready-Made Video File to add it straight into your program.' });
-
-    const pEnd = join(lDir, '99.png');
-    await captureTitleCard(pEnd, {
-      kicker: 'Lesson 3 Complete ✓',
-      title: 'One Clean MP4 Output per Video Segment',
-      subtitle: 'Full YouTube video, single trimmed clip, stitched multi-clip highlight reel, or uploaded MP4.',
-      footer: 'Up Next: Lesson 4 — Pauses, Auto-Pauses & Automatic 01_ Numbering',
-    });
-    beats.push({ png: pEnd, narration: 'No matter how many clips you join, each segment creates one cleanly numbered MP4 file. Next, let us look at Pauses and Reordering in Lesson 4.' });
-
-    manifest.push(await buildLessonMp4('03_video_youtube_clips', 3, 'Video Segments: YouTube Chapters, Playlists & Splitting Clips', beats));
-  }
-
-  // =========================================================================
-  // LESSON 4: Pauses, Concert Auto-Pauses & Automatic 01_ Numbering
-  // =========================================================================
-  {
-    const lDir = join(workRoot, 'f_04'); mkdirSync(lDir, { recursive: true });
-    const beats = [];
-
-    const p0 = join(lDir, '00.png');
-    await captureTitleCard(p0, {
-      kicker: 'Lesson 4 of 8 · Flow & Numbering',
-      title: 'Pauses, Auto-Pauses & Automatic 01_ Numbering',
-      subtitle: 'Control breathing room between pieces and reorder your entire concert in one click.',
-      footer: 'Quiet Pause (MP3) · Concert Auto-Pause · Move Up/Down · Undo',
-    });
-    beats.push({ png: p0, narration: 'Lesson 4: Pauses, Concert Auto-Pauses, and Automatic Numbering.' });
-
-    // Beat 1: Quiet Pause (MP3) + Consistent Build Segment!
-    await win.locator('.rail-item').nth(1).click();
-    await win.waitForTimeout(300);
-    const p1 = join(lDir, '01.png');
-    await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 4', stepLabel: 'Step 1 of 4',
-      caption: 'Build any single segment with Build Segment — or click Build Pending (N) and Rebuild All right inside Program Order to compile everything in one click!',
-      spotlightSelector: '[data-rail-actions="1"]',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p1, narration: 'A Quiet Pause creates a short, silent MP3 file, like five seconds or ten seconds. Click Build Segment on a single card, or use Build Pending and Rebuild All right inside the Program Order list on the left to build all unfinished segments—or force a fresh rebuild of every piece in one click!' });
-    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
-    await win.waitForFunction(
-      () => {
-        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
-        return Boolean(b && b.disabled && b.textContent?.includes('Build Segment'));
-      },
-      null,
-      { timeout: 20000 },
-    );
-
-    // Beat 2: Independent Concert Auto-Pause Segment (Zero MP3!)
-    await win.getByRole('button', { name: '+ Add Concert Auto-Pause' }).click();
-    await win.waitForTimeout(350);
-    await win.locator('article.panel-card.active input[placeholder*="Pause label"]').fill('Pause & Introduce Beethoven');
-    await win.waitForTimeout(400);
-    const p2 = join(lDir, '02.png');
-    await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 4', stepLabel: 'Step 2 of 4',
-      caption: 'Concert Auto-Pause is its own independent segment! It automatically activates Big PAUSE in Concert Mode — and creates ZERO MP3 file on USB!',
-      spotlightSelector: 'article.panel-card.active',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p2, narration: 'By contrast, Concert Auto-Pause is its own independent segment type. Whenever your show reaches it in Concert Mode, the Big Pause button automatically lights up until you click Play—and it creates no MP3 file at all, so USB copies stay clean.' });
-
-    // Beat 3: Reordering & Automatic Serial Prefix Updates
-    await win.locator('.rail-item').nth(1).click();
-    await win.waitForTimeout(250);
-    const p3 = join(lDir, '03.png');
-    await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 4', stepLabel: 'Step 3 of 4',
-      caption: 'Click ↑ Move Up, ↓ Move Down, or + Insert Segment Here anytime — 01_, 02_, 03_ prefixes update automatically while names stay intact!',
-      spotlightSelector: 'article.panel-card.active button:has-text("Move Up")',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p3, narration: 'Change your mind about the order? Click Move Up, Move Down, or Insert Segment Here. All file numbers update automatically while keeping your exact filenames after the underscore.' });
-
-    // Beat 4: Remove & Undo Safety Net
-    const p4 = join(lDir, '04.png');
-    await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 4', stepLabel: 'Step 4 of 4',
-      caption: 'Accidentally remove a segment? Click Undo Remove right away to bring both the segment and its file straight back!',
-      spotlightSelector: 'article.panel-card.active button:has-text("Remove")',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p4, narration: 'And if you ever remove a segment by mistake, a friendly Undo Remove bar appears right at the top so you can bring it right back in one click.' });
-
-    const pEnd = join(lDir, '99.png');
-    await captureTitleCard(pEnd, {
-      kicker: 'Lesson 4 Complete ✓',
-      title: 'Effortless Order, Zero Manual Renaming',
-      subtitle: 'Use Quiet Pauses for timed gaps and Concert Auto-Pauses whenever you plan to speak live.',
-      footer: 'Up Next: Lesson 5 — Two Kinds of Cards (TV Screen vs Printed Booklet)',
-    });
-    beats.push({ png: pEnd, narration: 'You never have to rename zero one or zero two files by hand again. Next, watch Lesson 5 to see the two kinds of cards you can add to any segment.' });
-
-    manifest.push(await buildLessonMp4('04_pauses_reordering', 4, 'Pauses, Auto-Pauses & Automatic 01_ Numbering', beats));
-  }
-
-  // =========================================================================
-  // LESSON 5: Two Kinds of Cards — On-Screen TV Cards vs Printed Booklet Notes
-  // =========================================================================
-  {
-    const lDir = join(workRoot, 'f_05'); mkdirSync(lDir, { recursive: true });
-    const beats = [];
-
-    const p0 = join(lDir, '00.png');
-    await captureTitleCard(p0, {
-      kicker: 'Lesson 5 of 8 · Visuals & Stories',
-      title: 'Two Kinds of Cards: On-Screen TV vs Printed Booklet',
-      subtitle: 'Short colorful slides for the hall screen — and detailed stories strictly for your printed paper handout.',
-      footer: 'Completely Separate & Independent on Every Audio & Video Segment',
-    });
-    beats.push({ png: p0, narration: 'Lesson 5: Two Kinds of Cards. On any Audio or Video segment, you can optionally add two completely separate types of cards.' });
-
-    // Select Segment 01 (Welcome Introduction)
-    await win.locator('.rail-item').first().click();
-    await win.waitForTimeout(300);
-
-    // Beat 1: Card Type 1 — Printed Program Booklet Note
+    // Beat 1: Per-Segment Printed Program Booklet Note
     const segNoteDet = win.locator('article.panel-card.active [data-seg-note-section]');
     await segNoteDet.locator('summary').click();
-    await win.waitForTimeout(200);
+    await win.waitForTimeout(180);
     await segNoteDet.locator('[data-seg-note-editor]').click();
-    await win.keyboard.type('Composed in Vienna in 1801, Beethoven dedicated this beloved work to Countess Giulietta Guicciardi. Listen for the gentle moonlit accompaniment.');
-    await win.waitForTimeout(550);
+    await win.keyboard.type('Composed in Vienna in 1801, Beethoven dedicated this beloved work to Countess Giulietta Guicciardi. Listen for the serene moonlit accompaniment.');
+    await win.waitForTimeout(450);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 5', stepLabel: 'Type 1: Printed Booklet Note',
-      caption: 'Type 1 — Printed Program Booklet Note: Write as long a story with photos as you wish! Printed ONLY in your paper handout — never on TV.',
+      lessonLabel: 'Core Guide 2', stepLabel: 'Step 1 of 4: Printed Booklet Card',
+      caption: 'Printed Program Booklet Note: Available on every music, story & visual segment — write detailed stories with photos strictly for your paper handout!',
       spotlightSelector: 'article.panel-card.active [data-seg-note-section]',
       scrollIntoView: true,
     });
-    beats.push({ png: p1, narration: 'First is the Printed Program Booklet Note. Write as detailed a biography and insert as many photos as you like. This appears only in your printed handout under the exact segment name, and never changes your MP3 file.' });
+    beats.push({ png: p1, narration: 'First is the Printed Program Booklet Note, available on every music, narration, and visual segment—while staying hidden on pauses and timers. Write as rich a story with photos as you like; it prints under the exact segment name so guests can read along while the piece plays.' });
 
-    // Fold booklet note & open On-Screen Display Cards
+    // Beat 2: Colorful On-Screen Display Cards (shown ONLY on audio & motion-video types!)
     await segNoteDet.locator('summary').click();
-    await win.waitForTimeout(200);
-    const cardsSummary = win.locator('article.panel-card.active details summary:has-text("Colorful Audience")');
-    await cardsSummary.click();
-    await win.waitForTimeout(200);
+    await win.waitForTimeout(180);
+    await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').click();
+    await win.waitForTimeout(180);
     await win.locator('article.panel-card.active button:has-text("+ Add First Colorful Card")').click();
-    await win.waitForTimeout(450);
-    await win.locator('article.panel-card.active input[placeholder*="Card headline"]').first().fill('Ludwig van Beethoven');
     await win.waitForTimeout(350);
-
-    // Beat 2: Card Type 2 — Colorful On-Screen TV / Projector Cards
+    await win.locator('article.panel-card.active input[placeholder*="Card headline"]').first().fill('Ludwig van Beethoven');
+    await win.waitForTimeout(250);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 5', stepLabel: 'Type 2: On-Screen TV Cards',
-      caption: 'Type 2 — Colorful On-Screen Display Cards: Short, bold slides shown on the hall TV or projector while the music plays!',
-      spotlightSelector: 'article.panel-card.active .theme-swatch',
-      scrollIntoView: true,
-    });
-    beats.push({ png: p2, narration: 'Second are Colorful On-Screen Display Cards. These are brief, eye-catching slides designed for the TV or projector screen while a song plays—with six classy concert hall themes.' });
-
-    // Beat 3: Live 16:9 TV Preview & Universal MP4 Slideshow
-    const p3 = join(lDir, '03.png');
-    await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 5', stepLabel: 'Live 16:9 TV Preview',
-      caption: 'Preview exactly how your card looks on a 16:9 TV! Click Rebuild Segment at the top to bake a fast universal MP4 slideshow without re-downloading!',
+      lessonLabel: 'Core Guide 2', stepLabel: 'Step 2 of 4: On-Screen TV Card',
+      caption: 'Live On-Screen Display Cards appear on Audio & Video segments (hidden on Scenery/Visualizer/Photo videos that already have their own visuals!).',
       spotlightSelector: 'article.panel-card.active .tv-preview-frame',
       scrollIntoView: true,
     });
-    beats.push({ png: p3, narration: 'You see a live TV preview right here. For Audio segments, add one or more cards and click Rebuild Segment at the top—the app reuses your existing audio and bakes a crisp universal MP4 slideshow for any TV or USB stick.' });
+    beats.push({ png: p2, narration: 'Second are Colorful On-Screen Display Cards for the hall TV or projector. They appear automatically on Audio and motion Video segments, and stay cleanly hidden on Scenery, Visualizer, Photo Tribute, and Countdown videos that already create their own visuals.' });
 
-    // Remove the demo display card cleanly so Segment 01 stays crisp MP3 for Concert Mode lesson
+    // Remove demo display card so Segment 01 stays crisp MP3
     await win.locator('article.panel-card.active button:has-text("Remove Card")').first().click();
-    await win.waitForTimeout(450);
+    await win.waitForTimeout(350);
+
+    // Beat 3: Program Notes Tab (Word .docx + Folded Booklet)
+    await win.getByRole('tab', { name: 'Program Notes' }).click();
+    await win.waitForSelector('.rte-area.word-page', { timeout: 8000 });
+    await win.waitForTimeout(260);
+    const p3 = join(lDir, '03.png');
+    await captureLiveBeat(p3, {
+      lessonLabel: 'Core Guide 2', stepLabel: 'Step 3 of 4: Word Notes & Booklet',
+      caption: 'In Program Notes, write or upload a Microsoft Word .docx file and print Standard, Large-Print, or Folded Booklet handouts!',
+      spotlightSelector: '[data-notes-toolbar="1"]',
+      scrollIntoView: false,
+    });
+    beats.push({ png: p3, narration: 'In the Program Notes tab, write directly here or upload an existing Microsoft Word document. Choose Standard, Large-Print, or Folded Booklet layout and print exact copies with one click.' });
+
+    // Beat 4: Auto-Synced Order of Program & Segment Explain List
+    const p4 = join(lDir, '04.png');
+    await captureLiveBeat(p4, {
+      lessonLabel: 'Core Guide 2', stepLabel: 'Step 4 of 4: Auto-Synced Explain List',
+      caption: 'Your Order of Program AND every Per-Segment Booklet Card stay automatically numbered in exact concert order!',
+      spotlightSelector: '[data-seg-notes-preview="1"]',
+      scrollIntoView: true,
+    });
+    beats.push({ png: p4, narration: 'Below your notes, the Order of Program and every per-segment booklet card stay automatically numbered in concert order, matching the titles shown on screen during your show.' });
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
-      kicker: 'Lesson 5 Complete ✓',
-      title: 'Two Separate Tools — Zero Mix-Ups',
-      subtitle: 'Brief colorful slides for the big screen, and detailed articles with photos for your audience’s hands.',
-      footer: 'Up Next: Lesson 6 — Overall Program Notes & Attendance / WhatsApp',
+      kicker: 'Core Guide 2 Complete ✓',
+      title: 'Crisp Screen Slides + Rich Printed Stories',
+      subtitle: 'Two independent tools, zero mix-ups — always synced to your live concert order.',
+      footer: 'Up Next: Core Guide 3 — Program Order, Makefile DAG Builds & 01_ Renumbering',
     });
-    beats.push({ png: pEnd, narration: 'Editing one card never affects the other, so you can keep your screen slides brief while giving your audience rich printed stories. Next: Lesson 6 on Program Notes and Attendance!' });
+    beats.push({ png: pEnd, narration: 'Editing your printed notes never forces audio or video to rebuild. Next, watch Core Guide 3 to master Program Order and Makefile DAG builds.' });
 
-    manifest.push(await buildLessonMp4('05_two_card_types', 5, 'Two Kinds of Cards: On-Screen TV vs Printed Booklet', beats));
+    manifest.push(await buildLessonMp4('05_two_card_types', 2, 'Program Notes, On-Screen Cards & Per-Segment Printout Cards', true, beats));
   }
 
   // =========================================================================
-  // LESSON 6: Program Notes Handout & Attendance / WhatsApp
+  // CORE GUIDE 3: Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering
   // =========================================================================
   {
-    const lDir = join(workRoot, 'f_06'); mkdirSync(lDir, { recursive: true });
+    const lDir = join(workRoot, 'core_03'); mkdirSync(lDir, { recursive: true });
     const beats = [];
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Lesson 6 of 8 · Handouts & Guests',
-      title: 'Program Notes Handout & Attendance / WhatsApp',
-      subtitle: 'Prepare Word .docx notes, Folded Booklets, WhatsApp invites, and sign-in sheets in minutes.',
-      footer: 'Word .docx Editor · Wikipedia Bios · Folded Booklet · WhatsApp RSVP',
+      kicker: 'Core Guide 3 of 6 · Order & Smart Builds',
+      title: 'Program Order, Makefile DAG Builds & Renumbering',
+      subtitle: 'Insert any segment type anywhere, compile only what changed, and let 01_, 02_, 03_ filenames update automatically.',
+      footer: 'Build Segment · Build Pending · Rebuild All · Topological Combine DAG',
     });
-    beats.push({ png: p0, narration: 'Lesson 6: Program Notes and Attendance. Prepare everything you print and share with your audience right inside Program Builder.' });
+    beats.push({ png: p0, narration: 'Core Guide 3: Program Order, Inserting, and Smart Makefile DAG Builds.' });
 
-    // Tab 2: Program Notes
-    await win.getByRole('tab', { name: 'Program Notes' }).click();
-    await win.waitForSelector('.rte-area.word-page', { timeout: 8000 });
-    await win.waitForTimeout(300);
+    await win.getByRole('tab', { name: 'Audio & Video' }).click();
+    await win.waitForTimeout(260);
+    await win.locator('.rail-item').first().click();
+    await win.waitForTimeout(220);
 
-    // Beat 1: Word .docx Upload / Editor & Print Controls
+    // Beat 1: Left Program Order Rail (All / Needs Build / Ready + Build Pending + Rebuild All)
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 6', stepLabel: 'Step 1 of 4',
-      caption: 'Write directly here (auto-saved as a real Microsoft Word .docx file!), upload an existing Word file, or print Folded Booklets!',
-      spotlightSelector: 'button:has-text("Print Handout")',
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 1 of 4: Program Order & Batch Build',
+      caption: 'Every segment shows ✓ Ready or … Needs Build. Click Build Pending to compile only modified items, or Rebuild All for a fresh build!',
+      spotlightSelector: '[data-rail-actions="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'In Program Notes, you can upload an existing Microsoft Word document or write right here. Choose Standard, Large-Print, or Folded Booklet layout and print exact copies with one click.' });
+    beats.push({ png: p1, narration: 'The left Program Order panel tracks every segment. Whenever you change any input—like voice, pace, trim, or theme—that segment automatically flips to Needs Build. Click Build Pending to compile only what changed, or Rebuild All to rebuild everything cleanly.' });
 
-    // Beat 2: Auto-Synced Order & Per-Segment Notes Preview
+    // Beat 2: Unified Build Segment + Change Type…
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 6', stepLabel: 'Step 2 of 4',
-      caption: 'Both your Order of Program AND all Per-Segment Booklet Notes stay 100% synced in concert order — even if you rearrange pieces!',
-      spotlightSelector: '[data-seg-notes-preview="1"]',
-      scrollIntoView: true,
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 2 of 4: Build Segment & Change Type',
+      caption: 'Every playable card has the same Build Segment button (grays out when Ready ✓) — plus Change Type… if you ever want to switch segment types!',
+      spotlightSelector: 'article.panel-card.active [data-build-segment-btn]',
+      scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'Down below, your per-segment booklet stories appear automatically in exact concert order under Notes on the Program, matching the titles shown on screen during your show.' });
+    beats.push({ png: p2, narration: 'Every playable segment shares one consistent Build Segment button that automatically grays out once its output file is up to date. Picked a different type by mistake? Click Change Type right below to switch cleanly.' });
 
-    // Tab 3: Attendance
+    // Beat 3: + Insert Segment Here & ↑ Move Up / ↓ Move Down
+    await addSegmentFromMenu('pause-stage', 'stop');
+    await win.locator('article.panel-card.active input[placeholder*="Pause label"]').fill('Pause & Introduce Beethoven');
+    await win.waitForTimeout(300);
+    const p3 = join(lDir, '03.png');
+    await captureLiveBeat(p3, {
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 3 of 4: Auto-Renumber & Auto-Pause',
+      caption: 'Use ↑ Move Up, ↓ Move Down, or + Insert Segment Here anywhere — 01_, 02_, 03_ prefixes update automatically, and Auto-Pauses leave zero gaps!',
+      spotlightSelector: 'article.panel-card.active button:has-text("Move Up")',
+      scrollIntoView: false,
+    });
+    beats.push({ png: p3, narration: 'Click Move Up, Move Down, or Insert Segment Here at any time. All zero one, zero two filenames rename automatically on disk, while Concert Auto-Pauses and hidden Combine building blocks create zero numbering gaps.' });
+
+    // Beat 4: Remove + 1-Click Undo Remove
+    const p4 = join(lDir, '04.png');
+    await captureLiveBeat(p4, {
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 4 of 4: Undo Safety Net',
+      caption: 'Removed a segment by mistake? A friendly Undo Remove bar brings both the segment and its built file right back in one click!',
+      spotlightSelector: 'article.panel-card.active button:has-text("Remove")',
+      scrollIntoView: false,
+    });
+    beats.push({ png: p4, narration: 'And if you ever remove a segment by accident, an Undo Remove button appears right at the top to bring both the card and its file straight back.' });
+
+    const pEnd = join(lDir, '99.png');
+    await captureTitleCard(pEnd, {
+      kicker: 'Core Guide 3 Complete ✓',
+      title: 'Zero Manual Renaming, Zero Outdated Files',
+      subtitle: 'Change any input with confidence — the Makefile DAG tracks every segment and the entire project automatically.',
+      footer: 'Up Next: Core Guide 4 — Attendance Guest List & WhatsApp Invites',
+    });
+    beats.push({ png: pEnd, narration: 'You never have to guess which files need rebuilding or rename zero one files by hand again. Next, watch Core Guide 4 for Attendance and WhatsApp!' });
+
+    manifest.push(await buildLessonMp4('04_pauses_reordering', 3, 'Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering', true, beats));
+  }
+
+  // =========================================================================
+  // CORE GUIDE 4: Attendance Guest List, Sign-In Sheets & WhatsApp Invites
+  // =========================================================================
+  {
+    const lDir = join(workRoot, 'core_04'); mkdirSync(lDir, { recursive: true });
+    const beats = [];
+
+    const p0 = join(lDir, '00.png');
+    await captureTitleCard(p0, {
+      kicker: 'Core Guide 4 of 6 · Guests & WhatsApp',
+      title: 'Attendance Guest List, Sign-In Sheets & WhatsApp',
+      subtitle: 'Track RSVPs effortlessly, print neat sign-in sheets with signature lines, and share WhatsApp invites in one click.',
+      footer: 'Quick-Paste WhatsApp · Reuse Regular Guests · Printable Sign-In Sheet',
+    });
+    beats.push({ png: p0, narration: 'Core Guide 4: Attendance Guest List, Sign-In Sheets, and WhatsApp Invites.' });
+
     await win.getByRole('tab', { name: 'Attendance' }).click();
     await win.waitForSelector('.att-table', { timeout: 8000 });
     await win.getByRole('button', { name: 'Quick-Paste from WhatsApp…' }).click();
     await win.locator('textarea[placeholder*="Mr. Mehta"]').fill('Mr. Mehta +1 98200 11223: Coming!\nMrs. Deshmukh +1: Coming!\nDr. Rao: Maybe');
     await win.getByRole('button', { name: 'Add Pasted Guests' }).click();
-    await win.waitForTimeout(450);
+    await win.waitForTimeout(350);
 
-    // Beat 3: WhatsApp RSVP Tracker & Quick-Paste
-    const p3 = join(lDir, '03.png');
-    await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 6', stepLabel: 'Step 3 of 4',
-      caption: 'Track WhatsApp replies effortlessly! Quick-Paste names, tap Coming / Maybe / Not Coming, and print a clean Name & Signature sheet.',
+    const p1 = join(lDir, '01.png');
+    await captureLiveBeat(p1, {
+      lessonLabel: 'Core Guide 4', stepLabel: 'Step 1 of 3: Quick-Paste RSVPs',
+      caption: 'Paste WhatsApp replies directly into Quick-Paste, or import regular guests from any past concert — live seat counts update automatically!',
       spotlightSelector: '.att-table',
       scrollIntoView: false,
     });
-    beats.push({ png: p3, narration: 'In the Attendance tab, paste WhatsApp replies straight into your guest list, tap Coming or Maybe as replies change all week, and print a neat sign-in sheet with mobile and signature columns.' });
+    beats.push({ png: p1, narration: 'In the Attendance tab, paste WhatsApp replies directly into Quick-Paste or bring in regular guests from a past show. Tap Coming, Maybe, or Not Coming as replies arrive all week.' });
 
-    // Beat 4: Copy WhatsApp Invite, Reminder & YouTube Listening Links
-    const p4 = join(lDir, '04.png');
-    await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 6', stepLabel: 'Step 4 of 4',
-      caption: 'One-click buttons copy a ready WhatsApp Invite, Reminder, or a clean numbered list of YouTube Links to share after the show!',
+    const p2 = join(lDir, '02.png');
+    await captureLiveBeat(p2, {
+      lessonLabel: 'Core Guide 4', stepLabel: 'Step 2 of 3: Print Sign-In Sheet',
+      caption: 'Click Print Attendance Sheet for a crisp A4 or Letter door sign-in table with mobile numbers, extra blank walk-in rows, and signatures!',
+      spotlightSelector: '[data-att-toolbar="1"]',
+      scrollIntoView: false,
+    });
+    beats.push({ png: p2, narration: 'Click Print Attendance Sheet or Save Attendance PDF for a neat door sign-in table with names, mobile numbers, signature spaces, and extra blank rows for walk-in guests.' });
+
+    const p3 = join(lDir, '03.png');
+    await captureLiveBeat(p3, {
+      lessonLabel: 'Core Guide 4', stepLabel: 'Step 3 of 3: 1-Click WhatsApp Messages',
+      caption: 'Copy a warm WhatsApp Invitation before the evening — and click Copy YouTube Links for WhatsApp afterwards so guests can replay every piece!',
       spotlightSelector: 'button:has-text("Copy YouTube Links for WhatsApp")',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Before the concert, copy a ready WhatsApp invite or reminder. After the evening, click Copy YouTube Links for WhatsApp to share the clean list of music links with your group.' });
+    beats.push({ png: p3, narration: 'One-click buttons also copy a ready WhatsApp invitation, a gentle reminder, or a clean numbered list of YouTube listening links to share with your friends after the evening.' });
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
-      kicker: 'Lesson 6 Complete ✓',
-      title: 'Handouts, Booklets & WhatsApp Ready in Minutes',
-      subtitle: 'Word .docx, Folded Booklet PDFs, 16pt Presenter Cue Sheet, and Attendance Sign-In Sheets.',
-      footer: 'Up Next: Lesson 7 — Rehearsal Mode, Concert Mode & Sound Check',
+      kicker: 'Core Guide 4 Complete ✓',
+      title: 'Guests, Sign-In Sheets & WhatsApp Ready',
+      subtitle: 'Your confirmed headcount even pre-fills how many Program Notes copies to print!',
+      footer: 'Up Next: Core Guide 5 — Rehearsal Mode & Full-Screen Concert Mode',
     });
-    beats.push({ png: pEnd, narration: 'Your headcount even suggests how many Program Notes copies to print! Next, let us step onto the stage in Lesson 7.' });
+    beats.push({ png: pEnd, narration: 'Your confirmed seat count even suggests how many Program Notes copies to print. Next, step onto the stage in Core Guide 5!' });
 
-    manifest.push(await buildLessonMp4('06_notes_attendance', 6, 'Program Notes Handout & Attendance / WhatsApp', beats));
+    manifest.push(await buildLessonMp4('06_notes_attendance', 4, 'Attendance Guest List, Sign-In Sheets & WhatsApp Invites', true, beats));
   }
 
   // =========================================================================
-  // LESSON 7: Rehearsal Mode, Concert Mode, Sound Check & Soft Lobby Music
+  // CORE GUIDE 5: Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls
   // =========================================================================
   {
-    const lDir = join(workRoot, 'f_07'); mkdirSync(lDir, { recursive: true });
+    const lDir = join(workRoot, 'core_05'); mkdirSync(lDir, { recursive: true });
     const beats = [];
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Lesson 7 of 8 · Show Time',
-      title: 'Rehearsal Mode, Concert Mode & Sound Check',
-      subtitle: 'Rehearse smoothly at home, test hall speakers, play soft lobby music, and run the evening live.',
-      footer: 'Sound & Screen Check · Soft Lobby Music · Est. Finish · Phone Remote',
+      kicker: 'Core Guide 5 of 6 · Show Time',
+      title: 'Rehearsal Mode, Concert Mode & Big Controls',
+      subtitle: 'Practice calmly at home, test hall speakers, play soft lobby music, and run the evening with Big PLAY & Big PAUSE.',
+      footer: 'Auto Full-Stage Cinema · Big PLAY & PAUSE · Sound Check · Phone Remote',
     });
-    beats.push({ png: p0, narration: 'Lesson 7: Rehearsal Mode and Concert Mode—everything you need for a calm, joyful evening in the concert hall.' });
+    beats.push({ png: p0, narration: 'Core Guide 5: Rehearsal Mode and Concert Mode—everything you need for a smooth, joyful concert evening.' });
 
     await win.getByRole('tab', { name: 'Audio & Video' }).click();
     await win.waitForTimeout(250);
 
     // Beat 1: Rehearsal Mode
     await win.getByRole('button', { name: 'Rehearse' }).click();
-    await win.waitForTimeout(250);
+    await win.waitForTimeout(220);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-guard-continue-anyway="1"]').click();
     }
     await win.waitForSelector('.stage-overlay', { timeout: 6000 });
-    await win.waitForTimeout(350);
+    await win.waitForTimeout(300);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 7', stepLabel: 'Step 1 of 4: Rehearsal Mode',
-      caption: 'At home, click Rehearse to see how every piece looks and sounds. Spot a tweak? Click Edit This Segment to jump right back!',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 1 of 4: Rehearsal Mode',
+      caption: 'At home, click Rehearse to preview every piece with your private notes beside it. Need a quick edit? Click Edit This Segment!',
       spotlightSelector: 'button:has-text("Edit This Segment")',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'Before concert day, click Rehearse to test your whole program at home. If anything needs a small change, click Edit This Segment to jump straight to it.' });
+    beats.push({ png: p1, narration: 'Before concert day, click Rehearse to preview your show at home. If you spot a tweak, click Edit This Segment to jump straight to that exact card.' });
     await win.getByRole('button', { name: 'Exit Rehearsal' }).click();
-    await win.waitForTimeout(250);
+    await win.waitForTimeout(220);
 
-    // Beat 2: Concert Mode Lobby Screen (Sound Check & Soft Lobby Music!)
+    // Beat 2: Concert Mode Lobby + Sound Check
     await win.getByRole('button', { name: '▶ Concert Mode' }).click();
-    await win.waitForTimeout(250);
+    await win.waitForTimeout(220);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-guard-continue-anyway="1"]').click();
     }
     await win.waitForSelector('.stage-overlay', { timeout: 6000 });
-    await win.waitForTimeout(350);
+    await win.waitForTimeout(300);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 7', stepLabel: 'Step 2 of 4: Concert Lobby',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 2 of 4: Concert Lobby',
       caption: 'Concert Mode opens on a warm Welcome Screen! Run Sound & Screen Check before guests arrive, and play optional Soft Lobby Music.',
       spotlightSelector: 'button:has-text("Sound & Screen Check")',
       scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'On concert evening, Concert Mode opens on this welcoming Lobby Screen. Click Sound and Screen Check to chime left and right speakers and check projector corners, and optionally play soft lobby music that fades out smoothly when you begin.' });
+    beats.push({ png: p2, narration: 'On concert evening, Concert Mode opens on this welcoming Lobby Screen. Click Sound and Screen Check to chime left and right hall speakers, and optionally play soft lobby music that fades out smoothly when you begin.' });
 
-    // Beat 3: Live Concert Playback — Auto Full-Stage Cinema View + Big PLAY & Big PAUSE!
+    // Beat 3: Auto Full-Stage Cinema View + Big PLAY & Big PAUSE!
     await win.getByRole('button', { name: '▶ Begin Program (Segment 01)' }).click();
-    await win.waitForTimeout(550);
+    await win.waitForTimeout(500);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 7', stepLabel: 'Step 3 of 4: Full-Stage & Big PLAY / PAUSE',
-      caption: 'Segments without on-screen cards go Full Stage automatically! Big PLAY & Big PAUSE stay right below — click ⤡ Exit Full Stage anytime for your notes!',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Auto Full-Stage & Big PAUSE',
+      caption: 'Segments without on-screen cards automatically fill the screen! Big PLAY & Big PAUSE stay right below — click ⤡ Exit Full Stage anytime!',
       spotlightSelector: '[data-concert-pause-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p3, narration: 'Segments without an on-screen card expand to full cinema stage automatically. The Big Play and Big Pause buttons stay right at the bottom so you can pause any playing track temporarily and resume right in place—and click Exit Full Stage anytime to see your speaking notes.' });
+    beats.push({ png: p3, narration: 'Segments without an on-screen card expand to full cinema view automatically. The Big Play and Big Pause buttons stay right at the bottom so you can pause any playing track temporarily and resume right in place—or click Exit Full Stage anytime for your notes.' });
 
-    // Exit Full Stage to show Est. Finish Clock & Phone Remote QR!
     if (await win.locator('[data-exit-fullstage="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-exit-fullstage="1"]').click();
-      await win.waitForTimeout(300);
+      await win.waitForTimeout(260);
     }
 
-    // Beat 4: Private Est. Finish Clock & Phone Remote QR Code
+    // Beat 4: Private Est. Finish Clock & Phone Remote QR
     await win.getByRole('button', { name: 'Phone Remote (QR)' }).click();
-    await win.waitForTimeout(350);
+    await win.waitForTimeout(300);
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 7', stepLabel: 'Step 4 of 4: Notes, Finish Clock & Phone Remote',
-      caption: 'Your private side panel tracks Estimated Finish Time & speaking notes, and scanning Phone Remote QR lets you control the concert from your phone!',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 4: Finish Clock & Phone Remote',
+      caption: 'Your private operator bar shows Estimated Finish Time & speaking notes, and Phone Remote QR lets you control the concert from your phone!',
       spotlightSelector: '[data-est-finish="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Your private side panel shows speaking notes and a live Estimated Finish Time, visible only to you. You can also scan the Phone Remote QR code on the same Wi-Fi to pause, rewind, and continue from across the room.' });
+    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes, and scanning the Phone Remote QR code on the same Wi-Fi lets you pause, rewind five seconds, or continue from anywhere in the hall.' });
 
     await win.keyboard.press('Escape');
-    await win.waitForTimeout(300);
+    await win.waitForTimeout(260);
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
-      kicker: 'Lesson 7 Complete ✓',
+      kicker: 'Core Guide 5 Complete ✓',
       title: 'Calm, Reliable Performance in the Hall',
-      subtitle: 'Laptop sleep stays disabled automatically during Concert Mode, and MP4 videos display their matching segment title.',
-      footer: 'Up Next: Lesson 8 — USB Delivery, Mom’s Laptop, Cloud Sync & Updates',
+      subtitle: 'Laptop sleep stays disabled automatically during Concert Mode so the screen never dims mid-piece.',
+      footer: 'Up Next: Core Guide 6 — USB Delivery, Mom’s Laptop, Cloud Sync & Updates',
     });
-    beats.push({ png: pEnd, narration: 'Laptop sleep is automatically disabled during Concert Mode so the screen never dims mid-song. Finally, watch Lesson 8 for USB delivery, moving shows to another laptop, and Google Drive sync!' });
+    beats.push({ png: pEnd, narration: 'Laptop sleep stays disabled automatically throughout Concert Mode. Next, watch Core Guide 6 to see USB delivery, moving shows to another laptop, and Google Drive sync.' });
 
-    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 7, 'Rehearsal Mode, Concert Mode, Sound Check & Lobby Music', beats));
+    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls', true, beats));
   }
 
   // =========================================================================
-  // LESSON 8: USB Delivery, Mom's Concert Laptop, Cloud Sync & Updates
+  // CORE GUIDE 6: USB Delivery, Mom's Laptop, Cloud Sync, Settings & Auto-Updates
   // =========================================================================
   {
-    const lDir = join(workRoot, 'f_08'); mkdirSync(lDir, { recursive: true });
+    const lDir = join(workRoot, 'core_06'); mkdirSync(lDir, { recursive: true });
     const beats = [];
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Lesson 8 of 8 · Sharing, Sync & Updates',
+      kicker: 'Core Guide 6 of 6 · Delivery, Sync & Updates',
       title: 'USB Delivery, Mom’s Laptop, Sync & Updates',
-      subtitle: 'Send numbered files to a USB stick, hand off a complete show to another laptop, back up to Google Drive, and stay updated.',
-      footer: 'USB Dated Folder / Wipe · Single .zip Handoff · Save & ☁ Sync',
+      subtitle: 'Copy numbered files to USB, transfer complete shows to another PC, back up to Google Drive, and update in 1 click.',
+      footer: 'USB Dated Folder / Safe Erase · Single .zip Handoff · Cloud Sync · About',
     });
-    beats.push({ png: p0, narration: 'Lesson 8: Delivering your finished concert to a USB stick, transferring to another laptop, syncing with Google Drive, and keeping the app updated.' });
+    beats.push({ png: p0, narration: 'Core Guide 6: Delivering your finished show to USB, transferring to another laptop, syncing with Google Drive, and staying effortlessly updated.' });
 
-    // Beat 1: Whole-Project Build Status + Deliver / USB Menu (Smart Guard!)
     await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
-    await win.waitForTimeout(250);
+    await win.waitForTimeout(220);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 8', stepLabel: 'Step 1 of 4: Build Project & Delivery',
-      caption: 'The top bar shows Project Ready ✓ or Project Needs Build! You can leave a show unfinished and switch freely in My Programs — Deliver / USB always reminds you to build first!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 1 of 4: Build Project & Deliver',
+      caption: 'The top bar shows Project Ready ✓ or Project Needs Build! Deliver / USB always offers 1-click Build Project First so files are never outdated.',
       spotlightSelector: '[data-project-dag-group="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'Look at the top right of the concert bar: Project Ready or Project Needs Build tracks your entire concert automatically. You can freely leave a concert unfinished and switch to another show in My Programs—and whenever you click Deliver for USB or Concert Mode, the app offers one-click Build Project First so you never copy outdated files!' });
+    beats.push({ png: p1, narration: 'Look at the top right: Project Ready or Project Needs Build tracks your whole concert. You can leave a show unfinished and switch freely in My Programs, and Deliver for USB always reminds you to build pending pieces first.' });
 
-    // Beat 2: Enhanced USB Disk Dialog (pass through Smart Guard -> Dated Folder vs Root + Safe Delete Existing First!)
     await win.locator('.menu-item:has-text("Send Program to USB Disk")').click();
-    await win.waitForTimeout(250);
+    await win.waitForTimeout(220);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-guard-continue-anyway="1"]').click();
     }
     await win.waitForSelector('[data-usb-folder-choice="1"]', { timeout: 5000 });
-    await win.waitForTimeout(250);
+    await win.waitForTimeout(220);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Lesson 8', stepLabel: 'Step 2 of 4: Smart USB Options',
-      caption: 'USB Delivery asks clearly: copy into a dated folder or USB root, keep or safely erase existing USB files, and include Notes or Attendance!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 2 of 4: Smart USB Options',
+      caption: 'Choose a neat dated folder OR USB root, keep or safely erase existing USB files first, and include Notes or Attendance PDFs!',
       spotlightSelector: '[data-usb-folder-choice="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'When copying to USB, you can choose a neat dated folder or copy straight to the USB root, decide whether to clear old files on the stick first, and optionally include Program Notes and the Attendance Sheet.' });
+    beats.push({ png: p2, narration: 'When copying to USB, choose a neat dated folder or copy directly to the USB root, decide whether to safely clear old files on the stick first, and optionally include your Program Notes and Attendance PDFs.' });
     await win.locator('.modal button:has-text("Close")').click();
-    await win.waitForTimeout(200);
+    await win.waitForTimeout(180);
 
-    // Beat 3: Receive Ready Show on Mom's Laptop (USB / Folder / .zip / Drive)
     await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
     await win.locator('.menu-item:has-text("Receive / Import Ready Show")').click();
     await win.waitForSelector('.modal', { timeout: 5000 });
-    await win.waitForTimeout(300);
+    await win.waitForTimeout(250);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Lesson 8', stepLabel: 'Step 3 of 4: Concert Laptop Handoff',
-      caption: 'On Mom’s concert laptop, open Receive Ready Show to import from USB, Folder, .zip, or Google Drive — verified 100% offline!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 3 of 4: Second Laptop Handoff',
+      caption: 'On Mom’s concert laptop, click Receive Ready Show to import from USB, Folder, single .zip package, or Google Drive — 100% offline ready!',
       spotlightSelector: '.modal button:has-text("Import Single Concert File")',
       scrollIntoView: false,
     });
-    beats.push({ png: p3, narration: 'On a second laptop for the hall, simply open Receive Ready Show, pick the USB stick or single zip file, and everything copies locally so you can run Concert Mode with zero Wi-Fi.' });
+    beats.push({ png: p3, narration: 'On a second laptop for the hall, open Receive Ready Show, select the USB drive or single zip package, and everything copies locally so Concert Mode works reliably with zero Wi-Fi.' });
     await win.locator('.modal button:has-text("Close")').click();
-    await win.waitForTimeout(200);
+    await win.waitForTimeout(180);
 
-    // Beat 4: Top-Bar Save, ☁ Cloud Sync, ▶ Tutorials Offline Library, 1-Click Updates & About Modal!
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Lesson 8', stepLabel: 'Step 4 of 4: Save, Sync, Tutorials & About',
-      caption: 'Click Save anytime, ☁ Cloud Sync for Google Drive, ▶ Tutorials (or Settings) to rewatch offline, 1-click Updates, or About for all release notes!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 4: Save, Sync, Tutorials & About',
+      caption: 'Click Save anytime, ☁ Cloud Sync for Google Drive, ▶ Tutorials for all 37 offline guides, or About for full release notes & 1-click updates!',
       spotlightSelector: '[data-about-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Finally, click Save anytime for a restore point, connect Cloud Sync for automatic Google Drive backup across both laptops, download all eight tutorials offline inside Settings, update in one click whenever notified, or click About to view your version number and complete release notes.' });
+    beats.push({ png: p4, narration: 'Finally, click Save anytime for a restore point, connect Cloud Sync for automatic Google Drive backup, download tutorials offline inside Tutorials or Settings, install updates in one click, or open About for version history and release notes.' });
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
-      kicker: 'All 8 Lessons Complete ✓',
-      title: 'Wishing You Many Joyful Musical Evenings!',
-      subtitle: 'Rewatch any short lesson anytime offline by clicking ▶ Tutorials in the top bar (or inside Settings).',
+      kicker: 'All 6 Core Guides Complete ✓',
+      title: 'Explore Any of the 31 Segment Guides Anytime!',
+      subtitle: 'Every segment card also has its own ▶ Watch Guide button right inside its INPUT → OUTPUT banner.',
       footer: 'Program Builder — Crafted with Care for Community Music Programs',
     });
-    beats.push({ png: pEnd, narration: 'You are all set! You can rewatch any of these eight short lessons anytime offline by clicking Tutorials at the top right, or using the How-to links right inside each screen. Wishing you many wonderful musical evenings!' });
+    beats.push({ png: pEnd, narration: 'You are all set with the core workflow! Whenever you add any of the thirty-one segment types, click the Watch Guide button right inside that card for a thirty-second tour. Wishing you many wonderful concerts!' });
 
-    manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 8, 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & About', beats));
+    manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 6, 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & Auto-Updates', true, beats));
   }
 
-  writeFileSync(join(outDir, 'tutorials.json'), JSON.stringify({ generatedAt: new Date().toISOString(), voice: 'Ananya (in_ananya, 0.93x)', lessons: manifest }, null, 2) + '\n', 'utf8');
+  // =========================================================================
+  // 31 DEDICATED PER-SEGMENT-TYPE MICRO-GUIDES (~26-34s each!)
+  // =========================================================================
+  // Create a clean demo concert with 2 starter items so even "Combine Existing Segments" has live candidates to show!
+  const anySegWanted = CAT.SEGMENT_TYPE_CATALOG.some((s, i) => wantVideo(s.tutorialId, 7 + i, false));
+  if (anySegWanted) {
+    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await win.waitForSelector('.modal', { timeout: 6000 });
+    await win.locator('.modal input[placeholder*="Program Title"]').fill('Segment Showcase');
+    await win.locator('.modal button:has-text("+ Create New Program")').click();
+    await win.waitForTimeout(350);
 
-  // Extract 3 sample verification frames (opening title card, spotlighted live UI, Lesson 8 USB modal) for visual QA!
-  execFileSync(ffmpegBin, ['-y', '-ss', '1.0', '-i', join(outDir, '01_start_to_finish.mp4'), '-frames:v', '1', join(outDir, 'preview_title.png')], { stdio: 'ignore' });
-  execFileSync(ffmpegBin, ['-y', '-ss', '14.0', '-i', join(outDir, '05_two_card_types.mp4'), '-frames:v', '1', join(outDir, 'preview_cards.png')], { stdio: 'ignore' });
-  execFileSync(ffmpegBin, ['-y', '-ss', '22.0', '-i', join(outDir, '08_usb_transfer_sync_updates.mp4'), '-frames:v', '1', join(outDir, 'preview_usb.png')], { stdio: 'ignore' });
+    // Seed 2 starter segments so Combine Existing Segments pickers have live options
+    await addSegmentFromMenu('audio', 'mp3:tts');
+    await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Opening Greeting');
+    await win.locator('article.panel-card.active .rte-area').first().fill('Welcome everyone to tonight’s music program.');
+    await addSegmentFromMenu('pause-stage', 'pause');
+    await win.waitForTimeout(200);
+  }
 
-  const totalMb = (manifest.reduce((s, m) => s + m.sizeBytes, 0) / 1048576).toFixed(2);
-  console.log(`\nAll 8 tutorial videos generated cleanly in ${outDir} (${totalMb} MB total)!\n`);
+  for (let idx = 0; idx < CAT.SEGMENT_TYPE_CATALOG.length; idx++) {
+    const spec = CAT.SEGMENT_TYPE_CATALOG[idx];
+    const lessonNum = 7 + idx;
+    if (!wantVideo(spec.tutorialId, lessonNum, false)) {
+      manifest.push(await buildLessonMp4(spec.tutorialId, lessonNum, `${spec.name} (${spec.pill})`, false, []));
+      continue;
+    }
+
+    const grpMeta = CAT.SEGMENT_GROUP_META.find((g) => g.id === spec.group);
+    const guideExtra = SEGMENT_GUIDE_SPECS[spec.id] || { how: spec.description, focusSel: 'article.panel-card.active' };
+    const dummyItem = { kind: spec.kind, mp3Source: spec.mp3Source, mp4Source: spec.mp4Source };
+    const hasScreenCards = CAT.supportsOnScreenDisplayCards(dummyItem);
+    const hasBookletNote = CAT.supportsPrintedBookletNote(dummyItem);
+    const isPlayable = CAT.isPlayableKind(spec.kind);
+
+    const sDir = join(workRoot, `seg_${String(idx + 1).padStart(2, '0')}`);
+    mkdirSync(sDir, { recursive: true });
+    const beats = [];
+
+    // Beat 0: Aged Oak Title Card with exact INPUT -> OUTPUT
+    const p0 = join(sDir, '00.png');
+    await captureTitleCard(p0, {
+      kicker: `Segment Guide ${idx + 1} of 31 · ${grpMeta?.buttonLabel.replace(/[+▾]/g, '').trim() || spec.group}`,
+      title: spec.name,
+      subtitle: `INPUT: ${spec.inputLabel}   →   OUTPUT: ${spec.outputLabel}`,
+      footer: `${spec.pill} · Narrated by Ananya`,
+    });
+    beats.push({
+      png: p0,
+      narration: `${spec.name}. Input: ${spec.inputLabel}. Output: ${spec.outputLabel}.`,
+    });
+
+    // Beat 1: Live Spotlight on the exact Toolbar Menu item!
+    await win.locator(`[data-add-group-btn="${spec.group}"]`).click();
+    await win.waitForSelector(`[data-add-group-pop="${spec.group}"]`, { timeout: 5000 });
+    await win.waitForTimeout(160);
+    const p1 = join(sDir, '01.png');
+    await captureLiveBeat(p1, {
+      lessonLabel: spec.name,
+      stepLabel: 'Step 1 of 3: Add Segment',
+      caption: `Open "${grpMeta?.buttonLabel}" in the top toolbar and choose "${spec.name}" (${spec.pill}).`,
+      spotlightSelector: `[data-add-group-pop="${spec.group}"] [data-add-seg-type="${spec.id}"]`,
+      scrollIntoView: true,
+    });
+    beats.push({
+      png: p1,
+      narration: `To add this segment, click ${grpMeta?.buttonLabel.replace(/[+▾]/g, '').trim()} at the top and choose ${spec.name}.`,
+    });
+
+    // Click the menu item to create the real live segment card!
+    await win.locator(`[data-add-group-pop="${spec.group}"] [data-add-seg-type="${spec.id}"]`).click();
+    await win.waitForTimeout(260);
+    if (guideExtra.demoSetup) {
+      await guideExtra.demoSetup();
+    }
+
+    // Beat 2: Live Spotlight on the opened Segment Card & INPUT -> OUTPUT banner + focused inputs!
+    const p2 = join(sDir, '02.png');
+    await captureLiveBeat(p2, {
+      lessonLabel: spec.name,
+      stepLabel: 'Step 2 of 3: Set Inputs',
+      caption: `INPUT: ${spec.inputLabel} → OUTPUT: ${spec.outputLabel}. ${spec.description}`,
+      spotlightSelector: guideExtra.focusSel || 'article.panel-card.active [data-seg-io-banner]',
+      scrollIntoView: true,
+    });
+    beats.push({
+      png: p2,
+      narration: guideExtra.how,
+    });
+
+    // Beat 3: Live Spotlight on Build Segment + Card Rules & DAG guarantee!
+    const p3 = join(sDir, '03.png');
+    const cardSummary = !isPlayable
+      ? 'Creates zero MP3 or MP4 file on USB and leaves zero gaps in your 01_, 02_ numbering.'
+      : hasScreenCards && hasBookletNote
+        ? 'You can optionally add both Live On-Screen TV Cards and a detailed Printed Booklet Note below.'
+        : !hasScreenCards && hasBookletNote
+          ? 'Since this segment creates its own full-screen visuals, Live On-Screen Cards stay cleanly hidden, while Printed Booklet Notes remain available for your handout.'
+          : 'Keeps the screen simple with zero extra card clutter—just set your options and click Build Segment.';
+    await captureLiveBeat(p3, {
+      lessonLabel: spec.name,
+      stepLabel: isPlayable ? 'Step 3 of 3: Build & DAG' : 'Step 3 of 3: Concert Ready',
+      caption: isPlayable
+        ? `Click Build Segment above to produce your ${spec.kind.toUpperCase()} file! Changing any input automatically flips Ready ✓ back to Needs Rebuild.`
+        : `Ready immediately for Concert Mode! ${cardSummary}`,
+      spotlightSelector: isPlayable ? 'article.panel-card.active [data-build-segment-btn]' : 'article.panel-card.active [data-seg-io-banner]',
+      scrollIntoView: true,
+    });
+    beats.push({
+      png: p3,
+      narration: isPlayable
+        ? `When ready, click Build Segment at the top. ${cardSummary} Whenever you tweak any input later, it automatically switches to Needs Rebuild so your output file is always fresh.`
+        : `This stage cue needs no build step and is ready for Concert Mode right away. ${cardSummary}`,
+    });
+
+    manifest.push(await buildLessonMp4(spec.tutorialId, lessonNum, `${spec.name} (${spec.pill})`, false, beats));
+
+    // Remove the temporary showcase card so the rail stays brisk and uncrowded for the next segment!
+    await win.locator('article.panel-card.active button:has-text("Remove")').first().click().catch(() => {});
+    await win.waitForTimeout(160);
+  }
+
+  // Merge with any previously existing manifest entries if selective flags were used
+  const manifestPath = join(outDir, 'tutorials.json');
+  const fullLessons = CAT.DESKTOP_TUTORIAL_CATALOG.map((entry) => {
+    const fresh = manifest.find((m) => m.id === entry.id);
+    const mp4Path = join(outDir, entry.fileName);
+    const dur = fresh && fresh.durationSec > 0 ? fresh.durationSec : (existsSync(mp4Path) ? Math.round(probeSec(mp4Path)) : 0);
+    const bytes = fresh && fresh.sizeBytes > 0 ? fresh.sizeBytes : (existsSync(mp4Path) ? statSync(mp4Path).size : 0);
+    return {
+      id: entry.id,
+      number: entry.number,
+      rev: entry.rev,
+      category: entry.category,
+      ...(entry.segmentTypeId ? { segmentTypeId: entry.segmentTypeId } : {}),
+      title: entry.title,
+      fileName: entry.fileName,
+      durationSec: dur,
+      sizeBytes: bytes,
+    };
+  });
+  writeFileSync(manifestPath, JSON.stringify({ generatedAt: new Date().toISOString(), voice: 'Ananya (in_ananya, 0.93x)', count: fullLessons.length, lessons: fullLessons }, null, 2) + '\n', 'utf8');
+
+  // Extract representative verification frames for visual QA!
+  const extractFrame = (mp4Name, sec, outName) => {
+    const p = join(outDir, mp4Name);
+    if (existsSync(p)) {
+      execFileSync(ffmpegBin, ['-y', '-ss', String(sec), '-i', p, '-frames:v', '1', join(outDir, outName)], { stdio: 'ignore' });
+    }
+  };
+  extractFrame('01_start_to_finish.mp4', 1.0, 'preview_core_title.png');
+  extractFrame('01_start_to_finish.mp4', 20.0, 'preview_core_menus.png');
+  extractFrame('seg_15_audio_calm_scenery.mp4', 12.0, 'preview_seg_scenery.png');
+  extractFrame('seg_24_combine_segments_mp3.mp4', 24.0, 'preview_seg_combine.png');
+
+  const totalMb = (fullLessons.reduce((s, m) => s + (m.sizeBytes || 0), 0) / 1048576).toFixed(2);
+  console.log(`\nTutorial generation complete: ${fullLessons.length} videos tracked in ${outDir} (${totalMb} MB total)!\n`);
 } finally {
   await app.close();
   rmSync(workRoot, { recursive: true, force: true });

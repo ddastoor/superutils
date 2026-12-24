@@ -4,13 +4,25 @@
 import type { VoiceBlend } from './voices';
 import {
   createItem,
+  defaultCountdownConfig,
+  defaultCurtainCard,
+  defaultVisualEnhance,
   effectiveClipUrl,
+  getBuildingBlockSourceIds,
+  isCombineSegment,
   isPlayableKind,
   itemFilename,
   makeClipRow,
   richHtmlToNarration,
+  supportsOnScreenDisplayCards,
+  type ConcertVisualTheme,
+  type ItemKind,
+  type Mp3Source,
+  type Mp4Source,
   type ProgramItem,
   type ProgramProject,
+  type SceneryPresetId,
+  type VisualizerStyleId,
 } from './program';
 
 export type CardThemeId = 'navy' | 'burgundy' | 'cream' | 'emerald' | 'amber' | 'plum';
@@ -496,10 +508,720 @@ export function filterProgramBuilderReleases(rawReleases: readonly any[]): About
   return out;
 }
 
+// ------------------------------------------------------------------ 31 Dedicated Input -> Output Segment Types Catalog
+
+export type SegmentGroupId = 'audio' | 'video' | 'audio-visual' | 'stitch' | 'pause-stage';
+
+export type SegmentTypeId =
+  // Group 1: Audio (8)
+  | 'mp3:tts'
+  | 'mp3:docx-tts'
+  | 'mp3:tts-music'
+  | 'mp3:record'
+  | 'mp3:record-music'
+  | 'mp3:youtube'
+  | 'mp3:upload'
+  | 'mp3:video-extract'
+  // Group 2: Video (6)
+  | 'mp4:youtube'
+  | 'mp4:upload'
+  | 'mp4:photos'
+  | 'mp4:title-card'
+  | 'mp4:countdown'
+  | 'mp4:webcam'
+  // Group 3: Audio -> Visual Video (6)
+  | 'mp4:audio-scenery'
+  | 'mp4:audio-visualizer'
+  | 'mp4:audio-lyrics'
+  | 'mp4:audio-portrait'
+  | 'mp4:tts-portrait'
+  | 'mp4:yt-visual'
+  // Group 4: Stitch / Combine (8)
+  | 'mp3:youtube-stitch'
+  | 'mp3:multi-upload'
+  | 'mp3:multi-video-extract'
+  | 'mp3:combine-segments'
+  | 'mp4:youtube-stitch'
+  | 'mp4:multi-upload'
+  | 'mp4:combine-segments'
+  | 'mp4:video-swap-audio'
+  // Group 5: Pause / Stage (3)
+  | 'pause'
+  | 'stop'
+  | 'slide';
+
+export interface SegmentTypeSpec {
+  id: SegmentTypeId;
+  group: SegmentGroupId;
+  subGroup?: 'Into One Audio File (.mp3)' | 'Into One Video File (.mp4)';
+  name: string;
+  shortLabel: string;
+  inputLabel: string;
+  outputLabel: string;
+  pill: string;
+  description: string;
+  kind: ItemKind;
+  mp3Source?: Mp3Source;
+  mp4Source?: Mp4Source;
+  defaultTitle: string;
+  tutorialId: string;
+}
+
+export const SEGMENT_GROUP_META: ReadonlyArray<{
+  id: SegmentGroupId;
+  buttonLabel: string;
+  shortButtonLabel: string;
+  primary: boolean;
+  tip: string;
+}> = [
+  {
+    id: 'audio',
+    buttonLabel: '+ Add Audio ▾',
+    shortButtonLabel: '+ Audio ▾',
+    primary: true,
+    tip: 'Create a dedicated Audio (.mp3) segment — choose Spoken Announcement, Read Word Doc Aloud, Voice over Soft Music, Record Voice, YouTube Audio Clip, Local Audio, or Extract Audio from PC Video.',
+  },
+  {
+    id: 'video',
+    buttonLabel: '+ Add Video ▾',
+    shortButtonLabel: '+ Video ▾',
+    primary: true,
+    tip: 'Create a dedicated Video (.mp4) segment — choose YouTube Video Clip, Local Video File, Photo Tribute Video, Title / Curtain Card, Intermission Countdown, or Webcam Message.',
+  },
+  {
+    id: 'audio-visual',
+    buttonLabel: '+ Audio → Visual ▾',
+    shortButtonLabel: '+ Audio → Visual ▾',
+    primary: true,
+    tip: 'Turn audio, narration, or YouTube sound into a classy 1080p Visual Video (.mp4) — Calm Scenery, Live Music Visualizer, Lyrics Guide, Portrait Cover, Narrated Story Card, or YouTube Audio + Visuals.',
+  },
+  {
+    id: 'stitch',
+    buttonLabel: '+ Stitch / Combine ▾',
+    shortButtonLabel: '+ Stitch ▾',
+    primary: false,
+    tip: 'Join multiple YouTube clips, local audio/video files, swap a video’s soundtrack, or combine existing concert segments into one seamless MP3 or MP4 with live topological Makefile DAG!',
+  },
+  {
+    id: 'pause-stage',
+    buttonLabel: '+ Pause / Stage ▾',
+    shortButtonLabel: '+ Pause / Stage ▾',
+    primary: false,
+    tip: 'Add a Quiet Pause (timed silent MP3), an independent Concert Auto-Pause (pauses Concert Mode until you click PLAY — zero MP3 file), or an Intermission / Live Talk Slide.',
+  },
+];
+
+export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
+  // ---- Group 1: Audio (.mp3) — 8 types ----
+  {
+    id: 'mp3:tts',
+    group: 'audio',
+    name: 'Spoken Announcement',
+    shortLabel: 'Text → MP3',
+    inputLabel: 'Typed Announcement Script',
+    outputLabel: 'Spoken MP3 Audio (.mp3)',
+    pill: 'Text → MP3',
+    description: 'Type your announcement with breath pauses and let a warm studio voice read it aloud.',
+    kind: 'mp3',
+    mp3Source: 'tts',
+    defaultTitle: 'Spoken Announcement',
+    tutorialId: 'seg_01_spoken_announcement',
+  },
+  {
+    id: 'mp3:docx-tts',
+    group: 'audio',
+    name: 'Read Word Document Aloud',
+    shortLabel: 'Word File → MP3',
+    inputLabel: 'Word Document (.docx / .txt)',
+    outputLabel: 'Spoken MP3 Audio (.mp3)',
+    pill: 'Word File → MP3',
+    description: 'Pick a speech or biography saved in Microsoft Word (.docx) or plain text and turn it into spoken audio.',
+    kind: 'mp3',
+    mp3Source: 'docx-tts',
+    defaultTitle: 'Word Speech Reading',
+    tutorialId: 'seg_02_read_word_aloud',
+  },
+  {
+    id: 'mp3:tts-music',
+    group: 'audio',
+    name: 'Voice over Soft Music',
+    shortLabel: 'Voice + Music → MP3',
+    inputLabel: 'Typed Script + Background Music File',
+    outputLabel: 'Radio-Style MP3 Audio (.mp3)',
+    pill: 'Script + Music → MP3',
+    description: 'Classic radio-host style: spoken voice mixed over gently lowered instrumental music with smooth fades.',
+    kind: 'mp3',
+    mp3Source: 'tts-music',
+    defaultTitle: 'Introduction with Music',
+    tutorialId: 'seg_03_voice_over_music',
+  },
+  {
+    id: 'mp3:record',
+    group: 'audio',
+    name: 'Record My Own Voice',
+    shortLabel: 'Mic → MP3',
+    inputLabel: 'Live Microphone Recording',
+    outputLabel: 'Polished MP3 Audio (.mp3)',
+    pill: 'Microphone → MP3',
+    description: 'Speak into your computer’s microphone (pause to turn a page) with automatic hall sound polish.',
+    kind: 'mp3',
+    mp3Source: 'record',
+    defaultTitle: 'My Voice Recording',
+    tutorialId: 'seg_04_record_my_voice',
+  },
+  {
+    id: 'mp3:record-music',
+    group: 'audio',
+    name: 'My Voice over Soft Music',
+    shortLabel: 'Mic + Music → MP3',
+    inputLabel: 'Live Microphone + Background Music File',
+    outputLabel: 'Radio-Style MP3 Audio (.mp3)',
+    pill: 'Mic + Music → MP3',
+    description: 'Record your own voice over a gentle instrumental track that fades smoothly beneath your speech.',
+    kind: 'mp3',
+    mp3Source: 'record-music',
+    defaultTitle: 'My Voice with Music',
+    tutorialId: 'seg_05_my_voice_over_music',
+  },
+  {
+    id: 'mp3:youtube',
+    group: 'audio',
+    name: 'YouTube Audio Clip',
+    shortLabel: 'YouTube → MP3',
+    inputLabel: '1 YouTube Video / Playlist Link',
+    outputLabel: 'Extracted MP3 Audio (.mp3)',
+    pill: '1 YouTube Link → MP3',
+    description: 'Full YouTube Chapters, Playlists & Watch & Pick Times — extracts pure crystal-clear MP3 audio.',
+    kind: 'mp3',
+    mp3Source: 'youtube',
+    defaultTitle: 'YouTube Audio',
+    tutorialId: 'seg_06_youtube_audio_clip',
+  },
+  {
+    id: 'mp3:upload',
+    group: 'audio',
+    name: 'Audio File from PC',
+    shortLabel: 'Audio File → MP3',
+    inputLabel: '1 Audio File (.mp3 / .wav / .m4a)',
+    outputLabel: 'Polished / Trimmed MP3 Audio (.mp3)',
+    pill: 'Local Audio → MP3',
+    description: 'Pick an audio track already on your computer, with optional Start → End trimming and sound polish.',
+    kind: 'mp3',
+    mp3Source: 'upload',
+    defaultTitle: 'Audio Track',
+    tutorialId: 'seg_07_audio_file_pc',
+  },
+  {
+    id: 'mp3:video-extract',
+    group: 'audio',
+    name: 'Extract Audio from PC Video',
+    shortLabel: 'PC Video → MP3',
+    inputLabel: '1 Video File (.mp4 / .mov / .mkv)',
+    outputLabel: 'Extracted / Trimmed MP3 Audio (.mp3)',
+    pill: 'Local Video → MP3',
+    description: 'Pick a video saved on your computer, optionally trim Start → End, and save only its clean MP3 sound.',
+    kind: 'mp3',
+    mp3Source: 'video-extract',
+    defaultTitle: 'Extracted Audio',
+    tutorialId: 'seg_08_extract_audio_pc_video',
+  },
+
+  // ---- Group 2: Video (.mp4) — 6 types ----
+  {
+    id: 'mp4:youtube',
+    group: 'video',
+    name: 'YouTube Video Clip',
+    shortLabel: 'YouTube → MP4',
+    inputLabel: '1 YouTube Video / Playlist Link',
+    outputLabel: 'HD MP4 Video (.mp4)',
+    pill: '1 YouTube Link → MP4',
+    description: 'Full YouTube Chapters, Playlists & Watch & Pick Times — saves crisp HD video ready for any hall screen.',
+    kind: 'mp4',
+    mp4Source: 'youtube',
+    defaultTitle: 'YouTube Video',
+    tutorialId: 'seg_09_youtube_video_clip',
+  },
+  {
+    id: 'mp4:upload',
+    group: 'video',
+    name: 'Video File from PC',
+    shortLabel: 'Video File → MP4',
+    inputLabel: '1 Video File (.mp4 / .mov / .mkv)',
+    outputLabel: 'Polished / Trimmed MP4 Video (.mp4)',
+    pill: 'Local Video → MP4',
+    description: 'Pick a video saved on your computer, optionally mark Start → End trim, and include it cleanly.',
+    kind: 'mp4',
+    mp4Source: 'upload',
+    defaultTitle: 'Video Clip',
+    tutorialId: 'seg_10_video_file_pc',
+  },
+  {
+    id: 'mp4:photos',
+    group: 'video',
+    name: 'Photo Tribute Video',
+    shortLabel: 'Photos → MP4',
+    inputLabel: 'Multiple Photos + Optional Background Audio',
+    outputLabel: 'Crossfading 1080p MP4 Video (.mp4)',
+    pill: 'Photos + Audio → MP4',
+    description: 'Turn composer portraits or event photos into a smooth 1080p crossfading tribute video with optional music.',
+    kind: 'mp4',
+    mp4Source: 'photos',
+    defaultTitle: 'Photo Tribute',
+    tutorialId: 'seg_11_photo_tribute_video',
+  },
+  {
+    id: 'mp4:title-card',
+    group: 'video',
+    name: 'Title / Curtain Card Video',
+    shortLabel: 'Curtain Card → MP4',
+    inputLabel: 'Headline, Subtitle & Optional Chime',
+    outputLabel: '1080p Curtain MP4 Video (.mp4)',
+    pill: 'Title Card → MP4',
+    description: 'Classy 5–15s Opening, Part Two, or Thank You curtain video with gentle chime — plays on USB/TV & Concert Mode.',
+    kind: 'mp4',
+    mp4Source: 'title-card',
+    defaultTitle: 'Opening Curtain',
+    tutorialId: 'seg_12_title_curtain_video',
+  },
+  {
+    id: 'mp4:countdown',
+    group: 'video',
+    name: 'Intermission Countdown Video',
+    shortLabel: 'Countdown → MP4',
+    inputLabel: 'Countdown Minutes + Optional Soft Music',
+    outputLabel: 'Live-Clock 1080p MP4 Video (.mp4)',
+    pill: 'Timer + Music → MP4',
+    description: 'Shows a warm gold ticking clock (05:00… 04:59…) with optional soft music & chime — plays on USB/TV too.',
+    kind: 'mp4',
+    mp4Source: 'countdown',
+    defaultTitle: 'Tea Break Countdown',
+    tutorialId: 'seg_13_countdown_video',
+  },
+  {
+    id: 'mp4:webcam',
+    group: 'video',
+    name: 'Record Video Message',
+    shortLabel: 'Webcam → MP4',
+    inputLabel: 'Webcam Camera + Microphone',
+    outputLabel: 'Polished MP4 Video (.mp4)',
+    pill: 'Webcam + Mic → MP4',
+    description: 'Record a warm face-to-camera greeting or commentary right on your laptop webcam and save a clean MP4.',
+    kind: 'mp4',
+    mp4Source: 'webcam',
+    defaultTitle: 'Video Greeting',
+    tutorialId: 'seg_14_record_video_message',
+  },
+
+  // ---- Group 3: Audio -> Visual Video (.mp4) — 6 types ----
+  {
+    id: 'mp4:audio-scenery',
+    group: 'audio-visual',
+    name: 'Audio + Calm Concert Scenery',
+    shortLabel: 'Audio → Scenery MP4',
+    inputLabel: '1 Audio File + Built-in Concert Scenery',
+    outputLabel: '1080p Scenic MP4 Video (.mp4)',
+    pill: 'Audio + Scenery → MP4',
+    description: 'Pairs your MP3/WAV recording with a serene candlelit hall, moonlit lake, or autumn forest 1080p backdrop.',
+    kind: 'mp4',
+    mp4Source: 'audio-scenery',
+    defaultTitle: 'Scenic Music Piece',
+    tutorialId: 'seg_15_audio_calm_scenery',
+  },
+  {
+    id: 'mp4:audio-visualizer',
+    group: 'audio-visual',
+    name: 'Audio + Live Music Visualizer',
+    shortLabel: 'Audio → Visualizer MP4',
+    inputLabel: '1 Audio File + Animated Sound Wave Style',
+    outputLabel: '1080p Music Visualizer MP4 (.mp4)',
+    pill: 'Audio → Visualizer MP4',
+    description: 'Turns any audio recording into a live golden sound wave or brass frequency bars dancing to every note.',
+    kind: 'mp4',
+    mp4Source: 'audio-visualizer',
+    defaultTitle: 'Music Visualizer',
+    tutorialId: 'seg_16_audio_music_visualizer',
+  },
+  {
+    id: 'mp4:audio-lyrics',
+    group: 'audio-visual',
+    name: 'Audio + Lyrics / Listening Guide',
+    shortLabel: 'Audio + Lyrics → MP4',
+    inputLabel: '1 Audio File + Lyrics / Poem / Notes Text',
+    outputLabel: '1080p Lyrics / Guide MP4 (.mp4)',
+    pill: 'Audio + Text → MP4',
+    description: 'Displays lyrics, translation, or listening notes as a crisp formatted page or gently auto-scrolling in time.',
+    kind: 'mp4',
+    mp4Source: 'audio-lyrics',
+    defaultTitle: 'Song with Lyrics',
+    tutorialId: 'seg_17_audio_lyrics_guide',
+  },
+  {
+    id: 'mp4:audio-portrait',
+    group: 'audio-visual',
+    name: 'Song + Portrait / Album Cover',
+    shortLabel: 'Audio + Photo → MP4',
+    inputLabel: '1 Audio File + 1 Portrait / Cover Photo',
+    outputLabel: '1080p Framed Portrait MP4 (.mp4)',
+    pill: 'Audio + 1 Photo → MP4',
+    description: 'Displays one composer portrait or album cover (from PC or Wikipedia) cleanly on screen while your song plays.',
+    kind: 'mp4',
+    mp4Source: 'audio-portrait',
+    defaultTitle: 'Song Portrait Video',
+    tutorialId: 'seg_18_song_portrait_cover',
+  },
+  {
+    id: 'mp4:tts-portrait',
+    group: 'audio-visual',
+    name: 'Narrated Story Card Video',
+    shortLabel: 'Script + Photo → MP4',
+    inputLabel: 'Typed Story Script + 1 Portrait Photo',
+    outputLabel: 'Spoken 1080p Story MP4 (.mp4)',
+    pill: 'Script + Photo → MP4',
+    description: 'Studio voice reads your introduction aloud while showing a framed composer portrait & headline in one card.',
+    kind: 'mp4',
+    mp4Source: 'tts-portrait',
+    defaultTitle: 'Narrated Story Card',
+    tutorialId: 'seg_19_narrated_story_card',
+  },
+  {
+    id: 'mp4:yt-visual',
+    group: 'audio-visual',
+    name: 'YouTube Audio + Concert Visuals',
+    shortLabel: 'YouTube → Visual MP4',
+    inputLabel: '1 YouTube Link (Audio) + Concert Visual Style',
+    outputLabel: 'Clean 1080p Enhanced MP4 (.mp4)',
+    pill: 'YouTube Audio + Visual → MP4',
+    description: 'Keeps clean YouTube audio (with Chapters & Time Picker) while replacing ugly YouTube video with classy concert visuals.',
+    kind: 'mp4',
+    mp4Source: 'yt-visual',
+    defaultTitle: 'YouTube Concert Visual',
+    tutorialId: 'seg_20_youtube_audio_visuals',
+  },
+
+  // ---- Group 4: Stitch / Combine — 8 types ----
+  {
+    id: 'mp3:youtube-stitch',
+    group: 'stitch',
+    subGroup: 'Into One Audio File (.mp3)',
+    name: 'Stitch YouTube Clips → MP3',
+    shortLabel: 'YouTube Clips → MP3',
+    inputLabel: 'Multiple YouTube Clips (Same or Different Links)',
+    outputLabel: 'One Joined MP3 Audio (.mp3)',
+    pill: 'YouTube Clips → One MP3',
+    description: 'Join 2 or more YouTube clips into one smooth MP3 with crossfade/gap — or split them into separate MP3s.',
+    kind: 'mp3',
+    mp3Source: 'youtube-stitch',
+    defaultTitle: 'YouTube Audio Medley',
+    tutorialId: 'seg_21_stitch_youtube_mp3',
+  },
+  {
+    id: 'mp3:multi-upload',
+    group: 'stitch',
+    subGroup: 'Into One Audio File (.mp3)',
+    name: 'Join Local Audio Files → MP3',
+    shortLabel: 'Audio Files → MP3',
+    inputLabel: 'Multiple Audio Files from Your PC',
+    outputLabel: 'One Joined MP3 Audio (.mp3)',
+    pill: 'PC Audio Files → One MP3',
+    description: 'Pick 2 or more MP3/WAV files from your computer, arrange their order, and join with smooth crossfade or gap.',
+    kind: 'mp3',
+    mp3Source: 'multi-upload',
+    defaultTitle: 'Joined Audio Medley',
+    tutorialId: 'seg_22_join_local_audio',
+  },
+  {
+    id: 'mp3:multi-video-extract',
+    group: 'stitch',
+    subGroup: 'Into One Audio File (.mp3)',
+    name: 'Extract & Join PC Videos → MP3',
+    shortLabel: 'PC Videos → MP3',
+    inputLabel: 'Multiple Video Files from Your PC',
+    outputLabel: 'One Extracted MP3 Audio (.mp3)',
+    pill: 'PC Videos → One MP3',
+    description: 'Pick 2 or more local video files, extract their pure soundtracks, and join them seamlessly into one MP3.',
+    kind: 'mp3',
+    mp3Source: 'multi-video-extract',
+    defaultTitle: 'Extracted Audio Medley',
+    tutorialId: 'seg_23_extract_join_videos_mp3',
+  },
+  {
+    id: 'mp3:combine-segments',
+    group: 'stitch',
+    subGroup: 'Into One Audio File (.mp3)',
+    name: 'Combine Existing Segments → MP3',
+    shortLabel: 'Segments → MP3',
+    inputLabel: 'Existing Concert Segments (Audio, Video, or Pause)',
+    outputLabel: 'One Combined MP3 Audio (.mp3)',
+    pill: 'Show Segments → One MP3',
+    description: 'Combine any existing show segments into one MP3 — auto-extracts video audio & stays live-linked via Makefile DAG!',
+    kind: 'mp3',
+    mp3Source: 'combine-segments',
+    defaultTitle: 'Combined Audio Suite',
+    tutorialId: 'seg_24_combine_segments_mp3',
+  },
+  {
+    id: 'mp4:youtube-stitch',
+    group: 'stitch',
+    subGroup: 'Into One Video File (.mp4)',
+    name: 'Stitch YouTube Clips → MP4',
+    shortLabel: 'YouTube Clips → MP4',
+    inputLabel: 'Multiple YouTube Clips (Same or Different Links)',
+    outputLabel: 'One Joined HD MP4 Video (.mp4)',
+    pill: 'YouTube Clips → One MP4',
+    description: 'Join 2 or more YouTube video clips with smooth blend or fade — or split them into separate numbered MP4s.',
+    kind: 'mp4',
+    mp4Source: 'youtube-stitch',
+    defaultTitle: 'YouTube Video Medley',
+    tutorialId: 'seg_25_stitch_youtube_mp4',
+  },
+  {
+    id: 'mp4:multi-upload',
+    group: 'stitch',
+    subGroup: 'Into One Video File (.mp4)',
+    name: 'Join Local Video Files → MP4',
+    shortLabel: 'Video Files → MP4',
+    inputLabel: 'Multiple Video Files from Your PC',
+    outputLabel: 'One Joined HD MP4 Video (.mp4)',
+    pill: 'PC Video Files → One MP4',
+    description: 'Pick 2 or more local MP4/MOV videos, put them in order, and stitch seamlessly with smooth transitions.',
+    kind: 'mp4',
+    mp4Source: 'multi-upload',
+    defaultTitle: 'Joined Video Suite',
+    tutorialId: 'seg_26_join_local_video',
+  },
+  {
+    id: 'mp4:combine-segments',
+    group: 'stitch',
+    subGroup: 'Into One Video File (.mp4)',
+    name: 'Combine Existing Segments → MP4',
+    shortLabel: 'Segments → MP4',
+    inputLabel: 'Existing Concert Segments (Video, Audio, or Pause)',
+    outputLabel: 'One Combined 1080p MP4 Video (.mp4)',
+    pill: 'Show Segments → One MP4',
+    description: 'Combine existing show segments into one MP4 (auto-renders title slates for audio tracks) — live topological DAG!',
+    kind: 'mp4',
+    mp4Source: 'combine-segments',
+    defaultTitle: 'Combined Concert Video',
+    tutorialId: 'seg_27_combine_segments_mp4',
+  },
+  {
+    id: 'mp4:video-swap-audio',
+    group: 'stitch',
+    subGroup: 'Into One Video File (.mp4)',
+    name: 'Swap Video’s Sound Track',
+    shortLabel: 'Video + Audio → MP4',
+    inputLabel: '1 PC Video (Picture) + 1 Better Audio File (Sound)',
+    outputLabel: 'Clean-Audio MP4 Video (.mp4)',
+    pill: 'Video + Clean Audio → MP4',
+    description: 'Keep the picture from a concert video while replacing its sound with a crisp studio MP3 recording.',
+    kind: 'mp4',
+    mp4Source: 'video-swap-audio',
+    defaultTitle: 'Enhanced Sound Video',
+    tutorialId: 'seg_28_swap_video_audio',
+  },
+
+  // ---- Group 5: Pause / Stage — 3 types ----
+  {
+    id: 'pause',
+    group: 'pause-stage',
+    name: 'Quiet Pause (MP3)',
+    shortLabel: 'Silence → MP3',
+    inputLabel: 'Silence Length in Seconds',
+    outputLabel: 'Silent MP3 Audio File (.mp3)',
+    pill: 'Silence → MP3',
+    description: 'Creates a real numbered silent MP3 pause (e.g. 5 seconds) between pieces — works on USB sticks & VLC too.',
+    kind: 'pause',
+    defaultTitle: 'Pause 5s',
+    tutorialId: 'seg_29_quiet_pause',
+  },
+  {
+    id: 'stop',
+    group: 'pause-stage',
+    name: 'Concert Auto-Pause',
+    shortLabel: 'Auto-Pause (No File)',
+    inputLabel: 'Pause Label & Optional Screen Message',
+    outputLabel: 'Concert Mode Auto-Pause (No File Created)',
+    pill: 'Concert Pause · No File',
+    description: 'Automatically pauses Concert Mode until you click PLAY or press Spacebar — creates zero MP3 file.',
+    kind: 'stop',
+    defaultTitle: 'Concert Auto-Pause',
+    tutorialId: 'seg_30_concert_auto_pause',
+  },
+  {
+    id: 'slide',
+    group: 'pause-stage',
+    name: 'Intermission / Live Talk Slide',
+    shortLabel: 'Stage Slide (No File)',
+    inputLabel: 'Slide Headline & Subtitle',
+    outputLabel: 'Concert Mode Stage Screen (No File Created)',
+    pill: 'Screen Only · No File',
+    description: 'Shows a calm full-screen intermission or live-talk headline in Concert Mode without creating any file.',
+    kind: 'slide',
+    defaultTitle: 'Tea Intermission',
+    tutorialId: 'seg_31_intermission_slide',
+  },
+] as const;
+
+export const SCENERY_PRESETS: ReadonlyArray<{ id: SceneryPresetId; name: string; desc: string }> = [
+  { id: 'concert-hall', name: 'Candlelit Concert Hall', desc: 'Warm aged-oak concert hall glow with soft velvet drapery' },
+  { id: 'moonlit-lake', name: 'Moonlit Lake & Pines', desc: 'Serene silver-blue nocturnal lake reflection for nocturnes & adagios' },
+  { id: 'golden-forest', name: 'Golden Autumn Forest', desc: 'Warm afternoon sunbeams filtering through amber trees' },
+  { id: 'antique-piano', name: 'Antique Piano & Sheet Music', desc: 'Warm ivory keys, classical treble clef & parchment tone' },
+  { id: 'starlit-mountains', name: 'Starlit Mountain Horizon', desc: 'Deep twilight indigo peaks beneath a quiet starry sky' },
+  { id: 'ocean-sunset', name: 'Calm Ocean Sunset', desc: 'Peaceful dusk horizon with warm gold reflections on calm water' },
+];
+
+export const VISUALIZER_STYLES: ReadonlyArray<{ id: VisualizerStyleId; name: string; desc: string }> = [
+  { id: 'golden-wave', name: 'Warm Golden Sound Wave', desc: 'Graceful glowing gold waveform flowing in real time to every note' },
+  { id: 'brass-bars', name: 'Concert Hall Brass Bars', desc: 'Classic frequency bars rising smoothly across bass, mid, and treble' },
+  { id: 'dual-ribbon', name: 'Dual Stereo Ribbon', desc: 'Delicate symmetrical classical ribbon wave for chamber & vocal works' },
+];
+
+export const CONCERT_VISUAL_THEMES: ReadonlyArray<{ id: ConcertVisualTheme; name: string }> = [
+  { id: 'oak', name: 'Aged Oak & Antique Gold' },
+  { id: 'navy', name: 'Midnight Navy & Gold' },
+  { id: 'burgundy', name: 'Royal Velvet Burgundy' },
+  { id: 'cream', name: 'Classic Cream & Parchment' },
+  { id: 'emerald', name: 'Emerald Concert Hall' },
+];
+
+export function segmentTypeById(id: SegmentTypeId): SegmentTypeSpec {
+  return SEGMENT_TYPE_CATALOG.find((s) => s.id === id) || SEGMENT_TYPE_CATALOG[0];
+}
+
+export function getSegmentTypeId(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): SegmentTypeId {
+  if (item.kind === 'pause') return 'pause';
+  if (item.kind === 'stop') return 'stop';
+  if (item.kind === 'slide') return 'slide';
+  if (item.kind === 'mp3') {
+    const candidate = `mp3:${item.mp3Source || 'tts'}` as SegmentTypeId;
+    if (SEGMENT_TYPE_CATALOG.some((s) => s.id === candidate)) return candidate;
+    return 'mp3:tts';
+  }
+  const candidate = `mp4:${item.mp4Source || 'youtube'}` as SegmentTypeId;
+  if (SEGMENT_TYPE_CATALOG.some((s) => s.id === candidate)) return candidate;
+  return 'mp4:youtube';
+}
+
+export function getSegmentTypeMeta(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): SegmentTypeSpec {
+  return segmentTypeById(getSegmentTypeId(item));
+}
+
+export function createItemOfSegmentType(
+  typeId: SegmentTypeId,
+  panelNum: number,
+  defaults: {
+    voiceId?: string;
+    speed?: number;
+    accentWarmth?: number;
+    pauseSeconds?: number;
+    evenVolume?: boolean;
+    fadeInOut?: boolean;
+    videoResolution?: '720' | '1080' | 'keep';
+    transition?: 'cut' | 'crossfade' | 'fadeblack';
+  } = {},
+): ProgramItem {
+  const spec = segmentTypeById(typeId);
+  const it = createItem(spec.kind, panelNum, {
+    voiceId: defaults.voiceId,
+    speed: defaults.speed,
+    accentWarmth: defaults.accentWarmth,
+    pauseSeconds: defaults.pauseSeconds,
+  });
+  if (spec.kind === 'pause') {
+    it.title = `Pause ${defaults.pauseSeconds ?? 5}s`;
+  } else {
+    it.title = `${spec.defaultTitle} ${panelNum}`;
+  }
+  if (defaults.evenVolume !== undefined) {
+    it.audioPolish.evenVolume = defaults.evenVolume;
+    it.videoPolish.evenVolume = defaults.evenVolume;
+  }
+  if (defaults.fadeInOut !== undefined) {
+    it.audioPolish.fadeInOut = defaults.fadeInOut;
+    it.videoPolish.fadeInOut = defaults.fadeInOut;
+  }
+  if (defaults.videoResolution) it.videoPolish.resolution = defaults.videoResolution;
+  if (defaults.transition) it.videoPolish.transition = defaults.transition;
+
+  applySegmentTypeToItem(it, typeId, { keepTitle: true });
+  return it;
+}
+
+/** Mutates an existing `ProgramItem` cleanly to a chosen `SegmentTypeId` while preserving compatible fields & clearing stale DAG hashes. */
+export function applySegmentTypeToItem(
+  item: ProgramItem,
+  typeId: SegmentTypeId,
+  opts: { keepTitle?: boolean } = {},
+): void {
+  const spec = segmentTypeById(typeId);
+  const prevTypeId = getSegmentTypeId(item);
+  item.kind = spec.kind;
+  if (spec.mp3Source) item.mp3Source = spec.mp3Source;
+  if (spec.mp4Source) item.mp4Source = spec.mp4Source;
+
+  // Ensure type-specific defaults exist cleanly
+  if (typeId === 'mp3:youtube-stitch' || typeId === 'mp4:youtube-stitch') {
+    if (!item.clips.length) item.clips = [makeClipRow(`${item.id}_c1`)];
+    if (item.clips.length < 2) {
+      item.clips.push(makeClipRow(`${item.id}_c2`, { url: '', mode: 'range', startText: '1:00', endText: '2:00' }));
+    }
+  } else if (typeId === 'mp3:youtube' || typeId === 'mp4:youtube' || typeId === 'mp4:yt-visual') {
+    if (!item.clips.length) item.clips = [makeClipRow(`${item.id}_c1`)];
+  }
+  if (typeId === 'mp3:tts-music' || typeId === 'mp3:record-music') {
+    if (item.bgMusicVolume === undefined) item.bgMusicVolume = 0.16;
+  }
+  if (typeId === 'mp3:multi-upload' || typeId === 'mp3:multi-video-extract' || typeId === 'mp4:multi-upload') {
+    if (!Array.isArray(item.uploadedMediaFiles)) {
+      item.uploadedMediaFiles = item.uploadedMediaFile ? [item.uploadedMediaFile] : [];
+    }
+  }
+  if (typeId === 'mp4:photos') {
+    if (!Array.isArray(item.photoSlides)) item.photoSlides = [];
+    if (!item.photoSlideDefaultSec) item.photoSlideDefaultSec = 5;
+    if (!item.photoTimingMode) item.photoTimingMode = 'fit-audio';
+  }
+  if (typeId === 'mp4:title-card' && !item.curtainCard) {
+    item.curtainCard = defaultCurtainCard(item.title || 'Evening Concert', 'Welcome — Please relax and enjoy the music');
+  }
+  if (typeId === 'mp4:countdown' && !item.countdownConfig) {
+    item.countdownConfig = defaultCountdownConfig();
+  }
+  if (
+    typeId === 'mp4:audio-scenery'
+    || typeId === 'mp4:audio-visualizer'
+    || typeId === 'mp4:audio-lyrics'
+    || typeId === 'mp4:audio-portrait'
+    || typeId === 'mp4:tts-portrait'
+    || typeId === 'mp4:yt-visual'
+  ) {
+    if (!item.visualEnhance) item.visualEnhance = defaultVisualEnhance();
+  }
+  if (typeId === 'mp3:combine-segments' || typeId === 'mp4:combine-segments') {
+    if (!Array.isArray(item.sourceSegmentIds)) item.sourceSegmentIds = [];
+    if (item.combineHideSources === undefined) item.combineHideSources = true;
+  }
+  if (prevTypeId !== typeId) {
+    delete item.builtRawHash;
+    delete item.builtFinalHash;
+    if (!opts.keepTitle) {
+      // Only update generic auto-generated titles
+      const genericRe = /^(Audio|Video|Spoken Announcement|Word Speech Reading|Introduction with Music|My Voice Recording|My Voice with Music|YouTube Audio|Audio Track|Extracted Audio|YouTube Video|Video Clip|Photo Tribute|Opening Curtain|Tea Break Countdown|Video Greeting|Scenic Music Piece|Music Visualizer|Song with Lyrics|Song Portrait Video|Narrated Story Card|YouTube Concert Visual|YouTube Audio Medley|Joined Audio Medley|Extracted Audio Medley|Combined Audio Suite|YouTube Video Medley|Joined Video Suite|Combined Concert Video|Enhanced Sound Video)\s+\d+$/i;
+      if (genericRe.test((item.title || '').trim())) {
+        const m = item.title.match(/(\d+)$/);
+        item.title = `${spec.defaultTitle}${m ? ` ${m[1]}` : ''}`;
+      }
+    }
+  }
+}
+
 export interface TutorialVideoEntry {
   id: string;
   number: number;
   rev: number;
+  category: 'core' | SegmentGroupId;
+  segmentTypeId?: SegmentTypeId;
   title: string;
   summary: string;
   durationLabel: string;
@@ -517,88 +1239,92 @@ export interface TutorialVideoStatus extends TutorialVideoEntry {
 
 export const TUTORIAL_RELEASE_BASE = 'https://github.com/ddastoor/superutils/releases/download/program-builder-tutorials/';
 
-export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
+const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '01_start_to_finish',
     number: 1,
-    rev: 1,
-    title: 'Making a Complete Concert (Start to Finish)',
-    summary: 'The big picture: Welcome Screen, the ▶ Tutorials button, hovering any button for big pale-yellow help tips, permanent status bar, pinned action toolbar, unified Build Segment button, Save & Cloud Sync.',
-    durationLabel: '1:21',
+    rev: 3,
+    category: 'core',
+    title: 'Overall Program Structure & Intent of Program Builder',
+    summary: 'The big picture: Welcome Screen, the 5 calm Input → Output segment menus, bold INPUT → OUTPUT card headers, hovering any button for big pale-yellow help tips, strict 3-tier Makefile DAG, Save & Cloud Sync.',
+    durationLabel: '1:39',
     fileName: '01_start_to_finish.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}01_start_to_finish.mp4`,
   },
   {
-    id: '02_audio_segments',
-    number: 2,
-    rev: 4,
-    title: 'Audio Segments: Voice, Mic, YouTube & MP3s',
-    summary: 'Spoken Voice with Play/Pause/From Start preview player, synced Pace slider (0.50×–1.25×), Accent warmth & breath pauses, Build Segment, Build Pending & Rebuild All, Record My Own Voice, YouTube audio, or uploading an MP3.',
-    durationLabel: '1:27',
-    fileName: '02_audio_segments.mp4',
-    downloadUrl: `${TUTORIAL_RELEASE_BASE}02_audio_segments.mp4`,
-  },
-  {
-    id: '03_video_youtube_clips',
-    number: 3,
-    rev: 1,
-    title: 'Video Segments: YouTube Chapters, Playlists & Splitting Clips',
-    summary: 'Pasting a YouTube video or playlist link, ticking built-in Chapters or Playlist sections, using Watch & Pick Times, and choosing whether to stitch clips into 1 file or split them into separate segments below.',
-    durationLabel: '1:27',
-    fileName: '03_video_youtube_clips.mp4',
-    downloadUrl: `${TUTORIAL_RELEASE_BASE}03_video_youtube_clips.mp4`,
-  },
-  {
-    id: '04_pauses_reordering',
-    number: 4,
-    rev: 3,
-    title: 'Pauses, Auto-Pauses & Automatic 01_ Numbering',
-    summary: 'Quiet Pause (MP3) vs independent Concert Auto-Pause (zero MP3 file!), Build Segment, Build Pending & Rebuild All in Program Order, inserting between segments, moving Up/Down with automatic 01_/02_ renaming, and Undo.',
-    durationLabel: '1:20',
-    fileName: '04_pauses_reordering.mp4',
-    downloadUrl: `${TUTORIAL_RELEASE_BASE}04_pauses_reordering.mp4`,
-  },
-  {
     id: '05_two_card_types',
-    number: 5,
-    rev: 1,
-    title: 'Two Kinds of Cards: On-Screen TV vs Printed Booklet',
-    summary: 'Colorful On-Screen TV/Projector Cards (fast card-only rebuild!) vs verbose Printed Program Booklet Notes (for the paper handout — never requires rebuilding audio!).',
-    durationLabel: '1:12',
+    number: 2,
+    rev: 3,
+    category: 'core',
+    title: 'Program Notes, On-Screen Cards & Per-Segment Printout Cards',
+    summary: 'How to craft Live On-Screen TV/Projector Display Cards (shown automatically only where they make sense!) vs. detailed Per-Segment Printed Booklet Notes (for the paper handout while each piece plays), plus Word .docx Notes & Folded Booklet printing.',
+    durationLabel: '1:26',
     fileName: '05_two_card_types.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}05_two_card_types.mp4`,
   },
   {
+    id: '04_pauses_reordering',
+    number: 3,
+    rev: 5,
+    category: 'core',
+    title: 'Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering',
+    summary: 'Managing your show sequence: inserting any of the 31 segment types anywhere, Change Type…, Build Segment, Build Pending, Rebuild All, Build Project, SOURCE building-block badges, Up/Down renumbering & Undo.',
+    durationLabel: '1:18',
+    fileName: '04_pauses_reordering.mp4',
+    downloadUrl: `${TUTORIAL_RELEASE_BASE}04_pauses_reordering.mp4`,
+  },
+  {
     id: '06_notes_attendance',
-    number: 6,
-    rev: 1,
-    title: 'Program Notes Handout & Attendance / WhatsApp',
-    summary: 'Overall Word .docx editor, Wikipedia bios, Auto-Synced Order & Segment Notes, Folded Booklet printing, WhatsApp RSVP tracker (Escape closes empty drawers safely!) & listening links.',
-    durationLabel: '1:11',
+    number: 4,
+    rev: 3,
+    category: 'core',
+    title: 'Attendance Guest List, Sign-In Sheets & WhatsApp Invites',
+    summary: 'Tracking RSVPs, printing clean Attendance Sign-In Sheets with blank rows, reusing regular guests from past evenings, and sending 1-click WhatsApp invitations & post-concert listening links.',
+    durationLabel: '0:54',
     fileName: '06_notes_attendance.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}06_notes_attendance.mp4`,
   },
   {
     id: '07_rehearsal_concert_mode',
-    number: 7,
-    rev: 1,
+    number: 5,
+    rev: 3,
+    category: 'core',
     title: 'Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls',
     summary: 'Previewing in Rehearsal Mode, running Concert Mode with automatic Full-Stage Cinema View on plain tracks, small Exit Full Stage button, dedicated Big ▶ PLAY & Big ⏸ PAUSE buttons, Sound Check & Lobby Music.',
-    durationLabel: '1:27',
+    durationLabel: '1:20',
     fileName: '07_rehearsal_concert_mode.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
   },
   {
     id: '08_usb_transfer_sync_updates',
-    number: 8,
-    rev: 2,
-    title: 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & About',
-    summary: 'Whole-Project Build DAG & My Programs status badges, Deliver / USB Smart Guard, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, offline Video Tutorials library, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
-    durationLabel: '1:36',
+    number: 6,
+    rev: 4,
+    category: 'core',
+    title: 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & Auto-Updates',
+    summary: 'Whole-Project Build DAG & My Programs status badges, Deliver / USB Smart Guard, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
+    durationLabel: '1:27',
     fileName: '08_usb_transfer_sync_updates.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
   },
-] as const;
+];
+
+const SEGMENT_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = SEGMENT_TYPE_CATALOG.map((spec, idx) => ({
+  id: spec.tutorialId,
+  number: CORE_TUTORIAL_ENTRIES.length + idx + 1,
+  rev: 1,
+  category: spec.group,
+  segmentTypeId: spec.id,
+  title: `${spec.name} (${spec.pill})`,
+  summary: `INPUT: ${spec.inputLabel} → OUTPUT: ${spec.outputLabel}. ${spec.description}`,
+  durationLabel: '~0:55',
+  fileName: `${spec.tutorialId}.mp4`,
+  downloadUrl: `${TUTORIAL_RELEASE_BASE}${spec.tutorialId}.mp4`,
+}));
+
+export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
+  ...CORE_TUTORIAL_ENTRIES,
+  ...SEGMENT_TUTORIAL_ENTRIES,
+];
 
 // ------------------------------------------------------------------ Concert Display Card Themes
 
@@ -1435,8 +2161,10 @@ function fnv1aDualHex(str: string): string {
 export interface SegmentDagOpts {
   pronunciationEnabled?: boolean;
   pronunciationRules?: readonly PronunciationRule[];
-  /** Non-empty token when a freshly recorded in-memory microphone take awaits Build Segment. */
+  /** Non-empty token when a freshly recorded in-memory microphone or webcam take awaits Build Segment. */
   pendingMicToken?: string;
+  /** Optional map of itemId -> pending in-memory mic/webcam take token. */
+  pendingMicTokens?: ReadonlyMap<string, string>;
 }
 
 export interface SegmentFingerprints {
@@ -1452,24 +2180,120 @@ export interface SegmentBuildEval {
   reason: string;
   rawHash: string;
   finalHash: string;
+  /** Upstream source segment IDs that must be built first (non-empty for `combine-segments` with stale/unbuilt sources). */
+  staleSourceIds?: string[];
 }
 
-/** Computes deterministic Stage-1 (base media) & Stage-2 (final file w/ Display Cards) fingerprints for a segment. */
-export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOpts = {}): SegmentFingerprints {
+/** Returns true if making `combinerId` depend on `candidateSourceId` would introduce a cycle in the segment DAG. */
+export function wouldCreateSegmentCycle(
+  items: readonly ProgramItem[],
+  combinerId: string,
+  candidateSourceId: string,
+): boolean {
+  if (!combinerId || !candidateSourceId) return true;
+  if (combinerId === candidateSourceId) return true;
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const visited = new Set<string>();
+  const stack: string[] = [candidateSourceId];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (cur === combinerId) return true;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    const node = byId.get(cur);
+    if (node && isCombineSegment(node)) {
+      for (const dep of node.sourceSegmentIds || []) {
+        if (dep && !visited.has(dep)) stack.push(dep);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns playable segment IDs in strict topological dependency order (all upstream source segments strictly
+ * before any downstream `Combine Existing Segments` segment that references them!).
+ * When `targetIds` is provided, returns the minimal topological closure covering those targets + all transitive dependencies.
+ */
+export function getTopologicalBuildOrder(
+  items: readonly ProgramItem[],
+  targetIds?: readonly string[],
+): string[] {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  const order: string[] = [];
+
+  const visit = (id: string) => {
+    if (visited.has(id) || visiting.has(id)) return;
+    const it = byId.get(id);
+    if (!it || !isPlayableKind(it.kind)) return;
+    visiting.add(id);
+    if (isCombineSegment(it)) {
+      for (const dep of it.sourceSegmentIds || []) {
+        if (dep && dep !== id && byId.has(dep)) visit(dep);
+      }
+    }
+    visiting.delete(id);
+    visited.add(id);
+    order.push(id);
+  };
+
+  const roots = targetIds && targetIds.length
+    ? targetIds
+    : items.filter((it) => isPlayableKind(it.kind)).map((it) => it.id);
+  for (const id of roots) visit(id);
+  return order;
+}
+
+function serializeFullAudioPolish(p: ProgramItem['audioPolish'] | undefined) {
+  return {
+    ev: Boolean(p?.evenVolume),
+    fd: Boolean(p?.fadeInOut),
+    tr: Boolean(p?.trimSilence),
+    sp: p?.soundPreset || 'none',
+    gp: Number((Number(p?.gapSeconds) || 0).toFixed(2)),
+    cf: Number((Number(p?.crossfadeSeconds) || 0).toFixed(2)),
+    spd: Number((Number(p?.speed) || 1).toFixed(3)),
+    t0: Number((Number(p?.trimStartSec) || 0).toFixed(2)),
+    t1: Number((Number(p?.trimEndSec) || 0).toFixed(2)),
+  };
+}
+
+function serializeFullVideoPolish(p: ProgramItem['videoPolish'] | undefined) {
+  return {
+    tr: p?.transition || 'crossfade',
+    ts: Number((Number(p?.transitionSec) || 0).toFixed(2)),
+    res: p?.resolution || '720',
+    ev: Boolean(p?.evenVolume),
+    fd: Boolean(p?.fadeInOut),
+    sp: Number((Number(p?.speed) || 1).toFixed(3)),
+    lk: p?.look || 'none',
+    t0: Number((Number(p?.trimStartSec) || 0).toFixed(2)),
+    t1: Number((Number(p?.trimEndSec) || 0).toFixed(2)),
+    rs: Boolean(p?.removeSilence),
+    wm: p?.watermarkText || '',
+    tc: p?.titleCard?.enabled ? p.titleCard : null,
+  };
+}
+
+function computeSingleSegmentFingerprints(
+  item: ProgramItem,
+  opts: SegmentDagOpts,
+  depFinalHashes?: ReadonlyMap<string, string>,
+): SegmentFingerprints {
   let rawSpec: unknown;
+  const pendingTok = opts.pendingMicTokens?.get(item.id) ?? opts.pendingMicToken ?? '';
 
   if (item.kind === 'pause') {
     rawSpec = { k: 'pause', sec: Number(item.pauseSeconds) || 5 };
   } else if (item.kind === 'mp3') {
     const src = item.mp3Source || 'tts';
-    const polish = item.audioPolishEnabled
-      ? {
-          ev: Boolean(item.audioPolish?.evenVolume),
-          fd: Boolean(item.audioPolish?.fadeInOut),
-          sp: item.audioPolish?.soundPreset || 'none',
-        }
-      : null;
-    if (src === 'tts') {
+    const fullPolish = serializeFullAudioPolish(item.audioPolish);
+    const hasTrim = fullPolish.t0 > 0 || fullPolish.t1 > 0;
+    const uploadPolish = (item.audioPolishEnabled || hasTrim) ? fullPolish : null;
+
+    if (src === 'tts' || src === 'docx-tts') {
       const rawNarration = richHtmlToNarration(item.ttsHtml || '');
       const spoken = applyPronunciationRules(
         rawNarration,
@@ -1478,25 +2302,46 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
       );
       rawSpec = {
         k: 'mp3',
-        src: 'tts',
+        src,
+        docx: src === 'docx-tts' ? (item.docxSourceFile || '') : '',
         text: spoken,
         voice: item.voiceId || 'in_ananya',
         speed: clampPaceSpeed(item.speed || 0.96),
         warmth: Number((item.accentWarmth ?? 0.16).toFixed(3)),
-        polish,
+        polish: item.audioPolishEnabled ? fullPolish : null,
       };
-    } else if (src === 'record') {
+    } else if (src === 'tts-music') {
+      const rawNarration = richHtmlToNarration(item.ttsHtml || '');
+      const spoken = applyPronunciationRules(
+        rawNarration,
+        opts.pronunciationRules || [],
+        opts.pronunciationEnabled !== false,
+      );
       rawSpec = {
         k: 'mp3',
-        src: 'record',
+        src: 'tts-music',
+        text: spoken,
+        voice: item.voiceId || 'in_ananya',
+        speed: clampPaceSpeed(item.speed || 0.96),
+        warmth: Number((item.accentWarmth ?? 0.16).toFixed(3)),
+        bg: item.bgMusicFile || '',
+        bgVol: Number((item.bgMusicVolume ?? 0.16).toFixed(3)),
+        polish: fullPolish,
+      };
+    } else if (src === 'record' || src === 'record-music') {
+      rawSpec = {
+        k: 'mp3',
+        src,
         up: item.uploadedMediaFile || '',
-        mic: opts.pendingMicToken || '',
-        polish,
+        mic: pendingTok,
+        bg: src === 'record-music' ? (item.bgMusicFile || '') : '',
+        bgVol: src === 'record-music' ? Number((item.bgMusicVolume ?? 0.16).toFixed(3)) : 0,
+        polish: fullPolish,
       };
-    } else if (src === 'youtube') {
+    } else if (src === 'youtube' || src === 'youtube-stitch') {
       rawSpec = {
         k: 'mp3',
-        src: 'youtube',
+        src,
         clips: (item.clips || []).map((c) => ({
           u: (c.url || '').trim(),
           m: c.mode || 'range',
@@ -1504,38 +2349,51 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
         })),
-        polish,
+        polish: fullPolish,
+      };
+    } else if (src === 'video-extract') {
+      rawSpec = {
+        k: 'mp3',
+        src: 'video-extract',
+        up: item.uploadedMediaFile || '',
+        polish: fullPolish,
+      };
+    } else if (src === 'multi-upload' || src === 'multi-video-extract') {
+      rawSpec = {
+        k: 'mp3',
+        src,
+        files: item.uploadedMediaFiles || [],
+        polish: fullPolish,
+      };
+    } else if (src === 'combine-segments') {
+      const deps = (item.sourceSegmentIds || []).map((sid) => ({
+        id: sid,
+        h: depFinalHashes?.get(sid) || 'missing',
+      }));
+      rawSpec = {
+        k: 'mp3',
+        src: 'combine-segments',
+        deps,
+        polish: fullPolish,
       };
     } else {
       rawSpec = {
         k: 'mp3',
         src: 'upload',
         up: item.uploadedMediaFile || '',
-        polish,
+        polish: uploadPolish,
       };
     }
   } else if (item.kind === 'mp4') {
     const src = item.mp4Source || 'youtube';
-    const polish = item.videoPolishEnabled
-      ? {
-          tr: item.videoPolish?.transition || 'crossfade',
-          ts: Number(item.videoPolish?.transitionSec) || 0,
-          res: item.videoPolish?.resolution || '720',
-          ev: Boolean(item.videoPolish?.evenVolume),
-          fd: Boolean(item.videoPolish?.fadeInOut),
-          sp: Number(item.videoPolish?.speed) || 1,
-          lk: item.videoPolish?.look || 'none',
-          t0: Number(item.videoPolish?.trimStartSec) || 0,
-          t1: Number(item.videoPolish?.trimEndSec) || 0,
-          rs: Boolean(item.videoPolish?.removeSilence),
-          wm: item.videoPolish?.watermarkText || '',
-          tc: item.videoPolish?.titleCard?.enabled ? item.videoPolish.titleCard : null,
-        }
-      : null;
-    if (src === 'youtube') {
+    const fullVPolish = serializeFullVideoPolish(item.videoPolish);
+    const hasVTrim = fullVPolish.t0 > 0 || fullVPolish.t1 > 0;
+    const uploadVPolish = (item.videoPolishEnabled || hasVTrim) ? fullVPolish : null;
+
+    if (src === 'youtube' || src === 'youtube-stitch') {
       rawSpec = {
         k: 'mp4',
-        src: 'youtube',
+        src,
         clips: (item.clips || []).map((c) => ({
           u: (c.url || '').trim(),
           m: c.mode || 'range',
@@ -1543,14 +2401,155 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
         })),
-        polish,
+        polish: fullVPolish,
+      };
+    } else if (src === 'multi-upload') {
+      rawSpec = {
+        k: 'mp4',
+        src: 'multi-upload',
+        files: item.uploadedMediaFiles || [],
+        polish: fullVPolish,
+      };
+    } else if (src === 'photos') {
+      rawSpec = {
+        k: 'mp4',
+        src: 'photos',
+        slides: (item.photoSlides || []).map((s) => ({
+          img: s.imageFile,
+          cap: (s.caption || '').trim(),
+          dur: Number(s.durationSec) || 0,
+        })),
+        defSec: Number(item.photoSlideDefaultSec) || 5,
+        mode: item.photoTimingMode || 'fit-audio',
+        aud: item.photoAudioFile || '',
+        polish: fullVPolish,
+      };
+    } else if (src === 'title-card') {
+      const cc = item.curtainCard || defaultCurtainCard();
+      rawSpec = {
+        k: 'mp4',
+        src: 'title-card',
+        th: cc.theme,
+        hl: (cc.headline || '').trim(),
+        sub: (cc.subtitle || '').trim(),
+        ft: (cc.footer || '').trim(),
+        img: cc.imageFile || '',
+        dur: Number(cc.durationSec) || 7,
+        am: cc.audioMode || 'chime',
+        af: cc.audioFile || '',
+        polish: fullVPolish,
+      };
+    } else if (src === 'countdown') {
+      const cd = item.countdownConfig || defaultCountdownConfig();
+      rawSpec = {
+        k: 'mp4',
+        src: 'countdown',
+        th: cd.theme,
+        hl: (cd.headline || '').trim(),
+        sub: (cd.subtitle || '').trim(),
+        dur: Number(cd.durationSec) || 300,
+        mus: cd.musicFile || '',
+        ch: cd.endChime !== false,
+        polish: fullVPolish,
+      };
+    } else if (src === 'webcam') {
+      rawSpec = {
+        k: 'mp4',
+        src: 'webcam',
+        up: item.uploadedMediaFile || '',
+        cam: pendingTok,
+        polish: fullVPolish,
+      };
+    } else if (src === 'audio-scenery' || src === 'audio-visualizer' || src === 'audio-lyrics' || src === 'audio-portrait') {
+      const ve = item.visualEnhance || defaultVisualEnhance();
+      rawSpec = {
+        k: 'mp4',
+        src,
+        up: item.uploadedMediaFile || '',
+        t: (item.title || '').trim(),
+        a: (item.artist || '').trim(),
+        sc: ve.sceneryPreset,
+        vs: ve.visualizerStyle,
+        th: ve.theme,
+        gm: Boolean(ve.gentleMotion),
+        ov: Boolean(ve.showTitleOverlay),
+        img: ve.portraitImageFile || '',
+        cap: (ve.portraitCaption || '').trim(),
+        lyr: src === 'audio-lyrics' ? (ve.lyricsText || '') : '',
+        lm: ve.lyricsMode,
+        polish: fullVPolish,
+      };
+    } else if (src === 'tts-portrait') {
+      const ve = item.visualEnhance || defaultVisualEnhance();
+      const rawNarration = richHtmlToNarration(item.ttsHtml || '');
+      const spoken = applyPronunciationRules(
+        rawNarration,
+        opts.pronunciationRules || [],
+        opts.pronunciationEnabled !== false,
+      );
+      rawSpec = {
+        k: 'mp4',
+        src: 'tts-portrait',
+        text: spoken,
+        voice: item.voiceId || 'in_ananya',
+        speed: clampPaceSpeed(item.speed || 0.96),
+        warmth: Number((item.accentWarmth ?? 0.16).toFixed(3)),
+        t: (item.title || '').trim(),
+        a: (item.artist || '').trim(),
+        th: ve.theme,
+        img: ve.portraitImageFile || '',
+        cap: (ve.portraitCaption || '').trim(),
+        polish: fullVPolish,
+      };
+    } else if (src === 'yt-visual') {
+      const ve = item.visualEnhance || defaultVisualEnhance();
+      rawSpec = {
+        k: 'mp4',
+        src: 'yt-visual',
+        clips: (item.clips || []).map((c) => ({
+          u: (c.url || '').trim(),
+          m: c.mode || 'range',
+          s: (c.startText || '').trim(),
+          e: (c.endText || '').trim(),
+          f: Number(c.firstSeconds) || 0,
+        })),
+        t: (item.title || '').trim(),
+        a: (item.artist || '').trim(),
+        vk: ve.ytVisualKind,
+        sc: ve.sceneryPreset,
+        vs: ve.visualizerStyle,
+        th: ve.theme,
+        gm: Boolean(ve.gentleMotion),
+        ov: Boolean(ve.showTitleOverlay),
+        img: ve.portraitImageFile || '',
+        cap: (ve.portraitCaption || '').trim(),
+        polish: fullVPolish,
+      };
+    } else if (src === 'video-swap-audio') {
+      rawSpec = {
+        k: 'mp4',
+        src: 'video-swap-audio',
+        vid: item.uploadedMediaFile || '',
+        aud: item.bgMusicFile || '',
+        polish: fullVPolish,
+      };
+    } else if (src === 'combine-segments') {
+      const deps = (item.sourceSegmentIds || []).map((sid) => ({
+        id: sid,
+        h: depFinalHashes?.get(sid) || 'missing',
+      }));
+      rawSpec = {
+        k: 'mp4',
+        src: 'combine-segments',
+        deps,
+        polish: fullVPolish,
       };
     } else {
       rawSpec = {
         k: 'mp4',
         src: 'upload',
         up: item.uploadedMediaFile || '',
-        polish,
+        polish: uploadVPolish,
       };
     }
   } else {
@@ -1559,9 +2558,11 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
 
   const rawHash = fnv1aDualHex(JSON.stringify(rawSpec));
   const cards = item.displayCards || [];
-  const hasDisplayCards =
+  const allowCards = supportsOnScreenDisplayCards(item);
+  const hasDisplayCards = allowCards && (
     (item.kind === 'mp3' && cards.length > 0)
-    || (item.kind === 'mp4' && Boolean(item.showVideoSideCard) && cards.length > 0);
+    || (item.kind === 'mp4' && Boolean(item.showVideoSideCard) && cards.length > 0)
+  );
 
   // Stage-2 depends on Stage-1 rawHash + Display Card rendering inputs ONLY.
   // Reordering segments, Printed Booklet Notes (`programNoteHtml`), and Private Speaking Notes NEVER change finalHash!
@@ -1586,6 +2587,55 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
 
   const finalHash = fnv1aDualHex(JSON.stringify(cardSpec));
   return { rawHash, finalHash, hasDisplayCards };
+}
+
+/**
+ * Evaluates Stage-1 (`rawHash`) & Stage-2 (`finalHash`) fingerprints for EVERY segment in a project
+ * in strict topological order so multi-level `Combine Existing Segments` targets cascade upstream changes automatically!
+ */
+export function computeSegmentFingerprintsMap(
+  items: readonly ProgramItem[],
+  opts: ProjectDagOpts = {},
+): Map<string, SegmentFingerprints> {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const topo = getTopologicalBuildOrder(items);
+  const out = new Map<string, SegmentFingerprints>();
+  const finalMap = new Map<string, string>();
+
+  for (const id of topo) {
+    const it = byId.get(id);
+    if (!it) continue;
+    const segOpts: SegmentDagOpts = {
+      pronunciationEnabled: opts.pronunciationEnabled,
+      pronunciationRules: opts.pronunciationRules,
+      pendingMicTokens: opts.pendingMicTokens,
+      pendingMicToken: opts.pendingMicItemId && opts.pendingMicItemId === it.id ? opts.pendingMicToken : undefined,
+    };
+    const fp = computeSingleSegmentFingerprints(it, segOpts, finalMap);
+    out.set(id, fp);
+    finalMap.set(id, fp.finalHash);
+  }
+  for (const it of items) {
+    if (!out.has(it.id)) {
+      const fp = computeSingleSegmentFingerprints(it, opts, finalMap);
+      out.set(it.id, fp);
+      finalMap.set(it.id, fp.finalHash);
+    }
+  }
+  return out;
+}
+
+/** Computes deterministic Stage-1 (base media) & Stage-2 (final file w/ Display Cards) fingerprints for a segment. */
+export function computeSegmentFingerprints(
+  item: ProgramItem,
+  opts: SegmentDagOpts = {},
+  allItems?: readonly ProgramItem[],
+): SegmentFingerprints {
+  if (allItems && isCombineSegment(item)) {
+    const map = computeSegmentFingerprintsMap(allItems, opts);
+    return map.get(item.id) || computeSingleSegmentFingerprints(item, opts);
+  }
+  return computeSingleSegmentFingerprints(item, opts);
 }
 
 export interface PendingSegmentSummary {
@@ -1622,21 +2672,19 @@ export interface ProjectDagOpts extends SegmentDagOpts {
  * Attendance RSVP check-ins and Private Speaking Notes intentionally do NOT invalidate the project build.
  */
 export function computeProjectFingerprint(project: ProgramProject, opts: ProjectDagOpts = {}): string {
-  const playableTotal = project.items.filter((it) => isPlayableKind(it.kind)).length;
-  const pad = Math.max(2, String(Math.max(1, playableTotal)).length);
+  const hidden = getBuildingBlockSourceIds(project.items);
+  const visiblePlayableTotal = project.items.filter((it) => isPlayableKind(it.kind) && !hidden.has(it.id)).length;
+  const pad = Math.max(2, String(Math.max(1, visiblePlayableTotal)).length);
+  const fpMap = computeSegmentFingerprintsMap(project.items, opts);
   let serialIdx = 0;
 
   const orderedItems = project.items.map((it) => {
     const playable = isPlayableKind(it.kind);
-    const serialLabel = playable ? String(serialIdx + 1).padStart(pad, '0') : '';
-    const fileName = playable ? itemFilename(serialIdx, playableTotal, it, true) : '';
-    if (playable) serialIdx++;
-    const segOpts: SegmentDagOpts = {
-      pronunciationEnabled: opts.pronunciationEnabled,
-      pronunciationRules: opts.pronunciationRules,
-      pendingMicToken: opts.pendingMicItemId && opts.pendingMicItemId === it.id ? opts.pendingMicToken : undefined,
-    };
-    const fp = playable ? computeSegmentFingerprints(it, segOpts) : null;
+    const isHiddenSource = hidden.has(it.id);
+    const serialLabel = playable && !isHiddenSource ? String(serialIdx + 1).padStart(pad, '0') : (isHiddenSource ? 'SOURCE' : '');
+    const fileName = playable && !isHiddenSource ? itemFilename(serialIdx, visiblePlayableTotal, it, true) : '';
+    if (playable && !isHiddenSource) serialIdx++;
+    const fp = playable ? fpMap.get(it.id) : null;
     return {
       id: it.id,
       k: it.kind,
@@ -1674,10 +2722,6 @@ export function computeProjectFingerprint(project: ProgramProject, opts: Project
 /**
  * Baselines Makefile DAG fingerprints (`builtRawHash`, `builtFinalHash`, and legacy `project.builtProjectHash`)
  * ONCE for already-built projects created before the corresponding DAG tier shipped.
- * - Pre-v1.0.13 built segments get `builtRawHash` & `builtFinalHash` seeded so the very first edit flips Ready -> Needs Rebuild.
- * - Pre-v1.0.15 already-completely-built projects (`project.builtProjectHash === undefined` with 0 pending segments) get
- *   `project.builtProjectHash` baselined once; projects with unbuilt/stale segments get `builtProjectHash = ''` so leaving
- *   a project unfinished and switching back NEVER falsely flips it ready!
  */
 export function seedLegacyBuildHashes(
   project: ProgramProject,
@@ -1685,11 +2729,12 @@ export function seedLegacyBuildHashes(
   opts: ProjectDagOpts = {},
 ): boolean {
   let changed = false;
+  const fpMap = computeSegmentFingerprintsMap(project.items, opts);
   for (const it of project.items) {
     if (!isPlayableKind(it.kind)) continue;
     if (!built?.[it.id]?.diskFile) continue;
     if (it.builtFinalHash && it.builtRawHash) continue;
-    const fp = computeSegmentFingerprints(it, opts);
+    const fp = fpMap.get(it.id) || computeSegmentFingerprints(it, opts, project.items);
     if (!it.builtRawHash) it.builtRawHash = fp.rawHash;
     if (!it.builtFinalHash) it.builtFinalHash = fp.finalHash;
     changed = true;
@@ -1701,7 +2746,7 @@ export function seedLegacyBuildHashes(
       const allReadyOnDisk = playable.every((it) => {
         const b = built?.[it.id];
         if (!b?.diskFile) return false;
-        const ev = evaluateSegmentBuildStatus(it, b, null, opts);
+        const ev = evaluateSegmentBuildStatus(it, b, null, opts, project.items, built, null);
         return ev.status === 'ready';
       });
       project.builtProjectHash = allReadyOnDisk ? computeProjectFingerprint(project, opts) : '';
@@ -1714,7 +2759,7 @@ export function seedLegacyBuildHashes(
   return changed;
 }
 
-/** Evaluates strict whole-project Makefile DAG status (`empty` | `ready` | `needs-build`). */
+/** Evaluates strict whole-project Makefile DAG status (`empty` | `ready` | `needs-build`), returning pending segments in topological build order! */
 export function evaluateProjectBuildStatus(
   project: ProgramProject,
   built: Record<string, { diskFile?: string; rawFile?: string } | undefined> | undefined | null,
@@ -1723,7 +2768,9 @@ export function evaluateProjectBuildStatus(
 ): ProjectBuildEval {
   const playableItems = project.items.filter((it) => isPlayableKind(it.kind));
   const playableCount = playableItems.length;
-  const pad = Math.max(2, String(Math.max(1, playableCount)).length);
+  const hidden = getBuildingBlockSourceIds(project.items);
+  const visiblePlayable = playableItems.filter((it) => !hidden.has(it.id));
+  const pad = Math.max(2, String(Math.max(1, visiblePlayable.length)).length);
   const projectHash = computeProjectFingerprint(project, opts);
   const changedSinceLastDelivery = Boolean(project.lastDeliveredHash && project.lastDeliveredHash !== projectHash);
 
@@ -1741,28 +2788,50 @@ export function evaluateProjectBuildStatus(
     };
   }
 
+  // Compute display serial labels for visible items (building-block sources show "SRC")
+  const labelMap = new Map<string, { serialLabel: string; fileName: string }>();
+  let vIdx = 0;
+  for (const it of playableItems) {
+    if (hidden.has(it.id)) {
+      labelMap.set(it.id, { serialLabel: 'SRC', fileName: `${it.title || it.id} (Source)` });
+    } else {
+      labelMap.set(it.id, {
+        serialLabel: String(vIdx + 1).padStart(pad, '0'),
+        fileName: itemFilename(vIdx, visiblePlayable.length, it, true),
+      });
+      vIdx++;
+    }
+  }
+
+  // Evaluate in strict topological order so pendingSegments ALWAYS builds upstream sources BEFORE downstream Combine segments!
+  const topoOrder = getTopologicalBuildOrder(project.items);
+  const byId = new Map(project.items.map((it) => [it.id, it]));
   const pendingSegments: PendingSegmentSummary[] = [];
   let readySegmentCount = 0;
 
-  playableItems.forEach((it, idx) => {
+  for (const id of topoOrder) {
+    const it = byId.get(id);
+    if (!it || !isPlayableKind(it.kind)) continue;
     const segOpts: SegmentDagOpts = {
       pronunciationEnabled: opts.pronunciationEnabled,
       pronunciationRules: opts.pronunciationRules,
+      pendingMicTokens: opts.pendingMicTokens,
       pendingMicToken: opts.pendingMicItemId && opts.pendingMicItemId === it.id ? opts.pendingMicToken : undefined,
     };
-    const ev = evaluateSegmentBuildStatus(it, built?.[it.id], rawBuilt?.[it.id], segOpts);
+    const ev = evaluateSegmentBuildStatus(it, built?.[it.id], rawBuilt?.[it.id], segOpts, project.items, built, rawBuilt);
     if (ev.status === 'ready') {
       readySegmentCount++;
     } else {
+      const meta = labelMap.get(it.id) || { serialLabel: '00', fileName: it.title || it.id };
       pendingSegments.push({
         id: it.id,
-        serialLabel: String(idx + 1).padStart(pad, '0'),
-        title: it.title || `Segment ${idx + 1}`,
-        fileName: itemFilename(idx, playableCount, it, true),
+        serialLabel: meta.serialLabel,
+        title: it.title || meta.fileName,
+        fileName: meta.fileName,
         reason: ev.reason,
       });
     }
-  });
+  }
 
   const pendingSegmentCount = pendingSegments.length;
   if (pendingSegmentCount > 0) {
@@ -1807,24 +2876,68 @@ export function evaluateProjectBuildStatus(
   };
 }
 
-/** Evaluates Makefile DAG status (`ready` vs `needs-build`) and whether a fast Stage-2 card-only rebuild suffices. */
+/** Evaluates Makefile DAG status (`ready` vs `needs-build`), upstream Combine dependencies, and fast Stage-2 card-only eligibility. */
 export function evaluateSegmentBuildStatus(
   item: ProgramItem,
   builtInfo: { diskFile?: string; rawFile?: string } | undefined | null,
   rawInfo: { rawFile?: string } | undefined | null,
   opts: SegmentDagOpts = {},
+  allItems?: readonly ProgramItem[],
+  builtMap?: Record<string, { diskFile?: string; rawFile?: string } | undefined> | undefined | null,
+  rawBuiltMap?: Record<string, { rawFile?: string } | undefined> | undefined | null,
 ): SegmentBuildEval {
-  const { rawHash, finalHash } = computeSegmentFingerprints(item, opts);
+  const { rawHash, finalHash } = computeSegmentFingerprints(item, opts, allItems);
   if (!isPlayableKind(item.kind)) {
     return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'No file needed', rawHash, finalHash };
   }
+
+  // Topological upstream check for `Combine Existing Segments`!
+  const staleSourceIds: string[] = [];
+  if (isCombineSegment(item) && allItems) {
+    const byId = new Map(allItems.map((x) => [x.id, x]));
+    const srcIds = item.sourceSegmentIds || [];
+    for (const sid of srcIds) {
+      const src = byId.get(sid);
+      if (!src) {
+        return {
+          status: 'needs-build',
+          needsRawBuild: true,
+          needsCardBakeOnly: false,
+          reason: 'A source segment was removed — update the combined segment list & rebuild',
+          rawHash,
+          finalHash,
+        };
+      }
+      if (builtMap !== undefined) {
+        const srcEv = evaluateSegmentBuildStatus(src, builtMap?.[sid], rawBuiltMap?.[sid], opts, allItems, builtMap, rawBuiltMap);
+        if (srcEv.status !== 'ready') staleSourceIds.push(sid);
+      }
+    }
+    if (staleSourceIds.length > 0) {
+      const firstSrc = byId.get(staleSourceIds[0]);
+      return {
+        status: 'needs-build',
+        needsRawBuild: true,
+        needsCardBakeOnly: false,
+        reason: `Source segment "${firstSrc?.title || staleSourceIds[0]}" needs build — click Build Segment to build dependencies & combine`,
+        rawHash,
+        finalHash,
+        staleSourceIds,
+      };
+    }
+  }
+
   const hasDiskFile = Boolean(builtInfo?.diskFile);
   if (!hasDiskFile) {
     return { status: 'needs-build', needsRawBuild: true, needsCardBakeOnly: false, reason: 'Not built yet — click Build Segment', rawHash, finalHash };
   }
-  // Pending freshly recorded mic take always requires Build Segment!
-  if (item.kind === 'mp3' && item.mp3Source === 'record' && opts.pendingMicToken) {
-    return { status: 'needs-build', needsRawBuild: true, needsCardBakeOnly: false, reason: 'New voice recording ready — click Build Segment to save & polish', rawHash, finalHash };
+  const pendingTok = opts.pendingMicTokens?.get(item.id) ?? opts.pendingMicToken ?? '';
+  if (
+    ((item.kind === 'mp3' && (item.mp3Source === 'record' || item.mp3Source === 'record-music'))
+      || (item.kind === 'mp4' && item.mp4Source === 'webcam'))
+    && pendingTok
+  ) {
+    return { status: 'needs-build', needsRawBuild: true, needsCardBakeOnly: false, reason: 'New recording ready — click Build Segment to save & polish', rawHash, finalHash };
   }
   // Backward compatibility: legacy already-built items without hashes stay Ready until an input changes
   if (!item.builtFinalHash) {
@@ -1900,10 +3013,14 @@ export interface DesktopBridge {
   exportSuprogramJson(dir: string): Promise<string | null>;
   importSuprogramJson(): Promise<LoadedProjectState | null>;
 
-  // Built item disk I/O, Voice Recording & Undo Trash
+  // Built item disk I/O, Voice/Webcam Recording & Undo Trash
   saveBuiltItemBytes(dir: string, itemId: string, bytes: Uint8Array, ext: 'mp3' | 'mp4', isRaw?: boolean): Promise<LoadedProjectState>;
   saveRecordedVoiceForItem(dir: string, project: ProgramProject, itemId: string, audioBytes: Uint8Array, ext: string): Promise<LoadedProjectState>;
-  importUploadedMediaForItem(dir: string, itemId: string, kind: 'mp3' | 'mp4'): Promise<{ state: LoadedProjectState; copiedFile: string; durationSec: number } | null>;
+  saveRecordedWebcamForItem(dir: string, project: ProgramProject, itemId: string, videoBytes: Uint8Array, ext: string): Promise<LoadedProjectState>;
+  importUploadedMediaForItem(dir: string, itemId: string, kind: 'mp3' | 'mp4' | 'video-extract'): Promise<{ state: LoadedProjectState; copiedFile: string; durationSec: number } | null>;
+  importMultipleMediaForItem(dir: string, itemId: string, kind: 'audio' | 'video'): Promise<{ state: LoadedProjectState; copiedFiles: string[] } | null>;
+  importExtraAudioForItem(dir: string, itemId: string, purpose: 'bg-music' | 'photo-audio' | 'curtain-audio' | 'countdown-music' | 'swap-audio'): Promise<{ state: LoadedProjectState; copiedFile: string; durationSec: number } | null>;
+  importDocxForTtsItem(dir: string, itemId: string): Promise<{ fileName: string; html: string } | null>;
   pickLobbyMusicForProject(dir: string, project: ProgramProject): Promise<{ state: LoadedProjectState; fileName: string } | null>;
   clearLobbyMusicForProject(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
   chooseDefaultLobbyMusic(): Promise<{ path: string; name: string } | null>;
@@ -1914,11 +3031,20 @@ export interface DesktopBridge {
   reconcileSerialFiles(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
   getProjectMediaUrl(dir: string, relPath: string): string;
 
-  // Native YouTube + FFmpeg + Display Card Baking + Pre-Show Tools
+  // Native YouTube + FFmpeg + Visual Builders + Combine + Display Card Baking + Pre-Show Tools
   fetchYouTubeMeta(url: string): Promise<YtVideoMeta>;
   resolveYouTubeStreamUrl(url: string): Promise<{ streamUrl: string; durationSec: number }>;
   buildYouTubeItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   buildAudioOrVideoUploadItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildMultiUploadItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildTtsWithMusicItem(dir: string, project: ProgramProject, itemId: string, speechBytes: Uint8Array): Promise<LoadedProjectState>;
+  buildTtsPortraitItem(dir: string, project: ProgramProject, itemId: string, speechBytes: Uint8Array): Promise<LoadedProjectState>;
+  buildPhotoTributeItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildTitleCurtainItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildCountdownItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildVisualEnhanceItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildVideoSwapAudioItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  buildCombinedSegmentsItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   buildSilenceItem(dir: string, project: ProgramProject, itemId: string, seconds: number): Promise<LoadedProjectState>;
   bakeDisplayCardsForItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   balanceVolumeWholeShow(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
@@ -1937,6 +3063,7 @@ export interface DesktopBridge {
   uploadExistingWordHandout(dir: string, project: ProgramProject): Promise<{ project: ProgramProject; importedHtml: string; originalName: string } | null>;
   openProgramNotesInWord(dir: string): Promise<void>;
   pickAndStoreImage(dir: string, bucket: 'card_images' | 'notes_images'): Promise<{ relFile: string; url: string } | null>;
+  pickAndStoreImages(dir: string, bucket: 'card_images' | 'notes_images'): Promise<Array<{ relFile: string; url: string }>>;
   searchWikipedia(query: string): Promise<WikiSearchResult[]>;
   downloadWikiImage(dir: string, bucket: 'card_images' | 'notes_images', imageUrl: string, suggestedStem: string): Promise<{ relFile: string; url: string }>;
   listPrinters(): Promise<PrinterOption[]>;
@@ -2036,7 +3163,9 @@ export function expandMultiClipSegment(
   if (curIdx < 0) return null;
   const orig = items[curIdx];
   if (orig.kind !== 'mp3' && orig.kind !== 'mp4') return null;
-  const isYt = orig.kind === 'mp3' ? orig.mp3Source === 'youtube' : orig.mp4Source === 'youtube';
+  const isYt = orig.kind === 'mp3'
+    ? (orig.mp3Source === 'youtube' || orig.mp3Source === 'youtube-stitch')
+    : (orig.mp4Source === 'youtube' || orig.mp4Source === 'youtube-stitch');
   if (!isYt || !Array.isArray(orig.clips) || orig.clips.length < 2) return null;
 
   const origClone: ProgramItem = JSON.parse(JSON.stringify(orig));
@@ -2057,6 +3186,9 @@ export function expandMultiClipSegment(
   // Keep Clip 1 inside the current segment (retaining its ID, Display Cards, Printed Notes & polish settings)
   const firstClip = resolvedClips[0];
   const keptFirst: ProgramItem = JSON.parse(JSON.stringify(orig));
+  // Now a clean single-clip segment! (Undo Split restores original youtube-stitch + all clips)
+  if (keptFirst.kind === 'mp3') keptFirst.mp3Source = 'youtube';
+  else keptFirst.mp4Source = 'youtube';
   keptFirst.clips = [makeClipRow(`${keptFirst.id}_c1`, {
     url: firstClip.url,
     mode: firstClip.mode,
@@ -2107,7 +3239,9 @@ export function expandMultiClipSegment(
     if (orig.kind === 'mp3') seg.mp3Source = 'youtube';
     else seg.mp4Source = 'youtube';
     seg.audioPolish = { ...orig.audioPolish };
+    seg.audioPolishEnabled = Boolean(orig.audioPolishEnabled);
     seg.videoPolish = { ...orig.videoPolish };
+    seg.videoPolishEnabled = Boolean(orig.videoPolishEnabled);
     seg.clips = [makeClipRow(`${seg.id}_c1`, {
       url: cl.url,
       mode: cl.mode,

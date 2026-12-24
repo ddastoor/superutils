@@ -7,6 +7,8 @@ directories:
 files:
   - dist-main/**/*
   - dist-renderer/**/*
+  - build/icon.ico
+  - build/icon.png
   - package.json
   - "!node_modules/**/*"
 asar: true
@@ -36,3 +38,9 @@ linux:
   artifactName: Program-Builder-Linux.${ext}
   maintainer: ddastoor <ddastoor@users.noreply.github.com>
   synopsis: Music & Concert Program Studio with Program Notes and Attendance Tracker
+  desktop:
+    entry:
+      Name: Program Builder
+      StartupWMClass: program-builder-desktop
+      Comment: Music & Concert Program Studio with Program Notes and Attendance Tracker
+      Categories: AudioVideo;Audio;Music;

@@ -1,8 +1,8 @@
 # SuperUtils — hand-off guide & active queue (updated 24 Dec 2026)
 
 On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
-**Completed through 24 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full `214`-unit + `301`-e2e baseline, 8-viewport responsive audit (`v1.0.0`), YouTube Clip (`#22–#24`, `v1.1.0`), all 9 FFmpeg Creator Sets (`#25–#33`, `v1.2.0`–`v1.10.0`), and **Program Builder Desktop `v1.0.16` (`v1.46.0`)** + 8 synced HD tutorial videos (`program-builder-tutorials`).
-**Exact next step:** Await owner's feedback after trying `Program Builder Desktop v1.0.16` or next pick from `docs/potentials.md`. (`todo.md` has zero open items.)
+**Completed through 24 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full `214`-unit + `301`-e2e baseline, 8-viewport responsive audit (`v1.0.0`), YouTube Clip (`#22–#24`, `v1.1.0`), all 9 FFmpeg Creator Sets (`#25–#33`, `v1.2.0`–`v1.10.0`), and **Program Builder Desktop `v1.0.17` (`v1.47.0`)** (31 single-purpose `Input → Output` segment types across 5 calm menus, multi-level topological Combine DAG, Windows/Linux taskbar pinning fix, and 37 synced Ananya-voiced HD tutorial videos on `program-builder-tutorials`).
+**Exact next step:** When owner returns, `/plan` & build the **Live Audience On-Screen Card Broadcast (QR) + Security-Hardened US `e2-micro` GCP Relay** (step-by-step US `e2-micro` setup, Caddy auto-HTTPS, sandboxed `systemd` Node.js SSE relay, presenter Bearer auth, and Concert Mode QR broadcast). (`todo.md` has zero open items.)
 `CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---

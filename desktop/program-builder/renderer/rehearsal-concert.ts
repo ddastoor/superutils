@@ -4,7 +4,7 @@
 // Screen, Thank You Closing Curtain Slide, dedicated Big PLAY & Big PAUSE controls with smooth audio fades,
 // independent Concert Auto-Pause segments, 1-tap Rewind 5s & Resume, Wait-for-Spacebar toggle, live Video
 // Side-Card & Title Bar toggles, Blackout/Mute, USB slide clicker keys, prevent-display-sleep, and Phone Remote!).
-import { isPlayableKind, type ProgramItem } from '../../../src/lib/program';
+import { getBuildingBlockSourceIds, isPlayableKind, supportsOnScreenDisplayCards, type ProgramItem } from '../../../src/lib/program';
 import { formatFriendlyDate, type RemoteStatus } from '../../../src/lib/program-desktop';
 import {
   computeCardSlideSchedule,
@@ -26,7 +26,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   const project = loaded.project;
   const dir = loaded.dir;
   const serialPlan = computeContiguousSerialPlan(project.items, true);
-  const items = project.items;
+  const hiddenSources = getBuildingBlockSourceIds(project.items);
+  const items = project.items.filter((it) => !hiddenSources.has(it.id));
 
   // Stage indices: -1 = Lobby Welcome Screen (Concert Mode), 0..items.length-1 = Program items, items.length = Thank You Curtain Slide
   let curIndex = opts.startIndex !== undefined ? opts.startIndex : (opts.mode === 'concert' ? -1 : 0);
@@ -41,7 +42,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let mediaEl: HTMLMediaElement | null = null;
 
   const itemHasOnScreenCard = (it: ProgramItem | undefined): boolean => {
-    if (!it) return false;
+    if (!it || !supportsOnScreenDisplayCards(it)) return false;
     if (it.kind === 'mp3') return (it.displayCards?.length || 0) > 0;
     if (it.kind === 'mp4') return Boolean(it.showVideoSideCard) && (it.displayCards?.length || 0) > 0;
     return false;

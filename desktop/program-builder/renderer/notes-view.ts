@@ -102,10 +102,10 @@ export function renderNotesTab(ctx: AppCtx): TabViewParts {
       el('button', {
         type: 'button',
         class: 'howto-link',
-        'data-howto-lesson': '06_notes_attendance',
-        'data-tip': 'Watch Lesson 6 (~1 min): Writing Program Notes, Wikipedia bios, Folded Booklet printing & Attendance.',
-        onclick: () => ctx.openQuickGuideModal('06_notes_attendance'),
-      }, '▶ How-to'),
+        'data-howto-lesson': '05_two_card_types',
+        'data-tip': 'Watch Guided Video (~1 min): Writing Program Notes, Per-Segment Printed Booklet Notes, On-Screen Cards & Folded Booklet printing.',
+        onclick: () => ctx.openQuickGuideModal('05_two_card_types'),
+      }, '▶ Watch Guide'),
     ),
     el('div', { class: 'row' },
       el('button', {

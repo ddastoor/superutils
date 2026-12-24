@@ -55,8 +55,16 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke('pb:saveBuiltItemBytes', dir, itemId, bytes, ext, isRaw),
   saveRecordedVoiceForItem: (dir, project, itemId, audioBytes, ext) =>
     ipcRenderer.invoke('pb:saveRecordedVoiceForItem', dir, project, itemId, audioBytes, ext),
+  saveRecordedWebcamForItem: (dir, project, itemId, videoBytes, ext) =>
+    ipcRenderer.invoke('pb:saveRecordedWebcamForItem', dir, project, itemId, videoBytes, ext),
   importUploadedMediaForItem: (dir, itemId, kind) =>
     ipcRenderer.invoke('pb:importUploadedMediaForItem', dir, itemId, kind),
+  importMultipleMediaForItem: (dir, itemId, kind) =>
+    ipcRenderer.invoke('pb:importMultipleMediaForItem', dir, itemId, kind),
+  importExtraAudioForItem: (dir, itemId, purpose) =>
+    ipcRenderer.invoke('pb:importExtraAudioForItem', dir, itemId, purpose),
+  importDocxForTtsItem: (dir, itemId) =>
+    ipcRenderer.invoke('pb:importDocxForTtsItem', dir, itemId),
   pickLobbyMusicForProject: (dir, project) => ipcRenderer.invoke('pb:pickLobbyMusicForProject', dir, project),
   clearLobbyMusicForProject: (dir, project) => ipcRenderer.invoke('pb:clearLobbyMusicForProject', dir, project),
   chooseDefaultLobbyMusic: () => ipcRenderer.invoke('pb:chooseDefaultLobbyMusic'),
@@ -76,6 +84,24 @@ const bridge: DesktopBridge = {
   buildYouTubeItem: (dir, project, itemId) => ipcRenderer.invoke('pb:buildYouTubeItem', dir, project, itemId),
   buildAudioOrVideoUploadItem: (dir, project, itemId) =>
     ipcRenderer.invoke('pb:buildAudioOrVideoUploadItem', dir, project, itemId),
+  buildMultiUploadItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildMultiUploadItem', dir, project, itemId),
+  buildTtsWithMusicItem: (dir, project, itemId, speechBytes) =>
+    ipcRenderer.invoke('pb:buildTtsWithMusicItem', dir, project, itemId, speechBytes),
+  buildTtsPortraitItem: (dir, project, itemId, speechBytes) =>
+    ipcRenderer.invoke('pb:buildTtsPortraitItem', dir, project, itemId, speechBytes),
+  buildPhotoTributeItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildPhotoTributeItem', dir, project, itemId),
+  buildTitleCurtainItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildTitleCurtainItem', dir, project, itemId),
+  buildCountdownItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildCountdownItem', dir, project, itemId),
+  buildVisualEnhanceItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildVisualEnhanceItem', dir, project, itemId),
+  buildVideoSwapAudioItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildVideoSwapAudioItem', dir, project, itemId),
+  buildCombinedSegmentsItem: (dir, project, itemId) =>
+    ipcRenderer.invoke('pb:buildCombinedSegmentsItem', dir, project, itemId),
   buildSilenceItem: (dir, project, itemId, seconds) =>
     ipcRenderer.invoke('pb:buildSilenceItem', dir, project, itemId, seconds),
   bakeDisplayCardsForItem: (dir, project, itemId) =>
@@ -96,6 +122,7 @@ const bridge: DesktopBridge = {
   uploadExistingWordHandout: (dir, project) => ipcRenderer.invoke('pb:uploadExistingWordHandout', dir, project),
   openProgramNotesInWord: (dir) => ipcRenderer.invoke('pb:openProgramNotesInWord', dir),
   pickAndStoreImage: (dir, bucket) => ipcRenderer.invoke('pb:pickAndStoreImage', dir, bucket),
+  pickAndStoreImages: (dir, bucket) => ipcRenderer.invoke('pb:pickAndStoreImages', dir, bucket),
   searchWikipedia: (query) => ipcRenderer.invoke('pb:searchWikipedia', query),
   downloadWikiImage: (dir, bucket, imageUrl, suggestedStem) =>
     ipcRenderer.invoke('pb:downloadWikiImage', dir, bucket, imageUrl, suggestedStem),

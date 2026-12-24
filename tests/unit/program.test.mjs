@@ -357,6 +357,129 @@ export default async ({ ok, eq }, { load }) => {
     const htmlWithoutSeg = renderProgramHandoutHtml(rtNotes);
     ok(!htmlWithoutSeg.includes('Notes on the Program') && !htmlWithoutSeg.includes('Giulietta Guicciardi'), 'includeSegmentNotes: false cleanly omits appended segment notes');
     ok(archHtml.includes('My Repertoire &amp; Past Concerts Archive') && archHtml.includes('24 attended') && archHtml.includes('Chopin Nocturne'), 'renderRepertoireArchiveHtml renders Past Concerts & Repertoire tables cleanly');
+
+    // ---- 10. v1.0.17: All 31 Input->Output Segment Types, Card Visibility Matrix, Building-Block DAG & yt-dlp .%(ext)s Fix ----
+    const {
+      SEGMENT_GROUP_META,
+      SEGMENT_TYPE_CATALOG,
+      createItemOfSegmentType,
+      applySegmentTypeToItem,
+      getSegmentTypeId,
+      wouldCreateSegmentCycle,
+      getTopologicalBuildOrder,
+      computeSegmentFingerprintsMap,
+      evaluateSegmentBuildStatus,
+      evaluateProjectBuildStatus,
+      DESKTOP_TUTORIAL_CATALOG,
+    } = await load('/src/lib/program-desktop.ts');
+    const {
+      supportsOnScreenDisplayCards,
+      supportsPrintedBookletNote,
+      getBuildingBlockSourceIds,
+    } = await load('/src/lib/program.ts');
+
+    eq(SEGMENT_GROUP_META.length, 5, 'exactly 5 calm grouped toolbar menus');
+    eq(SEGMENT_TYPE_CATALOG.length, 31, 'exactly 31 single-purpose Input->Output segment types');
+    eq(DESKTOP_TUTORIAL_CATALOG.length, 37, '37 synced tutorials (6 core + 31 per-segment-type)');
+
+    // Verify all 31 types round-trip cleanly through serializeProject -> parseProject
+    const all31Proj = createEmptyProject('linux');
+    all31Proj.title = 'All 31 Types Round-Trip';
+    let onScreenCount = 0;
+    let bookletCount = 0;
+    for (let idx = 0; idx < SEGMENT_TYPE_CATALOG.length; idx++) {
+      const spec = SEGMENT_TYPE_CATALOG[idx];
+      const it = createItemOfSegmentType(spec.id, idx + 1);
+      eq(getSegmentTypeId(it), spec.id, `createItemOfSegmentType(${spec.id}) resolves back to ${spec.id}`);
+      if (supportsOnScreenDisplayCards(it)) onScreenCount++;
+      if (supportsPrintedBookletNote(it)) bookletCount++;
+      ok(DESKTOP_TUTORIAL_CATALOG.some((t) => t.id === spec.tutorialId), `tutorial ${spec.tutorialId} registered for ${spec.id}`);
+      all31Proj.items.push(it);
+    }
+    eq(onScreenCount, 19, 'Live On-Screen Display Cards enabled on exact 19 types (12 MP3 + 7 real motion MP4)');
+    eq(bookletCount, 26, 'Printed Program Booklet Notes enabled on exact 26 content types (hidden on pause/stop/slide/countdown/curtain)');
+
+    // Verify yt-dlp .%(ext)s fix in buildItemScriptPlan (zero literal .mp3 / .mp4 -o args!)
+    const all31Rt = parseProject(serializeProject(all31Proj)).project;
+    eq(all31Rt.items.length, 31, 'serializeProject/parseProject preserves all 31 segment types');
+    for (let idx = 0; idx < SEGMENT_TYPE_CATALOG.length; idx++) {
+      eq(getSegmentTypeId(all31Rt.items[idx]), SEGMENT_TYPE_CATALOG[idx].id, `round-tripped type #${idx + 1} stays ${SEGMENT_TYPE_CATALOG[idx].id}`);
+    }
+
+    // Legacy multi-clip YouTube item auto-upgrades to youtube-stitch on parseProject
+    const legacyYtProj = createEmptyProject('linux');
+    const legacyYt = createItem('mp4', 1);
+    legacyYt.mp4Source = 'youtube';
+    legacyYt.clips = [makeClipRow('c1', { url: 'https://youtu.be/dQw4w9WgXcQ' }), makeClipRow('c2', { url: 'https://youtu.be/jNQXAC9IVRw' })];
+    legacyYtProj.items = [legacyYt];
+    const upgradedLegacy = parseProject(serializeProject(legacyYtProj)).project;
+    eq(upgradedLegacy.items[0].mp4Source, 'youtube-stitch', 'legacy 2-clip YouTube item auto-upgrades cleanly to youtube-stitch');
+
+    // Verify buildItemScriptPlan outputs .%(ext)s template (preventing .mp3.mp3 bug!)
+    const ytMp3Script = buildItemScriptPlan(ytMp3);
+    for (const c of ytMp3Script.cmds.filter((x) => x.tool === 'yt-dlp')) {
+      const oIdx = c.args.indexOf('-o');
+      ok(oIdx >= 0 && c.args[oIdx + 1].endsWith('.%(ext)s'), `yt-dlp -o uses .%(ext)s template: ${c.args[oIdx + 1]}`);
+    }
+
+    // Real Python yt_dlp.utils.replace_extension verification: .%(ext)s -> exact .mp3 (never .mp3.mp3!)
+    if (existsSync(py)) {
+      const pyCheck = execFileSync(
+        py,
+        ['-c', 'import yt_dlp; y = yt_dlp.YoutubeDL({"outtmpl": "/tmp/clip1.%(ext)s", "quiet": True}); fn = y.prepare_filename({"id": "abc", "ext": "webm"}); print(yt_dlp.utils.replace_extension(fn, "mp3"))'],
+        { encoding: 'utf8' },
+      ).trim();
+      eq(pyCheck, '/tmp/clip1.mp3', 'real yt-dlp replace_extension produces exact clip1.mp3 (never clip1.mp3.mp3!)');
+    }
+
+    // Multi-level Topological DAG + Cycle Guard + Building-Block Serial Exclusion!
+    const dagProj = createEmptyProject('linux');
+    const dA = createItemOfSegmentType('mp3:tts', 1); dA.title = 'Intro Speech'; dA.ttsHtml = '<p>Hello concert friends</p>';
+    const dB = createItemOfSegmentType('pause', 2, { pauseSeconds: 3 }); dB.title = 'Pause 3s';
+    const dC = createItemOfSegmentType('mp3:combine-segments', 3); dC.title = 'Combined Intro'; dC.sourceSegmentIds = [dA.id, dB.id]; dC.combineHideSources = true;
+    const dD = createItemOfSegmentType('mp4:combine-segments', 4); dD.title = 'Grand Finale Mix'; dD.sourceSegmentIds = [dC.id, dA.id]; dD.combineHideSources = true;
+    dagProj.items = [dA, dB, dC, dD];
+
+    ok(wouldCreateSegmentCycle(dagProj.items, dA.id, dD.id), 'cycle guard prevents A depending on D -> C -> A');
+    ok(!wouldCreateSegmentCycle(dagProj.items, dD.id, dB.id), 'non-cyclic dependency allowed');
+    const topo = getTopologicalBuildOrder(dagProj.items, [dD.id]);
+    ok(topo.indexOf(dA.id) < topo.indexOf(dC.id) && topo.indexOf(dB.id) < topo.indexOf(dC.id) && topo.indexOf(dC.id) < topo.indexOf(dD.id), `topological build order strictly dependencies-first: ${topo.join(' -> ')}`);
+
+    const hiddenIds = getBuildingBlockSourceIds(dagProj.items);
+    ok(hiddenIds.has(dA.id) && hiddenIds.has(dB.id) && hiddenIds.has(dC.id) && !hiddenIds.has(dD.id), 'combineHideSources marks dA, dB, dC as hidden building blocks');
+    const dagSerial = computeContiguousSerialPlan(dagProj.items, true);
+    eq(dagSerial.size, 1, 'only visible top-level combined segment gets 01_ serial filename');
+    eq(dagSerial.get(dD.id)?.fileName, '01_Grand_Finale_Mix.mp4');
+
+    // Cascade check: mark all built, then edit upstream dA -> invalidates dA, dC, dD AND whole project!
+    const fps0 = computeSegmentFingerprintsMap(dagProj.items);
+    const builtStub = {};
+    const rawStub = {};
+    for (const it of dagProj.items) {
+      const fp = fps0.get(it.id);
+      it.builtRawHash = fp.rawHash;
+      it.builtFinalHash = fp.finalHash;
+      builtStub[it.id] = { diskFile: it.id === dD.id ? '01_Grand_Finale_Mix.mp4' : `_program_data/sources/${it.id}.mp3` };
+      rawStub[it.id] = { rawFile: `${it.id}.mp3` };
+    }
+    const pEval0 = evaluateProjectBuildStatus(dagProj, builtStub, rawStub);
+    dagProj.builtProjectHash = pEval0.projectHash;
+    eq(evaluateProjectBuildStatus(dagProj, builtStub, rawStub).status, 'ready', '4-node multi-level Combine DAG starts Project Ready');
+
+    dA.accentWarmth = 0.72;
+    eq(evaluateSegmentBuildStatus(dA, builtStub[dA.id], rawStub[dA.id], undefined, dagProj.items, builtStub, rawStub).status, 'needs-build', 'upstream dA becomes Needs Build');
+    eq(evaluateSegmentBuildStatus(dC, builtStub[dC.id], rawStub[dC.id], undefined, dagProj.items, builtStub, rawStub).status, 'needs-build', 'level-1 Combine dC cascades to Needs Build');
+    eq(evaluateSegmentBuildStatus(dD, builtStub[dD.id], rawStub[dD.id], undefined, dagProj.items, builtStub, rawStub).status, 'needs-build', 'level-2 Combine dD cascades to Needs Build');
+    eq(evaluateProjectBuildStatus(dagProj, builtStub, rawStub).status, 'needs-build', 'whole project cascades to Needs Build');
+
+    // applySegmentTypeToItem switches output MP3 <-> MP4 while preserving clips & invalidating built hashes
+    const ytSwitch = createItemOfSegmentType('mp3:youtube', 20);
+    ytSwitch.clips = [makeClipRow('c1', { url: 'https://youtu.be/dQw4w9WgXcQ' })];
+    ytSwitch.builtRawHash = 'abc'; ytSwitch.builtFinalHash = 'def';
+    applySegmentTypeToItem(ytSwitch, 'mp4:youtube');
+    eq(getSegmentTypeId(ytSwitch), 'mp4:youtube', 'applySegmentTypeToItem switches mp3:youtube -> mp4:youtube');
+    eq(ytSwitch.clips[0].url, 'https://youtu.be/dQw4w9WgXcQ', 'YouTube clip URL preserved across type switch');
+    eq(ytSwitch.builtFinalHash, undefined, 'switching segment type invalidates builtFinalHash cleanly');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

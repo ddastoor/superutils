@@ -3,6 +3,7 @@ import { setIdle } from '../../../src/lifecycle';
 import { isPlayableKind } from '../../../src/lib/program';
 import {
   evaluateProjectBuildStatus,
+  getTopologicalBuildOrder,
   todayIsoDate,
   type ProgressEvent,
   type ProjectBuildEval,
@@ -347,10 +348,12 @@ const ctx: AppCtx = {
       if (!okConfirm) return false;
     }
 
+    const byId = new Map(ctx.loaded.project.items.map((x) => [x.id, x]));
     const targets = forceAll
-      ? ctx.loaded.project.items
-          .filter((it) => isPlayableKind(it.kind))
-          .map((it, idx) => ({ id: it.id, title: it.title || `Segment ${idx + 1}`, fileName: it.diskFile || it.title || `Segment ${idx + 1}` }))
+      ? getTopologicalBuildOrder(ctx.loaded.project.items).map((id, idx) => {
+          const it = byId.get(id)!;
+          return { id: it.id, title: it.title || `Segment ${idx + 1}`, fileName: it.diskFile || it.title || `Segment ${idx + 1}` };
+        })
       : initialEval.pendingSegments;
 
     ctx.projectBuilding = true;
@@ -981,9 +984,9 @@ function renderWelcomeView(): HTMLElement {
         el('button', {
           type: 'button',
           class: 'btn sm primary',
-          'data-tip': 'Watch 8 short, calm narrated video guides walking step-by-step through every part of Program Builder (plus a 1-page printable quick guide).',
+          'data-tip': 'Watch narrated video guides covering overall program structure, On-Screen vs. Printout cards, and every single one of the 31 segment types!',
           onclick: () => ctx.openQuickGuideModal(),
-        }, '▶ Watch Guided Video Tours (8 Short Lessons)'),
+        }, '▶ Watch Guided Video Tours (37 Guides)'),
         el('button', {
           type: 'button',
           class: 'btn sm',
@@ -1236,7 +1239,7 @@ function renderInner(): void {
           type: 'button',
           class: 'oak-btn',
           'data-tutorials-btn': '1',
-          'data-tip': 'Watch all 8 short narrated Guided Video Tutorials right inside the app (saved offline after first play), or view & print the 1-page quick desk guide.',
+          'data-tip': 'Watch narrated Guided Video Tutorials for overall workflow, On-Screen & Printout Cards, and every single one of the 31 segment types (saved offline after first play).',
           onclick: () => ctx.openQuickGuideModal(),
         }, '▶ Tutorials'),
         el('button', {

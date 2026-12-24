@@ -5,12 +5,16 @@
 // - 1-click Balance Volume Across Whole Show (EBU R128) & Pre-Show Readiness Check
 // - Delivery Option 3: Export Whole Show as One Single Movie (.mp4 with FFMETADATA1 chapters)
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseLink, parseTime, hms } from '../../../src/lib/ytclip';
 import {
+  defaultCountdownConfig,
+  defaultCurtainCard,
+  defaultVisualEnhance,
   effectiveClipUrl,
+  getBuildingBlockSourceIds,
   isPlayableKind,
   needsAudioProcessing,
   needsVideoProcessing,
@@ -34,6 +38,18 @@ import {
 } from '../../../src/lib/program-desktop';
 import { DATA_DIR, ensureProgramScaffold, reconcileSerialFilesOnDisk } from './projects';
 import type { ToolPaths } from './tooling';
+import {
+  generateCountdownAss,
+  renderCombineAudioSlateHtml,
+  renderCountdownBackdropHtml,
+  renderCurtainCardHtml,
+  renderLyricsGuideHtml,
+  renderPortraitFrameHtml,
+  renderSceneryBackdropHtml,
+  renderVisualizerFrameHtml,
+} from './visual-render';
+
+export type OffscreenPngRenderer = (html: string, width: number, height: number, outPngPath: string) => Promise<void>;
 
 export interface MediaProbe {
   durationSec: number;
@@ -325,7 +341,7 @@ export async function buildYouTubeRawOutput(
   signal?: AbortSignal,
 ): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
   ensureProgramScaffold(dir);
-  const isAudio = item.kind === 'mp3';
+  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && item.mp4Source === 'yt-visual');
   const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
   const clipsDir = join(dir, DATA_DIR, 'clips');
   const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
@@ -341,7 +357,14 @@ export async function buildYouTubeRawOutput(
       throw new Error(`Clip ${idx + 1}: Please paste a valid YouTube link first.`);
     }
     const watchUrl = `https://www.youtube.com/watch?v=${link.id}`;
-    const clipFile = join(clipsDir, stableClipFilename(item, idx));
+    const baseClipName = isAudio
+      ? stableClipFilename(item, idx).replace(/\.mp4$/i, '.mp3')
+      : stableClipFilename(item, idx);
+    const clipFile = join(clipsDir, baseClipName);
+    // CRITICAL FIX: Use `.%(ext)s` template instead of literal `.mp3`/`.mp4` so yt-dlp's
+    // FFmpegExtractAudioPP / FFmpegMergerPP writes exact `<stem>.mp3` / `<stem>.mp4` (NEVER `.mp3.mp3`!)
+    const clipStem = clipFile.replace(/\.(mp3|mp4)$/i, '');
+    const outTemplate = `${clipStem}.%(ext)s`;
     const args: string[] = [
       ...buildYtDlpBaseArgs(tools, cookiesBrowser),
       '--newline',
@@ -367,7 +390,7 @@ export async function buildYouTubeRawOutput(
       const resCap = item.videoPolish.resolution === 'keep' ? '' : `:${item.videoPolish.resolution}`;
       args.push('-S', `vcodec:h264,res${resCap},acodec:aac`, '--merge-output-format', 'mp4');
     }
-    args.push('--force-overwrites', '-o', clipFile, watchUrl);
+    args.push('--force-overwrites', '-o', outTemplate, watchUrl);
 
     emit({
       jobId,
@@ -421,6 +444,10 @@ export async function buildYouTubeRawOutput(
       });
     });
 
+    // Defensive recovery if a double-extension file was ever written by an external postprocessor
+    if (!existsSync(clipFile) && existsSync(`${clipFile}.${ext}`)) {
+      renameSync(`${clipFile}.${ext}`, clipFile);
+    }
     if (!existsSync(clipFile)) throw new Error(`Clip ${idx + 1} finished but output file was not found.`);
     downloadedPaths.push(clipFile);
   }
@@ -478,7 +505,11 @@ export async function buildUploadRawOutput(
   const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
   const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
   const srcExt = extname(srcPath).slice(1).toLowerCase();
-  const needsProcess = isAudio ? (item.audioPolishEnabled || srcExt !== 'mp3') : (item.videoPolishEnabled || srcExt !== 'mp4');
+  const hasAudioTrim = (Number(item.audioPolish.trimStartSec) || 0) > 0 || (Number(item.audioPolish.trimEndSec) || 0) > 0;
+  const hasVideoTrim = (Number(item.videoPolish.trimStartSec) || 0) > 0 || (Number(item.videoPolish.trimEndSec) || 0) > 0;
+  const needsProcess = isAudio
+    ? (item.mp3Source === 'video-extract' || item.audioPolishEnabled || hasAudioTrim || srcExt !== 'mp3')
+    : (item.videoPolishEnabled || hasVideoTrim || srcExt !== 'mp4');
   const srcDur = probeMediaFile(tools.ffprobe, srcPath).durationSec;
 
   if (!needsProcess) {
@@ -498,7 +529,7 @@ export async function buildUploadRawOutput(
       emit({
         jobId,
         kind: 'ffmpeg',
-        title: `Polishing "${item.title}"`,
+        title: item.mp3Source === 'video-extract' ? `Extracting MP3 audio from "${item.title}"` : `Polishing "${item.title}"`,
         detail: pct >= 0 ? `Processing… ${pct}%` : 'Processing…',
         pct: Math.max(5, Math.min(95, pct)),
         cancellable: true,
@@ -507,6 +538,730 @@ export async function buildUploadRawOutput(
     signal,
   );
   return { rawPath, ext, durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+}
+
+/**
+ * Radio-broadcast voice + soft background music mixer (`tts-music` & `record-music`):
+ * Gently fades background music in (1.2s) before speech starts, lowers music to `musicGain` under speech,
+ * and smoothly fades out (1.8s) after speech ends, normalized cleanly to -16 LUFS stereo MP3!
+ */
+export async function mixVoiceWithSoftMusicMp3(
+  tools: ToolPaths,
+  voicePath: string,
+  musicPath: string,
+  destMp3Path: string,
+  opts: { title: string; musicVolume?: number; evenVolume?: boolean },
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ durationSec: number }> {
+  const voiceDur = Math.max(0.8, probeMediaFile(tools.ffprobe, voicePath).durationSec || 4);
+  const leadIn = 1.2;
+  const tailOut = 1.8;
+  const totalDur = voiceDur + leadIn + tailOut;
+  const gain = Math.max(0.04, Math.min(0.45, Number(opts.musicVolume ?? 0.16)));
+  const fadeOutStart = Math.max(0.4, totalDur - tailOut);
+  const delayMs = Math.round(leadIn * 1000);
+  const loud = opts.evenVolume !== false ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
+
+  const filter = [
+    `[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,adelay=${delayMs}|${delayMs},apad=whole_dur=${totalDur.toFixed(3)}[v]`,
+    `[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${totalDur.toFixed(3)},asetpts=PTS-STARTPTS,volume=${gain.toFixed(3)},afade=t=in:st=0:d=${leadIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${tailOut.toFixed(2)}[m]`,
+    `[v][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0${loud}[out]`,
+  ].join(';');
+
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-i', voicePath,
+      '-stream_loop', '-1', '-i', musicPath,
+      '-filter_complex', filter,
+      '-map', '[out]',
+      '-t', totalDur.toFixed(3),
+      '-vn', '-c:a', 'libmp3lame', '-b:a', '192k',
+      destMp3Path,
+    ],
+    totalDur,
+    (pct) => {
+      emit({
+        jobId,
+        kind: 'ffmpeg',
+        title: `Mixing voice over soft music ("${opts.title}")`,
+        detail: pct >= 0 ? `Blending voice & music bed… ${pct}%` : 'Blending voice & music bed…',
+        pct: Math.max(10, Math.min(96, pct)),
+        cancellable: true,
+      });
+    },
+    signal,
+  );
+  return { durationSec: probeMediaFile(tools.ffprobe, destMp3Path).durationSec };
+}
+
+/** Joins 2+ uploaded local audio or video files (`mp3:multi-upload`, `mp3:multi-video-extract`, `mp4:multi-upload`). */
+export async function buildMultiUploadRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  item: ProgramItem,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  const relFiles = (item.uploadedMediaFiles || []).filter(Boolean);
+  if (relFiles.length < 2) throw new Error('Please add at least 2 files from your computer before building.');
+  const absPaths = relFiles.map((f) => {
+    const p = join(dir, DATA_DIR, 'uploads', f);
+    if (!existsSync(p)) throw new Error(`Source file "${f}" could not be found inside this concert folder.`);
+    return p;
+  });
+
+  const isAudio = item.kind === 'mp3';
+  const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
+  const durs = absPaths.map((p) => probeMediaFile(tools.ffprobe, p).durationSec);
+  const sumDur = durs.reduce((a, b) => a + b, 0);
+
+  const ffArgs = isAudio
+    ? buildAudioStitchArgs(absPaths, rawPath, item.audioPolish)
+    : buildVideoStitchArgs(absPaths, rawPath, item.videoPolish, { clipDurations: durs });
+
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    ffArgs,
+    sumDur,
+    (pct) => {
+      emit({
+        jobId,
+        kind: 'ffmpeg',
+        title: `Joining ${absPaths.length} files for "${item.title}"`,
+        detail: pct >= 0 ? `Stitching cleanly… ${pct}%` : 'Stitching cleanly…',
+        pct: Math.max(8, Math.min(96, pct)),
+        cancellable: true,
+      });
+    },
+    signal,
+  );
+  return { rawPath, ext, durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+}
+
+/** Generates a warm harmonic 2.2-second concert hall chime WAV/MP3 (C5 + E5 + G5 soft bell decay) completely offline! */
+async function buildSoftConcertChime(tools: ToolPaths, outWavPath: string, totalDurSec: number, atEnd = false, signal?: AbortSignal): Promise<void> {
+  const dur = Math.max(2, totalDurSec);
+  const chimeLen = Math.min(2.4, dur);
+  const delaySec = atEnd ? Math.max(0, dur - chimeLen) : 0.25;
+  const dMs = Math.round(delaySec * 1000);
+  const expr = `0.24*sin(2*PI*523.25*t)*exp(-2.1*t)+0.18*sin(2*PI*659.25*t)*exp(-2.3*t)+0.15*sin(2*PI*783.99*t)*exp(-2.5*t)`;
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-f', 'lavfi', '-i', `aevalsrc=${expr}:s=44100:c=stereo:d=${chimeLen.toFixed(2)}`,
+      '-af', `adelay=${dMs}|${dMs},apad=whole_dur=${dur.toFixed(3)},afade=t=in:st=${delaySec.toFixed(2)}:d=0.04,afade=t=out:st=${Math.max(0, delaySec + chimeLen - 0.5).toFixed(2)}:d=0.45`,
+      '-t', dur.toFixed(3),
+      '-ar', '44100', '-ac', '2',
+      outWavPath,
+    ],
+    dur,
+    () => {},
+    signal,
+  );
+}
+
+function imgDataUrl(absPath: string): string {
+  const ext = extname(absPath).slice(1).toLowerCase();
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+  return `data:${mime};base64,${readFileSync(absPath).toString('base64')}`;
+}
+
+/** Builds `Photo Tribute Video` (`mp4 · photos`): 1..20 photos with optional captions + optional music -> 1080p crossfading MP4. */
+export async function buildPhotoTributeRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  project: ProgramProject,
+  item: ProgramItem,
+  renderPng: OffscreenPngRenderer,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  const slides = item.photoSlides || [];
+  if (!slides.length) throw new Error('Please add at least 1 photo before building this Photo Tribute Video.');
+
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.mp4`);
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-photos-'));
+  try {
+    const audioAbs = item.photoAudioFile ? join(dir, DATA_DIR, 'uploads', item.photoAudioFile) : '';
+    const hasAudio = Boolean(audioAbs && existsSync(audioAbs));
+    const audioDur = hasAudio ? Math.max(2, probeMediaFile(tools.ffprobe, audioAbs).durationSec || 10) : 0;
+    const defSec = Math.max(1.5, Math.min(60, Number(item.photoSlideDefaultSec) || 5));
+    const fitToAudio = hasAudio && (item.photoTimingMode || 'fit-audio') === 'fit-audio';
+
+    const renderedSlides: Array<{ pngPath: string; durationSec: number }> = [];
+    for (let i = 0; i < slides.length; i++) {
+      if (signal?.aborted) throw new Error('Cancelled.');
+      const sl = slides[i];
+      const imgAbs = join(dir, DATA_DIR, 'card_images', sl.imageFile);
+      if (!existsSync(imgAbs)) throw new Error(`Photo "${sl.imageFile}" could not be found inside this concert folder.`);
+      const pngPath = join(workDir, `slide_${i}.png`);
+      const html = renderPortraitFrameHtml(item.visualEnhance?.theme || 'oak', {
+        title: sl.caption?.trim() ? sl.caption : item.title,
+        artist: item.artist,
+        programTitle: project.title,
+        imageSrc: imgDataUrl(imgAbs),
+      });
+      emit({
+        jobId,
+        kind: 'ffmpeg',
+        title: `Preparing Photo Tribute "${item.title}"`,
+        detail: `Framing photo ${i + 1} of ${slides.length}…`,
+        pct: Math.round(((i + 1) / (slides.length + 1)) * 30),
+        cancellable: true,
+      });
+      await renderPng(html, 1920, 1080, pngPath);
+      const dur = fitToAudio
+        ? Math.max(1.5, audioDur / slides.length)
+        : Math.max(1.5, Number(sl.durationSec) || defSec);
+      renderedSlides.push({ pngPath, durationSec: dur });
+    }
+
+    const totalDur = renderedSlides.reduce((s, x) => s + x.durationSec, 0);
+    let soundPath = audioAbs;
+    if (!hasAudio) {
+      soundPath = join(workDir, 'silence.mp3');
+      await buildNativeSilenceMp3(tools.ffmpeg, soundPath, totalDur, signal);
+    }
+
+    await bakeMp3SlideshowToMp4(tools, soundPath, renderedSlides, rawPath, emit, jobId, item.title, signal);
+    return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Builds `Title / Curtain Card Video` (`mp4 · title-card`): 1080p concert curtain PNG + fade in/out + chime/silence/custom audio. */
+export async function buildTitleCurtainRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  project: ProgramProject,
+  item: ProgramItem,
+  renderPng: OffscreenPngRenderer,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  const cfg = item.curtainCard || defaultCurtainCard(item.title, '');
+  const dur = Math.max(2, Math.min(30, Number(cfg.durationSec) || 7));
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.mp4`);
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-curtain-'));
+  try {
+    emit({ jobId, kind: 'ffmpeg', title: `Building Curtain Card "${item.title}"`, detail: 'Rendering 1080p concert card…', pct: 18, cancellable: true });
+    let imgSrc: string | undefined;
+    if (cfg.imageFile) {
+      const imgAbs = join(dir, DATA_DIR, 'card_images', cfg.imageFile);
+      if (existsSync(imgAbs)) imgSrc = imgDataUrl(imgAbs);
+    }
+    const pngPath = join(workDir, 'curtain.png');
+    await renderPng(renderCurtainCardHtml(cfg, { programTitle: project.title, imageSrc: imgSrc }), 1920, 1080, pngPath);
+
+    let audioPath = join(workDir, 'audio.wav');
+    if (cfg.audioMode === 'upload' && cfg.audioFile) {
+      const upAbs = join(dir, DATA_DIR, 'uploads', cfg.audioFile);
+      if (existsSync(upAbs)) audioPath = upAbs;
+      else await buildSoftConcertChime(tools, audioPath, dur, false, signal);
+    } else if (cfg.audioMode === 'silence') {
+      audioPath = join(workDir, 'silence.mp3');
+      await buildNativeSilenceMp3(tools.ffmpeg, audioPath, dur, signal);
+    } else {
+      await buildSoftConcertChime(tools, audioPath, dur, false, signal);
+    }
+
+    const fadeOutSt = Math.max(0.5, dur - 0.8);
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      [
+        '-loop', '1', '-framerate', '24', '-t', dur.toFixed(2), '-i', pngPath,
+        '-i', audioPath,
+        '-vf', `format=yuv420p,fade=t=in:st=0:d=0.6,fade=t=out:st=${fadeOutSt.toFixed(2)}:d=0.8`,
+        '-af', `apad=whole_dur=${dur.toFixed(2)},atrim=0:${dur.toFixed(2)}`,
+        '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '22', '-r', '24',
+        '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+        '-t', dur.toFixed(2), '-movflags', '+faststart',
+        rawPath,
+      ],
+      dur,
+      (pct) => {
+        emit({ jobId, kind: 'ffmpeg', title: `Building Curtain Card "${item.title}"`, detail: `Encoding 1080p MP4… ${Math.max(0, pct)}%`, pct: 25 + Math.round(Math.max(0, pct) * 0.72), cancellable: true });
+      },
+      signal,
+    );
+    return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Builds `Intermission Countdown Video` (`mp4 · countdown`): crisp 1080p backdrop + live ticking ASS clock + optional music & ending chime. */
+export async function buildCountdownRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  project: ProgramProject,
+  item: ProgramItem,
+  renderPng: OffscreenPngRenderer,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  const cfg = item.countdownConfig || defaultCountdownConfig();
+  const dur = Math.max(3, Math.min(3600, Math.round(Number(cfg.durationSec) || 300)));
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.mp4`);
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-countdown-'));
+  try {
+    emit({ jobId, kind: 'ffmpeg', title: `Building Countdown "${item.title}"`, detail: 'Rendering backdrop & ticking clock…', pct: 15, cancellable: true });
+    const pngPath = join(workDir, 'bg.png');
+    await renderPng(renderCountdownBackdropHtml(cfg, { programTitle: project.title }), 1920, 1080, pngPath);
+    const assPath = join(workDir, 'clock.ass');
+    writeFileSync(assPath, generateCountdownAss(dur, cfg.theme), 'utf8');
+    // Escape Windows drive colon & backslashes for FFmpeg libass filter syntax
+    const assFilterPath = assPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+
+    const musAbs = cfg.musicFile ? join(dir, DATA_DIR, 'uploads', cfg.musicFile) : '';
+    const hasMusic = Boolean(musAbs && existsSync(musAbs));
+    let audioPath = join(workDir, 'audio.wav');
+    if (hasMusic) {
+      if (cfg.endChime) {
+        const chimePath = join(workDir, 'chime.wav');
+        await buildSoftConcertChime(tools, chimePath, dur, true, signal);
+        const fadeOutSt = Math.max(0.5, dur - 2.0);
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          [
+            '-stream_loop', '-1', '-i', musAbs,
+            '-i', chimePath,
+            '-filter_complex', `[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${dur},asetpts=PTS-STARTPTS,volume=0.35,afade=t=in:st=0:d=1.2,afade=t=out:st=${fadeOutSt.toFixed(2)}:d=1.8[m];[m][1:a]amix=inputs=2:duration=first:normalize=0[a]`,
+            '-map', '[a]', '-t', String(dur), '-ar', '44100', '-ac', '2', audioPath,
+          ],
+          dur,
+          () => {},
+          signal,
+        );
+      } else {
+        const fadeOutSt = Math.max(0.5, dur - 2.0);
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          [
+            '-stream_loop', '-1', '-i', musAbs,
+            '-af', `atrim=0:${dur},asetpts=PTS-STARTPTS,volume=0.38,afade=t=in:st=0:d=1.2,afade=t=out:st=${fadeOutSt.toFixed(2)}:d=1.8`,
+            '-t', String(dur), '-ar', '44100', '-ac', '2', audioPath,
+          ],
+          dur,
+          () => {},
+          signal,
+        );
+      }
+    } else if (cfg.endChime) {
+      await buildSoftConcertChime(tools, audioPath, dur, true, signal);
+    } else {
+      audioPath = join(workDir, 'silence.mp3');
+      await buildNativeSilenceMp3(tools.ffmpeg, audioPath, dur, signal);
+    }
+
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      [
+        '-loop', '1', '-framerate', '2', '-t', String(dur), '-i', pngPath,
+        '-i', audioPath,
+        '-vf', `ass='${assFilterPath}',format=yuv420p`,
+        '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-r', '2',
+        '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+        '-t', String(dur), '-movflags', '+faststart',
+        rawPath,
+      ],
+      dur,
+      (pct) => {
+        emit({ jobId, kind: 'ffmpeg', title: `Building Countdown "${item.title}"`, detail: `Encoding live clock MP4… ${Math.max(0, pct)}%`, pct: 25 + Math.round(Math.max(0, pct) * 0.72), cancellable: true });
+      },
+      signal,
+    );
+    return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Unified builder for the 6 `Audio → Visual` video types:
+ * `audio-scenery`, `audio-visualizer`, `audio-lyrics`, `audio-portrait`, `tts-portrait`, and `yt-visual`!
+ */
+export async function buildVisualEnhanceRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  project: ProgramProject,
+  item: ProgramItem,
+  audioPath: string,
+  renderPng: OffscreenPngRenderer,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  if (!audioPath || !existsSync(audioPath)) {
+    throw new Error('Please choose an audio file (or enter narration / YouTube link) first before building.');
+  }
+  const ve = item.visualEnhance || defaultVisualEnhance();
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.mp4`);
+  const dur = Math.max(1, probeMediaFile(tools.ffprobe, audioPath).durationSec || 5);
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-visual-'));
+  const loud = item.videoPolish.evenVolume ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
+  const aFade = item.videoPolish.fadeInOut ? ',afade=t=in:st=0:d=0.4' : '';
+
+  try {
+    const src = item.mp4Source;
+    const effectiveMode = src === 'yt-visual'
+      ? (ve.ytVisualKind === 'visualizer' ? 'audio-visualizer' : ve.ytVisualKind === 'portrait' ? 'audio-portrait' : 'audio-scenery')
+      : src;
+
+    if (effectiveMode === 'audio-visualizer') {
+      emit({ jobId, kind: 'ffmpeg', title: `Building Visualizer "${item.title}"`, detail: 'Rendering concert stage frame…', pct: 15, cancellable: true });
+      const framePng = join(workDir, 'frame.png');
+      await renderPng(
+        renderVisualizerFrameHtml(ve.theme, ve.visualizerStyle, { title: item.title, artist: item.artist, programTitle: project.title }),
+        1920, 1080, framePng,
+      );
+      const visFilter = ve.visualizerStyle === 'brass-bars'
+        ? `[1:a]showfreqs=s=1640x380:mode=bar:fscale=log:ascale=sqrt:colors=#f0c46c|#c97a3d,format=rgba[vis]`
+        : ve.visualizerStyle === 'dual-ribbon'
+          ? `[1:a]showwaves=s=1640x380:mode=cline:rate=24:colors=#f5d284|#d99b52:split_channels=1,format=rgba[vis]`
+          : `[1:a]showwaves=s=1640x380:mode=cline:rate=24:colors=#f5cf7b,format=rgba[vis]`;
+
+      await runFfmpegWithProgress(
+        tools.ffmpeg,
+        [
+          '-loop', '1', '-framerate', '24', '-t', dur.toFixed(3), '-i', framePng,
+          '-i', audioPath,
+          '-filter_complex', `${visFilter};[0:v][vis]overlay=140:420:shortest=1,format=yuv420p[vout];[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}[aout]`,
+          '-map', '[vout]', '-map', '[aout]',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-r', '24',
+          '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+          rawPath,
+        ],
+        dur,
+        (pct) => {
+          emit({ jobId, kind: 'ffmpeg', title: `Building Visualizer "${item.title}"`, detail: `Animating music waves… ${Math.max(0, pct)}%`, pct: 20 + Math.round(Math.max(0, pct) * 0.76), cancellable: true });
+        },
+        signal,
+      );
+      return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+    }
+
+    if (effectiveMode === 'audio-lyrics') {
+      emit({ jobId, kind: 'ffmpeg', title: `Building Lyrics Video "${item.title}"`, detail: 'Formatting lyrics & listening guide…', pct: 15, cancellable: true });
+      const { html, height } = renderLyricsGuideHtml(ve.theme, {
+        title: item.title,
+        artist: item.artist,
+        programTitle: project.title,
+        text: ve.lyricsText || item.title,
+        mode: ve.lyricsMode,
+      });
+      const lyricsPng = join(workDir, 'lyrics.png');
+      await renderPng(html, 1920, height, lyricsPng);
+
+      if (ve.lyricsMode === 'scroll' && height > 1080) {
+        const travel = height - 1080;
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          [
+            '-loop', '1', '-framerate', '24', '-t', dur.toFixed(3), '-i', lyricsPng,
+            '-i', audioPath,
+            '-filter_complex', `[0:v]crop=1920:1080:0:'min(${travel},max(0,${travel}*t/${dur.toFixed(3)}))',format=yuv420p[vout];[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}[aout]`,
+            '-map', '[vout]', '-map', '[aout]',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-r', '24',
+            '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+            rawPath,
+          ],
+          dur,
+          (pct) => {
+            emit({ jobId, kind: 'ffmpeg', title: `Building Lyrics Video "${item.title}"`, detail: `Rendering smooth scrolling lyrics… ${Math.max(0, pct)}%`, pct: 20 + Math.round(Math.max(0, pct) * 0.76), cancellable: true });
+          },
+          signal,
+        );
+      } else {
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          [
+            '-loop', '1', '-framerate', '4', '-t', dur.toFixed(3), '-i', lyricsPng,
+            '-i', audioPath,
+            '-vf', 'format=yuv420p',
+            '-af', `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}`,
+            '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '23', '-r', '24',
+            '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+            rawPath,
+          ],
+          dur,
+          (pct) => {
+            emit({ jobId, kind: 'ffmpeg', title: `Building Lyrics Video "${item.title}"`, detail: `Encoding lyrics MP4… ${Math.max(0, pct)}%`, pct: 20 + Math.round(Math.max(0, pct) * 0.76), cancellable: true });
+          },
+          signal,
+        );
+      }
+      return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+    }
+
+    // `audio-scenery`, `audio-portrait`, or `tts-portrait`
+    emit({ jobId, kind: 'ffmpeg', title: `Building Visual Video "${item.title}"`, detail: 'Rendering 1080p backdrop…', pct: 18, cancellable: true });
+    const bgPng = join(workDir, 'backdrop.png');
+    if (effectiveMode === 'audio-scenery') {
+      await renderPng(
+        renderSceneryBackdropHtml(ve.sceneryPreset, {
+          title: item.title,
+          artist: item.artist,
+          programTitle: project.title,
+          showTitleOverlay: ve.showTitleOverlay,
+        }),
+        1920, 1080, bgPng,
+      );
+    } else {
+      let imgSrc: string | undefined;
+      if (ve.portraitImageFile) {
+        const imgAbs = join(dir, DATA_DIR, 'card_images', ve.portraitImageFile);
+        if (existsSync(imgAbs)) imgSrc = imgDataUrl(imgAbs);
+      }
+      const storyPlain = src === 'tts-portrait'
+        ? (item.ttsHtml || '').replace(/<span[^>]*data-pause=[^>]*>[\s\S]*?<\/span>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+        : undefined;
+      await renderPng(
+        renderPortraitFrameHtml(ve.theme, {
+          title: item.title,
+          artist: item.artist,
+          programTitle: project.title,
+          caption: ve.portraitCaption,
+          imageSrc: imgSrc,
+          storyText: storyPlain,
+        }),
+        1920, 1080, bgPng,
+      );
+    }
+
+    const useMotion = Boolean(ve.gentleMotion && effectiveMode === 'audio-scenery' && dur <= 120);
+    const totalFrames = Math.max(24, Math.round(dur * 24));
+    const vf = useMotion
+      ? `scale=2112:1188,zoompan=z='min(zoom+0.0003,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=1920x1080:fps=24,format=yuv420p`
+      : 'format=yuv420p';
+
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      [
+        ...(useMotion ? ['-i', bgPng] : ['-loop', '1', '-framerate', '4', '-t', dur.toFixed(3), '-i', bgPng]),
+        '-i', audioPath,
+        '-vf', vf,
+        '-af', `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}`,
+        '-c:v', 'libx264', ...(useMotion ? [] : ['-tune', 'stillimage']), '-preset', 'veryfast', '-crf', '23', '-r', '24',
+        '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+        rawPath,
+      ],
+      dur,
+      (pct) => {
+        emit({ jobId, kind: 'ffmpeg', title: `Building Visual Video "${item.title}"`, detail: `Encoding 1080p MP4… ${Math.max(0, pct)}%`, pct: 25 + Math.round(Math.max(0, pct) * 0.72), cancellable: true });
+      },
+      signal,
+    );
+    return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Swaps a PC video's sound track with a cleaner studio audio file (`mp4 · video-swap-audio`). */
+export async function buildVideoSwapAudioRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  item: ProgramItem,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  if (!item.uploadedMediaFile) throw new Error('Please choose the Video file (picture) first.');
+  if (!item.bgMusicFile) throw new Error('Please choose the Replacement Audio file (sound) first.');
+  const vidAbs = join(dir, DATA_DIR, 'uploads', item.uploadedMediaFile);
+  const audAbs = join(dir, DATA_DIR, 'uploads', item.bgMusicFile);
+  if (!existsSync(vidAbs)) throw new Error('The chosen video file could not be found.');
+  if (!existsSync(audAbs)) throw new Error('The chosen replacement audio file could not be found.');
+
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.mp4`);
+  const vDur = probeMediaFile(tools.ffprobe, vidAbs).durationSec;
+  const aDur = probeMediaFile(tools.ffprobe, audAbs).durationSec;
+  const dur = Math.max(1, Math.min(vDur || aDur || 5, aDur || vDur || 5));
+  const loud = item.videoPolish.evenVolume ? 'loudnorm=I=-16:TP=-1.5:LRA=11' : 'anull';
+
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-i', vidAbs,
+      '-i', audAbs,
+      '-map', '0:v:0', '-map', '1:a:0',
+      '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p',
+      '-af', loud,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
+      '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+      '-shortest', '-movflags', '+faststart',
+      rawPath,
+    ],
+    dur,
+    (pct) => {
+      emit({ jobId, kind: 'ffmpeg', title: `Swapping audio for "${item.title}"`, detail: `Muxing crisp audio onto video… ${Math.max(0, pct)}%`, pct: Math.max(10, Math.min(96, pct)), cancellable: true });
+    },
+    signal,
+  );
+  return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+}
+
+/** Processes a recorded webcam WebM capture into universal H.264/AAC hall-leveled MP4 (`mp4 · webcam`). */
+export async function processRecordedWebcamToMp4(
+  tools: ToolPaths,
+  rawInputPath: string,
+  destMp4Path: string,
+  title: string,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ durationSec: number }> {
+  const srcDur = Math.max(0.5, probeMediaFile(tools.ffprobe, rawInputPath).durationSec || 5);
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-i', rawInputPath,
+      '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p',
+      '-af', 'highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
+      '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2',
+      '-movflags', '+faststart',
+      destMp4Path,
+    ],
+    srcDur,
+    (pct) => {
+      emit({ jobId, kind: 'ffmpeg', title: `Polishing webcam message "${title}"`, detail: `Encoding clean MP4… ${Math.max(0, pct)}%`, pct: Math.max(10, Math.min(96, pct)), cancellable: true });
+    },
+    signal,
+  );
+  return { durationSec: probeMediaFile(tools.ffprobe, destMp4Path).durationSec };
+}
+
+/**
+ * Combines 2+ existing concert segments (`mp3:combine-segments` or `mp4:combine-segments`) into ONE unified MP3 or MP4!
+ * - For `→ MP3`: extracts audio seamlessly from MP3, MP4, and Quiet Pause source segments via `buildAudioStitchArgs`.
+ * - For `→ MP4`: pairs any audio-only or Quiet Pause source segment with a classy 1080p Aged Oak concert title slate,
+ *   then joins every part cleanly via `buildVideoStitchArgs`!
+ */
+export async function buildCombinedSegmentsRawOutput(
+  tools: ToolPaths,
+  dir: string,
+  project: ProgramProject,
+  item: ProgramItem,
+  renderPng: OffscreenPngRenderer,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
+  ensureProgramScaffold(dir);
+  const srcIds = (item.sourceSegmentIds || []).filter((id) => id && id !== item.id);
+  if (srcIds.length < 2) {
+    throw new Error('Please choose at least 2 source segments from this show before building.');
+  }
+
+  const byId = new Map(project.items.map((x) => [x.id, x]));
+  const resolved: Array<{ src: ProgramItem; absPath: string; probe: MediaProbe }> = [];
+  for (const sid of srcIds) {
+    const src = byId.get(sid);
+    if (!src) throw new Error(`Source segment "${sid}" no longer exists in this show.`);
+    const candPaths = [
+      src.diskFile ? join(dir, src.diskFile) : '',
+      join(dir, DATA_DIR, 'sources', `${sid}.mp4`),
+      join(dir, DATA_DIR, 'sources', `${sid}.mp3`),
+      join(dir, DATA_DIR, 'raw_outputs', `${sid}.mp4`),
+      join(dir, DATA_DIR, 'raw_outputs', `${sid}.mp3`),
+    ].filter(Boolean);
+    const absPath = candPaths.find((p) => existsSync(p));
+    if (!absPath) {
+      throw new Error(`Source segment "${src.title}" is not built yet — build it first (or click Build Pending).`);
+    }
+    resolved.push({ src, absPath, probe: probeMediaFile(tools.ffprobe, absPath) });
+  }
+
+  const isAudio = item.kind === 'mp3';
+  const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
+  const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
+
+  if (isAudio) {
+    const inputs = resolved.map((r) => r.absPath);
+    const sumDur = resolved.reduce((s, r) => s + (r.probe.durationSec || 1), 0);
+    const ffArgs = buildAudioStitchArgs(inputs, rawPath, item.audioPolish);
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      ffArgs,
+      sumDur,
+      (pct) => {
+        emit({ jobId, kind: 'ffmpeg', title: `Combining ${inputs.length} segments into MP3`, detail: `Stitching audio… ${Math.max(0, pct)}%`, pct: Math.max(10, Math.min(96, pct)), cancellable: true });
+      },
+      signal,
+    );
+    return { rawPath, ext: 'mp3', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  }
+
+  // Combine -> MP4: convert any audio-only / pause sources into crisp 1080p title slates, then stitch all video parts!
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-combine-mp4-'));
+  try {
+    const videoParts: string[] = [];
+    const partDurs: number[] = [];
+    for (let i = 0; i < resolved.length; i++) {
+      if (signal?.aborted) throw new Error('Cancelled.');
+      const { src, absPath, probe } = resolved[i];
+      if (probe.hasVideo) {
+        videoParts.push(absPath);
+        partDurs.push(Math.max(0.5, probe.durationSec || 1));
+      } else {
+        const dur = Math.max(0.5, probe.durationSec || src.pauseSeconds || 2);
+        const slatePng = join(workDir, `slate_${i}.png`);
+        await renderPng(
+          renderCombineAudioSlateHtml({ title: src.title, artist: src.artist, isPause: src.kind === 'pause', programTitle: project.title }),
+          1920, 1080, slatePng,
+        );
+        const partMp4 = join(workDir, `part_${i}.mp4`);
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          [
+            '-loop', '1', '-framerate', '24', '-t', dur.toFixed(3), '-i', slatePng,
+            '-i', absPath,
+            '-vf', 'format=yuv420p',
+            '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '23', '-r', '24',
+            '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-shortest',
+            partMp4,
+          ],
+          dur,
+          () => {},
+          signal,
+        );
+        videoParts.push(partMp4);
+        partDurs.push(probeMediaFile(tools.ffprobe, partMp4).durationSec || dur);
+      }
+    }
+
+    const sumDur = partDurs.reduce((a, b) => a + b, 0);
+    const ffArgs = buildVideoStitchArgs(videoParts, rawPath, item.videoPolish, { clipDurations: partDurs });
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      ffArgs,
+      sumDur,
+      (pct) => {
+        emit({ jobId, kind: 'ffmpeg', title: `Combining ${videoParts.length} segments into MP4`, detail: `Joining into 1080p MP4… ${Math.max(0, pct)}%`, pct: Math.max(15, Math.min(96, pct)), cancellable: true });
+      },
+      signal,
+    );
+    return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -725,6 +1480,7 @@ export function runPreShowCheck(
 ): ShowCheckReport {
   reconcileSerialFilesOnDisk(dir, project);
   const plan = computeContiguousSerialPlan(project.items, true);
+  const hiddenSources = getBuildingBlockSourceIds(project.items);
   const issues: ShowCheckIssue[] = [];
   let totalPlayable = 0;
   let readyCount = 0;
@@ -732,18 +1488,25 @@ export function runPreShowCheck(
   const builtMap: Record<string, { diskFile: string; rawFile?: string }> = {};
   const rawMap: Record<string, { rawFile: string }> = {};
 
+  // Populate builtMap/rawMap across ALL playable items first so Combine Existing Segments can evaluate upstream dependencies accurately!
   for (const it of project.items) {
     if (!isPlayableKind(it.kind)) continue;
-    totalPlayable++;
-    const spec = plan.get(it.id);
-    const serial = spec?.serialLabel || '?';
-
     const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
     const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp3`);
     const rawFile = existsSync(rawMp4) ? `${it.id}.mp4` : existsSync(rawMp3) ? `${it.id}.mp3` : undefined;
     if (rawFile) rawMap[it.id] = { rawFile };
+    if (it.diskFile && existsSync(join(dir, it.diskFile))) {
+      builtMap[it.id] = { diskFile: it.diskFile, rawFile };
+    }
+  }
 
-    if (!it.diskFile || !existsSync(join(dir, it.diskFile))) {
+  for (const it of project.items) {
+    if (!isPlayableKind(it.kind)) continue;
+    totalPlayable++;
+    const spec = plan.get(it.id);
+    const serial = hiddenSources.has(it.id) ? 'SRC' : (spec?.serialLabel || '?');
+
+    if (!builtMap[it.id]) {
       issues.push({
         level: 'error',
         itemId: it.id,
@@ -754,9 +1517,7 @@ export function runPreShowCheck(
       continue;
     }
 
-    builtMap[it.id] = { diskFile: it.diskFile, rawFile };
-
-    const segEval = evaluateSegmentBuildStatus(it, builtMap[it.id], rawMap[it.id], dagOpts || {});
+    const segEval = evaluateSegmentBuildStatus(it, builtMap[it.id], rawMap[it.id], dagOpts || {}, project.items, builtMap, rawMap);
     if (segEval.status === 'needs-build') {
       issues.push({
         level: 'error',
@@ -768,7 +1529,7 @@ export function runPreShowCheck(
       continue;
     }
 
-    const probe = probeMediaFile(tools.ffprobe, join(dir, it.diskFile));
+    const probe = probeMediaFile(tools.ffprobe, join(dir, it.diskFile!));
     if (probe.sizeBytes < 256 || probe.durationSec <= 0.1) {
       issues.push({
         level: 'error',
@@ -841,8 +1602,9 @@ export async function exportWholeShowMovie(
   signal?: AbortSignal,
 ): Promise<{ moviePath: string; durationSec: number }> {
   reconcileSerialFilesOnDisk(dir, project);
+  const hiddenSources = getBuildingBlockSourceIds(project.items);
   const readyItems = project.items.filter(
-    (it) => isPlayableKind(it.kind) && it.diskFile && existsSync(join(dir, it.diskFile)),
+    (it) => isPlayableKind(it.kind) && !hiddenSources.has(it.id) && it.diskFile && existsSync(join(dir, it.diskFile)),
   );
   if (!readyItems.length) throw new Error('Build at least one item before exporting a full-show movie.');
 

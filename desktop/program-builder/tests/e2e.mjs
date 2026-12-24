@@ -40,6 +40,7 @@ const electronExe = require('electron');
 
 const desktopRoot = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(desktopRoot, '../..');
+const desktopPkg = JSON.parse(readFileSync(join(desktopRoot, 'package.json'), 'utf8'));
 const shotsDir = process.env.PB_SHOTS_DIR || '/home/dastoor/.cache/superutils-test-artifacts/program-builder-desktop';
 mkdirSync(shotsDir, { recursive: true });
 
@@ -124,6 +125,24 @@ async function assertAllVisibleButtonsHaveTooltips(win, label) {
   ok(missing.length === 0, `[${label}] 100% of visible buttons & menu options have plain-English tooltips (${missing.join(', ')})`);
 }
 
+async function addSegmentFromMenu(win, groupId, typeId) {
+  await win.locator(`[data-add-group-btn="${groupId}"]`).click();
+  await win.waitForSelector(`[data-add-group-pop="${groupId}"]`, { timeout: 5000 });
+  await win.locator(`[data-add-group-pop="${groupId}"] [data-add-seg-type="${typeId}"]`).click();
+  await win.waitForTimeout(300);
+}
+
+async function waitForSegmentBuildDone(win, timeout = 60000) {
+  await win.waitForFunction(
+    () => {
+      const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+      return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+    },
+    null,
+    { timeout },
+  );
+}
+
 try {
   const win = await app.firstWindow();
   await win.setViewportSize({ width: 1400, height: 900 });
@@ -165,11 +184,15 @@ try {
   });
   ok(idleSlot.slotH === 44 && idleSlot.slotChildren === 0, `permanent fixed-height top status strip is ${idleSlot.slotH}px & blank when idle`);
 
-  // Click Welcome Screen's "▶ Watch Guided Video Tours" -> verify 8 lessons & Escape dismissal!
+  // Click Welcome Screen's "▶ Watch Guided Video Tours" -> verify 6 Core Guides + 37 total across categories & Escape dismissal!
   await win.locator('button:has-text("Watch Guided Video Tours")').click();
   await win.waitForSelector('[data-tutorial-row]', { timeout: 6000 });
-  ok((await win.locator('[data-tutorial-row]').count()) === 8, 'Help & Guided Video Tours lists all 8 short video lessons');
+  ok((await win.locator('[data-tutorial-row]').count()) === 6, 'Help & Guided Video Tours starts cleanly on Core Guides (6 core workflow lessons)');
+  await win.locator('[data-tut-cat="all"]').click();
+  await win.waitForTimeout(150);
+  ok((await win.locator('[data-tutorial-row]').count()) === 37, 'All (37) tab lists all 6 core + 31 per-segment-type video guides');
   await assertAllVisibleButtonsHaveTooltips(win, 'Help & Video Guides Modal');
+  await win.screenshot({ path: join(shotsDir, 'desktop-tutorials-37.png') });
   await win.locator('.modal button:has-text("1-Page Printable Quick Guide")').click();
   await win.waitForSelector('.modal iframe', { timeout: 5000 });
   ok(await win.locator('.modal iframe').isVisible(), 'switched cleanly to 1-Page Printable Quick Guide tab');
@@ -334,8 +357,8 @@ try {
   ok(existsSync(testProjDir), `created self-contained project folder (${testProjDir})`);
 
   // ------------------------------------------------------------------ 4. Spoken Mini Preview Player + Zero-Shift Fixed Status Bar + Makefile DAG Unified Build Segment!
-  await win.getByRole('button', { name: '+ Add Audio' }).click();
-  await win.waitForTimeout(300);
+  await addSegmentFromMenu(win, 'audio', 'mp3:tts');
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:tts"]').isVisible(), 'Spoken Announcement opens with clear INPUT → OUTPUT title banner');
   const nameIn = win.locator('article.panel-card.active input[placeholder*="Name after the number"]');
   await nameIn.fill('Welcome Intro');
   const rte = win.locator('article.panel-card.active .rte-area').first();
@@ -597,8 +620,7 @@ try {
 
   // ------------------------------------------------------------------ 5. Piper TTS (incl. 0.50x vs 1.25x Pace Test!) + Manual Save + Strict Makefile Quiet Pause
   if (existsSync(localPiperOnnx)) {
-    await win.getByRole('button', { name: '+ Add Audio' }).click();
-    await win.waitForTimeout(300);
+    await addSegmentFromMenu(win, 'audio', 'mp3:tts');
     await win.locator('article.panel-card.active select').first().selectOption('piper_en_us_lessac');
     await win.locator('article.panel-card.active .rte-area').first().fill('Second announcement with Piper.');
     // Verify Pace slider works for Piper engine too (0.50x vs 1.25x duration)!
@@ -629,7 +651,7 @@ try {
       null,
       { timeout: 60000 },
     );
-    const piperFile = readdirSync(testProjDir).find((f) => /^02_Audio_.*\.mp3$/i.test(f));
+    const piperFile = readdirSync(testProjDir).find((f) => /^02_(?:Audio|Spoken_Announcement)_.*\.mp3$/i.test(f));
     ok(Boolean(piperFile), `REAL Piper ONNX TTS built via unified Build Segment -> ${piperFile}`);
     // Verify collapsed Segment 01 ALSO keeps its Build Segment button visibly present (disabled when Ready ✓)!
     ok((await win.locator('article.panel-card:not(.active) [data-build-segment-btn]').first().innerText()) === 'Build Segment', 'collapsed Ready segment keeps grayed-out Build Segment button visible');
@@ -646,7 +668,7 @@ try {
       null,
       { timeout: 60000 },
     );
-    ok(Boolean(readdirSync(testProjDir).find((f) => /^02_Audio_.*\.mp4$/i.test(f))), 'Segment 02 baked with Display Card (.mp4) for Concert Mode card vs full-stage test');
+    ok(Boolean(readdirSync(testProjDir).find((f) => /^02_(?:Audio|Spoken_Announcement)_.*\.mp4$/i.test(f))), 'Segment 02 baked with Display Card (.mp4) for Concert Mode card vs full-stage test');
   }
 
   // Manual Save button + Ctrl+S
@@ -658,8 +680,7 @@ try {
   await win.waitForTimeout(300);
 
   // Strict Makefile Quiet Pause: adding Quiet Pause starts as Needs Build -> Build Segment -> Ready ✓ -> change 5s to 10s -> Needs Rebuild -> Build Segment -> 10s Ready!
-  await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
-  await win.waitForTimeout(350);
+  await addSegmentFromMenu(win, 'pause-stage', 'pause');
   ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 0, 'Quiet Pause has ZERO Printed Booklet Note section');
   ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'new Quiet Pause starts cleanly as Needs Build (strict Makefile consistency)');
   await win.locator('article.panel-card.active [data-build-segment-btn]').click();
@@ -699,15 +720,14 @@ try {
   ok(existsSync(join(testProjDir, pauseHeader2)), `Undo Remove restored Pause segment and disk file (${pauseHeader2})`);
 
   // ------------------------------------------------------------------ 6. Video Segment: YouTube Chapters + Playlist Checklists + Multi-Clip Split & Undo + Watch & Pick Times!
-  await win.getByRole('button', { name: '+ Add Video' }).click();
-  await win.waitForTimeout(300);
+  await addSegmentFromMenu(win, 'video', 'mp4:youtube');
 
-  // Top-bar "▶ Tutorials" button + contextual "▶ How-to" link in YouTube section (jumps directly to Lesson 3!)
+  // Top-bar "▶ Tutorials" button + contextual "▶ Watch Guide" button in the segment's INPUT → OUTPUT banner!
   ok(await win.locator('[data-tutorials-btn="1"]').isVisible(), 'clearly labeled "▶ Tutorials" button visible in top Aged Oak bar');
-  await win.locator('article.panel-card.active [data-howto-lesson="03_video_youtube_clips"]').click();
+  await win.locator('article.panel-card.active [data-howto-lesson="seg_09_youtube_video_clip"]').click();
   await win.waitForSelector('[data-tutorials-modal="1"]', { timeout: 6000 });
-  await win.waitForSelector('[data-tutorial-row="03_video_youtube_clips"]', { timeout: 6000 });
-  ok((await win.locator('[data-tutorials-modal="1"]').innerText()).includes('YouTube Chapters, Playlists & Splitting Clips'), 'contextual YouTube "▶ How-to" jumped straight to Lesson 3 inside Tutorials modal');
+  await win.waitForSelector('[data-tutorial-row="seg_09_youtube_video_clip"]', { timeout: 6000 });
+  ok((await win.locator('[data-tutorials-modal="1"]').innerText()).includes('YouTube Video Clip'), 'contextual segment "▶ Watch Guide" jumped straight to YouTube Video Clip guide inside Tutorials modal');
   await win.keyboard.press('Escape');
   await win.waitForTimeout(200);
   ok((await win.locator('[data-tutorials-modal="1"]').count()) === 0, 'Escape cleanly closed Tutorials modal');
@@ -722,11 +742,12 @@ try {
   await win.waitForSelector('[data-yt-chapters-card="1"]', { timeout: 6000 });
   ok((await win.locator('[data-yt-chapter-cb]').count()) === 3, 'YouTube Chapters checklist detected & rendered all 3 movements');
 
-  // Uncheck Movement II -> Join 2 Checked into THIS One Segment -> creates 2 clip rows AND reveals Multi-Clip Expand Bar!
+  // Uncheck Movement II -> Join 2 Checked into THIS One Segment -> automatically upgrades cleanly to Stitch YouTube Clips (2 clip rows + Multi-Clip Expand Bar)!
   await win.locator('[data-yt-chapter-cb="1"]').uncheck();
   await win.waitForTimeout(150);
   await win.locator('[data-yt-join-checked="1"]').click();
   await win.waitForTimeout(300);
+  ok((await win.locator('article.panel-card.active [data-seg-io-banner="mp4:youtube-stitch"]').count()) === 1, 'Join 2 Checked upgraded single YouTube clip cleanly to Stitch YouTube Clips → MP4');
   ok((await win.locator('article.panel-card.active button:has-text("Remove Clip")').count()) === 2, 'Join 2 Checked into THIS One Segment created 2 range clip rows cleanly');
   ok((await win.locator('article.panel-card.active [data-yt-multi-clip-bar="1"]').count()) === 1, 'Multi-Clip Expand Bar appeared cleanly once segment has 2+ clips');
 
@@ -768,8 +789,7 @@ try {
   await win.locator('article.panel-card.active button:has-text("Hide Video Time Picker")').first().click();
 
   // Now create a fresh blank Video segment and test "Create Separate Segments" with "Concert Auto-Pause" between sections + replace-if-empty!
-  await win.getByRole('button', { name: '+ Add Video' }).click();
-  await win.waitForTimeout(300);
+  await addSegmentFromMenu(win, 'video', 'mp4:youtube');
   const countBeforeCh = await win.locator('.rail .rail-item').count();
   await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
   await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -785,8 +805,7 @@ try {
   ok((await win.locator('.rail .rail-num.stop:has-text("PAUSE")').count()) === 1, 'Concert Auto-Pause inserted automatically between selected YouTube chapters');
 
   // Test deterministic YouTube Playlist Checklist Picker (PL_PB_E2E_LIST01 -> 2 Mozart concert tracks)!
-  await win.getByRole('button', { name: '+ Add Video' }).click();
-  await win.waitForTimeout(250);
+  await addSegmentFromMenu(win, 'video', 'mp4:youtube');
   await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/playlist?list=PL_PB_E2E_LIST01');
   await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
   await win.waitForSelector('[data-yt-chapters-card="1"]', { timeout: 6000 });
@@ -923,9 +942,9 @@ try {
   ok(await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false), 'clicking ⤡ Exit Full Stage restored Operator sidebar & full controls');
   await assertAllVisibleButtonsHaveTooltips(win, 'Concert Mode Control Bar');
 
-  // Jump to Segment WITH on-screen Display Card (Audio 2, baked as 03_Audio_2.mp4) -> MUST stay in standard card view (NOT full-stage!)
+  // Jump to Segment WITH on-screen Display Card (Spoken Announcement 2, baked as 03_...mp4) -> MUST stay in standard card view (NOT full-stage!)
   if (existsSync(localPiperOnnx)) {
-    const segCardJump = win.locator('.stage-side-notes button', { hasText: 'Audio 2' }).first();
+    const segCardJump = win.locator('.stage-side-notes button', { hasText: /03|Audio 2|Spoken/ }).first();
     if (await segCardJump.count() > 0) {
       await segCardJump.click();
       await win.waitForTimeout(350);
@@ -978,7 +997,7 @@ try {
   await win.waitForSelector('[data-about-version="1"]', { timeout: 12000 });
   const aboutText = await win.locator('[data-about-modal="1"]').innerText();
   const commitShort = (await win.locator('[data-about-commit="1"]').innerText()).trim();
-  ok(aboutText.includes('Program Builder Desktop v1.0.16'), 'About modal shows installed version v1.0.16');
+  ok(aboutText.includes(`Program Builder Desktop v${desktopPkg.version}`), `About modal shows installed version v${desktopPkg.version}`);
   ok(/^[0-9a-f]{7}$/i.test(commitShort) || commitShort === 'unknown', `About modal shows build Git commit hash (${commitShort})`);
   ok(!aboutText.includes('FFmpeg Creator Set'), 'About modal filters strictly to Program Builder releases (zero unrelated web-only releases)');
   await assertAllVisibleButtonsHaveTooltips(win, 'About Releases Modal');
@@ -1155,10 +1174,8 @@ try {
     ok(!(await win.locator('[data-rail-rebuild-all="1"]').isDisabled()), 'left rail Rebuild All button stays enabled when segments are Ready ✓');
 
     // Add 2 unbuilt Quiet Pause segments -> Build Pending (2) immediately lights up green!
-    await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
-    await win.waitForTimeout(300);
-    await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
-    await win.waitForTimeout(300);
+    await addSegmentFromMenu(win, 'pause-stage', 'pause');
+    await addSegmentFromMenu(win, 'pause-stage', 'pause');
     ok(!(await win.locator('[data-rail-build-pending="1"]').isDisabled()) && (await win.locator('[data-rail-build-pending="1"]').innerText()) === 'Build Pending (2)', 'adding 2 unbuilt Quiet Pauses activated left-rail Build Pending (2) button');
 
     // Filter to Needs Build (2) and click Build Pending (2) -> builds ONLY the 2 pending pauses + finalizes whole project!
@@ -1197,6 +1214,156 @@ try {
     await win.waitForTimeout(200);
     const mtimeAfter = existsSync(pauseFilePath) ? statSync(pauseFilePath).mtimeMs : 0;
     ok(mtimeAfter > mtimeBefore, `Rebuild All forced a genuine fresh rebuild of already-ready segments (${mtimeBefore} -> ${mtimeAfter}) and restored Project Ready ✓`);
+  }
+
+  // ------------------------------------------------------------------ 13. v1.0.17: 5 Calm Grouped Menus (All 31 Input->Output Types!), Card Visibility Matrix, Real FFmpeg Visual/Curtain/Countdown Builds & Topological Combine DAG!
+  // Audit all 5 grouped toolbar menus: exact 31 types, 100% tooltips, compact 1024px bounds, Escape & click-outside dismissal!
+  const expectedCounts = { audio: 8, video: 6, 'audio-visual': 6, stitch: 8, 'pause-stage': 3 };
+  let totalMenuTypes = 0;
+  for (const [gid, exp] of Object.entries(expectedCounts)) {
+    await win.locator(`[data-add-group-btn="${gid}"]`).click();
+    await win.waitForSelector(`[data-add-group-pop="${gid}"]`, { timeout: 5000 });
+    const cnt = await win.locator(`[data-add-group-pop="${gid}"] [data-add-seg-type]`).count();
+    ok(cnt === exp, `toolbar group "${gid}" lists exact ${exp} single-purpose Input→Output segment types`);
+    totalMenuTypes += cnt;
+    await assertAllVisibleButtonsHaveTooltips(win, `Add Menu (${gid})`);
+    if (gid === 'audio-visual') {
+      await win.screenshot({ path: join(shotsDir, 'desktop-5-grouped-menus.png') });
+      ok(existsSync(join(shotsDir, 'desktop-5-grouped-menus.png')), 'captured desktop-5-grouped-menus.png');
+    }
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(120);
+    ok((await win.locator(`[data-add-group-pop="${gid}"]`).count()) === 0, `Escape cleanly closed "${gid}" toolbar menu`);
+  }
+  ok(totalMenuTypes === 31, 'all 5 calm grouped toolbar menus cover exact 31 Input→Output segment types');
+
+  // Create a fresh program specifically to exercise the brand-new granular types + Combine DAG end-to-end!
+  await win.getByRole('button', { name: '☰ My Programs' }).click();
+  await win.waitForSelector('.modal', { timeout: 6000 });
+  await win.locator('.modal input[placeholder*="Program Title"]').fill('Granular 31-Type QA');
+  await win.locator('.modal button:has-text("+ Create New Program")').click();
+  await win.waitForTimeout(450);
+  const granDir = join(projsDir, readdirSync(projsDir).find((d) => d.includes('Granular 31-Type QA')));
+  ok(existsSync(granDir), `created Granular 31-Type QA folder (${granDir})`);
+
+  // 13a. YouTube Audio Clip (mp3:youtube) -> verify Switch Output MP3 <-> MP4 + Chapters create separate .mp3 segments!
+  await addSegmentFromMenu(win, 'audio', 'mp3:youtube');
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:youtube"]').isVisible(), 'YouTube Audio Clip shows INPUT: YouTube Video Link → OUTPUT: Audio (.mp3) banner');
+  ok((await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').count()) === 1, 'YouTube Audio Clip shows Live On-Screen Display Cards section');
+  ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 1, 'YouTube Audio Clip shows Printed Program Booklet Note section');
+  await win.locator('article.panel-card.active [data-switch-yt-output]').click();
+  await win.waitForTimeout(250);
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp4:youtube"]').isVisible(), '1-click Switch Output switched YouTube Audio (.mp3) -> YouTube Video (.mp4)');
+  await win.locator('article.panel-card.active [data-switch-yt-output]').click();
+  await win.waitForTimeout(250);
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:youtube"]').isVisible(), '1-click Switch Output switched cleanly back to YouTube Audio (.mp3)');
+  await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+  await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
+  await win.waitForSelector('[data-yt-chapters-card="1"]', { timeout: 6000 });
+  await win.locator('[data-yt-chapter-cb="2"]').uncheck();
+  await win.locator('[data-yt-create-separate="1"]').click();
+  await win.waitForTimeout(400);
+  ok((await win.locator('.rail').innerText()).includes('I._Allegro_con_brio.mp3') && (await win.locator('.rail').innerText()).includes('II._Andante_con_moto.mp3'), 'YouTube Chapters inside mp3:youtube created separate editable .mp3 segments cleanly');
+  // Remove the 2 unbuilt YouTube MP3 chapter segments so we can build real local/native segments cleanly
+  for (let i = 0; i < 2; i++) {
+    await win.locator('.rail .rail-item').first().click();
+    await win.waitForTimeout(150);
+    await win.locator('article.panel-card.active button:has-text("Remove")').first().click();
+    await win.waitForTimeout(200);
+  }
+
+  // 13b. Card Visibility Matrix + REAL Electron Offscreen PNG + FFmpeg Build for Title Curtain Video & Intermission Countdown Video!
+  await addSegmentFromMenu(win, 'video', 'mp4:title-card');
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp4:title-card"]').isVisible(), 'Title / Curtain Card Video banner shown');
+  ok((await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').count()) === 0, 'Title / Curtain Card Video cleanly HIDES Live On-Screen Cards');
+  ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 0, 'Title / Curtain Card Video cleanly HIDES Printed Booklet Note');
+  await win.locator('article.panel-card.active input[type="number"]').first().fill('3');
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await waitForSegmentBuildDone(win, 45000);
+  const curtainFile = readdirSync(granDir).find((f) => /^01_.*\.mp4$/i.test(f));
+  ok(Boolean(curtainFile) && statSync(join(granDir, curtainFile)).size > 15000, `built REAL 1080p Title Curtain Video inside Electron (${curtainFile})`);
+
+  await addSegmentFromMenu(win, 'video', 'mp4:countdown');
+  ok((await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').count()) === 0, 'Intermission Countdown cleanly HIDES Live On-Screen Cards');
+  ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 0, 'Intermission Countdown cleanly HIDES Printed Booklet Note');
+  await win.locator('article.panel-card.active input[type="number"]').first().fill('4');
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await waitForSegmentBuildDone(win, 45000);
+  const cdFile = readdirSync(granDir).find((f) => /^02_.*\.mp4$/i.test(f));
+  ok(Boolean(cdFile) && statSync(join(granDir, cdFile)).size > 15000, `built REAL 1080p Intermission Countdown Video with live ticking ASS clock (${cdFile})`);
+
+  // 13c. Audio -> Visual: Audio + Calm Concert Scenery (NO On-Screen Card, YES Printed Booklet Note!) & Narrated Story Card Video (REAL Kokoro + 1080p PNG -> MP4!)
+  await addSegmentFromMenu(win, 'audio-visual', 'mp4:audio-scenery');
+  ok((await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').count()) === 0, 'Audio + Calm Concert Scenery cleanly HIDES Live On-Screen Cards');
+  ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 1, 'Audio + Calm Concert Scenery cleanly SHOWS Printed Booklet Note');
+  await win.screenshot({ path: join(shotsDir, 'desktop-io-banner-card.png') });
+  ok(existsSync(join(shotsDir, 'desktop-io-banner-card.png')), 'captured desktop-io-banner-card.png');
+  await win.locator('article.panel-card.active button:has-text("Remove")').first().click();
+  await win.waitForTimeout(200);
+
+  if (existsSync(localKokoro)) {
+    await addSegmentFromMenu(win, 'audio-visual', 'mp4:tts-portrait');
+    ok((await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').count()) === 0, 'Narrated Story Card Video cleanly HIDES Live On-Screen Cards');
+    ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 1, 'Narrated Story Card Video cleanly SHOWS Printed Booklet Note');
+    await win.locator('article.panel-card.active .rte-area').first().fill('A brief spoken story card about Beethoven.');
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await waitForSegmentBuildDone(win, 60000);
+    const storyVidFile = readdirSync(granDir).find((f) => /^03_.*\.mp4$/i.test(f));
+    ok(Boolean(storyVidFile) && statSync(join(granDir, storyVidFile)).size > 20000, `built REAL Kokoro + 1080p Narrated Story Card Video inside Electron (${storyVidFile})`);
+  }
+
+  // 13d. Multi-Level Topological Combine Existing Segments -> MP3 DAG + SOURCE Badges + Auto-Build Upstream + Upstream Cascade!
+  await addSegmentFromMenu(win, 'audio', 'mp3:tts');
+  await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Part A Greeting');
+  await win.locator('article.panel-card.active .rte-area').first().fill('Welcome to part one.');
+  await win.waitForTimeout(650);
+
+  await addSegmentFromMenu(win, 'pause-stage', 'pause');
+  await win.locator('article.panel-card.active button:has-text("3 sec")').click();
+  await win.waitForTimeout(300);
+
+  await addSegmentFromMenu(win, 'stitch', 'mp3:combine-segments');
+  await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Combined Opening Suite');
+  await win.waitForTimeout(350);
+
+  // Add Part A Greeting & Pause 3s via the "+ Add Segment" picker (BOTH are still UNBUILT!)
+  const addSrcSel = win.locator('article.panel-card.active [data-combine-add-select]');
+  const optValues = await addSrcSel.evaluate((sel) =>
+    Array.from(sel.options)
+      .filter((o) => o.value && /Part A Greeting|Pause 3s/i.test(o.text))
+      .map((o) => o.value),
+  );
+  ok(optValues.length === 2, 'Combine Existing Segments picker lists both eligible building-block segments');
+  await addSrcSel.selectOption(optValues[0]);
+  await win.locator('article.panel-card.active [data-combine-add-btn]').click();
+  await win.waitForTimeout(250);
+  await win.locator('article.panel-card.active [data-combine-add-select]').selectOption(optValues[1]);
+  await win.locator('article.panel-card.active [data-combine-add-btn]').click();
+  await win.waitForTimeout(300);
+
+  // Verify SOURCE badges appear in Program Order rail!
+  ok((await win.locator('.rail .rail-num.source:has-text("SOURCE")').count()) === 2, 'building-block source segments display calm SOURCE badges in Program Order rail');
+
+  // Click Build Segment on Combine -> MUST auto-build BOTH unbuilt upstream dependencies first in topological order, then stitch Combined Opening Suite!
+  if (existsSync(localKokoro)) {
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await waitForSegmentBuildDone(win, 90000);
+    const combFiles = readdirSync(granDir).filter((f) => /^\d{2}_Combined_Opening_Suite\.mp3$/i.test(f));
+    const dupSourceFiles = readdirSync(granDir).filter((f) => /Part_A_Greeting|Pause_3s/i.test(f));
+    ok(combFiles.length === 1 && dupSourceFiles.length === 0, `Combine DAG auto-built upstream sources into _program_data/sources/ & saved single visible ${combFiles[0]} with zero root duplicates`);
+
+    // Edit upstream Part A Greeting -> MUST immediately cascade Needs Rebuild onto Combined Opening Suite!
+    await win.locator('.rail .rail-item', { hasText: 'Part A Greeting' }).click();
+    await win.waitForTimeout(250);
+    await win.locator('article.panel-card.active [data-accent-select="1"]').selectOption('0.60');
+    await win.waitForTimeout(300);
+    await win.locator('.rail .rail-item', { hasText: 'Combined_Opening_Suite' }).click();
+    await win.waitForTimeout(250);
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
+        && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
+      'editing upstream building-block Part A Greeting immediately cascaded Needs Rebuild onto Combined Opening Suite',
+    );
   }
 
   // Final zero-errors audit

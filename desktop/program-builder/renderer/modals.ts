@@ -1033,10 +1033,19 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
     : null;
 
   const body = el('div', { class: 'col' },
-    el('p', { class: 'muted', style: 'margin:0' },
-      isFolderMode
-        ? 'Creates a clean, self-contained new folder with all numbered files (01_…, 02_…, 03_…) ready to copy, share, or play on any computer—plus optionally your Program Notes and Attendance Sheet!'
-        : 'Copies all ready numbered files (01_…, 02_…, 03_…) cleanly in order so ANY standard laptop running VLC or Windows Media Player can play the entire show—including MP3 slideshow videos & MP4 side cards!',
+    el('div', { class: 'row-between', style: 'align-items:flex-start;gap:10px' },
+      el('p', { class: 'muted', style: 'margin:0;flex:1' },
+        isFolderMode
+          ? 'Creates a clean, self-contained new folder with all numbered files (01_…, 02_…, 03_…) ready to copy, share, or play on any computer—plus optionally your Program Notes and Attendance Sheet!'
+          : 'Copies all ready numbered files (01_…, 02_…, 03_…) cleanly in order so ANY standard laptop running VLC or Windows Media Player can play the entire show—including MP3 slideshow videos & MP4 side cards!',
+      ),
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        'data-howto-lesson': '08_usb_transfer_sync_updates',
+        'data-tip': 'Watch Lesson 8 (~1 min): Copying your finished program to a USB drive, transferring between computers, Cloud Sync & automatic updates.',
+        onclick: () => ctx.openQuickGuideModal('08_usb_transfer_sync_updates'),
+      }, '▶ Watch USB Guide'),
     ),
     drivesWrap,
     el('div', { class: 'row' },
@@ -1582,7 +1591,7 @@ export function showQuickGuideModal(
     type: 'button',
     class: `btn sm ${activeSubTab === 'videos' ? 'primary' : ''}`,
     'data-tip': 'Watch 8 short, calm narrated video tours showing every part of Program Builder step by step.',
-  }, 'Video Guides (8 Short Lessons)');
+  }, 'Video Guides (All 37 Narrated Lessons)');
   const tabGuideBtn = el('button', {
     type: 'button',
     class: `btn sm ${activeSubTab === 'guide' ? 'primary' : ''}`,
@@ -1599,30 +1608,61 @@ export function showQuickGuideModal(
   });
   guidePane.append(ifr);
 
+  let activeCat: 'all' | 'core' | 'audio' | 'video' | 'audio-visual' | 'stitch' | 'pause-stage' = 'core';
+  const catBarSlot = el('div', { class: 'tut-cat-bar' });
   const playerSlot = el('div', { class: 'col', style: 'gap:8px' });
-  const listSlot = el('div', { class: 'col', style: 'gap:8px;max-height:290px;overflow-y:auto;padding-right:4px' });
+  const listSlot = el('div', { class: 'col', style: 'gap:8px;max-height:260px;overflow-y:auto;padding-right:4px' });
   const statusBarSlot = el('div', { class: 'row-between' });
 
   const renderVideoUi = () => {
-    const cur = tutorials.find((t) => t.id === selectedId) || tutorials[0];
+    const visibleList = activeCat === 'all' ? tutorials : tutorials.filter((t) => (t.category || 'core') === activeCat);
+    const cur = tutorials.find((t) => t.id === selectedId) || visibleList[0] || tutorials[0];
     const cachedCount = tutorials.filter((t) => t.cached).length;
     const outdatedCount = tutorials.filter((t) => t.updateAvailable).length;
     const totalMb = (tutorials.reduce((s, t) => s + (t.sizeBytes || 0), 0) / 1048576).toFixed(1);
+
+    const catDefs: Array<[typeof activeCat, string]> = [
+      ['core', `Core Guides (${tutorials.filter((t) => (t.category || 'core') === 'core').length})`],
+      ['audio', `Audio (${tutorials.filter((t) => t.category === 'audio').length})`],
+      ['video', `Video (${tutorials.filter((t) => t.category === 'video').length})`],
+      ['audio-visual', `Audio → Visual (${tutorials.filter((t) => t.category === 'audio-visual').length})`],
+      ['stitch', `Stitch / Combine (${tutorials.filter((t) => t.category === 'stitch').length})`],
+      ['pause-stage', `Pause / Stage (${tutorials.filter((t) => t.category === 'pause-stage').length})`],
+      ['all', `All (${tutorials.length})`],
+    ];
+    catBarSlot.replaceChildren(
+      ...catDefs.map(([catId, lbl]) =>
+        el('button', {
+          type: 'button',
+          class: `tut-cat-pill ${activeCat === catId ? 'on' : ''}`,
+          'data-tut-cat': catId,
+          'data-tip': `Show ${lbl} narrated video tutorials.`,
+          onclick: () => {
+            activeCat = catId;
+            const listForCat = catId === 'all' ? tutorials : tutorials.filter((t) => (t.category || 'core') === catId);
+            if (listForCat.length && !listForCat.some((x) => x.id === selectedId)) {
+              selectedId = listForCat[0].id;
+            }
+            renderVideoUi();
+          },
+        }, lbl),
+      ),
+    );
 
     statusBarSlot.replaceChildren(
       el('span', { class: 'muted', style: 'font-size:0.92em' },
         cachedCount > 0
           ? `${cachedCount} of ${tutorials.length} lessons saved offline on this PC (${totalMb} MB)${outdatedCount > 0 ? ` · ${outdatedCount} updated lesson${outdatedCount === 1 ? '' : 's'} ready to refresh` : ' — plays instantly without internet!'}`
-          : 'Click any short lesson below to watch right here. Each video saves offline automatically after its first play!',
+          : 'Click any short guide below to watch right here with clear studio voiceover. Each video saves offline automatically after its first play!',
       ),
       el('div', { class: 'row' },
         (cachedCount < tutorials.length || outdatedCount > 0) && el('button', {
           type: 'button',
           class: 'btn sm ok',
           disabled: downloadingAll || Boolean(downloadingId),
-          'data-tip': 'Download (or refresh) all 8 narrated tutorial lessons onto your computer so you can watch them anytime even without internet.',
+          'data-tip': `Download (or refresh) all ${tutorials.length} narrated tutorial lessons onto your computer so you can watch them anytime even without internet.`,
           onclick: () => void downloadAllTutorials(),
-        }, downloadingAll ? 'Downloading All…' : (outdatedCount > 0 && cachedCount === tutorials.length ? 'Refresh Updated Videos' : 'Download All 8 Videos for Offline')),
+        }, downloadingAll ? 'Downloading All…' : (outdatedCount > 0 && cachedCount === tutorials.length ? 'Refresh Updated Videos' : `Download All ${tutorials.length} Videos`)),
         cachedCount > 0 && el('button', {
           type: 'button',
           class: 'btn sm',
@@ -1712,7 +1752,7 @@ export function showQuickGuideModal(
     }
 
     listSlot.replaceChildren(
-      ...tutorials.map((t) => {
+      ...visibleList.map((t) => {
         const isSel = t.id === selectedId;
         return el('div', {
           class: 'card row-between',
@@ -1807,7 +1847,7 @@ export function showQuickGuideModal(
     }
   };
 
-  videosPane.append(statusBarSlot, playerSlot, listSlot);
+  videosPane.append(statusBarSlot, catBarSlot, playerSlot, listSlot);
 
   const switchSub = (next: 'videos' | 'guide') => {
     activeSubTab = next;
@@ -1837,8 +1877,12 @@ export function showQuickGuideModal(
 
   void ctx.bridge.listTutorials().then((list) => {
     tutorials = list;
-    if (requestedLessonId && list.some((t) => t.id === requestedLessonId)) {
-      selectedId = requestedLessonId;
+    if (requestedLessonId) {
+      const hit = list.find((t) => t.id === requestedLessonId);
+      if (hit) {
+        selectedId = hit.id;
+        activeCat = (hit.category || 'core') as typeof activeCat;
+      }
     }
     renderVideoUi();
     if (requestedLessonId) {

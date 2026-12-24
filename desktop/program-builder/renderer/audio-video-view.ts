@@ -10,12 +10,15 @@ import {
   createItem,
   effectiveClipUrl,
   estimateNarrationSeconds,
+  getBuildingBlockSourceIds,
+  isCombineSegment,
   isPlayableKind,
   makeClipRow,
   PAUSE_PRESETS,
   richHtmlToNarration,
+  supportsOnScreenDisplayCards,
+  supportsPrintedBookletNote,
   type ClipMode,
-  type ItemKind,
   type ProgramItem,
   type SoundPreset,
   type VideoLook,
@@ -25,16 +28,24 @@ import {
 import { parseLink } from '../../../src/lib/ytclip';
 import {
   applyPronunciationRules,
+  applySegmentTypeToItem,
+  createItemOfSegmentType,
   DESKTOP_ACCENT_WARMTHS,
   desktopVoiceById,
   evaluateSegmentBuildStatus,
   expandMultiClipSegment,
+  getSegmentTypeId,
+  getSegmentTypeMeta,
+  getTopologicalBuildOrder,
   seedLegacyBuildHashes,
+  SEGMENT_GROUP_META,
   undoExpandedMultiClipSegment,
   type MultiClipBetweenMode,
   type MultiClipExpandUndo,
   type PastShowMatch,
   type SegmentBuildEval,
+  type SegmentGroupId,
+  type SegmentTypeId,
   type YtVideoMeta,
 } from '../../../src/lib/program-desktop';
 import { computeContiguousSerialPlan, fmtMinSec, stripHtmlToPlain } from '../../../src/lib/program-notes';
@@ -42,6 +53,20 @@ import { renderDisplayCardsSection } from './card-editor';
 import { createSyncedPaceControl, el, svgIcon, type AppCtx, type TabViewParts } from './app-ctx';
 import { hasOpenModal, positionPopoverMenu } from './modals';
 import { hideTooltipNow } from './tooltips';
+import {
+  renderAudioJoinSelect,
+  renderBgMusicBedBox,
+  renderCombineSegmentsEditor,
+  renderCountdownEditor,
+  renderLocalFileTrimmer,
+  renderMultiLocalFilesEditor,
+  renderPhotoTributeEditor,
+  renderSegmentGroupMenu,
+  renderSegmentIoBanner,
+  renderTitleCurtainEditor,
+  renderVideoSwapAudioEditor,
+  renderVisualEnhanceControls,
+} from './segment-editors';
 
 type FilterMode = 'all' | 'todo' | 'ready';
 type BetweenChaptersKind = 'none' | 'pause' | 'stop';
@@ -50,7 +75,11 @@ const DEFAULT_VOICE_SAMPLE = 'Good evening, dear friends. Welcome to our music a
 
 // Ephemeral UI state persisted across re-renders within the session
 let filterMode: FilterMode = 'all';
+let lastRenderedProjectDir = '';
 let insertSlotOpen: number | null = null;
+let openAddMenuGroup: SegmentGroupId | null = null;
+let openInsertMenuGroup: SegmentGroupId | null = null;
+let openChangeTypeItemId: string | null = null;
 let undoDeleted: { item: ProgramItem; index: number } | null = null;
 let undoSplit: { undo: MultiClipExpandUndo; segmentCount: number; timer: number | null } | null = null;
 let busyItemId: string | null = null;
@@ -99,7 +128,21 @@ let recAudioCtx: AudioContext | null = null;
 let recRaf: number | null = null;
 let recErrorMsg = '';
 
-// Single global dismissal binding for Check & Balance menu + Insert Segment bar
+// Ephemeral webcam recorder state (Record Video Message)
+let camItemId: string | null = null;
+let camStatus: 'idle' | 'recording' | 'paused' | 'recorded' = 'idle';
+let camElapsedSec = 0;
+let camChunks: Blob[] = [];
+let camBlob: Blob | null = null;
+let camTakeToken = '';
+let camMimeExt = 'webm';
+let camPreviewUrl: string | null = null;
+let camRecorder: MediaRecorder | null = null;
+let camStream: MediaStream | null = null;
+let camTimer: number | null = null;
+let camErrorMsg = '';
+
+// Single global dismissal binding for Check & Balance menu, 5 Add menus, Change Type menu & Insert Segment bar
 let avDismissBound = false;
 let latestAvCtx: AppCtx | null = null;
 
@@ -110,14 +153,11 @@ function ensureAvDismissHandlers(): void {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || hasOpenModal()) return;
     let changed = false;
-    if (showCheckMenuOpen) {
-      showCheckMenuOpen = false;
-      changed = true;
-    }
-    if (insertSlotOpen !== null) {
-      insertSlotOpen = null;
-      changed = true;
-    }
+    if (showCheckMenuOpen) { showCheckMenuOpen = false; changed = true; }
+    if (openAddMenuGroup !== null) { openAddMenuGroup = null; changed = true; }
+    if (openInsertMenuGroup !== null) { openInsertMenuGroup = null; changed = true; }
+    if (openChangeTypeItemId !== null) { openChangeTypeItemId = null; changed = true; }
+    if (insertSlotOpen !== null) { insertSlotOpen = null; changed = true; }
     if (changed) {
       e.preventDefault();
       hideTooltipNow();
@@ -128,14 +168,11 @@ function ensureAvDismissHandlers(): void {
   document.addEventListener('pointerdown', (e: PointerEvent) => {
     const target = e.target as HTMLElement | null;
     let changed = false;
-    if (showCheckMenuOpen && !target?.closest('[data-check-menu-wrap]')) {
-      showCheckMenuOpen = false;
-      changed = true;
-    }
-    if (insertSlotOpen !== null && !target?.closest('[data-insert-slot-open]')) {
-      insertSlotOpen = null;
-      changed = true;
-    }
+    if (showCheckMenuOpen && !target?.closest('[data-check-menu-wrap]')) { showCheckMenuOpen = false; changed = true; }
+    if (openAddMenuGroup !== null && !target?.closest('[data-add-group-wrap]')) { openAddMenuGroup = null; changed = true; }
+    if (openInsertMenuGroup !== null && !target?.closest('[data-insert-group-wrap]')) { openInsertMenuGroup = null; changed = true; }
+    if (openChangeTypeItemId !== null && !target?.closest('[data-change-type-wrap]')) { openChangeTypeItemId = null; changed = true; }
+    if (insertSlotOpen !== null && !target?.closest('[data-insert-slot-open]')) { insertSlotOpen = null; openInsertMenuGroup = null; changed = true; }
     if (changed) {
       hideTooltipNow();
       latestAvCtx?.render();
@@ -143,11 +180,24 @@ function ensureAvDismissHandlers(): void {
   }, true);
 
   window.addEventListener('resize', () => {
-    if (!showCheckMenuOpen) return;
-    positionPopoverMenu(
-      document.querySelector('[data-check-menu-pop]') as HTMLElement | null,
-      document.querySelector('[data-check-menu-btn]') as HTMLElement | null,
-    );
+    if (showCheckMenuOpen) {
+      positionPopoverMenu(
+        document.querySelector('[data-check-menu-pop]') as HTMLElement | null,
+        document.querySelector('[data-check-menu-btn]') as HTMLElement | null,
+      );
+    }
+    if (openAddMenuGroup) {
+      positionPopoverMenu(
+        document.querySelector(`[data-add-group-pop="${openAddMenuGroup}"]`) as HTMLElement | null,
+        document.querySelector(`[data-add-group-btn="${openAddMenuGroup}"]`) as HTMLElement | null,
+      );
+    }
+    if (openChangeTypeItemId) {
+      positionPopoverMenu(
+        document.querySelector(`[data-change-type-pop="${openChangeTypeItemId}"]`) as HTMLElement | null,
+        document.querySelector(`[data-change-type-btn="${openChangeTypeItemId}"]`) as HTMLElement | null,
+      );
+    }
   });
 }
 
@@ -189,6 +239,27 @@ function resetVoiceRecorder(keepItemId?: string | null): void {
   recBlob = null;
   recTakeToken = '';
   recErrorMsg = '';
+}
+
+function teardownWebcamHardware(): void {
+  if (camTimer) { window.clearInterval(camTimer); camTimer = null; }
+  if (camStream) {
+    for (const tr of camStream.getTracks()) tr.stop();
+    camStream = null;
+  }
+  camRecorder = null;
+}
+
+function resetWebcamRecorder(keepItemId?: string | null): void {
+  teardownWebcamHardware();
+  if (camPreviewUrl) { URL.revokeObjectURL(camPreviewUrl); camPreviewUrl = null; }
+  camItemId = keepItemId ?? null;
+  camStatus = 'idle';
+  camElapsedSec = 0;
+  camChunks = [];
+  camBlob = null;
+  camTakeToken = '';
+  camErrorMsg = '';
 }
 
 function fmtSecClock(s: number): string {
@@ -275,6 +346,9 @@ export function getPendingMicInfo(): { itemId: string | null; token: string } {
   if (recItemId && recStatus === 'recorded' && recBlob && recTakeToken) {
     return { itemId: recItemId, token: recTakeToken };
   }
+  if (camItemId && camStatus === 'recorded' && camBlob && camTakeToken) {
+    return { itemId: camItemId, token: camTakeToken };
+  }
   return { itemId: null, token: '' };
 }
 
@@ -284,6 +358,9 @@ export async function flushPendingAudioSave(ctx: AppCtx): Promise<void> {
 }
 
 function getDagEvalForCtx(ctx: AppCtx, it: ProgramItem): SegmentBuildEval {
+  const pendingMap = new Map<string, string>();
+  if (recItemId && recStatus === 'recorded' && recBlob && recTakeToken) pendingMap.set(recItemId, recTakeToken);
+  if (camItemId && camStatus === 'recorded' && camBlob && camTakeToken) pendingMap.set(camItemId, camTakeToken);
   return evaluateSegmentBuildStatus(
     it,
     ctx.loaded?.built[it.id],
@@ -291,8 +368,12 @@ function getDagEvalForCtx(ctx: AppCtx, it: ProgramItem): SegmentBuildEval {
     {
       pronunciationEnabled: ctx.settings.pronunciationEnabled,
       pronunciationRules: ctx.settings.pronunciationRules,
-      pendingMicToken: recItemId === it.id && recStatus === 'recorded' && recBlob ? recTakeToken : '',
+      pendingMicTokens: pendingMap,
+      pendingMicToken: pendingMap.get(it.id) || '',
     },
+    ctx.loaded?.project.items,
+    ctx.loaded?.built,
+    ctx.loaded?.rawBuilt,
   );
 }
 
@@ -345,13 +426,14 @@ export function syncBuildStatusDomForCtx(ctx: AppCtx, changedItemId?: string): v
     }
     const railSub = document.querySelector(`[data-rail-sub="${it.id}"]`);
     if (railSub && isPlayableKind(it.kind)) {
+      const sp = getSegmentTypeMeta(it);
       railSub.textContent = ready && builtInfo?.durationSec
-        ? fmtMinSec(builtInfo.durationSec)
-        : (builtInfo ? 'Needs Rebuild' : 'Needs Build');
+        ? `${sp.shortLabel} · ${fmtMinSec(builtInfo.durationSec)}`
+        : `${sp.shortLabel} · ${builtInfo ? 'Needs Rebuild' : 'Needs Build'}`;
     }
 
-    // 2. Expanded/collapsed header status badge & unified Build Segment button
-    if (!changedItemId || changedItemId === it.id) {
+    // 2. Expanded/collapsed header status badge & unified Build Segment button (always refresh dependent Combine segments too!)
+    if (!changedItemId || changedItemId === it.id || isCombineSegment(it)) {
       const statusEl = document.querySelector(`[data-panel-status="${it.id}"]`);
       if (statusEl && isPlayableKind(it.kind)) {
         statusEl.className = `badge ${ready ? 'ok' : 'warn'}`;
@@ -478,7 +560,9 @@ export async function buildSegmentForCtx(
     syncBuildStatusDomForCtx(ctx, liveItem.id);
     try {
       ctx.loaded = await ctx.bridge.buildSilenceItem(dir, ctx.loaded!.project, liveItem.id, liveItem.pauseSeconds);
-      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
       if (!opts.quiet) ctx.toast(`Built ${liveItem.pauseSeconds}s quiet pause!`, 'ok');
       return true;
     } catch (e: any) {
@@ -491,10 +575,55 @@ export async function buildSegmentForCtx(
     }
   }
 
-  if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'tts') {
+  // ---- Topological Multi-Level DAG Auto-Build for `Combine Existing Segments -> MP3 / MP4` ----
+  if (isCombineSegment(liveItem)) {
+    const srcIds = (liveItem.sourceSegmentIds || []).filter((id) => id && id !== liveItem.id);
+    if (srcIds.length < 2) {
+      ctx.toast(`Please add at least 2 source segments inside "${liveItem.title}" before building.`, 'err');
+      return false;
+    }
+    const topoDeps = getTopologicalBuildOrder(ctx.loaded!.project.items, [liveItem.id]).filter((id) => id !== liveItem.id);
+    for (let i = 0; i < topoDeps.length; i++) {
+      const dep = getLive(topoDeps[i]);
+      if (!dep) continue;
+      const depEv = getDagEvalForCtx(ctx, dep);
+      if (opts.force || depEv.status !== 'ready') {
+        const depOk = await buildSegmentForCtx(ctx, dep.id, { quiet: true, skipRender: true, force: opts.force });
+        if (!depOk) return false;
+      }
+    }
+    busyItemId = liveItem.id;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      ctx.loaded = await ctx.bridge.buildCombinedSegmentsItem(dir, ctx.loaded!.project, liveItem.id);
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
+      if (!opts.quiet) ctx.toast(`Built combined segment "${liveItem.title}"!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not combine segments.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  // ---- Spoken TTS Types (`mp3:tts`, `mp3:docx-tts`, `mp3:tts-music`, `mp4:tts-portrait`) ----
+  const isTtsBased =
+    (liveItem.kind === 'mp3' && (liveItem.mp3Source === 'tts' || liveItem.mp3Source === 'docx-tts' || liveItem.mp3Source === 'tts-music'))
+    || (liveItem.kind === 'mp4' && liveItem.mp4Source === 'tts-portrait');
+
+  if (isTtsBased) {
     const input = getEffectiveTtsInput(liveItem, ctx);
     if (input.isSampleFallback) {
-      ctx.toast(`Please type some words for "${liveItem.title}" before building.`, 'err');
+      ctx.toast(`Please enter (or load) words for "${liveItem.title}" before building.`, 'err');
+      return false;
+    }
+    if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'tts-music' && !liveItem.bgMusicFile) {
+      ctx.toast(`Please choose a soft background music file for "${liveItem.title}" first.`, 'err');
       return false;
     }
     const vStatus = ctx.voices.find((v) => v.id === input.vSpec.id);
@@ -525,7 +654,7 @@ export async function buildSegmentForCtx(
         mp3Blob = ttsPreview.blob;
         durationSec = ttsPreview.durationSec;
         reusedPreview = true;
-        ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Reusing your fresh preview audio — saving numbered MP3…', pct: 88 }, { itemId: liveItem.id });
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Reusing your fresh preview audio…', pct: 80 }, { itemId: liveItem.id });
       } else {
         ctx.setLocalProgress(
           { jobId, kind: 'tts', title: jobTitle, detail: 'Starting voice engine…', pct: 5, cancellable: true },
@@ -540,7 +669,7 @@ export async function buildSegmentForCtx(
           signal: ac.signal,
           onProgress: (frac, label) => {
             ctx.setLocalProgress(
-              { jobId, kind: 'tts', title: jobTitle, detail: label, pct: Math.max(5, Math.min(96, Math.round(frac * 100))), cancellable: true },
+              { jobId, kind: 'tts', title: jobTitle, detail: label, pct: Math.max(5, Math.min(82, Math.round(frac * 82))), cancellable: true },
               { itemId: liveItem.id, onCancel: () => ac.abort() },
             );
           },
@@ -557,11 +686,21 @@ export async function buildSegmentForCtx(
         attachPreviewAudioForCtx(ctx, liveItem, input.cacheKey, mp3Blob, durationSec, false);
       }
 
-      ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Saving numbered file into your program folder…', pct: 97 }, { itemId: liveItem.id });
       const bytes = new Uint8Array(await mp3Blob.arrayBuffer());
       await flushPendingAudioSave(ctx);
-      ctx.loaded = await ctx.bridge.saveBuiltItemBytes(dir, liveItem.id, bytes, 'mp3', true);
-      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'tts-music') {
+        ctx.setLocalProgress({ jobId, kind: 'ffmpeg', title: jobTitle, detail: 'Mixing voice smoothly over soft background music…', pct: 88 }, { itemId: liveItem.id });
+        ctx.loaded = await ctx.bridge.buildTtsWithMusicItem(dir, ctx.loaded!.project, liveItem.id, bytes);
+      } else if (liveItem.kind === 'mp4' && liveItem.mp4Source === 'tts-portrait') {
+        ctx.setLocalProgress({ jobId, kind: 'ffmpeg', title: jobTitle, detail: 'Rendering 1080p narrated story portrait video…', pct: 88 }, { itemId: liveItem.id });
+        ctx.loaded = await ctx.bridge.buildTtsPortraitItem(dir, ctx.loaded!.project, liveItem.id, bytes);
+      } else {
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Saving numbered file into your program folder…', pct: 95 }, { itemId: liveItem.id });
+        ctx.loaded = await ctx.bridge.saveBuiltItemBytes(dir, liveItem.id, bytes, 'mp3', true);
+      }
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
       if (!opts.quiet) {
         ctx.setLocalProgress({ jobId, kind: 'tts', title: `Built "${liveItem.title}" (${fmtMinSec(durationSec)})!`, detail: reusedPreview ? 'Reused preview audio' : '', pct: 100, done: true }, { itemId: null });
         ctx.toast(`Built "${liveItem.title}" (${fmtMinSec(durationSec)})!`, 'ok');
@@ -579,10 +718,15 @@ export async function buildSegmentForCtx(
     }
   }
 
-  if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'record') {
+  // ---- Microphone Voice Recording (`mp3:record`, `mp3:record-music`) ----
+  if (liveItem.kind === 'mp3' && (liveItem.mp3Source === 'record' || liveItem.mp3Source === 'record-music')) {
     const hasNewTake = recItemId === liveItem.id && recStatus === 'recorded' && recBlob;
     if (!hasNewTake && !liveItem.uploadedMediaFile) {
       ctx.toast(`Please record your voice for "${liveItem.title}" first, then build.`, 'err');
+      return false;
+    }
+    if (liveItem.mp3Source === 'record-music' && !liveItem.bgMusicFile) {
+      ctx.toast(`Please choose a soft background music file for "${liveItem.title}" first.`, 'err');
       return false;
     }
     busyItemId = liveItem.id;
@@ -610,7 +754,44 @@ export async function buildSegmentForCtx(
     }
   }
 
-  if ((liveItem.kind === 'mp4' && liveItem.mp4Source === 'youtube') || (liveItem.kind === 'mp3' && liveItem.mp3Source === 'youtube')) {
+  // ---- Webcam Recording (`mp4:webcam`) ----
+  if (liveItem.kind === 'mp4' && liveItem.mp4Source === 'webcam') {
+    const hasNewCam = camItemId === liveItem.id && camStatus === 'recorded' && camBlob;
+    if (!hasNewCam && !liveItem.uploadedMediaFile) {
+      ctx.toast(`Please record your webcam video for "${liveItem.title}" first, then build.`, 'err');
+      return false;
+    }
+    busyItemId = liveItem.id;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      if (hasNewCam && camBlob) {
+        const bytes = new Uint8Array(await camBlob.arrayBuffer());
+        ctx.loaded = await ctx.bridge.saveRecordedWebcamForItem(dir, ctx.loaded!.project, liveItem.id, bytes, camMimeExt);
+        resetWebcamRecorder(null);
+      } else {
+        ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, ctx.loaded!.project, liveItem.id);
+      }
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
+      if (!opts.quiet) ctx.toast(`Built webcam video for "${liveItem.title}"!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not build webcam video.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  // ---- YouTube Types (`mp3:youtube`, `mp3:youtube-stitch`, `mp4:youtube`, `mp4:youtube-stitch`, `mp4:yt-visual`) ----
+  const isYtBased =
+    (liveItem.kind === 'mp3' && (liveItem.mp3Source === 'youtube' || liveItem.mp3Source === 'youtube-stitch'))
+    || (liveItem.kind === 'mp4' && (liveItem.mp4Source === 'youtube' || liveItem.mp4Source === 'youtube-stitch' || liveItem.mp4Source === 'yt-visual'));
+
+  if (isYtBased) {
     if (!effectiveClipUrl(liveItem.clips, 0)) {
       ctx.toast(`Please paste a YouTube link for "${liveItem.title}" before building.`, 'err');
       return false;
@@ -624,7 +805,9 @@ export async function buildSegmentForCtx(
     syncBuildStatusDomForCtx(ctx, liveItem.id);
     try {
       ctx.loaded = await ctx.bridge.buildYouTubeItem(dir, ctx.loaded!.project, liveItem.id);
-      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
       if (!opts.quiet) ctx.toast(`Built "${liveItem.title}" successfully!`, 'ok');
       return true;
     } catch (e: any) {
@@ -643,12 +826,71 @@ export async function buildSegmentForCtx(
     }
   }
 
+  // ---- Multi-File Local Stitchers (`mp3:multi-upload`, `mp3:multi-video-extract`, `mp4:multi-upload`) ----
+  if (
+    (liveItem.kind === 'mp3' && (liveItem.mp3Source === 'multi-upload' || liveItem.mp3Source === 'multi-video-extract'))
+    || (liveItem.kind === 'mp4' && liveItem.mp4Source === 'multi-upload')
+  ) {
+    if ((liveItem.uploadedMediaFiles?.length || 0) < 2) {
+      ctx.toast(`Please choose at least 2 files for "${liveItem.title}" before building.`, 'err');
+      return false;
+    }
+    busyItemId = liveItem.id;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      ctx.loaded = await ctx.bridge.buildMultiUploadItem(dir, ctx.loaded!.project, liveItem.id);
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
+      if (!opts.quiet) ctx.toast(`Built joined file "${liveItem.title}"!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not join files.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  // ---- Creative & Visual-Enhanced MP4 Builders (`photos`, `title-card`, `countdown`, `audio-scenery/visualizer/lyrics/portrait`, `video-swap-audio`) ----
+  if (liveItem.kind === 'mp4') {
+    const src = liveItem.mp4Source;
+    if (src === 'photos' || src === 'title-card' || src === 'countdown' || src === 'audio-scenery' || src === 'audio-visualizer' || src === 'audio-lyrics' || src === 'audio-portrait' || src === 'video-swap-audio') {
+      busyItemId = liveItem.id;
+      syncBuildStatusDomForCtx(ctx, liveItem.id);
+      try {
+        if (src === 'photos') ctx.loaded = await ctx.bridge.buildPhotoTributeItem(dir, ctx.loaded!.project, liveItem.id);
+        else if (src === 'title-card') ctx.loaded = await ctx.bridge.buildTitleCurtainItem(dir, ctx.loaded!.project, liveItem.id);
+        else if (src === 'countdown') ctx.loaded = await ctx.bridge.buildCountdownItem(dir, ctx.loaded!.project, liveItem.id);
+        else if (src === 'video-swap-audio') ctx.loaded = await ctx.bridge.buildVideoSwapAudioItem(dir, ctx.loaded!.project, liveItem.id);
+        else ctx.loaded = await ctx.bridge.buildVisualEnhanceItem(dir, ctx.loaded!.project, liveItem.id);
+        const postItem = getLive(liveItem.id) || liveItem;
+        const postEv = getDagEvalForCtx(ctx, postItem);
+        await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
+        if (!opts.quiet) ctx.toast(`Built "${liveItem.title}"!`, 'ok');
+        return true;
+      } catch (e: any) {
+        ctx.toast(e?.message || `Could not build "${liveItem.title}".`, 'err');
+        return false;
+      } finally {
+        busyItemId = null;
+        ctx.activeItemProgressId = null;
+        if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+      }
+    }
+  }
+
+  // ---- Single Uploaded Local Audio / Local Video / Extract Audio from PC Video ----
   if (liveItem.uploadedMediaFile) {
     busyItemId = liveItem.id;
     syncBuildStatusDomForCtx(ctx, liveItem.id);
     try {
       ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, ctx.loaded!.project, liveItem.id);
-      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
       if (!opts.quiet) ctx.toast(`Built "${liveItem.title}"!`, 'ok');
       return true;
     } catch (e: any) {
@@ -661,7 +903,7 @@ export async function buildSegmentForCtx(
     }
   }
 
-  ctx.toast(`Choose an audio or video file (or enter content) for "${liveItem.title}" first before building.`, 'err');
+  ctx.toast(`Please add the required input for "${liveItem.title}" first before building.`, 'err');
   return false;
 }
 
@@ -672,6 +914,14 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
   if (!loaded) return { content: el('div', { class: 'card' }, 'Loading program…') };
   const project = loaded.project;
   const dir = loaded.dir;
+  if (lastRenderedProjectDir !== dir) {
+    lastRenderedProjectDir = dir;
+    filterMode = 'all';
+    insertSlotOpen = null;
+    openAddMenuGroup = null;
+    openInsertMenuGroup = null;
+    openChangeTypeItemId = null;
+  }
   const simple = ctx.settings.simpleMode;
   const serialPlan = computeContiguousSerialPlan(project.items, true);
 
@@ -720,29 +970,28 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     } catch { /* non-fatal */ }
   };
 
-  const addItem = async (kind: ItemKind, atIndex?: number) => {
+  const addItemOfType = async (typeId: SegmentTypeId, atIndex?: number) => {
     const s = ctx.settings;
-    const it = createItem(kind, project.nextPanelNum++, {
+    const it = createItemOfSegmentType(typeId, project.nextPanelNum++, {
       voiceId: s.defaultVoiceId || 'in_ananya',
       speed: s.defaultSpeed || 0.96,
       accentWarmth: s.defaultAccentWarmth ?? 0.16,
       pauseSeconds: s.defaultPauseSeconds || 5,
+      evenVolume: s.defaultEvenVolume,
+      fadeInOut: s.defaultFadeInOut,
+      videoResolution: s.defaultVideoResolution,
+      transition: s.defaultTransition,
     });
-    it.audioPolish.evenVolume = s.defaultEvenVolume;
-    it.audioPolish.fadeInOut = s.defaultFadeInOut;
-    it.videoPolish.evenVolume = s.defaultEvenVolume;
-    it.videoPolish.fadeInOut = s.defaultFadeInOut;
-    it.videoPolish.resolution = s.defaultVideoResolution;
-    it.videoPolish.transition = s.defaultTransition;
 
     const idx = atIndex !== undefined ? Math.max(0, Math.min(project.items.length, atIndex)) : project.items.length;
     project.items.splice(idx, 0, it);
     ctx.activeItemId = it.id;
+    openAddMenuGroup = null;
+    openInsertMenuGroup = null;
     insertSlotOpen = null;
     undoDeleted = null;
     if (filterMode === 'ready') filterMode = 'all';
 
-    // Strict Makefile consistency: new playable segments (including Quiet Pause) start as "Needs Build" until user clicks Build Segment / Build All Pending!
     ctx.loaded = await ctx.bridge.saveProject(dir, project, `Added "${it.title}"`);
     ctx.render();
 
@@ -1133,7 +1382,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const curBetween: BetweenChaptersKind = ytBetweenPauseMode.get(item.id) || 'none';
       const kind: 'mp3' | 'mp4' = item.kind === 'mp4' ? 'mp4' : 'mp3';
       const hasBuiltFile = Boolean(ctx.loaded?.built[item.id]);
-      const isDefaultEmptyTitle = /^(Audio|Video)\s+\d+$/i.test((item.title || '').trim()) || !item.title.trim();
+      const isDefaultEmptyTitle = /^(Audio|Video|YouTube\b.*|Stitch\s+YouTube\b.*)\s+\d+$/i.test((item.title || '').trim()) || !item.title.trim();
       const replaceCurrent = !hasBuiltFile && (isDefaultEmptyTitle || ytAutoTitledItems.has(item.id)) && item.clips.length <= 1;
 
       const builtNewItems: ProgramItem[] = [];
@@ -1219,7 +1468,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           label: ch.title,
         });
       });
-      if (/^(Audio|Video)\s+\d+$/i.test((item.title || '').trim())) {
+      if (indices.length >= 2) {
+        if (item.kind === 'mp3' && item.mp3Source === 'youtube') item.mp3Source = 'youtube-stitch';
+        else if (item.kind === 'mp4' && item.mp4Source === 'youtube') item.mp4Source = 'youtube-stitch';
+      }
+      if (/^(Audio|Video|YouTube)/i.test((item.title || '').trim())) {
         item.title = (indices.length === 1 ? chapters[indices[0]].title : meta.title).slice(0, 72);
       }
       ctx.toast(`Loaded ${indices.length} chapter${indices.length === 1 ? '' : 's'} into THIS segment — click Build Segment at the top to join them into one file!`, 'ok');
@@ -1360,7 +1613,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       try {
         const meta = await ctx.bridge.fetchYouTubeMeta(u);
         ytMetaCache.set(u, meta);
-        if (!meta.isPlaylist && /^(Audio|Video)\s+\d+$/i.test(item.title)) {
+        if (!meta.isPlaylist && /^(Audio|Video|YouTube\b.*|Stitch\s+YouTube\b.*)\s+\d+$/i.test(item.title)) {
           item.title = meta.title.slice(0, 64);
           ytAutoTitledItems.add(item.id);
         }
@@ -1518,19 +1771,16 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             'data-tip': 'Read this YouTube video’s title, length, and any built-in Chapters or Playlist sections right now.',
             onclick: () => void inspectYouTubeLink(urlIn.value || effUrl),
           }, 'Check Link & Chapters'),
-          cIdx === 0 && el('button', {
-            type: 'button',
-            class: 'howto-link',
-            'data-howto-lesson': '03_video_youtube_clips',
-            'data-tip': 'Watch Lesson 3 (~1 min): Using YouTube Chapters, Playlists, Watch & Pick Times, and stitching vs. splitting clips.',
-            onclick: () => ctx.openQuickGuideModal('03_video_youtube_clips'),
-          }, '▶ How-to'),
         ),
         el('div', { class: 'row' }, modeSel, fromStartRow, rangeRow),
         renderYtTimePicker(item, cIdx, effUrl, syncRangeInputs),
       );
       box.append(clipCard);
     });
+
+    const isYtStitchType =
+      (item.kind === 'mp3' && item.mp3Source === 'youtube-stitch')
+      || (item.kind === 'mp4' && item.mp4Source === 'youtube-stitch');
 
     const runSplitMultiClips = async (andBuildAll: boolean) => {
       const liveProj = ctx.loaded?.project;
@@ -1556,7 +1806,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       ctx.loaded = await ctx.bridge.saveProject(dir, liveProj, `Split into ${res.segmentIds.length} separate segments`);
       ctx.activeItemId = res.segmentIds[0] || item.id;
       ctx.toast(
-        `Split into ${res.segmentIds.length} separate numbered segments${between !== 'none' ? ' with pauses between them' : ''}! Click Undo Split anytime if you change your mind.`,
+        `Split into ${res.segmentIds.length} separate editable numbered segments${between !== 'none' ? ' with pauses between them' : ''}! Click Undo Split anytime if you change your mind.`,
         'ok',
       );
       ctx.render();
@@ -1586,20 +1836,42 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       }
     };
 
-    box.append(
-      el('div', { class: 'row-between' },
-        el('button', {
-          type: 'button',
-          class: 'btn sm',
-          'data-tip': 'Add another clip from this same video (or a different YouTube video) — stitch them into ONE file with Build Segment, or split them into separate numbered segments below.',
-          onclick: () => {
-            item.clips.push(makeClipRow(`${item.id}_c${item.clips.length + 1}`, { url: '' }));
-            scheduleSave(true);
-          },
-        }, '+ Add Another Clip to Join Together'),
-        el('span', { class: 'muted', style: 'font-size:0.9em' }, 'Click Build Segment at the top of this card whenever ready.'),
-      ),
-    );
+    if (isYtStitchType) {
+      box.append(
+        el('div', { class: 'row-between' },
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Add another clip from this same video (or a different YouTube video) — stitch them into ONE file with Build Segment, or split them into separate numbered segments below.',
+            onclick: () => {
+              item.clips.push(makeClipRow(`${item.id}_c${item.clips.length + 1}`, { url: '' }));
+              scheduleSave(true);
+            },
+          }, '+ Add Another Clip to Join Together'),
+          item.kind === 'mp3'
+            ? renderAudioJoinSelect(item, (rr) => scheduleSave(rr, item.id))
+            : el('span', { class: 'muted', style: 'font-size:0.9em' }, 'Click Build Segment at the top of this card whenever ready.'),
+        ),
+      );
+    } else if (item.mp4Source !== 'yt-visual') {
+      box.append(
+        el('div', { class: 'row-between' },
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-yt-convert-stitch': item.id,
+            'data-tip': 'Want to join 2 or more clips from this video (or another YouTube video) into ONE file? Click to convert this card into a Stitch YouTube Clips segment.',
+            onclick: () => {
+              const targetType: SegmentTypeId = item.kind === 'mp3' ? 'mp3:youtube-stitch' : 'mp4:youtube-stitch';
+              applySegmentTypeToItem(item, targetType, { keepTitle: true });
+              ctx.toast(`Converted to Stitch YouTube Clips (${item.kind.toUpperCase()}) — add as many clips as you like!`, 'info');
+              scheduleSave(true);
+            },
+          }, '+ Need a 2nd clip? Convert to Stitch YouTube Clips'),
+          el('span', { class: 'muted', style: 'font-size:0.9em' }, item.kind === 'mp3' ? 'Extracts pure MP3 audio only.' : 'Click Build Segment at the top whenever ready.'),
+        ),
+      );
+    }
 
     if (item.clips.length >= 2) {
       const splitBetween = ytSplitBetweenMode.get(item.id) || 'none';
@@ -1669,17 +1941,23 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     return box;
   }
 
+  const hiddenSourceIds = getBuildingBlockSourceIds(project.items);
+
   // ---- Render Individual Self-Contained Segment Card ----
   function renderPanelCard(item: ProgramItem, idx: number): HTMLElement {
     const plan = serialPlan.get(item.id);
     const isNonFile = item.kind === 'slide' || item.kind === 'stop';
-    const fileLabel = plan
-      ? plan.fileName
-      : item.kind === 'stop'
-        ? 'Concert Auto-Pause (No File Created)'
-        : 'Intermission / Live Talk Slide';
-    const serialBadge = plan ? plan.serialLabel : (item.kind === 'stop' ? 'PAUSE' : 'SLIDE');
-    const badgeClass = `rail-num ${item.kind === 'stop' ? 'stop' : item.kind === 'slide' ? 'slide' : ''}`;
+    const isHiddenSource = hiddenSourceIds.has(item.id);
+    const segMeta = getSegmentTypeMeta(item);
+    const fileLabel = isHiddenSource
+      ? `${item.title} (Building-Block Source)`
+      : plan
+        ? plan.fileName
+        : item.kind === 'stop'
+          ? 'Concert Auto-Pause (No File Created)'
+          : 'Intermission / Live Talk Slide';
+    const serialBadge = isHiddenSource ? 'SOURCE' : (plan ? plan.serialLabel : (item.kind === 'stop' ? 'PAUSE' : 'SLIDE'));
+    const badgeClass = `rail-num ${isHiddenSource ? 'source' : item.kind === 'stop' ? 'stop' : item.kind === 'slide' ? 'slide' : ''}`;
     const built = loaded!.built[item.id];
     const dag = getDagEval(item);
     const ready = dag.status === 'ready';
@@ -1742,7 +2020,9 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       ? 'Independent Concert Auto-Pause segment: automatically activates PAUSE in Concert & Rehearsal Mode until someone clicks PLAY or presses Spacebar. Creates no MP3 file and is omitted when copying files to USB or a folder.'
       : item.kind === 'slide'
         ? 'Displays cleanly during Concert Mode (never breaks 01_/02_ numbering)'
-        : 'Serial prefix updates automatically on reorder · Changing any input marks this segment Needs Build';
+        : isHiddenSource
+          ? 'Building-block source for a Combine Existing Segments track — stays editable here, auto-rebuilds combined output on change, and does not play twice!'
+          : `${segMeta.name} (${segMeta.pill}) · Changing any input marks this segment Needs Build`;
     card.append(
       el('div', { class: 'panel-head', style: 'border-bottom:1.5px solid var(--border);padding-bottom:12px' },
         el('div', { class: 'row' },
@@ -1809,6 +2089,44 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         })
       : null;
 
+    body.append(
+      renderSegmentIoBanner(ctx, item, {
+        changeMenuOpen: openChangeTypeItemId === item.id,
+        onToggleChangeMenu: () => {
+          openChangeTypeItemId = openChangeTypeItemId === item.id ? null : item.id;
+          ctx.render();
+          if (openChangeTypeItemId === item.id) {
+            window.requestAnimationFrame(() => {
+              positionPopoverMenu(
+                document.querySelector(`[data-change-type-pop="${item.id}"]`) as HTMLElement | null,
+                document.querySelector(`[data-change-type-btn="${item.id}"]`) as HTMLElement | null,
+              );
+            });
+          }
+        },
+        onChangeType: (nextType: SegmentTypeId) => {
+          openChangeTypeItemId = null;
+          if (ttsPreview?.itemId === item.id) stopTtsPreviewAudio();
+          if (recItemId === item.id) resetVoiceRecorder(null);
+          if (camItemId === item.id) resetWebcamRecorder(null);
+          applySegmentTypeToItem(item, nextType);
+          ctx.toast(`Switched segment to "${getSegmentTypeMeta(item).name}" — click Build Segment when ready!`, 'info');
+          scheduleSave(true);
+        },
+        onSwitchYouTubeOutput: () => {
+          const curId = getSegmentTypeId(item);
+          const nextId: SegmentTypeId =
+            curId === 'mp3:youtube' ? 'mp4:youtube'
+              : curId === 'mp4:youtube' ? 'mp3:youtube'
+                : curId === 'mp3:youtube-stitch' ? 'mp4:youtube-stitch'
+                  : 'mp3:youtube-stitch';
+          applySegmentTypeToItem(item, nextId, { keepTitle: true });
+          ctx.toast(`Switched output to ${item.kind.toUpperCase()} — all YouTube links & timestamps preserved!`, 'ok');
+          scheduleSave(true);
+        },
+      }),
+    );
+
     body.append(el('div', { class: 'row' }, el('strong', null, item.kind === 'stop' ? 'Label:' : 'Name:'), titleInput, artistInput));
 
     const pastHits = alreadyPlayedCache.get(item.id) || [];
@@ -1821,8 +2139,405 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       );
     }
 
-    // ---- Kind-Specific Source Editor ----
-    if (item.kind === 'pause') {
+    // ---- Shared Reusable Focused Sub-Editors ----
+    const renderTtsScriptBox = (targetItem: ProgramItem): HTMLElement => {
+      const box = el('div', { class: 'col', style: 'gap:10px' });
+      const installedVoices = ctx.voices.filter((v) => v.installed);
+      const voiceOptions = installedVoices.length ? installedVoices : ctx.voices.filter((v) => v.starter);
+      const invalidatePreviewAndStatus = (opts?: { autoRefresh?: boolean; debounceMs?: number }) => {
+        const live = getLiveItem(targetItem.id) || targetItem;
+        const hadLoadedPreview = Boolean(
+          (ttsPreview && ttsPreview.itemId === live.id)
+          || previewAbortItemId === live.id
+          || previewRefreshTimer !== null,
+        );
+        const wasPlaying = Boolean(ttsPreview && ttsPreview.itemId === live.id && !ttsPreview.audio.paused && !ttsPreview.audio.ended);
+        if (ttsPreview?.itemId === live.id || previewAbortItemId === live.id) {
+          stopTtsPreviewAudio();
+        } else if (previewRefreshTimer) {
+          window.clearTimeout(previewRefreshTimer);
+          previewRefreshTimer = null;
+        }
+        syncTtsPreviewDom(live, ctx);
+        syncBuildStatusDom(live.id);
+        if (opts?.autoRefresh && hadLoadedPreview) {
+          const delay = Math.max(0, opts.debounceMs ?? 0);
+          const runRefresh = () => {
+            previewRefreshTimer = null;
+            const cur = getLiveItem(live.id);
+            if (!cur) return;
+            void playOrPauseTtsPreview(cur, true, { autoPlay: wasPlaying, forceSynthesize: true });
+          };
+          if (delay > 0) previewRefreshTimer = window.setTimeout(runRefresh, delay);
+          else runRefresh();
+        }
+      };
+
+      const voiceSel = el('select', {
+        class: 'select',
+        style: 'flex:1;min-width:260px',
+        'data-tip': 'Choose which English announcer voice reads your script aloud (Indian, British, or American studio voices).',
+        onchange: (e: Event) => {
+          const live = getLiveItem(targetItem.id) || targetItem;
+          live.voiceId = (e.target as HTMLSelectElement).value;
+          invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 50 });
+          scheduleSave(true);
+        },
+      }, ...voiceOptions.map((v) => el('option', { value: v.id, selected: targetItem.voiceId === v.id }, v.label)));
+
+      const curV = desktopVoiceById(targetItem.voiceId);
+      const curWarmth = targetItem.accentWarmth ?? 0.16;
+      const warmthMatchesStd = DESKTOP_ACCENT_WARMTHS.some(([val]) => Math.abs(curWarmth - Number(val)) < 0.03);
+      const warmthOptions: Array<[string, string]> = warmthMatchesStd
+        ? DESKTOP_ACCENT_WARMTHS
+        : [...DESKTOP_ACCENT_WARMTHS, [curWarmth.toFixed(2), `Saved (${Math.round(curWarmth * 100)}%)`]];
+      const warmthSel = curV?.blend
+        ? el('select', {
+            class: 'select',
+            'data-accent-select': '1',
+            'data-tip': 'Fine-tune how subtle or warm the Indian English cadence sounds (16% Ultra-subtle Studio is recommended; 35% and 60% give a noticeably warmer Indian tone).',
+            onchange: (e: Event) => {
+              const live = getLiveItem(targetItem.id) || targetItem;
+              live.accentWarmth = Number((e.target as HTMLSelectElement).value);
+              invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 0 });
+              scheduleSave(false, live.id);
+            },
+          }, ...warmthOptions.map(([val, lbl]) => el('option', { value: val, selected: Math.abs(curWarmth - Number(val)) < 0.03 }, `Accent: ${lbl}`)))
+        : null;
+
+      const speedControl = createSyncedPaceControl({
+        value: targetItem.speed || 0.96,
+        onChange: (sp) => {
+          const live = getLiveItem(targetItem.id) || targetItem;
+          live.speed = sp;
+          invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 350 });
+          scheduleSave(false, live.id);
+        },
+      });
+
+      const ttsInput = getEffectiveTtsInput(targetItem, ctx);
+      const curPrev = ttsPreview && ttsPreview.itemId === targetItem.id && ttsPreview.cacheKey === ttsInput.cacheKey ? ttsPreview : null;
+      const prevPlaying = Boolean(curPrev && !curPrev.audio.paused && !curPrev.audio.ended);
+      const prevDur = curPrev ? Math.max(0.1, Number.isFinite(curPrev.audio.duration) && curPrev.audio.duration > 0 ? curPrev.audio.duration : curPrev.durationSec) : 1;
+      const prevCur = curPrev ? Math.min(prevDur, Math.max(0, curPrev.audio.currentTime || 0)) : 0;
+      const isPrevBusy = previewBusyItemId === targetItem.id || isBusy;
+
+      const previewBar = el('div', { class: 'tts-preview-bar', 'data-tts-preview-bar': targetItem.id },
+        el('button', {
+          type: 'button',
+          class: `btn sm ${prevPlaying ? 'primary' : ''}`,
+          disabled: isPrevBusy,
+          'data-tts-play-btn': '1',
+          'data-tip': prevPlaying
+            ? 'Pause the spoken script preview right here — click Play anytime to continue from this exact spot.'
+            : 'Play everything in your text box aloud (including all breath pauses) using your chosen voice, accent, and pace.',
+          onclick: () => void playOrPauseTtsPreview(getLiveItem(targetItem.id) || targetItem, false),
+        }, isPrevBusy ? 'Preparing…' : svgIcon(prevPlaying ? 'pause' : 'play'), isPrevBusy ? '' : (prevPlaying ? 'Pause' : 'Play')),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          disabled: isPrevBusy,
+          'data-tts-restart-btn': '1',
+          'data-tip': 'Jump straight back to 0:00 and play your spoken script from the very beginning.',
+          onclick: () => void playOrPauseTtsPreview(getLiveItem(targetItem.id) || targetItem, true),
+        }, svgIcon('restart'), 'From Start'),
+        el('input', {
+          type: 'range',
+          class: 'tts-scrub',
+          min: '0',
+          max: curPrev ? prevDur.toFixed(2) : '1',
+          step: '0.1',
+          value: curPrev ? prevCur.toFixed(2) : '0',
+          disabled: !curPrev,
+          'aria-label': 'Spoken preview position',
+          'data-tts-scrub': '1',
+          'data-tip': 'Drag to jump to any spot in your spoken script preview.',
+          oninput: (e: Event) => {
+            if (ttsPreview && ttsPreview.itemId === targetItem.id) {
+              ttsPreview.audio.currentTime = Number((e.target as HTMLInputElement).value) || 0;
+              syncTtsPreviewDom(targetItem, ctx);
+            }
+          },
+        }),
+        el('span', { class: 'tts-time', 'data-tts-time': '1' }, curPrev ? `${fmtSecClock(prevCur)} / ${fmtSecClock(prevDur)}` : '0:00'),
+      );
+
+      box.append(
+        el('div', { class: 'row' }, voiceSel, warmthSel, speedControl),
+        el('div', { class: 'row' },
+          previewBar,
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Download additional British, American, or Indian English voices to keep permanently offline on your computer.',
+            onclick: () => ctx.openVoiceManagerModal(),
+          }, 'Get More Voices…'),
+        ),
+      );
+
+      const nar0 = richHtmlToNarration(targetItem.ttsHtml);
+      const paceInfo = el('span', { class: 'muted' }, `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(nar0, targetItem.speed))} (${countNarrationWords(nar0)} words)`);
+      const rte = el('div', {
+        class: 'rte-area',
+        contenteditable: 'true',
+        html: targetItem.ttsHtml || '',
+        oninput: () => {
+          targetItem.ttsHtml = rte.innerHTML;
+          const n = richHtmlToNarration(targetItem.ttsHtml);
+          paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, targetItem.speed))} (${countNarrationWords(n)} words)`;
+          invalidatePreviewAndStatus();
+          scheduleSave(false, targetItem.id);
+        },
+      });
+      const execRte = (c: string) => { rte.focus(); document.execCommand(c); targetItem.ttsHtml = rte.innerHTML; scheduleSave(false, targetItem.id); };
+      const insertPause = (sec: number) => {
+        rte.focus();
+        document.execCommand('insertHTML', false, makePauseChipHtml(sec));
+        targetItem.ttsHtml = rte.innerHTML;
+        const n = richHtmlToNarration(targetItem.ttsHtml);
+        paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, targetItem.speed))} (${countNarrationWords(n)} words)`;
+        invalidatePreviewAndStatus();
+        scheduleSave(false, targetItem.id);
+      };
+      const rteBar = el('div', { class: 'rte-bar' },
+        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected words Bold in your reading script.', onclick: () => execRte('bold') }, el('strong', null, 'B')),
+        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected words Italic in your reading script.', onclick: () => execRte('italic') }, el('em', null, 'I')),
+        el('span', { class: 'muted', style: 'margin-left:6px' }, 'Add breath pause:'),
+        ...([0.5, 1, 2, 3] as const).map((s) =>
+          el('button', {
+            type: 'button', class: 'btn sm',
+            'data-tip': `Insert a natural ${s}-second silent breath pause right at your cursor.`,
+            onclick: () => insertPause(s),
+          }, `+ ${s}s`),
+        ),
+      );
+      box.append(el('div', null, rteBar, rte));
+      box.append(
+        el('div', { class: 'row-between' },
+          paceInfo,
+          el('span', { class: 'muted', style: 'font-size:0.9em' }, 'Click Play above to preview, then click Build Segment at the top to save.'),
+        ),
+      );
+      return box;
+    };
+
+    const renderMicRecorderBox = (targetItem: ProgramItem): HTMLElement => {
+      const isThisRec = recItemId === targetItem.id;
+      const st = isThisRec ? recStatus : 'idle';
+      const recBox = el('div', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px;gap:12px' });
+
+      const startMicRecording = async () => {
+        resetVoiceRecorder(targetItem.id);
+        try {
+          if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone recording is not available on this device.');
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          recStream = stream;
+          const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(
+            (m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m),
+          ) || '';
+          recMimeExt = preferredMime.includes('ogg') ? 'ogg' : 'webm';
+          const mr = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+          recRecorder = mr;
+          recChunks = [];
+          mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
+          mr.onstop = () => {
+            recBlob = new Blob(recChunks, { type: mr.mimeType || 'audio/webm' });
+            recTakeToken = `take_${Date.now().toString(36)}`;
+            if (recPreviewUrl) URL.revokeObjectURL(recPreviewUrl);
+            recPreviewUrl = URL.createObjectURL(recBlob);
+            recStatus = 'recorded';
+            teardownMicHardware();
+            ctx.render();
+          };
+          mr.start(250);
+          recStatus = 'recording';
+          recElapsedSec = 0;
+          recTimer = window.setInterval(() => {
+            if (recStatus === 'recording') {
+              recElapsedSec++;
+              const clk = document.querySelector(`[data-rec-clock="${targetItem.id}"]`);
+              if (clk) clk.textContent = fmtSecClock(recElapsedSec);
+            }
+          }, 1000);
+          try {
+            const AC = window.AudioContext || (window as any).webkitAudioContext;
+            if (AC) {
+              const ac: AudioContext = new AC();
+              recAudioCtx = ac;
+              const src = ac.createMediaStreamSource(stream);
+              const an = ac.createAnalyser();
+              an.fftSize = 256;
+              src.connect(an);
+              const data = new Uint8Array(an.frequencyBinCount);
+              const tickMeter = () => {
+                if (recStatus === 'recording') {
+                  an.getByteTimeDomainData(data);
+                  let peak = 0;
+                  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
+                  const pct = Math.min(100, Math.round((peak / 90) * 100));
+                  const bar = document.querySelector(`[data-mic-meter="${targetItem.id}"]`) as HTMLElement | null;
+                  if (bar) bar.style.width = `${Math.max(4, pct)}%`;
+                }
+                if (recStatus === 'recording' || recStatus === 'paused') recRaf = window.requestAnimationFrame(tickMeter);
+              };
+              recRaf = window.requestAnimationFrame(tickMeter);
+            }
+          } catch { /* meter optional */ }
+          ctx.render();
+        } catch (err: any) {
+          teardownMicHardware();
+          recItemId = targetItem.id;
+          recStatus = 'idle';
+          recErrorMsg = err?.message || 'Could not access your microphone. Please check that a microphone is plugged in.';
+          ctx.toast(recErrorMsg, 'err');
+          ctx.render();
+        }
+      };
+
+      recBox.append(
+        el('p', { class: 'muted', style: 'margin:0' },
+          'Speak naturally into your computer’s microphone. You can Pause anytime to turn a page, Listen Back, and then click Build Segment at the top to remove room hum & balance concert volume!',
+        ),
+      );
+      if (isThisRec && recErrorMsg) recBox.append(el('div', { class: 'whisper-banner' }, recErrorMsg));
+      if (st === 'idle') {
+        recBox.append(
+          el('div', { class: 'row' },
+            el('button', { type: 'button', class: 'btn primary', disabled: isBusy, 'data-tip': 'Begin recording your own voice from your computer’s microphone.', onclick: () => void startMicRecording() }, '● Start Recording'),
+            targetItem.uploadedMediaFile && el('span', { class: 'badge ok' }, `Saved capture: ${targetItem.uploadedMediaFile}`),
+          ),
+        );
+      } else if (st === 'recording' || st === 'paused') {
+        recBox.append(
+          el('div', { class: 'row' },
+            el('span', { class: `badge ${st === 'recording' ? 'err' : 'warn'}`, style: 'font-size:0.96em;padding:6px 14px' }, st === 'recording' ? '● Recording Live' : '⏸ Recording Paused'),
+            el('strong', { 'data-rec-clock': targetItem.id, style: 'font-size:1.25em;min-width:60px' }, fmtSecClock(recElapsedSec)),
+            el('div', { class: 'progress-track', style: 'flex:1;min-width:140px' }, el('div', { class: 'progress-fill', 'data-mic-meter': targetItem.id, style: 'width:8%' })),
+          ),
+          el('div', { class: 'row' },
+            el('button', {
+              type: 'button', class: 'btn',
+              'data-tip': st === 'recording' ? 'Pause recording quietly while you turn a page.' : 'Resume recording right where you paused.',
+              onclick: () => {
+                if (!recRecorder) return;
+                if (recStatus === 'recording' && recRecorder.state === 'recording') { recRecorder.pause(); recStatus = 'paused'; }
+                else if (recStatus === 'paused' && recRecorder.state === 'paused') { recRecorder.resume(); recStatus = 'recording'; }
+                ctx.render();
+              },
+            }, st === 'recording' ? '⏸ Pause (Turn Page)' : '▶ Resume Recording'),
+            el('button', { type: 'button', class: 'btn ok', 'data-tip': 'Finish recording so you can listen back and click Build Segment at the top.', onclick: () => { if (recRecorder && recRecorder.state !== 'inactive') recRecorder.stop(); } }, '■ Stop & Review'),
+            el('button', { type: 'button', class: 'btn sm danger', 'data-tip': 'Cancel and discard this recording.', onclick: () => { resetVoiceRecorder(null); ctx.render(); } }, 'Cancel'),
+          ),
+        );
+      } else if (st === 'recorded' && recBlob && recPreviewUrl) {
+        recBox.append(
+          el('strong', null, `Preview Your Recording (${fmtSecClock(recElapsedSec)}) — click Build Segment at the top to polish & save:`),
+          el('audio', { src: recPreviewUrl, controls: true, style: 'width:100%;max-width:520px' }),
+          el('div', { class: 'row' },
+            el('button', { type: 'button', class: 'btn', disabled: isBusy, 'data-tip': 'Discard this take and record again.', onclick: () => void startMicRecording() }, '↺ Record Again'),
+            el('button', { type: 'button', class: 'btn sm danger', disabled: isBusy, 'data-tip': 'Discard this new take.', onclick: () => { resetVoiceRecorder(null); ctx.render(); } }, 'Discard Take'),
+          ),
+        );
+      }
+      return recBox;
+    };
+
+    const renderWebcamRecorderBox = (targetItem: ProgramItem): HTMLElement => {
+      const isThisCam = camItemId === targetItem.id;
+      const st = isThisCam ? camStatus : 'idle';
+      const camBox = el('div', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px;gap:12px', 'data-webcam-box': targetItem.id });
+
+      const startWebcam = async () => {
+        resetWebcamRecorder(targetItem.id);
+        try {
+          if (!navigator.mediaDevices?.getUserMedia) throw new Error('Webcam recording is not available on this computer.');
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+          camStream = stream;
+          const preferred = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(
+            (m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m),
+          ) || '';
+          camMimeExt = 'webm';
+          const mr = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
+          camRecorder = mr;
+          camChunks = [];
+          mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) camChunks.push(ev.data); };
+          mr.onstop = () => {
+            camBlob = new Blob(camChunks, { type: mr.mimeType || 'video/webm' });
+            camTakeToken = `cam_${Date.now().toString(36)}`;
+            if (camPreviewUrl) URL.revokeObjectURL(camPreviewUrl);
+            camPreviewUrl = URL.createObjectURL(camBlob);
+            camStatus = 'recorded';
+            teardownWebcamHardware();
+            ctx.render();
+          };
+          mr.start(250);
+          camStatus = 'recording';
+          camElapsedSec = 0;
+          camTimer = window.setInterval(() => {
+            if (camStatus === 'recording') {
+              camElapsedSec++;
+              const clk = document.querySelector(`[data-cam-clock="${targetItem.id}"]`);
+              if (clk) clk.textContent = fmtSecClock(camElapsedSec);
+            }
+          }, 1000);
+          ctx.render();
+        } catch (err: any) {
+          teardownWebcamHardware();
+          camItemId = targetItem.id;
+          camStatus = 'idle';
+          camErrorMsg = err?.message || 'Could not access your webcam & microphone. Please check camera permissions.';
+          ctx.toast(camErrorMsg, 'err');
+          ctx.render();
+        }
+      };
+
+      camBox.append(el('p', { class: 'muted', style: 'margin:0' }, 'Record a warm face-to-camera greeting or tribute directly on your laptop webcam, review it, and click Build Segment at the top to save a crisp HD MP4!'));
+      if (isThisCam && camErrorMsg) camBox.append(el('div', { class: 'whisper-banner' }, camErrorMsg));
+      if (st === 'idle') {
+        camBox.append(
+          el('div', { class: 'row' },
+            el('button', { type: 'button', class: 'btn primary', disabled: isBusy, 'data-tip': 'Turn on your laptop webcam and begin recording your video message.', onclick: () => void startWebcam() }, '● Start Webcam Recording'),
+            targetItem.uploadedMediaFile && el('span', { class: 'badge ok' }, `Saved capture: ${targetItem.uploadedMediaFile}`),
+          ),
+        );
+      } else if (st === 'recording' || st === 'paused') {
+        const liveVid = el('video', { class: 'webcam-preview', autoplay: true, muted: true, playsinline: true }) as HTMLVideoElement;
+        if (camStream) liveVid.srcObject = camStream;
+        camBox.append(
+          liveVid,
+          el('div', { class: 'row' },
+            el('span', { class: `badge ${st === 'recording' ? 'err' : 'warn'}` }, st === 'recording' ? '● Recording Webcam' : '⏸ Paused'),
+            el('strong', { 'data-cam-clock': targetItem.id, style: 'font-size:1.2em' }, fmtSecClock(camElapsedSec)),
+            el('button', {
+              type: 'button', class: 'btn sm',
+              'data-tip': st === 'recording' ? 'Pause webcam recording briefly.' : 'Resume webcam recording.',
+              onclick: () => {
+                if (!camRecorder) return;
+                if (camStatus === 'recording' && camRecorder.state === 'recording') { camRecorder.pause(); camStatus = 'paused'; }
+                else if (camStatus === 'paused' && camRecorder.state === 'paused') { camRecorder.resume(); camStatus = 'recording'; }
+                ctx.render();
+              },
+            }, st === 'recording' ? '⏸ Pause' : '▶ Resume'),
+            el('button', { type: 'button', class: 'btn sm ok', 'data-tip': 'Stop recording so you can review your webcam greeting and click Build Segment.', onclick: () => { if (camRecorder && camRecorder.state !== 'inactive') camRecorder.stop(); } }, '■ Stop & Review'),
+            el('button', { type: 'button', class: 'btn sm danger', 'data-tip': 'Cancel webcam recording.', onclick: () => { resetWebcamRecorder(null); ctx.render(); } }, 'Cancel'),
+          ),
+        );
+      } else if (st === 'recorded' && camBlob && camPreviewUrl) {
+        camBox.append(
+          el('strong', null, `Review Your Webcam Message (${fmtSecClock(camElapsedSec)}) — click Build Segment at the top to save HD MP4:`),
+          el('video', { class: 'webcam-preview', src: camPreviewUrl, controls: true }),
+          el('div', { class: 'row' },
+            el('button', { type: 'button', class: 'btn', disabled: isBusy, 'data-tip': 'Discard this take and record again.', onclick: () => void startWebcam() }, '↺ Record Again'),
+            el('button', { type: 'button', class: 'btn sm danger', disabled: isBusy, 'data-tip': 'Discard this take.', onclick: () => { resetWebcamRecorder(null); ctx.render(); } }, 'Discard Take'),
+          ),
+        );
+      }
+      return camBox;
+    };
+
+    // ---- Dedicated Single-Purpose Editor Dispatch for ALL 31 Segment Types (Zero Hidden Tabs!) ----
+    const segTypeId = getSegmentTypeId(item);
+    if (segTypeId === 'pause') {
       const presetRow = el('div', { class: 'row' },
         ...PAUSE_PRESETS.map((sec) =>
           el('button', {
@@ -1849,467 +2564,126 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         ),
       );
       body.append(presetRow);
-    } else if (item.kind === 'mp3') {
-      // Audio Source Tabs
-      const srcTips: Record<'tts' | 'record' | 'youtube' | 'upload', string> = {
-        tts: 'Type your announcement words and let a warm natural studio voice read them aloud with optional breath pauses.',
-        record: 'Use your computer’s microphone to record your own voice directly (with Pause to turn a page and automatic hall sound polish).',
-        youtube: 'Paste a YouTube video or playlist link to extract clean MP3 music audio (with optional chapter checklist & time picker).',
-        upload: 'Choose an existing MP3, WAV, or M4A audio file already saved on your computer.',
-      };
-      const srcTabs = el('div', { class: 'row' },
-        ...([
-          ['tts', 'Read Text Aloud (Voice)'],
-          ['record', 'Record My Own Voice'],
-          ['youtube', 'Sound from YouTube'],
-          ['upload', 'Ready-Made Audio File'],
-        ] as const).map(([src, lbl]) =>
+    } else if (segTypeId === 'mp3:tts') {
+      body.append(renderTtsScriptBox(item));
+    } else if (segTypeId === 'mp3:docx-tts') {
+      body.append(
+        el('div', { class: 'row' },
           el('button', {
             type: 'button',
-            class: `btn sm ${item.mp3Source === src ? 'primary' : ''}`,
-            'data-tip': srcTips[src],
-            onclick: () => {
-              if (item.mp3Source === 'tts' && src !== 'tts' && ttsPreview?.itemId === item.id) stopTtsPreviewAudio();
-              if (item.mp3Source === 'record' && src !== 'record' && recItemId === item.id) resetVoiceRecorder(null);
-              item.mp3Source = src;
-              scheduleSave(true);
+            class: 'btn primary',
+            'data-tip': 'Choose a Microsoft Word (.docx) or text (.txt) file from your computer — its text loads straight into the script box below ready to be read aloud!',
+            onclick: async () => {
+              try {
+                const res = await ctx.bridge.importDocxForTtsItem(dir, item.id);
+                if (!res) return;
+                item.docxSourceFile = res.fileName;
+                item.ttsHtml = res.html;
+                ctx.toast(`Loaded text from "${res.fileName}" — preview or click Build Segment!`, 'ok');
+                scheduleSave(true);
+              } catch (e: any) { ctx.toast(e?.message || 'Could not read document.', 'err'); }
             },
-          }, src === 'record' ? svgIcon('mic') : false, lbl),
+          }, item.docxSourceFile ? 'Choose Different Word / Text File…' : 'Choose Word (.docx) or Text File…'),
+          item.docxSourceFile && el('span', { class: 'badge ok' }, `Loaded: ${item.docxSourceFile}`),
+        ),
+        renderTtsScriptBox(item),
+      );
+    } else if (segTypeId === 'mp3:tts-music') {
+      body.append(
+        renderBgMusicBedBox(ctx, dir, item, (rr) => scheduleSave(rr, item.id)),
+        renderTtsScriptBox(item),
+      );
+    } else if (segTypeId === 'mp3:record') {
+      body.append(renderMicRecorderBox(item));
+    } else if (segTypeId === 'mp3:record-music') {
+      body.append(
+        renderBgMusicBedBox(ctx, dir, item, (rr) => scheduleSave(rr, item.id)),
+        renderMicRecorderBox(item),
+      );
+    } else if (segTypeId === 'mp3:youtube' || segTypeId === 'mp3:youtube-stitch' || segTypeId === 'mp4:youtube' || segTypeId === 'mp4:youtube-stitch') {
+      body.append(renderYouTubeSection(item));
+    } else if (segTypeId === 'mp3:upload') {
+      body.append(
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn primary',
+            'data-tip': 'Pick an MP3, WAV, or M4A audio file from your computer (then optionally trim Start → End below and click Build Segment).',
+            onclick: async () => {
+              try {
+                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp3');
+                if (res) { ctx.loaded = res.state; ctx.toast(`Selected "${res.copiedFile}"!`, 'ok'); ctx.render(); }
+              } catch (e: any) { ctx.toast(e?.message || 'Could not load audio file.', 'err'); }
+            },
+          }, item.uploadedMediaFile ? 'Choose Different Audio File…' : 'Choose Audio File (.mp3 / .wav)…'),
+          item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Selected file: ${item.uploadedMediaFile}`),
         ),
       );
-      body.append(srcTabs);
-
-      if (item.mp3Source === 'tts') {
-        const installedVoices = ctx.voices.filter((v) => v.installed);
-        const voiceOptions = installedVoices.length ? installedVoices : ctx.voices.filter((v) => v.starter);
-        const invalidatePreviewAndStatus = (opts?: { autoRefresh?: boolean; debounceMs?: number }) => {
-          const live = getLiveItem(item.id) || item;
-          const hadLoadedPreview = Boolean(
-            (ttsPreview && ttsPreview.itemId === live.id)
-            || previewAbortItemId === live.id
-            || previewRefreshTimer !== null,
-          );
-          const wasPlaying = Boolean(ttsPreview && ttsPreview.itemId === live.id && !ttsPreview.audio.paused && !ttsPreview.audio.ended);
-          if (ttsPreview?.itemId === live.id || previewAbortItemId === live.id) {
-            stopTtsPreviewAudio();
-          } else if (previewRefreshTimer) {
-            window.clearTimeout(previewRefreshTimer);
-            previewRefreshTimer = null;
-          }
-          syncTtsPreviewDom(live, ctx);
-          syncBuildStatusDom(live.id);
-          if (opts?.autoRefresh && hadLoadedPreview) {
-            const delay = Math.max(0, opts.debounceMs ?? 0);
-            const runRefresh = () => {
-              previewRefreshTimer = null;
-              const cur = getLiveItem(live.id);
-              if (!cur || cur.mp3Source !== 'tts') return;
-              void playOrPauseTtsPreview(cur, true, { autoPlay: wasPlaying, forceSynthesize: true });
-            };
-            if (delay > 0) previewRefreshTimer = window.setTimeout(runRefresh, delay);
-            else runRefresh();
-          }
-        };
-
-        const voiceSel = el('select', {
-          class: 'select',
-          style: 'flex:1;min-width:260px',
-          'data-tip': 'Choose which English announcer voice reads your script aloud (Indian, British, or American studio voices).',
-          onchange: (e: Event) => {
-            const live = getLiveItem(item.id) || item;
-            live.voiceId = (e.target as HTMLSelectElement).value;
-            invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 50 });
-            scheduleSave(true);
-          },
-        },
-          ...voiceOptions.map((v) =>
-            el('option', { value: v.id, selected: item.voiceId === v.id }, v.label),
-          ),
-        );
-        const curV = desktopVoiceById(item.voiceId);
-        const curWarmth = item.accentWarmth ?? 0.16;
-        const warmthMatchesStd = DESKTOP_ACCENT_WARMTHS.some(([val]) => Math.abs(curWarmth - Number(val)) < 0.03);
-        const warmthOptions: Array<[string, string]> = warmthMatchesStd
-          ? DESKTOP_ACCENT_WARMTHS
-          : [...DESKTOP_ACCENT_WARMTHS, [curWarmth.toFixed(2), `Saved (${Math.round(curWarmth * 100)}%)`]];
-        const warmthSel = curV?.blend
-          ? el('select', {
-              class: 'select',
-              'data-accent-select': '1',
-              'data-tip': 'Fine-tune how subtle or warm the Indian English cadence sounds (16% Ultra-subtle Studio is recommended; 35% and 60% give a noticeably warmer Indian tone).',
-              onchange: (e: Event) => {
-                const live = getLiveItem(item.id) || item;
-                live.accentWarmth = Number((e.target as HTMLSelectElement).value);
-                invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 0 });
-                scheduleSave(false, live.id);
-              },
+      const trimA = renderLocalFileTrimmer(ctx, dir, item, 'audio', (rr) => scheduleSave(rr, item.id));
+      if (trimA) body.append(trimA);
+    } else if (segTypeId === 'mp3:video-extract') {
+      body.append(
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn primary',
+            'data-tip': 'Pick an MP4, MOV, MKV, or WebM video file from your computer — only its clean MP3 audio will be extracted and saved!',
+            onclick: async () => {
+              try {
+                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'video-extract');
+                if (res) { ctx.loaded = res.state; ctx.toast(`Selected video "${res.copiedFile}" — click Build Segment to extract MP3 audio!`, 'ok'); ctx.render(); }
+              } catch (e: any) { ctx.toast(e?.message || 'Could not load video file.', 'err'); }
             },
-              ...warmthOptions.map(([val, lbl]) =>
-                el('option', { value: val, selected: Math.abs(curWarmth - Number(val)) < 0.03 }, `Accent: ${lbl}`),
-              ),
-            )
-          : null;
-
-        const speedControl = createSyncedPaceControl({
-          value: item.speed || 0.96,
-          onChange: (sp) => {
-            const live = getLiveItem(item.id) || item;
-            live.speed = sp;
-            invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 350 });
-            scheduleSave(false, live.id);
-          },
-        });
-
-        // Spoken Script Mini Preview Player (replaces single-sentence "Test Voice"!)
-        const ttsInput = getEffectiveTtsInput(item, ctx);
-        const curPrev = ttsPreview && ttsPreview.itemId === item.id && ttsPreview.cacheKey === ttsInput.cacheKey ? ttsPreview : null;
-        const prevPlaying = Boolean(curPrev && !curPrev.audio.paused && !curPrev.audio.ended);
-        const prevDur = curPrev ? Math.max(0.1, Number.isFinite(curPrev.audio.duration) && curPrev.audio.duration > 0 ? curPrev.audio.duration : curPrev.durationSec) : 1;
-        const prevCur = curPrev ? Math.min(prevDur, Math.max(0, curPrev.audio.currentTime || 0)) : 0;
-
-        const isPrevBusy = previewBusyItemId === item.id || isBusy;
-        const previewBar = el('div', { class: 'tts-preview-bar', 'data-tts-preview-bar': item.id },
-          el('button', {
-            type: 'button',
-            class: `btn sm ${prevPlaying ? 'primary' : ''}`,
-            disabled: isPrevBusy,
-            'data-tts-play-btn': '1',
-            'data-tip': prevPlaying
-              ? 'Pause the spoken script preview right here — click Play anytime to continue from this exact spot.'
-              : 'Play everything in your text box aloud (including all breath pauses) using your chosen voice, accent, and pace. If the box is empty, plays a short sample greeting.',
-            onclick: () => void playOrPauseTtsPreview(getLiveItem(item.id) || item, false),
-          }, isPrevBusy ? 'Preparing…' : svgIcon(prevPlaying ? 'pause' : 'play'), isPrevBusy ? '' : (prevPlaying ? 'Pause' : 'Play')),
-          el('button', {
-            type: 'button',
-            class: 'btn sm',
-            disabled: isPrevBusy,
-            'data-tts-restart-btn': '1',
-            'data-tip': 'Jump straight back to 0:00 and play your spoken script from the very beginning (instant once loaded!).',
-            onclick: () => void playOrPauseTtsPreview(getLiveItem(item.id) || item, true),
-          }, svgIcon('restart'), 'From Start'),
-          el('input', {
-            type: 'range',
-            class: 'tts-scrub',
-            min: '0',
-            max: curPrev ? prevDur.toFixed(2) : '1',
-            step: '0.1',
-            value: curPrev ? prevCur.toFixed(2) : '0',
-            disabled: !curPrev,
-            'aria-label': 'Spoken preview position',
-            'data-tts-scrub': '1',
-            'data-tip': 'Drag to jump to any spot in your spoken script preview.',
-            oninput: (e: Event) => {
-              if (ttsPreview && ttsPreview.itemId === item.id) {
-                ttsPreview.audio.currentTime = Number((e.target as HTMLInputElement).value) || 0;
-                syncTtsPreviewDom(item, ctx);
-              }
-            },
-          }),
-          el('span', { class: 'tts-time', 'data-tts-time': '1' }, curPrev ? `${fmtSecClock(prevCur)} / ${fmtSecClock(prevDur)}` : '0:00'),
-        );
-
-        body.append(
-          el('div', { class: 'row' }, voiceSel, warmthSel, speedControl),
-          el('div', { class: 'row' },
-            previewBar,
-            el('button', {
-              type: 'button',
-              class: 'btn sm',
-              'data-tip': 'Download additional British, American, or Indian English voices to keep permanently offline on your computer.',
-              onclick: () => ctx.openVoiceManagerModal(),
-            }, 'Get More Voices…'),
-          ),
-        );
-
-        // Rich Text Announcement Editor + Inline Breath Pauses
-        const nar0 = richHtmlToNarration(item.ttsHtml);
-        const paceInfo = el('span', { class: 'muted' }, `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(nar0, item.speed))} (${countNarrationWords(nar0)} words)`);
-
-        const rte = el('div', {
-          class: 'rte-area',
-          contenteditable: 'true',
-          html: item.ttsHtml || '',
-          oninput: () => {
-            item.ttsHtml = rte.innerHTML;
-            const n = richHtmlToNarration(item.ttsHtml);
-            paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, item.speed))} (${countNarrationWords(n)} words)`;
-            invalidatePreviewAndStatus();
-            scheduleSave(false, item.id);
-          },
-        });
-        const execRte = (c: string) => {
-          rte.focus();
-          document.execCommand(c);
-          item.ttsHtml = rte.innerHTML;
-          scheduleSave(false, item.id);
-        };
-        const insertPause = (sec: number) => {
-          rte.focus();
-          document.execCommand('insertHTML', false, makePauseChipHtml(sec));
-          item.ttsHtml = rte.innerHTML;
-          const n = richHtmlToNarration(item.ttsHtml);
-          paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, item.speed))} (${countNarrationWords(n)} words)`;
-          invalidatePreviewAndStatus();
-          scheduleSave(false, item.id);
-        };
-
-        const rteBar = el('div', { class: 'rte-bar' },
-          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected words Bold in your reading script (visual emphasis while reading).', onclick: () => execRte('bold') }, el('strong', null, 'B')),
-          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected words Italic in your reading script.', onclick: () => execRte('italic') }, el('em', null, 'I')),
-          el('span', { class: 'muted', style: 'margin-left:6px' }, 'Add breath pause:'),
-          ...([0.5, 1, 2, 3] as const).map((s) =>
-            el('button', {
-              type: 'button',
-              class: 'btn sm',
-              'data-tip': `Insert a natural ${s}-second silent breath pause right at your cursor so the speaker slows down gently.`,
-              onclick: () => insertPause(s),
-            }, `+ ${s}s`),
-          ),
-        );
-        body.append(el('div', null, rteBar, rte));
-        body.append(
-          el('div', { class: 'row-between' },
-            paceInfo,
-            el('span', { class: 'muted', style: 'font-size:0.9em' }, 'Click Play above to preview, then click Build Segment at the top to save the MP3.'),
-          ),
-        );
-      } else if (item.mp3Source === 'record') {
-        const isThisRec = recItemId === item.id;
-        const st = isThisRec ? recStatus : 'idle';
-        const recBox = el('div', { class: 'card col', style: 'background:var(--surface-2);padding:14px 16px;gap:12px' });
-
-        const startMicRecording = async () => {
-          resetVoiceRecorder(item.id);
-          try {
-            if (!navigator.mediaDevices?.getUserMedia) {
-              throw new Error('Microphone recording is not available on this device.');
-            }
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-            recStream = stream;
-            const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(
-              (m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m),
-            ) || '';
-            recMimeExt = preferredMime.includes('ogg') ? 'ogg' : 'webm';
-            const mr = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
-            recRecorder = mr;
-            recChunks = [];
-            mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
-            mr.onstop = () => {
-              recBlob = new Blob(recChunks, { type: mr.mimeType || 'audio/webm' });
-              recTakeToken = `take_${Date.now().toString(36)}`;
-              if (recPreviewUrl) URL.revokeObjectURL(recPreviewUrl);
-              recPreviewUrl = URL.createObjectURL(recBlob);
-              recStatus = 'recorded';
-              teardownMicHardware();
-              ctx.render();
-            };
-            mr.start(250);
-            recStatus = 'recording';
-            recElapsedSec = 0;
-            recTimer = window.setInterval(() => {
-              if (recStatus === 'recording') {
-                recElapsedSec++;
-                const clk = document.querySelector(`[data-rec-clock="${item.id}"]`);
-                if (clk) clk.textContent = fmtSecClock(recElapsedSec);
-              }
-            }, 1000);
-
-            try {
-              const AC = window.AudioContext || (window as any).webkitAudioContext;
-              if (AC) {
-                const ac: AudioContext = new AC();
-                recAudioCtx = ac;
-                const src = ac.createMediaStreamSource(stream);
-                const an = ac.createAnalyser();
-                an.fftSize = 256;
-                src.connect(an);
-                const data = new Uint8Array(an.frequencyBinCount);
-                const tickMeter = () => {
-                  if (recStatus === 'recording') {
-                    an.getByteTimeDomainData(data);
-                    let peak = 0;
-                    for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
-                    const pct = Math.min(100, Math.round((peak / 90) * 100));
-                    const bar = document.querySelector(`[data-mic-meter="${item.id}"]`) as HTMLElement | null;
-                    if (bar) bar.style.width = `${Math.max(4, pct)}%`;
-                  }
-                  if (recStatus === 'recording' || recStatus === 'paused') recRaf = window.requestAnimationFrame(tickMeter);
-                };
-                recRaf = window.requestAnimationFrame(tickMeter);
-              }
-            } catch { /* meter optional */ }
-
-            ctx.render();
-          } catch (err: any) {
-            teardownMicHardware();
-            recItemId = item.id;
-            recStatus = 'idle';
-            recErrorMsg = err?.message || 'Could not access your microphone. Please check that a microphone is plugged in.';
-            ctx.toast(recErrorMsg, 'err');
-            ctx.render();
-          }
-        };
-
-        recBox.append(
-          el('p', { class: 'muted', style: 'margin:0' },
-            'Speak naturally into your computer’s microphone. You can Pause anytime to turn a page, Listen Back, and then click Build Segment at the top to remove room hum & balance concert volume!',
-          ),
-        );
-
-        if (isThisRec && recErrorMsg) {
-          recBox.append(el('div', { class: 'whisper-banner' }, recErrorMsg));
-        }
-
-        if (st === 'idle') {
-          recBox.append(
-            el('div', { class: 'row' },
-              el('button', {
-                type: 'button',
-                class: 'btn primary',
-                disabled: isBusy,
-                'data-tip': 'Begin recording your own voice from your computer’s microphone (you can pause anytime to turn a page).',
-                onclick: () => void startMicRecording(),
-              }, '● Start Recording'),
-              item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Saved capture: ${item.uploadedMediaFile}`),
-            ),
-          );
-        } else if (st === 'recording' || st === 'paused') {
-          recBox.append(
-            el('div', { class: 'row' },
-              el('span', { class: `badge ${st === 'recording' ? 'err' : 'warn'}`, style: 'font-size:0.96em;padding:6px 14px' },
-                st === 'recording' ? '● Recording Live' : '⏸ Recording Paused',
-              ),
-              el('strong', { 'data-rec-clock': item.id, style: 'font-size:1.25em;min-width:60px' }, fmtSecClock(recElapsedSec)),
-              el('div', { class: 'progress-track', style: 'flex:1;min-width:140px' },
-                el('div', { class: 'progress-fill', 'data-mic-meter': item.id, style: 'width:8%' }),
-              ),
-            ),
-            el('div', { class: 'row' },
-              el('button', {
-                type: 'button',
-                class: 'btn',
-                'data-tip': st === 'recording'
-                  ? 'Pause recording quietly while you turn a page or catch your breath — resume cleanly into the same take.'
-                  : 'Resume recording right where you paused.',
-                onclick: () => {
-                  if (!recRecorder) return;
-                  if (recStatus === 'recording' && recRecorder.state === 'recording') {
-                    recRecorder.pause();
-                    recStatus = 'paused';
-                  } else if (recStatus === 'paused' && recRecorder.state === 'paused') {
-                    recRecorder.resume();
-                    recStatus = 'recording';
-                  }
-                  ctx.render();
-                },
-              }, st === 'recording' ? '⏸ Pause (Turn Page)' : '▶ Resume Recording'),
-              el('button', {
-                type: 'button',
-                class: 'btn ok',
-                'data-tip': 'Finish recording so you can listen back and click Build Segment at the top to save & polish.',
-                onclick: () => {
-                  if (recRecorder && recRecorder.state !== 'inactive') recRecorder.stop();
-                },
-              }, '■ Stop & Review'),
-              el('button', {
-                type: 'button',
-                class: 'btn sm danger',
-                'data-tip': 'Cancel and discard this recording without changing your segment.',
-                onclick: () => { resetVoiceRecorder(null); ctx.render(); },
-              }, 'Cancel'),
-            ),
-          );
-        } else if (st === 'recorded' && recBlob && recPreviewUrl) {
-          recBox.append(
-            el('strong', null, `Preview Your Recording (${fmtSecClock(recElapsedSec)}) — click Build Segment at the top to polish & save:`),
-            el('audio', { src: recPreviewUrl, controls: true, style: 'width:100%;max-width:520px' }),
-            el('div', { class: 'row' },
-              el('button', {
-                type: 'button',
-                class: 'btn',
-                disabled: isBusy,
-                'data-tip': 'Discard this take and record your voice again from scratch.',
-                onclick: () => void startMicRecording(),
-              }, '↺ Record Again'),
-              el('button', {
-                type: 'button',
-                class: 'btn sm danger',
-                disabled: isBusy,
-                'data-tip': 'Discard this new take and go back to idle.',
-                onclick: () => { resetVoiceRecorder(null); ctx.render(); },
-              }, 'Discard Take'),
-            ),
-          );
-        }
-
-        body.append(recBox);
-      } else if (item.mp3Source === 'youtube') {
-        body.append(renderYouTubeSection(item));
-      } else {
-        body.append(
-          el('div', { class: 'row' },
-            el('button', {
-              type: 'button',
-              class: 'btn primary',
-              'data-tip': 'Pick an MP3, WAV, or M4A audio file from your computer to copy into this concert folder (then click Build Segment at the top).',
-              onclick: async () => {
-                try {
-                  const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp3');
-                  if (res) {
-                    ctx.loaded = res.state;
-                    ctx.toast(`Selected "${res.copiedFile}" — click Build Segment at the top to build this file!`, 'ok');
-                    ctx.render();
-                  }
-                } catch (e: any) {
-                  ctx.toast(e?.message || 'Could not load audio file.', 'err');
-                }
-              },
-            }, item.uploadedMediaFile ? 'Choose Different Audio File…' : 'Choose Audio File (.mp3 / .wav)…'),
-            item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Selected file: ${item.uploadedMediaFile}`),
-          ),
-        );
-      }
-    } else if (item.kind === 'mp4') {
-      const srcTabs = el('div', { class: 'row' },
-        ...([
-          ['youtube', 'Video from YouTube', 'Paste a YouTube video or playlist link to download HD video clips (with optional Chapter checklist & Time Picker).'],
-          ['upload', 'Ready-Made Video File', 'Choose an existing MP4, MKV, or MOV video file already saved on your computer.'],
-        ] as const).map(([src, lbl, tip]) =>
-          el('button', {
-            type: 'button',
-            class: `btn sm ${item.mp4Source === src ? 'primary' : ''}`,
-            'data-tip': tip,
-            onclick: () => { item.mp4Source = src; scheduleSave(true); },
-          }, lbl),
+          }, item.uploadedMediaFile ? 'Choose Different PC Video…' : 'Choose PC Video (.mp4 / .mov / .mkv)…'),
+          item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Source video: ${item.uploadedMediaFile}`),
         ),
       );
-      body.append(srcTabs);
-      if (item.mp4Source === 'youtube') {
-        body.append(renderYouTubeSection(item));
-      } else {
-        body.append(
-          el('div', { class: 'row' },
-            el('button', {
-              type: 'button',
-              class: 'btn primary',
-              'data-tip': 'Pick an MP4 or MOV video file from your computer to copy into this concert folder (then click Build Segment at the top).',
-              onclick: async () => {
-                try {
-                  const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp4');
-                  if (res) {
-                    ctx.loaded = res.state;
-                    ctx.toast(`Selected "${res.copiedFile}" — click Build Segment at the top to build this video!`, 'ok');
-                    ctx.render();
-                  }
-                } catch (e: any) {
-                  ctx.toast(e?.message || 'Could not load video file.', 'err');
-                }
-              },
-            }, item.uploadedMediaFile ? 'Choose Different Video File…' : 'Choose Video File (.mp4)…'),
-            item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Selected file: ${item.uploadedMediaFile}`),
-          ),
-        );
-      }
+      const trimV1 = renderLocalFileTrimmer(ctx, dir, item, 'video', (rr) => scheduleSave(rr, item.id));
+      if (trimV1) body.append(trimV1);
+    } else if (segTypeId === 'mp4:upload') {
+      body.append(
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button', class: 'btn primary',
+            'data-tip': 'Pick an MP4, MOV, or MKV video file from your computer (then optionally trim Start → End below and click Build Segment).',
+            onclick: async () => {
+              try {
+                const res = await ctx.bridge.importUploadedMediaForItem(dir, item.id, 'mp4');
+                if (res) { ctx.loaded = res.state; ctx.toast(`Selected "${res.copiedFile}"!`, 'ok'); ctx.render(); }
+              } catch (e: any) { ctx.toast(e?.message || 'Could not load video file.', 'err'); }
+            },
+          }, item.uploadedMediaFile ? 'Choose Different Video File…' : 'Choose Video File (.mp4 / .mov)…'),
+          item.uploadedMediaFile && el('span', { class: 'badge ok' }, `Selected file: ${item.uploadedMediaFile}`),
+        ),
+      );
+      const trimV2 = renderLocalFileTrimmer(ctx, dir, item, 'video', (rr) => scheduleSave(rr, item.id));
+      if (trimV2) body.append(trimV2);
+    } else if (segTypeId === 'mp3:multi-upload') {
+      body.append(renderMultiLocalFilesEditor(ctx, dir, item, 'audio', (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp3:multi-video-extract' || segTypeId === 'mp4:multi-upload') {
+      body.append(renderMultiLocalFilesEditor(ctx, dir, item, 'video', (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp4:photos') {
+      body.append(renderPhotoTributeEditor(ctx, dir, item, (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp4:title-card') {
+      body.append(renderTitleCurtainEditor(ctx, dir, item, (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp4:countdown') {
+      body.append(renderCountdownEditor(ctx, dir, item, (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp4:webcam') {
+      body.append(renderWebcamRecorderBox(item));
+    } else if (segTypeId === 'mp4:audio-scenery' || segTypeId === 'mp4:audio-visualizer' || segTypeId === 'mp4:audio-lyrics' || segTypeId === 'mp4:audio-portrait') {
+      body.append(renderVisualEnhanceControls(ctx, dir, item, (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp4:tts-portrait') {
+      body.append(
+        renderVisualEnhanceControls(ctx, dir, item, (rr) => scheduleSave(rr, item.id)),
+        renderTtsScriptBox(item),
+      );
+    } else if (segTypeId === 'mp4:yt-visual') {
+      body.append(
+        renderYouTubeSection(item),
+        renderVisualEnhanceControls(ctx, dir, item, (rr) => scheduleSave(rr, item.id)),
+      );
+    } else if (segTypeId === 'mp4:video-swap-audio') {
+      body.append(renderVideoSwapAudioEditor(ctx, dir, item, (rr) => scheduleSave(rr, item.id)));
+    } else if (segTypeId === 'mp3:combine-segments' || segTypeId === 'mp4:combine-segments') {
+      body.append(renderCombineSegmentsEditor(ctx, item, getDagEval, (rr) => scheduleSave(rr, item.id)));
     }
 
     // ---- Built Output File Preview (always cache-busted by finalHash + clear amber Outdated badge when stale!) ----
@@ -2368,125 +2742,136 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       body.append(previewBox);
     }
 
-    // ---- Optional Sections (Audio & Video Segments Only) ----
+    // ---- Optional Sections (Card Visibility Matrix: Booklet Notes on 26 piece types, On-Screen Cards ONLY on 12 Audio + 7 Motion Video types!) ----
     if (item.kind === 'mp3' || item.kind === 'mp4') {
-      // 0. Printed Program Booklet Note for This Segment (completely separate from on-screen Display Cards; never marks segment Needs Build!)
-      const toSegNoteDisplay = (rawHtml: string): string =>
-        (rawHtml || '').replace(
-          /src=["']notes-img:\/\/([^"']+)["']/gi,
-          (_m, f) => `src="${ctx.bridge.getProjectMediaUrl(dir, `_program_data/notes_images/${decodeURIComponent(f)}`)}" data-notes-img="${f}"`,
+      // 0. Printed Program Booklet Note for This Segment (shown on all 26 music/story/visual/combined pieces; hidden on Countdown, Curtain, Pauses & Slides!)
+      if (supportsPrintedBookletNote(item)) {
+        const toSegNoteDisplay = (rawHtml: string): string =>
+          (rawHtml || '').replace(
+            /src=["']notes-img:\/\/([^"']+)["']/gi,
+            (_m, f) => `src="${ctx.bridge.getProjectMediaUrl(dir, `_program_data/notes_images/${decodeURIComponent(f)}`)}" data-notes-img="${f}"`,
+          );
+        const fromSegNoteDisplay = (domHtml: string): string => {
+          const tmp = document.createElement('div');
+          tmp.innerHTML = domHtml;
+          for (const img of tmp.querySelectorAll('img[data-notes-img]')) {
+            const f = img.getAttribute('data-notes-img') || '';
+            img.setAttribute('src', `notes-img://${f}`);
+            img.removeAttribute('data-notes-img');
+          }
+          return tmp.innerHTML;
+        };
+        const hasSegNoteContent = (html: string) => stripHtmlToPlain(html).length > 0 || /<img\b/i.test(html);
+        const segNoteBadge = el(
+          'span',
+          { class: hasSegNoteContent(item.programNoteHtml || '') ? 'badge ok' : 'muted', 'data-seg-note-badge': item.id },
+          hasSegNoteContent(item.programNoteHtml || '') ? 'Booklet note added ✓' : 'For Printed Handout Only — Not on Screen',
         );
-      const fromSegNoteDisplay = (domHtml: string): string => {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = domHtml;
-        for (const img of tmp.querySelectorAll('img[data-notes-img]')) {
-          const f = img.getAttribute('data-notes-img') || '';
-          img.setAttribute('src', `notes-img://${f}`);
-          img.removeAttribute('data-notes-img');
-        }
-        return tmp.innerHTML;
-      };
-      const hasSegNoteContent = (html: string) => stripHtmlToPlain(html).length > 0 || /<img\b/i.test(html);
-      const segNoteBadge = el(
-        'span',
-        { class: hasSegNoteContent(item.programNoteHtml || '') ? 'badge ok' : 'muted', 'data-seg-note-badge': item.id },
-        hasSegNoteContent(item.programNoteHtml || '') ? 'Booklet note added ✓' : 'For Printed Handout Only — Not on Screen',
-      );
-      const segNoteDet = el('details', {
-        class: 'collapsible',
-        'data-details-key': `${item.id}:booklet-note`,
-        'data-seg-note-section': item.id,
-        open: hasSegNoteContent(item.programNoteHtml || ''),
-      },
-        el('summary', { 'data-tip': 'Write a detailed story with photos for your audience’s printed Program Notes booklet — completely separate from short on-screen TV cards and never changes your MP3/MP4 file.' },
-          el('span', null, 'Printed Program Booklet Note for This Segment (Optional)'),
-          segNoteBadge,
-        ),
-      );
-      const segEditor = el('div', {
-        class: 'rte-area',
-        contenteditable: 'true',
-        'data-seg-note-editor': item.id,
-        style: 'min-height:150px;background:var(--surface)',
-        html: toSegNoteDisplay(item.programNoteHtml || ''),
-      });
-      const persistSegNote = () => {
-        const live = getLiveItem(item.id) || item;
-        const clean = fromSegNoteDisplay(segEditor.innerHTML);
-        const hasAny = hasSegNoteContent(clean);
-        live.programNoteHtml = hasAny ? clean : undefined;
-        segNoteBadge.className = hasAny ? 'badge ok' : 'muted';
-        segNoteBadge.textContent = hasAny ? 'Booklet note added ✓' : 'For Printed Handout Only — Not on Screen';
-        scheduleSave(false, item.id);
-      };
-      segEditor.addEventListener('input', persistSegNote);
-      const segCmd = (c: string, val?: string) => {
-        segEditor.focus();
-        document.execCommand(c, false, val);
-        persistSegNote();
-      };
-      const segBar = el('div', { class: 'rte-bar' },
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected booklet note text Bold.', onclick: () => segCmd('bold') }, el('strong', null, 'B')),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected booklet note text Italic.', onclick: () => segCmd('italic') }, el('em', null, 'I')),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Underline selected booklet note text.', onclick: () => segCmd('underline') }, el('u', null, 'U')),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Format the current line as a Subheading.', onclick: () => segCmd('formatBlock', 'h3') }, 'Subheading'),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Change back to normal paragraph text.', onclick: () => segCmd('formatBlock', 'p') }, 'Normal'),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Add a bulleted list to this booklet note.', onclick: () => segCmd('insertUnorderedList') }, '• List'),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Format the current paragraph as a quotation.', onclick: () => segCmd('formatBlock', 'blockquote') }, '“ Quote'),
-        el('button', {
-          type: 'button',
-          class: 'btn sm',
-          'data-tip': 'Choose a photo from your computer to print inside this segment’s booklet note.',
-          onclick: async () => {
-            const picked = await ctx.bridge.pickAndStoreImage(dir, 'notes_images');
-            if (!picked) return;
-            segCmd('insertHTML', `<figure><img src="${picked.url}" data-notes-img="${encodeURIComponent(picked.relFile)}" alt="" /><figcaption>Photo caption</figcaption></figure><p></p>`);
-            ctx.toast('Inserted photo into this segment’s printed booklet note!', 'ok');
-          },
-        }, '+ Insert Photo…'),
-        el('button', {
-          type: 'button',
-          class: 'btn sm primary',
-          'data-tip': 'Search Wikipedia & Wikimedia Commons to insert a composer biography and portrait photo right into this segment’s printed booklet note.',
-          onclick: () => {
-            ctx.openWikiModal({
-              bucket: 'notes_images',
-              onInsert: ({ title, extract, relFile, url }) => {
-                const imgHtml = relFile && url
-                  ? `<figure><img src="${url}" data-notes-img="${encodeURIComponent(relFile)}" alt="${title}" /><figcaption>${title} (Wikimedia Commons)</figcaption></figure>`
-                  : '';
-                segCmd('insertHTML', `${imgHtml}<p>${extract}</p><p></p>`);
-                ctx.toast(`Inserted "${title}" into this segment’s printed booklet note!`, 'ok');
-              },
-            });
-          },
-        }, 'Wikipedia Bio & Portrait…'),
-        el('button', {
-          type: 'button',
-          class: 'btn sm danger',
-          'data-tip': 'Erase this segment’s printed Program Booklet Note.',
-          onclick: () => {
-            segEditor.innerHTML = '';
-            persistSegNote();
-            ctx.toast('Cleared this segment’s printed booklet note.', 'info');
-          },
-        }, 'Clear Note'),
-      );
-      segNoteDet.append(
-        el('div', { class: 'collapsible-body' },
-          el('p', { class: 'muted', style: 'margin:0;font-size:0.93em' },
-            'Write as detailed a story, biography, and add as many photos as you like for your audience’s printed Program Notes booklet. Appears automatically in concert order under this segment’s name — completely separate from on-screen TV/projector cards, and never changes your MP3/MP4 file.',
+        const segNoteDet = el('details', {
+          class: 'collapsible',
+          'data-details-key': `${item.id}:booklet-note`,
+          'data-seg-note-section': item.id,
+          open: hasSegNoteContent(item.programNoteHtml || ''),
+        },
+          el('summary', { 'data-tip': 'Write a detailed story with photos for your audience’s printed Program Notes booklet — completely separate from short on-screen TV cards and never changes your MP3/MP4 file.' },
+            el('span', null, 'Printed Program Booklet Note for This Segment (Optional)'),
+            segNoteBadge,
           ),
-          el('div', { class: 'card col', style: 'padding:0;overflow:hidden;background:var(--surface-2)' },
-            segBar,
-            el('div', { style: 'padding:10px 12px' }, segEditor),
+        );
+        const segEditor = el('div', {
+          class: 'rte-area',
+          contenteditable: 'true',
+          'data-seg-note-editor': item.id,
+          style: 'min-height:150px;background:var(--surface)',
+          html: toSegNoteDisplay(item.programNoteHtml || ''),
+        });
+        const persistSegNote = () => {
+          const live = getLiveItem(item.id) || item;
+          const clean = fromSegNoteDisplay(segEditor.innerHTML);
+          const hasAny = hasSegNoteContent(clean);
+          live.programNoteHtml = hasAny ? clean : undefined;
+          segNoteBadge.className = hasAny ? 'badge ok' : 'muted';
+          segNoteBadge.textContent = hasAny ? 'Booklet note added ✓' : 'For Printed Handout Only — Not on Screen';
+          scheduleSave(false, item.id);
+        };
+        segEditor.addEventListener('input', persistSegNote);
+        const segCmd = (c: string, val?: string) => {
+          segEditor.focus();
+          document.execCommand(c, false, val);
+          persistSegNote();
+        };
+        const segBar = el('div', { class: 'rte-bar' },
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected booklet note text Bold.', onclick: () => segCmd('bold') }, el('strong', null, 'B')),
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected booklet note text Italic.', onclick: () => segCmd('italic') }, el('em', null, 'I')),
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Underline selected booklet note text.', onclick: () => segCmd('underline') }, el('u', null, 'U')),
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Format the current line as a Subheading.', onclick: () => segCmd('formatBlock', 'h3') }, 'Subheading'),
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Change back to normal paragraph text.', onclick: () => segCmd('formatBlock', 'p') }, 'Normal'),
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Add a bulleted list to this booklet note.', onclick: () => segCmd('insertUnorderedList') }, '• List'),
+          el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Format the current paragraph as a quotation.', onclick: () => segCmd('formatBlock', 'blockquote') }, '“ Quote'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Choose a photo from your computer to print inside this segment’s booklet note.',
+            onclick: async () => {
+              const picked = await ctx.bridge.pickAndStoreImage(dir, 'notes_images');
+              if (!picked) return;
+              segCmd('insertHTML', `<figure><img src="${picked.url}" data-notes-img="${encodeURIComponent(picked.relFile)}" alt="" /><figcaption>Photo caption</figcaption></figure><p></p>`);
+              ctx.toast('Inserted photo into this segment’s printed booklet note!', 'ok');
+            },
+          }, '+ Insert Photo…'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-tip': 'Search Wikipedia & Wikimedia Commons to insert a composer biography and portrait photo right into this segment’s printed booklet note.',
+            onclick: () => {
+              ctx.openWikiModal({
+                bucket: 'notes_images',
+                onInsert: ({ title, extract, relFile, url }) => {
+                  const imgHtml = relFile && url
+                    ? `<figure><img src="${url}" data-notes-img="${encodeURIComponent(relFile)}" alt="${title}" /><figcaption>${title} (Wikimedia Commons)</figcaption></figure>`
+                    : '';
+                  segCmd('insertHTML', `${imgHtml}<p>${extract}</p><p></p>`);
+                  ctx.toast(`Inserted "${title}" into this segment’s printed booklet note!`, 'ok');
+                },
+              });
+            },
+          }, 'Wikipedia Bio & Portrait…'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm danger',
+            'data-tip': 'Erase this segment’s printed Program Booklet Note.',
+            onclick: () => {
+              segEditor.innerHTML = '';
+              persistSegNote();
+              ctx.toast('Cleared this segment’s printed booklet note.', 'info');
+            },
+          }, 'Clear Note'),
+        );
+        segNoteDet.append(
+          el('div', { class: 'collapsible-body' },
+            el('div', { class: 'row-between', style: 'gap:8px' },
+              el('p', { class: 'muted', style: 'margin:0;font-size:0.93em;flex:1' },
+                'Write as detailed a story, biography, and add as many photos as you like for your audience’s printed Program Notes booklet. Appears automatically in concert order under this segment’s name — completely separate from on-screen TV/projector cards, and never changes your MP3/MP4 file.',
+              ),
+              el('button', {
+                type: 'button',
+                class: 'howto-link',
+                'data-howto-lesson': '05_two_card_types',
+                'data-tip': 'Watch Guided Video: How Per-Segment Printed Program Booklet Notes and On-Screen TV Display Cards work together.',
+                onclick: () => ctx.openQuickGuideModal('05_two_card_types'),
+              }, '▶ Watch Guide'),
+            ),
+            el('div', { class: 'card col', style: 'padding:0;overflow:hidden;background:var(--surface-2)' },
+              segBar,
+              el('div', { style: 'padding:10px 12px' }, segEditor),
+            ),
           ),
-        ),
-      );
-      body.append(segNoteDet);
+        );
+        body.append(segNoteDet);
+      }
 
-      // 1. Colorful On-Screen TV / Projector Display Card(s)
-      if (!simple || (item.displayCards?.length || 0) > 0) {
+      // 1. Colorful On-Screen TV / Projector Display Card(s) — ONLY shown on the 12 Audio types + 7 Real Motion Video types!
+      if (supportsOnScreenDisplayCards(item) && (!simple || (item.displayCards?.length || 0) > 0)) {
         const hasBaseMedia = Boolean(built || loaded!.rawBuilt?.[item.id]);
         body.append(renderDisplayCardsSection(ctx, item, serialBadge, hasBaseMedia, (rr) => scheduleSave(rr, item.id)));
       }
@@ -2544,6 +2929,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
                 el('option', { value: 'voice', selected: item.audioPolish.soundPreset === 'voice' }, 'Sound tone: Clear Voice'),
                 el('option', { value: 'music', selected: item.audioPolish.soundPreset === 'music' }, 'Sound tone: Full Music'),
               ),
+              (item.mp3Source === 'youtube' || item.mp3Source === 'youtube-stitch' || item.mp3Source === 'multi-upload' || item.mp3Source === 'multi-video-extract' || item.mp3Source === 'combine-segments')
+                && renderAudioJoinSelect(item, (rr) => scheduleSave(rr, item.id)),
             ),
           );
         } else {
@@ -2634,7 +3021,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     return card;
   }
 
-  // ---- Insert-Between Helper Bar (dismisses on Escape or clicking outside!) ----
+  // ---- Insert-Between Helper Bar (5 Calm Input -> Output Menus, dismisses on Escape or click-outside!) ----
   function renderInsertBar(atIdx: number): HTMLElement {
     const isOpen = insertSlotOpen === atIdx;
     const wrap = el('div', { class: 'insert-slot', ...(isOpen ? { 'data-insert-slot-open': '1' } : {}) });
@@ -2643,20 +3030,40 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         el('button', {
           type: 'button',
           class: 'insert-btn',
-          'data-tip': 'Insert a new Audio, Video, Quiet Pause, or Concert Auto-Pause segment right at this exact spot (all 01_, 02_, 03_ numbers shift cleanly!).',
-          onclick: () => { insertSlotOpen = atIdx; ctx.render(); },
+          'data-tip': 'Insert any of the 31 Audio, Video, Audio → Visual, Stitch / Combine, or Pause / Stage segment types right at this exact spot (all 01_, 02_, 03_ numbers shift cleanly!).',
+          onclick: () => { insertSlotOpen = atIdx; openInsertMenuGroup = null; ctx.render(); },
         }, '+ Insert Segment Here'),
       );
       return wrap;
     }
+
+    const groupButtons = SEGMENT_GROUP_META.map((grp) => {
+      const grpOpen = openInsertMenuGroup === grp.id;
+      const btn = el('button', {
+        type: 'button',
+        class: `btn sm ${grp.primary ? 'primary' : ''}`,
+        'data-insert-group-btn': grp.id,
+        'aria-expanded': String(grpOpen),
+        'data-tip': grp.tip,
+        onclick: () => {
+          openInsertMenuGroup = grpOpen ? null : grp.id;
+          ctx.render();
+        },
+      }, grp.shortButtonLabel);
+      const pop = grpOpen
+        ? renderSegmentGroupMenu(grp.id, (typeId) => void addItemOfType(typeId, atIdx), { 'data-insert-group-pop': grp.id })
+        : null;
+      if (grpOpen && pop) {
+        window.requestAnimationFrame(() => positionPopoverMenu(pop, btn));
+      }
+      return el('div', { class: 'menu-wrap', 'data-insert-group-wrap': grp.id }, btn, pop);
+    });
+
     wrap.append(
       el('div', { class: 'row card', style: 'padding:8px 12px' },
         el('span', { class: 'muted' }, 'Insert here:'),
-        el('button', { type: 'button', class: 'btn sm primary', 'data-tip': 'Insert a new numbered Audio (.mp3) segment at this exact position.', onclick: () => void addItem('mp3', atIdx) }, '+ Audio (MP3)'),
-        el('button', { type: 'button', class: 'btn sm primary', 'data-tip': 'Insert a new numbered Video (.mp4) segment at this exact position.', onclick: () => void addItem('mp4', atIdx) }, '+ Video (MP4)'),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Insert a timed silent MP3 pause file (e.g. 5 seconds) at this position.', onclick: () => void addItem('pause', atIdx) }, '+ Quiet Pause (MP3)'),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Insert an independent Concert Auto-Pause (pauses Concert Mode automatically until you click PLAY — creates zero MP3 file).', onclick: () => void addItem('stop', atIdx) }, '+ Concert Auto-Pause'),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Close this insert bar (or press Escape / click outside).', onclick: () => { insertSlotOpen = null; ctx.render(); } }, 'Cancel'),
+        ...groupButtons,
+        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Close this insert bar (or press Escape / click outside).', onclick: () => { insertSlotOpen = null; openInsertMenuGroup = null; ctx.render(); } }, 'Cancel'),
       ),
     );
     return wrap;
@@ -2675,7 +3082,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     'data-check-menu-btn': '1',
     'aria-expanded': String(showCheckMenuOpen),
     'data-tip': 'Open final concert polish checks: verify every numbered file plays cleanly, or automatically match volume evenly across the whole show.',
-    onclick: () => { showCheckMenuOpen = !showCheckMenuOpen; ctx.render(); },
+    onclick: () => { showCheckMenuOpen = !showCheckMenuOpen; openAddMenuGroup = null; ctx.render(); },
   }, 'Check & Balance Show ▾');
 
   const checkMenuPop = showCheckMenuOpen
@@ -2723,12 +3130,33 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     window.requestAnimationFrame(() => positionPopoverMenu(checkMenuPop, checkMenuBtn));
   }
 
+  // 5 Calm Grouped Add-Segment Menus (`+ Add Audio ▾`, `+ Add Video ▾`, `+ Audio → Visual ▾`, `+ Stitch / Combine ▾`, `+ Pause / Stage ▾`)
+  const addMenuWraps = SEGMENT_GROUP_META.map((grp) => {
+    const isOpen = openAddMenuGroup === grp.id;
+    const btn = el('button', {
+      type: 'button',
+      class: `btn ${grp.primary ? 'primary' : ''}`,
+      'data-add-group-btn': grp.id,
+      'aria-expanded': String(isOpen),
+      'data-tip': grp.tip,
+      onclick: () => {
+        showCheckMenuOpen = false;
+        openAddMenuGroup = isOpen ? null : grp.id;
+        ctx.render();
+      },
+    }, grp.buttonLabel);
+    const pop = isOpen
+      ? renderSegmentGroupMenu(grp.id, (typeId) => void addItemOfType(typeId), { 'data-add-group-pop': grp.id })
+      : null;
+    if (isOpen && pop) {
+      window.requestAnimationFrame(() => positionPopoverMenu(pop, btn));
+    }
+    return el('div', { class: 'menu-wrap', 'data-add-group-wrap': grp.id }, btn, pop);
+  });
+
   const avToolbar = el('div', { class: 'av-toolbar', 'data-av-toolbar': '1' },
     el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Add a new numbered Audio (.mp3) segment — choose Spoken Voice, Record My Own Voice, Sound from YouTube, or an existing MP3.', onclick: () => void addItem('mp3') }, '+ Add Audio (MP3)'),
-      el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Add a new numbered Video (.mp4) segment from YouTube (supports Chapters & Playlists!) or an MP4 file on your PC.', onclick: () => void addItem('mp4') }, '+ Add Video (MP4)'),
-      el('button', { type: 'button', class: 'btn', 'data-tip': 'Add a timed silent MP3 breathing pause (e.g. 5 seconds) between pieces — creates an actual numbered silent MP3 file for USB players too.', onclick: () => void addItem('pause') }, '+ Add Quiet Pause (MP3)'),
-      el('button', { type: 'button', class: 'btn', 'data-tip': 'Add an independent Concert Auto-Pause — automatically stops and activates Big PAUSE in Concert Mode until you click PLAY (creates zero MP3 file, never copied to USB).', onclick: () => void addItem('stop') }, '+ Add Concert Auto-Pause'),
+      ...addMenuWraps,
       el('button', { type: 'button', class: 'btn', 'data-tip': 'Search all your previous concerts and copy any spoken intro, song, video, Display Card, or booklet note straight into today’s show!', onclick: () => ctx.openReuseModal() }, 'Reuse from Past Show…'),
     ),
     el('div', { class: 'row' },
@@ -2752,7 +3180,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     const snap = undoSplit;
     root.append(
       el('div', { class: 'whisper-banner row-between', 'data-undo-split-banner': '1' },
-        el('span', null, `Split "${snap.undo.originalItem.title}" into ${snap.segmentCount} separate numbered segments directly below.`),
+        el('span', null, `Split "${snap.undo.originalItem.title}" into ${snap.segmentCount} separate editable numbered segments directly below.`),
         el('div', { class: 'row' },
           el('button', {
             type: 'button',
@@ -2787,13 +3215,15 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     root.append(
       el('div', { class: 'card col', style: 'align-items:center;text-align:center;padding:42px 24px' },
         el('h2', { style: 'font-family:var(--font-serif);margin:0' }, 'Your Concert Program Starts Here'),
-        el('p', { class: 'muted', style: 'max-width:560px;margin:0' },
-          'Add your spoken announcements, YouTube videos or songs, ready-made MP3/MP4 files, quiet pauses, and Concert Auto-Pauses in the order you want them played. Every file is numbered automatically (01_, 02_, 03_…).',
+        el('p', { class: 'muted', style: 'max-width:600px;margin:0' },
+          'Pick any single-purpose Input → Output segment type from the 5 calm menus above (Audio, Video, Audio → Visual, Stitch / Combine, or Pause / Stage), or start right below. Every segment clearly shows its Input → Output and numbers automatically (01_, 02_, 03_…).',
         ),
-        el('div', { class: 'row', style: 'margin-top:8px' },
-          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Add your first spoken announcement, recording, or music audio segment.', onclick: () => void addItem('mp3') }, '+ Add First Audio / Announcement'),
-          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Add your first YouTube or local video segment.', onclick: () => void addItem('mp4') }, '+ Add First Video'),
+        el('div', { class: 'row', style: 'margin-top:8px;justify-content:center' },
+          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Start with a Spoken Announcement (Text → MP3).', onclick: () => void addItemOfType('mp3:tts') }, '+ Spoken Announcement (Text → MP3)'),
+          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Start with a YouTube Audio Clip (1 YouTube Link → Extracted MP3).', onclick: () => void addItemOfType('mp3:youtube') }, '+ YouTube Audio (YouTube → MP3)'),
+          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Start with a YouTube Video Clip (1 YouTube Link → HD MP4).', onclick: () => void addItemOfType('mp4:youtube') }, '+ YouTube Video (YouTube → MP4)'),
           el('button', { type: 'button', class: 'btn', 'data-tip': 'Copy a piece you already prepared in an earlier concert.', onclick: () => ctx.openReuseModal() }, 'Reuse from a Past Program'),
+          el('button', { type: 'button', class: 'howto-link', 'data-howto-lesson': '01_start_to_finish', 'data-tip': 'Watch the 1-minute Overall Program Structure & Intent video guide.', onclick: () => ctx.openQuickGuideModal('01_start_to_finish') }, '▶ Watch Overview Video'),
         ),
       ),
     );
@@ -2804,7 +3234,17 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
   const rail = el('aside', { class: 'card rail order-rail', 'aria-label': 'Program order list' },
     el('div', { class: 'row-between' },
       el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, 'Program Order'),
-      el('span', { class: 'muted', 'data-rail-ready-count': '1' }, `${readyPlayable}/${totalPlayable} ready`),
+      el('div', { class: 'row', style: 'gap:6px' },
+        el('span', { class: 'muted', 'data-rail-ready-count': '1' }, `${readyPlayable}/${totalPlayable} ready`),
+        el('button', {
+          type: 'button',
+          class: 'howto-link',
+          style: 'padding:2px 7px;font-size:0.78em',
+          'data-howto-lesson': '04_pauses_reordering',
+          'data-tip': 'Watch Guided Video: Program Order, Inserting Segments, Build Pending / Rebuild All & Automatic 01_ Renumbering.',
+          onclick: () => ctx.openQuickGuideModal('04_pauses_reordering'),
+        }, '▶ Guide'),
+      ),
     ),
     el('div', { class: 'rail-filters' },
       ...([
@@ -2828,7 +3268,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         disabled: ctx.projectBuilding || pendingCount === 0,
         'data-rail-build-pending': '1',
         'data-tip': pendingCount > 0
-          ? `Build all ${pendingCount} pending or modified segment${pendingCount === 1 ? '' : 's'} (skipping already-ready segments) and finalize the whole project.`
+          ? `Build all ${pendingCount} pending or modified segment${pendingCount === 1 ? '' : 's'} (in topological dependency order, skipping already-ready segments) and finalize the whole project.`
           : 'All playable segments are already built and up to date.',
         onclick: () => void ctx.buildProjectNow({ forceRebuildAll: false }),
       }, ctx.projectBuilding ? 'Building…' : `Build Pending (${pendingCount})`),
@@ -2838,7 +3278,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         disabled: ctx.projectBuilding || totalPlayable === 0,
         'data-rail-rebuild-all': '1',
         'data-tip': totalPlayable > 0
-          ? `Force a clean rebuild of ALL ${totalPlayable} playable segment${totalPlayable === 1 ? '' : 's'} from scratch (even ones already marked Ready ✓) and finalize the whole project.`
+          ? `Force a clean rebuild of ALL ${totalPlayable} playable segment${totalPlayable === 1 ? '' : 's'} from scratch (in topological dependency order) and finalize the whole project.`
           : 'Add at least one Audio, Video, or Quiet Pause segment first.',
         onclick: () => void ctx.buildProjectNow({ forceRebuildAll: true }),
       }, 'Rebuild All'),
@@ -2849,31 +3289,35 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     const ready = isItemReady(it);
     if (filterMode === 'todo' && ready) return;
     if (filterMode === 'ready' && !ready) return;
+    const isHiddenSrc = hiddenSourceIds.has(it.id);
     const spec = serialPlan.get(it.id);
+    const segMeta = getSegmentTypeMeta(it);
     const built = loaded.built[it.id];
     const subText = it.kind === 'stop'
       ? 'Concert Auto-Pause (No File)'
       : it.kind === 'slide'
-        ? 'Intermission Slide'
+        ? 'Intermission Slide (No File)'
         : ready && built?.durationSec
-          ? fmtMinSec(built.durationSec)
-          : (built ? 'Needs Rebuild' : 'Needs Build');
+          ? `${segMeta.shortLabel} · ${fmtMinSec(built.durationSec)}`
+          : `${segMeta.shortLabel} · ${built ? 'Needs Rebuild' : 'Needs Build'}`;
 
     rail.append(
       el('button', {
         type: 'button',
         class: `rail-item ${ctx.activeItemId === it.id ? 'active' : ''}`,
         'data-rail-item': it.id,
-        'data-tip': `Open "${it.title}" (${spec ? spec.fileName : it.kind === 'stop' ? 'Concert Auto-Pause' : 'Slide'}) for editing.`,
+        'data-tip': isHiddenSrc
+          ? `Open building-block source "${it.title}" (${segMeta.pill}). Used inside a Combine Existing Segments track — edits auto-trigger DAG rebuild!`
+          : `Open "${it.title}" (${spec ? spec.fileName : segMeta.name}) for editing.`,
         onclick: () => {
           ctx.activeItemId = it.id;
           ctx.render();
           document.querySelector(`[data-panel-id="${it.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         },
       },
-        el('span', { class: `rail-num ${it.kind === 'stop' ? 'stop' : it.kind === 'slide' ? 'slide' : ''}` }, spec ? spec.serialLabel : (it.kind === 'stop' ? 'PAUSE' : 'SLIDE')),
+        el('span', { class: `rail-num ${isHiddenSrc ? 'source' : it.kind === 'stop' ? 'stop' : it.kind === 'slide' ? 'slide' : ''}` }, isHiddenSrc ? 'SOURCE' : (spec ? spec.serialLabel : (it.kind === 'stop' ? 'PAUSE' : 'SLIDE'))),
         el('div', { class: 'rail-text' },
-          el('div', { class: 'rail-name' }, spec ? spec.fileName : it.title),
+          el('div', { class: 'rail-name' }, isHiddenSrc ? it.title : (spec ? spec.fileName : it.title)),
           el('div', { class: 'rail-sub', 'data-rail-sub': it.id }, subText),
         ),
         el('span', { class: `badge ${ready ? 'ok' : 'warn'}`, 'data-rail-badge': it.id }, ready ? '✓' : '…'),

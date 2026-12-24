@@ -43,7 +43,7 @@ Exec="/opt/Program Builder/program-builder-desktop" %U
 Terminal=false
 Type=Application
 Icon=program-builder-desktop
-StartupWMClass=Program Builder
+StartupWMClass=program-builder-desktop
 Categories=AudioVideo;Audio;Music;
 `;
 writeFileSync(join(stageDir, 'usr', 'share', 'applications', 'program-builder-desktop.desktop'), desktopEntry);

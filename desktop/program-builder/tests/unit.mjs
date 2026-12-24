@@ -1185,8 +1185,8 @@ try {
   });
 
   // ------------------------------------------------------------------ 15. Guided Video Tutorial Catalog, Revisions & Tooltip Default
-  await test('8-lesson tutorial catalog has valid GitHub Release URLs, positive revisions, and showTooltips defaults true', async () => {
-    assert.equal(SUT.DESKTOP_TUTORIAL_CATALOG.length, 8, 'exactly 8 guided video lessons');
+  await test('37-lesson tutorial catalog (6 core + 31 per-segment-type) has valid GitHub Release URLs, positive revisions, and showTooltips defaults true', async () => {
+    assert.equal(SUT.DESKTOP_TUTORIAL_CATALOG.length, 37, 'exactly 37 guided video lessons (6 core + 31 per-segment-type)');
     const seenIds = new Set();
     SUT.DESKTOP_TUTORIAL_CATALOG.forEach((t, i) => {
       assert.equal(t.number, i + 1, `lesson ${i + 1} sequential number`);
@@ -1664,6 +1664,156 @@ try {
     SUT.seedLegacyBuildHashes(legacyPartial, stB.built);
     assert.equal(legacyPartial.builtProjectHash, '', 'legacy partially built project gets builtProjectHash="" (never falsely ready)');
     assert.equal(SUT.evaluateProjectBuildStatus(legacyPartial, stB.built, stB.rawBuilt).status, 'needs-build');
+  });
+
+  // ------------------------------------------------------------------ 22. v1.0.17: 31 Input->Output Segment Types, Building-Block Disk Reconciliation, Real FFmpeg Builders & Taskbar Pinning Audit
+  await test('v1.0.17: building-block disk reconciliation (instant move without rebuild), Combine Segments MP3/MP4, Video-Extract, Voice+Music, Swap-Audio, Countdown ASS & Windows/Linux Taskbar Pinning Config', async () => {
+    const root31 = join(sandbox, 'v1017-projs');
+    const settings = SUT.defaultDesktopSettings(root31);
+    const created = SUT.createNewProject(settings, { title: 'Granular 31-Type Show', eventDate: '2026-12-30' });
+    const dir = created.dir;
+    const proj = created.project;
+
+    // 1. Building-block disk reconciliation: source segments live in _program_data/sources/ when hidden,
+    //    and toggle back to 01_ / 02_ cleanly on disk WITHOUT rebuilding!
+    const seg1 = SUT.createItemOfSegmentType('mp3:tts', proj.nextPanelNum++);
+    seg1.title = 'Intro Spoken';
+    const seg2 = SUT.createItemOfSegmentType('pause', proj.nextPanelNum++, { pauseSeconds: 2 });
+    seg2.title = 'Brief Silence';
+    const comb = SUT.createItemOfSegmentType('mp3:combine-segments', proj.nextPanelNum++);
+    comb.title = 'Combined Welcome';
+    comb.sourceSegmentIds = [seg1.id, seg2.id];
+    comb.combineHideSources = true;
+    proj.items.push(seg1, seg2, comb);
+
+    // Save built bytes for building-block seg1 & seg2 -> must land in _program_data/sources/<id>.mp3!
+    const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+    const wavTone1 = join(sandbox, 'tone1.mp3');
+    const wavTone2 = join(sandbox, 'tone2.mp3');
+    const sampleVid = join(sandbox, 'sample_vid.mp4');
+    if (hasFfmpeg) {
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.8', '-c:a', 'libmp3lame', wavTone1], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1.5', '-c:a', 'libmp3lame', wavTone2], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#203050:s=640x360:d=2.2:r=24', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2.2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', sampleVid], { stdio: 'ignore' });
+    } else {
+      writeFileSync(wavTone1, Buffer.from('AUDIO1'));
+      writeFileSync(wavTone2, Buffer.from('AUDIO2'));
+    }
+
+    SUT.saveBuiltItemBytes(dir, proj, seg1.id, new Uint8Array(readFileSync(wavTone1)), 'mp3', true);
+    SUT.saveBuiltItemBytes(dir, proj, seg2.id, new Uint8Array(readFileSync(wavTone2)), 'mp3', true);
+    assert.ok(seg1.diskFile.startsWith('_program_data/sources/'), `hidden building-block seg1 stored in sources/ (${seg1.diskFile})`);
+    assert.ok(existsSync(join(dir, seg1.diskFile)), 'seg1 file exists inside _program_data/sources/');
+    assert.equal(readdirSync(dir).filter((f) => /^\d{2,}_/.test(f)).length, 0, 'zero numbered root files yet for hidden building blocks');
+
+    if (hasFfmpeg) {
+      // Combine Existing Segments -> MP3!
+      const stubRenderPng = async (_html, w, h, dest) => {
+        execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', `color=c=#241811:s=${w}x${h}:d=1`, '-frames:v', '1', dest], { stdio: 'ignore' });
+      };
+      const combRes = await SUT.buildCombinedSegmentsRawOutput(ffTools, dir, proj, comb, stubRenderPng, () => {}, 'jc1');
+      assert.ok(combRes.durationSec >= 2.5, `combined MP3 duration ${combRes.durationSec}s`);
+      SUT.saveBuiltItemBytes(dir, proj, comb.id, new Uint8Array(readFileSync(combRes.rawPath)), 'mp3', true);
+      assert.equal(comb.diskFile, '01_Combined_Welcome.mp3', 'visible combined segment gets 01_Combined_Welcome.mp3');
+
+      // Now uncheck combineHideSources -> seg1 & seg2 INSTANTLY move out to 01_ & 02_, comb shifts to 03_!
+      comb.combineHideSources = false;
+      SUT.reconcileSerialFilesOnDisk(dir, proj);
+      assert.equal(seg1.diskFile, '01_Intro_Spoken.mp3');
+      assert.equal(seg2.diskFile, '02_Brief_Silence.mp3');
+      assert.equal(comb.diskFile, '03_Combined_Welcome.mp3');
+      assert.ok(existsSync(join(dir, '01_Intro_Spoken.mp3')) && existsSync(join(dir, '03_Combined_Welcome.mp3')));
+
+      // Re-check combineHideSources -> seg1 & seg2 move back into _program_data/sources/, comb returns to 01_!
+      comb.combineHideSources = true;
+      SUT.reconcileSerialFilesOnDisk(dir, proj);
+      assert.ok(seg1.diskFile.startsWith('_program_data/sources/'));
+      assert.equal(comb.diskFile, '01_Combined_Welcome.mp3');
+
+      // Verify USB export exports ONLY the 1 visible 01_Combined_Welcome.mp3 (never hidden building blocks!)
+      const usbOut = join(sandbox, 'usb-combine');
+      const usbRes = SUT.exportToUsbDisk(dir, proj, { targetDir: usbOut, subfolderName: 'Show', includeM3u: true, includeOrderTxt: true, includeHandoutPdf: false, includeCuePdf: false }, new Map(), () => {}, 'ju1');
+      assert.equal(usbRes.exportedFiles, 1, 'USB export includes ONLY the 1 visible combined track (no hidden duplicates)');
+      assert.ok(existsSync(join(usbRes.destDir, '01_Combined_Welcome.mp3')));
+
+      // Test Real FFmpeg: Extract Audio from PC Video (mp3:video-extract) with trim!
+      const upDir = join(dir, '_program_data/uploads');
+      mkdirSync(upDir, { recursive: true });
+      writeFileSync(join(upDir, 'pcvid.mp4'), readFileSync(sampleVid));
+      writeFileSync(join(upDir, 'bed.mp3'), readFileSync(wavTone2));
+      writeFileSync(join(upDir, 't1.mp3'), readFileSync(wavTone1));
+      writeFileSync(join(upDir, 't2.mp3'), readFileSync(wavTone2));
+
+      const extItem = SUT.createItemOfSegmentType('mp3:video-extract', proj.nextPanelNum++);
+      extItem.title = 'Extracted Solo';
+      extItem.uploadedMediaFile = 'pcvid.mp4';
+      extItem.audioPolish.trimStartSec = 0.2;
+      extItem.audioPolish.trimEndSec = 1.4;
+      const extOut = await SUT.buildUploadRawOutput(ffTools, dir, extItem, () => {}, 'je1');
+      const extProbe = SUT.probeMediaFile('ffprobe', extOut.rawPath);
+      assert.ok(extProbe.hasAudio && !extProbe.hasVideo, 'mp3:video-extract yields pure MP3 with zero video stream');
+      assert.ok(extProbe.durationSec >= 0.9 && extProbe.durationSec <= 1.6, `trimmed extract duration ${extProbe.durationSec}s`);
+
+      // Test Real FFmpeg: Voice over Soft Background Music (`mixVoiceWithSoftMusicMp3`)!
+      const mixedPath = join(sandbox, 'voice_music.mp3');
+      const mixRes = await SUT.mixVoiceWithSoftMusicMp3(ffTools, wavTone1, wavTone2, mixedPath, { title: 'Warm Intro', musicVolume: 0.16, evenVolume: true }, () => {}, 'jm1');
+      assert.ok(mixRes.durationSec >= 4.0, `voice+music includes 1.2s lead-in + 1.8s tail-out (${mixRes.durationSec}s)`);
+
+      // Test Real FFmpeg: Join Multiple Local Audio Files (`mp3:multi-upload`)!
+      const multiAud = SUT.createItemOfSegmentType('mp3:multi-upload', proj.nextPanelNum++);
+      multiAud.title = 'Two Pieces Joined';
+      multiAud.uploadedMediaFiles = ['t1.mp3', 't2.mp3'];
+      const multiOut = await SUT.buildMultiUploadRawOutput(ffTools, dir, multiAud, () => {}, 'jmu1');
+      assert.ok(multiOut.durationSec >= 2.5, `joined 2 local audio files (${multiOut.durationSec}s)`);
+
+      // Test Real FFmpeg: Swap Video's Sound Track (`mp4:video-swap-audio`)!
+      const swapItem = SUT.createItemOfSegmentType('mp4:video-swap-audio', proj.nextPanelNum++);
+      swapItem.title = 'Swapped Concert Video';
+      swapItem.uploadedMediaFile = 'pcvid.mp4';
+      swapItem.bgMusicFile = 't1.mp3';
+      const swapOut = await SUT.buildVideoSwapAudioRawOutput(ffTools, dir, swapItem, () => {}, 'jsw1');
+      const swapProbe = SUT.probeMediaFile('ffprobe', swapOut.rawPath);
+      assert.ok(swapProbe.hasVideo && swapProbe.hasAudio, 'mp4:video-swap-audio produces valid MP4 with new soundtrack');
+
+      // Test Real FFmpeg: Title / Curtain Card Video + Intermission Countdown Video (real libass ticking clock!)
+      const curtItem = SUT.createItemOfSegmentType('mp4:title-card', proj.nextPanelNum++);
+      curtItem.title = 'Opening Curtain';
+      curtItem.curtainConfig = { headline: 'Evening of Beethoven', subtitle: 'Oak Room', durationSec: 3, theme: 'oak', audioMode: 'chime' };
+      const curtOut = await SUT.buildTitleCurtainRawOutput(ffTools, dir, proj, curtItem, stubRenderPng, () => {}, 'jcu1');
+      const curtProbe = SUT.probeMediaFile('ffprobe', curtOut.rawPath);
+      assert.ok(curtProbe.hasVideo && curtProbe.hasAudio && curtProbe.width === 1920 && curtProbe.height === 1080, 'Title Curtain Video renders crisp 1080p MP4 with chime');
+
+      const cdItem = SUT.createItemOfSegmentType('mp4:countdown', proj.nextPanelNum++);
+      cdItem.title = 'Tea Break Countdown';
+      cdItem.countdownConfig = { headline: 'Concert Resumes In', durationSec: 4, theme: 'burgundy', endChime: true };
+      const cdOut = await SUT.buildCountdownRawOutput(ffTools, dir, proj, cdItem, stubRenderPng, () => {}, 'jcd1');
+      const cdProbe = SUT.probeMediaFile('ffprobe', cdOut.rawPath);
+      assert.ok(cdProbe.hasVideo && cdProbe.hasAudio && cdProbe.width === 1920 && cdProbe.height === 1080, 'Countdown Video renders 1080p MP4 with live ASS ticking clock');
+
+      // Test Real FFmpeg: Audio + Scenery & Audio + Live Music Visualizer & Audio + Scrolling Lyrics!
+      for (const srcType of ['mp4:audio-scenery', 'mp4:audio-visualizer', 'mp4:audio-lyrics']) {
+        const vIt = SUT.createItemOfSegmentType(srcType, proj.nextPanelNum++);
+        vIt.title = `Visual ${srcType}`;
+        vIt.uploadedMediaFile = 't1.mp3';
+        if (srcType === 'mp4:audio-lyrics') {
+          vIt.visualEnhance.lyricsText = 'Line 1: Welcome\nLine 2: Soft piano enters\nLine 3: Finale rises';
+          vIt.visualEnhance.lyricsMode = 'scroll';
+        }
+        const vOut = await SUT.buildVisualEnhanceRawOutput(ffTools, dir, proj, vIt, join(upDir, 't1.mp3'), stubRenderPng, () => {}, `jv_${srcType}`);
+        const vPr = SUT.probeMediaFile('ffprobe', vOut.rawPath);
+        assert.ok(vPr.hasVideo && vPr.hasAudio && vPr.width === 1920 && vPr.height === 1080, `${srcType} renders 1080p H.264/AAC MP4`);
+      }
+    }
+
+    // 2. Verify Windows & Linux Taskbar Pinning configuration in electron-builder.yml, pack-deb.mjs, and main/index.ts!
+    const ebYml = readFileSync(join(desktopRoot, 'electron-builder.yml'), 'utf8');
+    const packDeb = readFileSync(join(desktopRoot, 'scripts', 'pack-deb.mjs'), 'utf8');
+    const mainTs = readFileSync(join(desktopRoot, 'main', 'index.ts'), 'utf8');
+    assert.ok(ebYml.includes('build/icon.ico') && ebYml.includes('build/icon.png'), 'electron-builder.yml bundles build/icon.ico & build/icon.png inside app package');
+    assert.ok(ebYml.includes('StartupWMClass: program-builder-desktop'), 'electron-builder.yml sets Linux StartupWMClass');
+    assert.ok(packDeb.includes('StartupWMClass=program-builder-desktop'), 'pack-deb.mjs sets Linux StartupWMClass');
+    assert.ok(mainTs.includes('app.setAppUserModelId(APP_USER_MODEL_ID)') && mainTs.includes('setAppDetails({'), 'main/index.ts sets Windows AUMID + setAppDetails relaunchCommand');
+    assert.ok(mainTs.includes("setDesktopName?.('program-builder-desktop.desktop')"), 'main/index.ts sets Linux desktop name for taskbar pinning');
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

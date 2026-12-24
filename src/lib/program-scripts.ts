@@ -37,13 +37,15 @@ function normalizedWatchUrl(rawUrl: string): string | null {
  * ffmpeg stitch command when item.stitchOnPc is enabled).
  */
 export function buildItemScriptPlan(item: ProgramItem): ItemScriptPlan {
-  const isYt = (item.kind === 'mp4' && item.mp4Source === 'youtube') || (item.kind === 'mp3' && item.mp3Source === 'youtube');
+  const isYt =
+    (item.kind === 'mp4' && (item.mp4Source === 'youtube' || item.mp4Source === 'youtube-stitch' || item.mp4Source === 'yt-visual'))
+    || (item.kind === 'mp3' && (item.mp3Source === 'youtube' || item.mp3Source === 'youtube-stitch'));
   if (!isYt) return { itemId: item.id, cmds: [], expectedFiles: [], problems: [] };
 
   const cmds: Cmd[] = [];
   const expectedFiles: string[] = [];
   const problems: string[] = [];
-  const isAudio = item.kind === 'mp3';
+  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && item.mp4Source === 'yt-visual');
 
   item.clips.forEach((row, idx) => {
     const rawUrl = effectiveClipUrl(item.clips, idx);
@@ -57,7 +59,11 @@ export function buildItemScriptPlan(item: ProgramItem): ItemScriptPlan {
       return;
     }
 
-    const outRel = `${CLIPS_FOLDER}/${stableClipFilename(item, idx)}`;
+    const expectedClipName = isAudio
+      ? stableClipFilename(item, idx).replace(/\.mp4$/i, '.mp3')
+      : stableClipFilename(item, idx);
+    // Use `.%(ext)s` so yt-dlp's FFmpegExtractAudioPP / FFmpegMergerPP NEVER produces double extensions (.mp3.mp3 / .mp4.mp4)!
+    const outTemplate = `${CLIPS_FOLDER}/${expectedClipName.replace(/\.(mp3|mp4)$/i, '')}.%(ext)s`;
     const args: string[] = [];
 
     if (row.mode === 'from-start') {
@@ -85,7 +91,7 @@ export function buildItemScriptPlan(item: ProgramItem): ItemScriptPlan {
       args.push('-S', `vcodec:h264,res${resCap},acodec:aac`, '--merge-output-format', 'mp4');
     }
 
-    args.push('--no-playlist', '-o', outRel, url);
+    args.push('--no-playlist', '-o', outTemplate, url);
     const desc =
       row.mode === 'whole'
         ? `Download full ${isAudio ? 'audio' : 'video'} for "${item.title}" (Clip ${idx + 1})`
@@ -94,7 +100,7 @@ export function buildItemScriptPlan(item: ProgramItem): ItemScriptPlan {
           : `Download ${row.startText} to ${row.endText} for "${item.title}" (Clip ${idx + 1})`;
 
     cmds.push({ tool: 'yt-dlp', args, label: desc });
-    expectedFiles.push(stableClipFilename(item, idx));
+    expectedFiles.push(expectedClipName);
   });
 
   let stitchedOutput: string | undefined;
@@ -143,7 +149,13 @@ function soundPresetFilter(preset: AudioPolish['soundPreset']): string {
  */
 export function buildAudioStitchArgs(inputs: readonly string[], outPath: string, p: AudioPolish): string[] {
   const args: string[] = ['-y'];
-  for (const inp of inputs) args.push('-i', inp);
+  const trimStart = Math.max(0, Number(p.trimStartSec) || 0);
+  const trimEnd = Math.max(0, Number(p.trimEndSec) || 0);
+  for (let i = 0; i < inputs.length; i++) {
+    if (inputs.length === 1 && trimStart > 0) args.push('-ss', String(trimStart));
+    if (inputs.length === 1 && trimEnd > trimStart) args.push('-to', String(trimEnd));
+    args.push('-i', inputs[i]);
+  }
 
   const filters: string[] = [];
   const n = inputs.length;
@@ -193,7 +205,7 @@ export function buildAudioStitchArgs(inputs: readonly string[], outPath: string,
     cur = 'aout';
   }
 
-  args.push('-filter_complex', filters.join(';'), '-map', `[${cur}]`, '-c:a', 'libmp3lame', '-b:a', '192k', outPath);
+  args.push('-filter_complex', filters.join(';'), '-map', `[${cur}]`, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', outPath);
   return args;
 }
 

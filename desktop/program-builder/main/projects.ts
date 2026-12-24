@@ -26,6 +26,8 @@ import {
   createBeethovenSampleProject,
   createEmptyProject,
   createItem,
+  effectiveOutputExt,
+  getBuildingBlockSourceIds,
   isPlayableKind,
   parseProject,
   safeFileStem,
@@ -76,7 +78,7 @@ export function atomicWriteFile(destPath: string, data: string | Uint8Array): vo
 
 export function ensureProgramScaffold(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  for (const sub of ['', 'uploads', 'clips', 'raw_outputs', 'card_images', 'notes_images', 'history', 'trash']) {
+  for (const sub of ['', 'uploads', 'clips', 'raw_outputs', 'sources', 'card_images', 'notes_images', 'history', 'trash']) {
     mkdirSync(sub ? join(dir, DATA_DIR, sub) : join(dir, DATA_DIR), { recursive: true });
   }
 }
@@ -145,72 +147,85 @@ function isMediaBuiltFile(name: string): boolean {
 export function reconcileSerialFilesOnDisk(dir: string, project: ProgramProject): void {
   ensureProgramScaffold(dir);
   const plan = computeContiguousSerialPlan(project.items, true);
-  const expectedFiles = new Set<string>();
-  const staged = new Map<string, string>(); // itemId -> temp path
+  const hiddenSources = getBuildingBlockSourceIds(project.items);
+  const staged = new Map<string, { tmp: string; desiredRel: string }>();
 
-  // Phase 1: locate each item's current file on disk and stage it to a unique collision-free temp name
+  // Phase 1: locate each playable item's current file on disk and stage it to a unique collision-free temp name
   for (const it of project.items) {
-    const spec = plan.get(it.id);
-    if (!spec) {
+    if (!isPlayableKind(it.kind)) {
       delete it.diskFile;
       continue;
     }
-    const desired = spec.fileName;
-    expectedFiles.add(desired);
+    const isHiddenSrc = hiddenSources.has(it.id);
+    const spec = plan.get(it.id);
+    const desiredExt = spec ? spec.ext : effectiveOutputExt(it, true);
+    const desiredRel = isHiddenSrc ? `${DATA_DIR}/sources/${it.id}.${desiredExt}` : (spec?.fileName || `${it.id}.${desiredExt}`);
 
     const curName = it.diskFile;
     if (curName && existsSync(join(dir, curName))) {
-      // Check if extension changed (e.g. MP3 cards added -> needs re-bake, or removed -> restore raw)
       const curExt = extname(curName).slice(1).toLowerCase();
-      if (curExt === spec.ext) {
-        if (curName !== desired) {
-          const tmp = join(dir, `__su_tmp_${it.id}.${spec.ext}`);
+      if (curExt === desiredExt) {
+        if (curName !== desiredRel) {
+          const tmp = join(dir, DATA_DIR, `__su_tmp_${it.id}.${desiredExt}`);
           renameSync(join(dir, curName), tmp);
-          staged.set(it.id, tmp);
+          staged.set(it.id, { tmp, desiredRel });
         }
-        it.diskFile = desired;
+        it.diskFile = desiredRel;
         continue;
       }
       // Extension changed: if switching back from MP4 -> MP3 (cards removed) and raw MP3 exists, restore raw!
       const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp3`);
-      if (spec.ext === 'mp3' && existsSync(rawMp3)) {
+      if (desiredExt === 'mp3' && existsSync(rawMp3)) {
         try { unlinkSafe(join(dir, curName)); } catch { /* ignore */ }
-        const tmp = join(dir, `__su_tmp_${it.id}.mp3`);
+        const tmp = join(dir, DATA_DIR, `__su_tmp_${it.id}.mp3`);
         copyFileSync(rawMp3, tmp);
-        staged.set(it.id, tmp);
-        it.diskFile = desired;
+        staged.set(it.id, { tmp, desiredRel });
+        it.diskFile = desiredRel;
         continue;
       }
-      // Otherwise keep old file removed until re-baked
+      // Otherwise remove mismatched extension file until re-baked
       try { unlinkSafe(join(dir, curName)); } catch { /* ignore */ }
       delete it.diskFile;
       continue;
     }
 
-    // Fallback: if diskFile was missing (e.g. restored from checkpoint) check if desired file already exists
-    if (existsSync(join(dir, desired))) {
-      it.diskFile = desired;
+    // Fallback: check if desired file already exists (e.g. checkpoint restore) or inside sources/
+    const altSource = `${DATA_DIR}/sources/${it.id}.${desiredExt}`;
+    if (existsSync(join(dir, desiredRel))) {
+      it.diskFile = desiredRel;
+    } else if (!isHiddenSrc && existsSync(join(dir, altSource))) {
+      const tmp = join(dir, DATA_DIR, `__su_tmp_${it.id}.${desiredExt}`);
+      renameSync(join(dir, altSource), tmp);
+      staged.set(it.id, { tmp, desiredRel });
+      it.diskFile = desiredRel;
     } else {
       delete it.diskFile;
     }
   }
 
-  // Phase 2: move every staged file to its exact new contiguous serial filename
+  // Phase 2: move every staged file to its exact new contiguous serial (or `_program_data/sources/`) location
   for (const it of project.items) {
-    const tmp = staged.get(it.id);
-    const spec = plan.get(it.id);
-    if (!tmp || !spec) continue;
-    const finalPath = join(dir, spec.fileName);
+    const entry = staged.get(it.id);
+    if (!entry) continue;
+    const finalPath = join(dir, entry.desiredRel);
+    mkdirSync(resolve(finalPath, '..'), { recursive: true });
     if (existsSync(finalPath)) unlinkSafe(finalPath);
-    renameSync(tmp, finalPath);
-    it.diskFile = spec.fileName;
+    renameSync(entry.tmp, finalPath);
+    it.diskFile = entry.desiredRel;
   }
 
-  // Phase 3: remove any stale leftover NN_*.mp3/mp4 in the root folder that no longer belongs to any item
+  // Phase 3: remove any stale leftover NN_*.mp3/mp4 in the root folder & stale sources/ files not belonging to any item
   const activeDiskFiles = new Set(project.items.map((it) => it.diskFile).filter(Boolean) as string[]);
   for (const name of readdirSync(dir)) {
     if (isMediaBuiltFile(name) && !activeDiskFiles.has(name)) {
       unlinkSafe(join(dir, name));
+    }
+  }
+  const srcDir = join(dir, DATA_DIR, 'sources');
+  if (existsSync(srcDir)) {
+    for (const name of readdirSync(srcDir)) {
+      const rel = `${DATA_DIR}/sources/${name}`;
+      if (!activeDiskFiles.has(rel)) unlinkSafe(join(srcDir, name));
     }
   }
 }
@@ -530,8 +545,11 @@ export function saveBuiltItemBytes(
   if (isRaw) {
     atomicWriteFile(join(dir, DATA_DIR, 'raw_outputs', `${itemId}.${ext}`), bytes);
   }
+  const hiddenSources = getBuildingBlockSourceIds(project.items);
   const plan = computeContiguousSerialPlan(project.items, true).get(itemId);
-  const targetName = plan ? plan.fileName : `${itemId}.${ext}`;
+  const targetName = hiddenSources.has(itemId)
+    ? `${DATA_DIR}/sources/${itemId}.${ext}`
+    : (plan ? plan.fileName : `${itemId}.${ext}`);
   // Remove previous file if extension or name changed
   if (it.diskFile && it.diskFile !== targetName) unlinkSafe(join(dir, it.diskFile));
   atomicWriteFile(join(dir, targetName), bytes);
@@ -721,14 +739,43 @@ export function reuseItemFromPastShow(
       },
     );
   }
-  // Copy uploaded source media if present
-  if (cloned.uploadedMediaFile) {
-    const srcUp = join(sourceDir, DATA_DIR, 'uploads', cloned.uploadedMediaFile);
-    if (existsSync(srcUp)) {
-      const dstUp = `${newId}_${basename(cloned.uploadedMediaFile)}`;
-      copyFileSync(srcUp, join(targetDir, DATA_DIR, 'uploads', dstUp));
-      cloned.uploadedMediaFile = dstUp;
+  // Copy uploaded source media + any secondary uploads/images for new segment types
+  const copyUploadAsset = (rel?: string): string | undefined => {
+    if (!rel) return rel;
+    const srcUp = join(sourceDir, DATA_DIR, 'uploads', rel);
+    if (!existsSync(srcUp)) return rel;
+    const dstUp = `${newId}_${basename(rel)}`;
+    copyFileSync(srcUp, join(targetDir, DATA_DIR, 'uploads', dstUp));
+    return dstUp;
+  };
+  const copyCardImgAsset = (rel?: string): string | undefined => {
+    if (!rel) return rel;
+    const srcImg = join(sourceDir, DATA_DIR, 'card_images', rel);
+    if (!existsSync(srcImg)) return rel;
+    const dstImg = `${newId}_${basename(rel)}`;
+    copyFileSync(srcImg, join(targetDir, DATA_DIR, 'card_images', dstImg));
+    return dstImg;
+  };
+  if (cloned.uploadedMediaFile) cloned.uploadedMediaFile = copyUploadAsset(cloned.uploadedMediaFile);
+  if (cloned.bgMusicFile) cloned.bgMusicFile = copyUploadAsset(cloned.bgMusicFile);
+  if (cloned.photoAudioFile) cloned.photoAudioFile = copyUploadAsset(cloned.photoAudioFile);
+  if (cloned.uploadedMediaFiles?.length) {
+    cloned.uploadedMediaFiles = cloned.uploadedMediaFiles.map((f) => copyUploadAsset(f) || f);
+  }
+  if (cloned.photoSlides?.length) {
+    for (const ps of cloned.photoSlides) {
+      if (ps.imageFile) ps.imageFile = copyCardImgAsset(ps.imageFile) || ps.imageFile;
     }
+  }
+  if (cloned.curtainCard) {
+    if (cloned.curtainCard.imageFile) cloned.curtainCard.imageFile = copyCardImgAsset(cloned.curtainCard.imageFile);
+    if (cloned.curtainCard.audioFile) cloned.curtainCard.audioFile = copyUploadAsset(cloned.curtainCard.audioFile);
+  }
+  if (cloned.countdownConfig?.musicFile) {
+    cloned.countdownConfig.musicFile = copyUploadAsset(cloned.countdownConfig.musicFile);
+  }
+  if (cloned.visualEnhance?.portraitImageFile) {
+    cloned.visualEnhance.portraitImageFile = copyCardImgAsset(cloned.visualEnhance.portraitImageFile);
   }
   // Copy raw_outputs and built output so zero re-downloading is needed!
   for (const ext of ['mp3', 'mp4']) {
@@ -1003,7 +1050,7 @@ export function exportToUsbDisk(
     const destData = join(destDir, DATA_DIR);
     mkdirSync(destData, { recursive: true });
     atomicWriteFile(join(destData, PROJECT_JSON), serializeProject(project));
-    for (const assetSub of ['card_images', 'notes_images', 'raw_outputs', 'uploads'] as const) {
+    for (const assetSub of ['card_images', 'notes_images', 'raw_outputs', 'sources', 'uploads'] as const) {
       const srcAssetDir = join(dir, DATA_DIR, assetSub);
       if (!existsSync(srcAssetDir)) continue;
       const entries = readdirSync(srcAssetDir).filter((f) => {
