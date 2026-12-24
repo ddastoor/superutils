@@ -29,6 +29,7 @@ import {
   desktopVoiceById,
   evaluateSegmentBuildStatus,
   expandMultiClipSegment,
+  seedLegacyBuildHashes,
   undoExpandedMultiClipSegment,
   type MultiClipBetweenMode,
   type MultiClipExpandUndo,
@@ -77,6 +78,10 @@ interface TtsPreviewState {
   isSampleFallback: boolean;
 }
 let ttsPreview: TtsPreviewState | null = null;
+let previewBusyItemId: string | null = null;
+let previewAbortCtrl: AbortController | null = null;
+let previewAbortItemId: string | null = null;
+let previewRefreshTimer: number | null = null;
 
 // Ephemeral microphone recorder state (Record My Own Voice)
 let recItemId: string | null = null;
@@ -147,6 +152,13 @@ function ensureAvDismissHandlers(): void {
 }
 
 export function stopTtsPreviewAudio(): void {
+  if (previewRefreshTimer) { window.clearTimeout(previewRefreshTimer); previewRefreshTimer = null; }
+  if (previewAbortCtrl) {
+    try { previewAbortCtrl.abort(); } catch { /* ignore */ }
+    previewAbortCtrl = null;
+    previewAbortItemId = null;
+    previewBusyItemId = null;
+  }
   if (!ttsPreview) return;
   try {
     ttsPreview.audio.pause();
@@ -214,7 +226,7 @@ function syncTtsPreviewDom(item: ProgramItem, ctx: AppCtx): void {
   const scrub = bar.querySelector('[data-tts-scrub]') as HTMLInputElement | null;
   const timeEl = bar.querySelector('[data-tts-time]') as HTMLElement | null;
 
-  const isBusy = busyItemId === item.id;
+  const isBusy = previewBusyItemId === item.id || busyItemId === item.id;
   const input = getEffectiveTtsInput(item, ctx);
   const active = ttsPreview && ttsPreview.itemId === item.id && ttsPreview.cacheKey === input.cacheKey ? ttsPreview : null;
   const isPlaying = Boolean(active && !active.audio.paused && !active.audio.ended);
@@ -268,6 +280,13 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
   const dir = loaded.dir;
   const simple = ctx.settings.simpleMode;
   const serialPlan = computeContiguousSerialPlan(project.items, true);
+
+  // Baseline any legacy pre-v1.0.13 already-built segments ONCE on open so they start calmly Ready ✓
+  // and immediately flip to Needs Rebuild on the very first input edit (Accent, Pace, Voice, Script, etc.)!
+  const seededLegacy = seedLegacyBuildHashes(project, loaded.built, {
+    pronunciationEnabled: ctx.settings.pronunciationEnabled,
+    pronunciationRules: ctx.settings.pronunciationRules,
+  });
 
   // Stop any playing preview if user switched to a different segment
   if (ttsPreview && ttsPreview.itemId !== ctx.activeItemId) {
@@ -334,16 +353,12 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         if (buildBtn && isPlayableKind(it.kind)) {
           const isBusy = busyItemId === it.id;
           buildBtn.disabled = isBusy || ready;
-          buildBtn.className = `btn sm ${isBusy ? '' : ready ? '' : 'ok'}`;
-          buildBtn.textContent = isBusy
-            ? 'Building…'
-            : ready
-              ? '✓ Up to Date'
-              : (builtInfo ? 'Rebuild Segment' : 'Build Segment');
+          buildBtn.className = `btn sm ${isBusy || ready ? '' : 'ok'}`;
+          buildBtn.textContent = isBusy ? 'Building…' : 'Build Segment';
           buildBtn.setAttribute(
             'data-tip',
             ready
-              ? 'This segment’s output file is already built and matches all your current inputs.'
+              ? 'This segment’s output file is already built and up to date — automatically activates whenever you change any input.'
               : ev.reason,
           );
         }
@@ -376,6 +391,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     if (audioSaveTimer) window.clearTimeout(audioSaveTimer);
     audioSaveTimer = window.setTimeout(() => { audioSaveTimer = null; void ctx.saveProjectNow(); }, 450);
   };
+
+  if (seededLegacy) {
+    if (audioSaveTimer) window.clearTimeout(audioSaveTimer);
+    audioSaveTimer = window.setTimeout(() => { audioSaveTimer = null; void ctx.saveProjectNow(); }, 120);
+  }
 
   const flushSaveNow = () => {
     if (audioSaveTimer) { window.clearTimeout(audioSaveTimer); audioSaveTimer = null; }
@@ -487,8 +507,14 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     return st;
   };
 
-  const playOrPauseTtsPreview = async (item: ProgramItem, fromStart = false) => {
-    const input = getEffectiveTtsInput(item, ctx);
+  const playOrPauseTtsPreview = async (
+    item: ProgramItem,
+    fromStart = false,
+    opts: { autoPlay?: boolean; forceSynthesize?: boolean } = {},
+  ) => {
+    const liveItem = getLiveItem(item.id) || item;
+    const autoPlay = opts.autoPlay !== false;
+    const input = getEffectiveTtsInput(liveItem, ctx);
     const vSpec = input.vSpec;
     const vStatus = ctx.voices.find((v) => v.id === vSpec.id);
     if (vStatus && !vStatus.installed) {
@@ -498,31 +524,37 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     }
 
     // 0ms instant Play / Pause / From Start when audio matches current script & voice settings!
-    if (ttsPreview && ttsPreview.itemId === item.id && ttsPreview.cacheKey === input.cacheKey) {
+    if (!opts.forceSynthesize && ttsPreview && ttsPreview.itemId === liveItem.id && ttsPreview.cacheKey === input.cacheKey) {
       if (fromStart) {
         ttsPreview.audio.currentTime = 0;
-        await ttsPreview.audio.play().catch(() => {});
+        if (autoPlay) await ttsPreview.audio.play().catch(() => {});
       } else if (!ttsPreview.audio.paused && !ttsPreview.audio.ended) {
         ttsPreview.audio.pause();
       } else {
         if (ttsPreview.audio.ended) ttsPreview.audio.currentTime = 0;
-        await ttsPreview.audio.play().catch(() => {});
+        if (autoPlay) await ttsPreview.audio.play().catch(() => {});
       }
-      syncTtsPreviewDom(item, ctx);
+      syncTtsPreviewDom(liveItem, ctx);
       return;
     }
 
-    busyItemId = item.id;
-    const jobId = `tts_prev_${Date.now().toString(36)}`;
+    // Abort any earlier in-flight preview synthesis cleanly before starting a fresh one!
+    if (previewAbortCtrl) {
+      try { previewAbortCtrl.abort(); } catch { /* ignore */ }
+    }
     const ac = new AbortController();
+    previewAbortCtrl = ac;
+    previewAbortItemId = liveItem.id;
+    previewBusyItemId = liveItem.id;
+    const jobId = `tts_prev_${Date.now().toString(36)}`;
     const voiceShort = vSpec.label.split('—')[0].trim();
     const jobTitle = input.isSampleFallback ? `Previewing Voice (${voiceShort})…` : `Preparing Spoken Preview (${voiceShort})…`;
     ctx.setLocalProgress(
       { jobId, kind: 'tts', title: jobTitle, detail: 'Starting voice engine…', pct: 5, cancellable: true },
-      { itemId: item.id, onCancel: () => ac.abort() },
+      { itemId: liveItem.id, onCancel: () => ac.abort() },
     );
-    syncTtsPreviewDom(item, ctx);
-    syncBuildStatusDom(item.id);
+    syncTtsPreviewDom(liveItem, ctx);
+    syncBuildStatusDom(liveItem.id);
     try {
       const { synthesizeNarrationMp3 } = await import('../../../src/lib/program-media');
       const res = await synthesizeNarrationMp3(input.spokenText, {
@@ -532,9 +564,10 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         baseUrl: ctx.bridge.modelBaseUrl,
         signal: ac.signal,
         onProgress: (frac, label) => {
+          if (ac.signal.aborted) return;
           ctx.setLocalProgress(
             { jobId, kind: 'tts', title: jobTitle, detail: label, pct: Math.max(5, Math.min(99, Math.round(frac * 100))), cancellable: true },
-            { itemId: item.id, onCancel: () => ac.abort() },
+            { itemId: liveItem.id, onCancel: () => ac.abort() },
           );
         },
         voiceOverride: {
@@ -545,21 +578,41 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           localPiperKey: vSpec.piper?.key,
         },
       });
-      const st = attachPreviewAudio(item, input.cacheKey, res.blob, res.durationSec, input.isSampleFallback);
-      ctx.setLocalProgress({ jobId, kind: 'tts', title: `Playing preview (${voiceShort})`, detail: fmtMinSec(res.durationSec), pct: 100, done: true }, { itemId: null });
-      busyItemId = null;
-      await st.audio.play().catch(() => {});
-      syncTtsPreviewDom(item, ctx);
-      syncBuildStatusDom(item.id);
+      if (ac.signal.aborted || previewAbortCtrl !== ac) return;
+      const latestItem = getLiveItem(liveItem.id) || liveItem;
+      const latestInput = getEffectiveTtsInput(latestItem, ctx);
+      if (latestInput.cacheKey !== input.cacheKey) return;
+      const st = attachPreviewAudio(latestItem, input.cacheKey, res.blob, res.durationSec, input.isSampleFallback);
+      ctx.setLocalProgress(
+        {
+          jobId,
+          kind: 'tts',
+          title: autoPlay ? `Playing preview (${voiceShort})` : `Preview updated (${voiceShort})`,
+          detail: fmtMinSec(res.durationSec),
+          pct: 100,
+          done: true,
+        },
+        { itemId: null },
+      );
+      previewBusyItemId = null;
+      if (autoPlay) await st.audio.play().catch(() => {});
+      syncTtsPreviewDom(latestItem, ctx);
+      syncBuildStatusDom(latestItem.id);
     } catch (e: any) {
+      if (ac.signal.aborted || previewAbortCtrl !== ac) return;
       const msg = e?.message || 'Could not preview voice.';
       ctx.setLocalProgress({ jobId, kind: 'tts', title: 'Voice preview stopped', detail: msg, pct: 100, done: true, error: msg }, { itemId: null });
       if (!/abort/i.test(msg)) ctx.toast(msg, 'err');
     } finally {
-      busyItemId = null;
-      ctx.activeItemProgressId = null;
-      syncTtsPreviewDom(item, ctx);
-      syncBuildStatusDom(item.id);
+      if (previewAbortCtrl === ac) {
+        previewAbortCtrl = null;
+        previewAbortItemId = null;
+        previewBusyItemId = null;
+        ctx.activeItemProgressId = null;
+        const latestItem = getLiveItem(liveItem.id) || liveItem;
+        syncTtsPreviewDom(latestItem, ctx);
+        syncBuildStatusDom(latestItem.id);
+      }
     }
   };
 
@@ -641,6 +694,12 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         return false;
       }
 
+      if (previewAbortCtrl) {
+        try { previewAbortCtrl.abort(); } catch { /* ignore */ }
+        previewAbortCtrl = null;
+        previewAbortItemId = null;
+        previewBusyItemId = null;
+      }
       busyItemId = liveItem.id;
       const jobId = `tts_build_${Date.now().toString(36)}`;
       const ac = new AbortController();
@@ -1587,7 +1646,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     const built = loaded!.built[item.id];
     const dag = getDagEval(item);
     const ready = dag.status === 'ready';
-    const isBusy = busyItemId === item.id;
+    const isBusy = previewBusyItemId === item.id || busyItemId === item.id;
     const expanded = ctx.activeItemId === item.id;
 
     const statusBadge = item.kind === 'stop'
@@ -1603,6 +1662,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             : (built ? 'Needs Rebuild' : 'Needs Build'));
 
     // Consistent single Makefile Build button right in the header of every playable segment!
+    // ALWAYS labeled "Build Segment": bright green & clickable when Needs Build, automatically grayed out when Ready ✓!
     const buildHeaderBtn = !isNonFile
       ? el('button', {
           type: 'button',
@@ -1610,13 +1670,13 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           disabled: isBusy || ready,
           'data-build-segment-btn': item.id,
           'data-tip': ready
-            ? 'This segment’s output file is already built and matches all of your current inputs.'
+            ? 'This segment’s output file is already built and up to date — automatically activates whenever you change any input.'
             : dag.reason,
-          onclick: () => void buildSegment(item),
-        }, isBusy ? 'Building…' : ready ? '✓ Up to Date' : (built ? 'Rebuild Segment' : 'Build Segment'))
+          onclick: () => void buildSegment(getLiveItem(item.id) || item),
+        }, isBusy ? 'Building…' : 'Build Segment')
       : null;
 
-    // Collapsed view: crisp single row showing exact NN_filename + status + Build + Move Up/Down + Edit!
+    // Collapsed view: crisp single row showing exact NN_filename + status + Build Segment + Move Up/Down + Edit!
     if (!expanded) {
       return el('article', { class: 'card panel-card', 'data-panel-id': item.id },
         el('div', { class: 'panel-head' },
@@ -1629,7 +1689,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           ),
           el('div', { class: 'row' },
             statusBadge,
-            !ready && buildHeaderBtn,
+            buildHeaderBtn,
             el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, 'data-tip': 'Move this segment earlier in the concert order (all 01_, 02_, 03_ numbers update automatically).', onclick: () => void moveItem(idx, -1) }, '↑ Up'),
             el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, 'data-tip': 'Move this segment later in the concert order (all 01_, 02_, 03_ numbers update automatically).', onclick: () => void moveItem(idx, 1) }, '↓ Down'),
             el('button', { type: 'button', class: 'btn sm primary', 'data-tip': 'Expand this segment to edit its script, YouTube link, Display Cards, or Printed Booklet Note.', onclick: () => { ctx.activeItemId = item.id; ctx.render(); } }, 'Edit Segment'),
@@ -1785,10 +1845,33 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       if (item.mp3Source === 'tts') {
         const installedVoices = ctx.voices.filter((v) => v.installed);
         const voiceOptions = installedVoices.length ? installedVoices : ctx.voices.filter((v) => v.starter);
-        const invalidatePreviewAndStatus = () => {
-          if (ttsPreview?.itemId === item.id) stopTtsPreviewAudio();
-          syncTtsPreviewDom(item, ctx);
-          syncBuildStatusDom(item.id);
+        const invalidatePreviewAndStatus = (opts?: { autoRefresh?: boolean; debounceMs?: number }) => {
+          const live = getLiveItem(item.id) || item;
+          const hadLoadedPreview = Boolean(
+            (ttsPreview && ttsPreview.itemId === live.id)
+            || previewAbortItemId === live.id
+            || previewRefreshTimer !== null,
+          );
+          const wasPlaying = Boolean(ttsPreview && ttsPreview.itemId === live.id && !ttsPreview.audio.paused && !ttsPreview.audio.ended);
+          if (ttsPreview?.itemId === live.id || previewAbortItemId === live.id) {
+            stopTtsPreviewAudio();
+          } else if (previewRefreshTimer) {
+            window.clearTimeout(previewRefreshTimer);
+            previewRefreshTimer = null;
+          }
+          syncTtsPreviewDom(live, ctx);
+          syncBuildStatusDom(live.id);
+          if (opts?.autoRefresh && hadLoadedPreview) {
+            const delay = Math.max(0, opts.debounceMs ?? 0);
+            const runRefresh = () => {
+              previewRefreshTimer = null;
+              const cur = getLiveItem(live.id);
+              if (!cur || cur.mp3Source !== 'tts') return;
+              void playOrPauseTtsPreview(cur, true, { autoPlay: wasPlaying, forceSynthesize: true });
+            };
+            if (delay > 0) previewRefreshTimer = window.setTimeout(runRefresh, delay);
+            else runRefresh();
+          }
         };
 
         const voiceSel = el('select', {
@@ -1796,8 +1879,9 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           style: 'flex:1;min-width:260px',
           'data-tip': 'Choose which English announcer voice reads your script aloud (Indian, British, or American studio voices).',
           onchange: (e: Event) => {
-            item.voiceId = (e.target as HTMLSelectElement).value;
-            invalidatePreviewAndStatus();
+            const live = getLiveItem(item.id) || item;
+            live.voiceId = (e.target as HTMLSelectElement).value;
+            invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 50 });
             scheduleSave(true);
           },
         },
@@ -1806,18 +1890,25 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           ),
         );
         const curV = desktopVoiceById(item.voiceId);
+        const curWarmth = item.accentWarmth ?? 0.16;
+        const warmthMatchesStd = DESKTOP_ACCENT_WARMTHS.some(([val]) => Math.abs(curWarmth - Number(val)) < 0.03);
+        const warmthOptions: Array<[string, string]> = warmthMatchesStd
+          ? DESKTOP_ACCENT_WARMTHS
+          : [...DESKTOP_ACCENT_WARMTHS, [curWarmth.toFixed(2), `Saved (${Math.round(curWarmth * 100)}%)`]];
         const warmthSel = curV?.blend
           ? el('select', {
               class: 'select',
-              'data-tip': 'Fine-tune how subtle or warm the Indian English cadence sounds (16% Ultra-subtle Studio is recommended for concerts).',
+              'data-accent-select': '1',
+              'data-tip': 'Fine-tune how subtle or warm the Indian English cadence sounds (16% Ultra-subtle Studio is recommended; 35% and 60% give a noticeably warmer Indian tone).',
               onchange: (e: Event) => {
-                item.accentWarmth = Number((e.target as HTMLSelectElement).value);
-                invalidatePreviewAndStatus();
-                scheduleSave(false, item.id);
+                const live = getLiveItem(item.id) || item;
+                live.accentWarmth = Number((e.target as HTMLSelectElement).value);
+                invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 0 });
+                scheduleSave(false, live.id);
               },
             },
-              ...DESKTOP_ACCENT_WARMTHS.map(([val, lbl]) =>
-                el('option', { value: val, selected: Math.abs((item.accentWarmth ?? 0.16) - Number(val)) < 0.03 }, `Accent: ${lbl}`),
+              ...warmthOptions.map(([val, lbl]) =>
+                el('option', { value: val, selected: Math.abs(curWarmth - Number(val)) < 0.03 }, `Accent: ${lbl}`),
               ),
             )
           : null;
@@ -1825,9 +1916,10 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         const speedControl = createSyncedPaceControl({
           value: item.speed || 0.96,
           onChange: (sp) => {
-            item.speed = sp;
-            invalidatePreviewAndStatus();
-            scheduleSave(false, item.id);
+            const live = getLiveItem(item.id) || item;
+            live.speed = sp;
+            invalidatePreviewAndStatus({ autoRefresh: true, debounceMs: 350 });
+            scheduleSave(false, live.id);
           },
         });
 
@@ -1838,24 +1930,25 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         const prevDur = curPrev ? Math.max(0.1, Number.isFinite(curPrev.audio.duration) && curPrev.audio.duration > 0 ? curPrev.audio.duration : curPrev.durationSec) : 1;
         const prevCur = curPrev ? Math.min(prevDur, Math.max(0, curPrev.audio.currentTime || 0)) : 0;
 
+        const isPrevBusy = previewBusyItemId === item.id || isBusy;
         const previewBar = el('div', { class: 'tts-preview-bar', 'data-tts-preview-bar': item.id },
           el('button', {
             type: 'button',
             class: `btn sm ${prevPlaying ? 'primary' : ''}`,
-            disabled: isBusy,
+            disabled: isPrevBusy,
             'data-tts-play-btn': '1',
             'data-tip': prevPlaying
               ? 'Pause the spoken script preview right here — click Play anytime to continue from this exact spot.'
               : 'Play everything in your text box aloud (including all breath pauses) using your chosen voice, accent, and pace. If the box is empty, plays a short sample greeting.',
-            onclick: () => void playOrPauseTtsPreview(item, false),
-          }, svgIcon(prevPlaying ? 'pause' : 'play'), prevPlaying ? 'Pause' : 'Play'),
+            onclick: () => void playOrPauseTtsPreview(getLiveItem(item.id) || item, false),
+          }, isPrevBusy ? 'Preparing…' : svgIcon(prevPlaying ? 'pause' : 'play'), isPrevBusy ? '' : (prevPlaying ? 'Pause' : 'Play')),
           el('button', {
             type: 'button',
             class: 'btn sm',
-            disabled: isBusy,
+            disabled: isPrevBusy,
             'data-tts-restart-btn': '1',
             'data-tip': 'Jump straight back to 0:00 and play your spoken script from the very beginning (instant once loaded!).',
-            onclick: () => void playOrPauseTtsPreview(item, true),
+            onclick: () => void playOrPauseTtsPreview(getLiveItem(item.id) || item, true),
           }, svgIcon('restart'), 'From Start'),
           el('input', {
             type: 'range',

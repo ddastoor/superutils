@@ -526,10 +526,10 @@ export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
   {
     id: '02_audio_segments',
     number: 2,
-    rev: 1,
+    rev: 2,
     title: 'Audio Segments: Voice, Mic, YouTube & MP3s',
-    summary: 'Spoken Voice with the Play/Pause/From Start preview player, synced Pace slider & breath pauses, unified Build Segment (auto-detects edits!), Record My Own Voice, YouTube audio, or uploading an MP3.',
-    durationLabel: '1:22',
+    summary: 'Spoken Voice with the Play/Pause/From Start preview player, synced Pace slider (0.50×–1.25×), Accent warmth & breath pauses, always-visible Build Segment button, Record My Own Voice, YouTube audio, or uploading an MP3.',
+    durationLabel: '1:25',
     fileName: '02_audio_segments.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}02_audio_segments.mp4`,
   },
@@ -546,10 +546,10 @@ export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
   {
     id: '04_pauses_reordering',
     number: 4,
-    rev: 1,
+    rev: 2,
     title: 'Pauses, Auto-Pauses & Automatic 01_ Numbering',
-    summary: 'Quiet Pause (MP3) vs independent Concert Auto-Pause (zero MP3 file!), inserting between segments, moving Up/Down with automatic 01_/02_ renaming, and Undo.',
-    durationLabel: '1:17',
+    summary: 'Quiet Pause (MP3) vs independent Concert Auto-Pause (zero MP3 file!), always-visible Build Segment status tracking, inserting between segments, moving Up/Down with automatic 01_/02_ renaming, and Undo.',
+    durationLabel: '1:19',
     fileName: '04_pauses_reordering.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}04_pauses_reordering.mp4`,
   },
@@ -679,14 +679,16 @@ export const cardThemeById = (id: CardThemeId): CardThemeSpec =>
 export const DESKTOP_ACCENT_WARMTHS: Array<[string, string]> = [
   ['0.10', 'Barely there (10%)'],
   ['0.16', 'Ultra-subtle Studio (16% · Recommended)'],
-  ['0.25', 'Gentle (25%)'],
-  ['0.38', 'Warm (38%)'],
+  ['0.35', 'Warm Indian (35%)'],
+  ['0.60', 'Expressive Indian (60%)'],
 ];
 
-export const DESKTOP_PACE_MIN = 0.75;
+export const DESKTOP_PACE_MIN = 0.50;
 export const DESKTOP_PACE_MAX = 1.25;
 export const DESKTOP_PACE_STEP = 0.01;
 export const DESKTOP_PACE_PRESETS: ReadonlyArray<readonly [number, string]> = [
+  [0.50, 'Half Speed (0.50×)'],
+  [0.75, 'Slow (0.75×)'],
   [0.85, '0.85×'],
   [0.92, '0.92×'],
   [0.96, 'Calm Concert (0.96×)'],
@@ -695,7 +697,7 @@ export const DESKTOP_PACE_PRESETS: ReadonlyArray<readonly [number, string]> = [
   [1.15, '1.15×'],
 ];
 
-/** Clamps a speaking pace multiplier into [0.75, 1.25] rounded to 0.01× precision. */
+/** Clamps a speaking pace multiplier into [0.50, 1.25] rounded to 0.01× precision. */
 export function clampPaceSpeed(val: number): number {
   const n = Number.isFinite(val) ? val : 0.96;
   const clamped = Math.max(DESKTOP_PACE_MIN, Math.min(DESKTOP_PACE_MAX, n));
@@ -1579,6 +1581,31 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
 
   const finalHash = fnv1aDualHex(JSON.stringify(cardSpec));
   return { rawHash, finalHash, hasDisplayCards };
+}
+
+/**
+ * Baselines Makefile DAG fingerprints (`builtRawHash` & `builtFinalHash`) ONCE for any already-built
+ * legacy pre-v1.0.13 segment whose disk file exists without saved hashes.
+ * That way older concerts open calmly as `Ready ✓`, and the very first edit to ANY input (Accent, Pace,
+ * Voice, Script, Pronunciation Rules, YouTube clips, Pause seconds, Polish, or Display Cards) immediately
+ * flips `Ready ✓` -> `Needs Rebuild` and activates the `Build Segment` button!
+ */
+export function seedLegacyBuildHashes(
+  project: ProgramProject,
+  built: Record<string, { diskFile?: string; rawFile?: string } | undefined>,
+  opts: SegmentDagOpts = {},
+): boolean {
+  let changed = false;
+  for (const it of project.items) {
+    if (!isPlayableKind(it.kind)) continue;
+    if (!built?.[it.id]?.diskFile) continue;
+    if (it.builtFinalHash && it.builtRawHash) continue;
+    const fp = computeSegmentFingerprints(it, opts);
+    if (!it.builtRawHash) it.builtRawHash = fp.rawHash;
+    if (!it.builtFinalHash) it.builtFinalHash = fp.finalHash;
+    changed = true;
+  }
+  return changed;
 }
 
 /** Evaluates Makefile DAG status (`ready` vs `needs-build`) and whether a fast Stage-2 card-only rebuild suffices. */

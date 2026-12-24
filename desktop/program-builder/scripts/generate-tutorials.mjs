@@ -383,12 +383,15 @@ try {
       spotlightSelector: 'article.panel-card.active [data-tts-preview-bar]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, fine-tune speaking pace with either the preset dropdown or smooth slider, and add natural breath pauses. Use the mini preview player right above the text box to Play, Pause, or jump From Start—then click the green Build Segment button at the top to save your numbered MP3!' });
+    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, adjust accent warmth, fine-tune speaking pace from fifty percent to one hundred twenty-five percent with the dropdown or smooth slider, and add breath pauses. Preview right here with Play, Pause, or From Start—then click the green Build Segment button at the top, which automatically grays out once your numbered MP3 is ready!' });
 
     // Actually build Spoken Audio 01 via the unified header Build Segment button so later lessons have a real playable track!
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent?.includes('Build Segment'));
+      },
       null,
       { timeout: 60000 },
     );
@@ -557,10 +560,13 @@ try {
       spotlightSelector: 'article.panel-card.active [data-build-segment-btn]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'A Quiet Pause creates a short, silent MP3 file, like five seconds or ten seconds. Click Build Segment at the top—and whenever you change any input on any segment, the status automatically switches back to Needs Rebuild so nothing ever goes out of date.' });
+    beats.push({ png: p1, narration: 'A Quiet Pause creates a short, silent MP3 file, like five seconds or ten seconds. Click Build Segment at the top—it grays out once built, and whenever you change any input on any segment, it lights right back up green and switches status to Needs Rebuild so nothing ever goes out of date.' });
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent?.includes('Build Segment'));
+      },
       null,
       { timeout: 20000 },
     );

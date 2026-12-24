@@ -1279,10 +1279,39 @@ try {
     const stop = SUT.createItem('stop', 4);
     assert.equal(SUT.evaluateSegmentBuildStatus(stop, undefined, undefined).status, 'ready');
 
-    // 5. Legacy already-built item (no builtFinalHash yet) stays Ready until modified
-    const legacy = SUT.createItem('mp3', 5);
+    // 5. Legacy pre-v1.0.13 already-built item (no builtFinalHash yet) gets baselined cleanly by seedLegacyBuildHashes()
+    //    so it opens as Ready ✓ AND immediately flips to needs-build on the VERY FIRST Accent / Pace / Pronunciation edit!
+    const legacy = SUT.createItem('mp3', 5, { speed: 0.96, accentWarmth: 0.16 });
+    legacy.mp3Source = 'tts';
+    legacy.ttsHtml = '<p>Welcome to our Beethoven recital.</p>';
     legacy.diskFile = '05_Legacy.mp3';
-    assert.equal(SUT.evaluateSegmentBuildStatus(legacy, { diskFile: '05_Legacy.mp3' }, undefined).status, 'ready');
+    const legacyProj = { title: 'DDTest1', os: 'win', largeText: false, nextPanelNum: 6, items: [legacy] };
+    const builtMap = { [legacy.id]: { diskFile: '05_Legacy.mp3' } };
+    const seeded1 = SUT.seedLegacyBuildHashes(legacyProj, builtMap, { pronunciationEnabled: true, pronunciationRules: [] });
+    assert.equal(seeded1, true, 'seedLegacyBuildHashes stamps missing hashes on legacy built segment');
+    assert.ok(legacy.builtRawHash && legacy.builtFinalHash, 'legacy item now carries real baseline fingerprints');
+    assert.equal(SUT.seedLegacyBuildHashes(legacyProj, builtMap, { pronunciationEnabled: true, pronunciationRules: [] }), false, 'second call is idempotent no-op');
+    assert.equal(SUT.evaluateSegmentBuildStatus(legacy, builtMap[legacy.id], undefined).status, 'ready', 'legacy item opens calmly Ready ✓');
+
+    // Mutate Accent (0.16 -> 0.60) -> MUST immediately flip to needs-build!
+    legacy.accentWarmth = 0.60;
+    assert.equal(SUT.evaluateSegmentBuildStatus(legacy, builtMap[legacy.id], undefined).status, 'needs-build', 'changing Accent on legacy project flips Ready ✓ -> needs-build!');
+    legacy.accentWarmth = 0.16;
+    assert.equal(SUT.evaluateSegmentBuildStatus(legacy, builtMap[legacy.id], undefined).status, 'ready', 'reverting Accent restores Ready ✓');
+
+    // Mutate Settings Pronunciation Rule affecting script word ("Beethoven") -> MUST flip to needs-build!
+    const pronRules = [{ id: 'r1', find: 'Beethoven', speakAs: 'Bay-toh-ven', enabled: true }];
+    assert.equal(
+      SUT.evaluateSegmentBuildStatus(legacy, builtMap[legacy.id], undefined, { pronunciationEnabled: true, pronunciationRules: pronRules }).status,
+      'needs-build',
+      'adding matching Pronunciation Rule in Settings invalidates Spoken Audio segment cleanly',
+    );
+    const unrelatedRules = [{ id: 'r2', find: 'Chopin', speakAs: 'Show-pan', enabled: true }];
+    assert.equal(
+      SUT.evaluateSegmentBuildStatus(legacy, builtMap[legacy.id], undefined, { pronunciationEnabled: true, pronunciationRules: unrelatedRules }).status,
+      'ready',
+      'unrelated Pronunciation Rule does NOT falsely invalidate segment',
+    );
   });
 
   // ------------------------------------------------------------------ 17. YouTube Chapters Parser (Formal Chapters + Description Fallback + Edge Cases)
@@ -1431,17 +1460,21 @@ try {
     assert.equal(restored[1].builtFinalHash, 'oldfinal', 'original builtFinalHash restored on Undo Split');
   });
 
-  // ------------------------------------------------------------------ 20. Synchronized Pace Presets + Continuous Slider & Makefile DAG Precision
+  // ------------------------------------------------------------------ 20. Synchronized Pace Presets + Continuous Slider (0.50x-1.25x) & Makefile DAG Precision
   await test('clampPaceSpeed, matchPacePresetValue & Makefile DAG sync custom slider speeds vs presets cleanly', async () => {
     assert.equal(SUT.clampPaceSpeed(0.96), 0.96);
-    assert.equal(SUT.clampPaceSpeed(0.5), 0.75, 'clamps below minimum to 0.75');
+    assert.equal(SUT.clampPaceSpeed(0.50), 0.50, 'allows half speed 0.50x (50%)');
+    assert.equal(SUT.clampPaceSpeed(0.20), 0.50, 'clamps below minimum to 0.50');
     assert.equal(SUT.clampPaceSpeed(1.9), 1.25, 'clamps above maximum to 1.25');
     assert.equal(SUT.clampPaceSpeed(0.914), 0.91, 'rounds cleanly to 0.01x precision');
 
     // Preset match vs blank entry for off-preset custom slider speeds
+    assert.equal(SUT.matchPacePresetValue(0.50), '0.50');
+    assert.equal(SUT.matchPacePresetValue(0.75), '0.75');
     assert.equal(SUT.matchPacePresetValue(0.96), '0.96');
     assert.equal(SUT.matchPacePresetValue(1.0), '1.00');
     assert.equal(SUT.matchPacePresetValue(0.85), '0.85');
+    assert.equal(SUT.matchPacePresetValue(0.62), '', 'custom 0.62x slider speed reverts dropdown to blank entry');
     assert.equal(SUT.matchPacePresetValue(0.91), '', 'off-preset slider speed reverts dropdown to blank entry');
     assert.equal(SUT.matchPacePresetValue(0.97), '', '1-cent nudge off 0.96 reverts dropdown to blank entry');
 
@@ -1455,8 +1488,8 @@ try {
     tts.builtFinalHash = ev0.finalHash;
     assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'ready');
 
-    tts.speed = 0.91;
-    assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'needs-build', 'custom 0.91x slider pace immediately invalidates Ready -> Needs Build');
+    tts.speed = 0.50;
+    assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'needs-build', '0.50x half speed immediately invalidates Ready -> Needs Build');
 
     tts.speed = 0.96;
     assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'ready', 'returning slider to built 0.96x restores Ready cleanly');

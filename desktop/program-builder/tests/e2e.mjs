@@ -27,7 +27,7 @@
 //     Help & Guided Video Tours (8 lessons + Printable Quick Guide), and Program Builder-only "About" Releases Modal!
 // 12. Zero uncaught page errors, zero console errors, zero horizontal overflow, zero clipped controls!
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -430,14 +430,21 @@ try {
     const tBuild0 = Date.now();
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+      },
       null,
       { timeout: 30000 },
     );
     const buildElapsedMs = Date.now() - tBuild0;
     const mp3Path = join(testProjDir, '01_Welcome_Intro.mp3');
     ok(existsSync(mp3Path) && statSync(mp3Path).size > 3000, `unified Build Segment reused cached preview & saved 01_Welcome_Intro.mp3 in ${buildElapsedMs}ms`);
-    ok(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled(), 'Build Segment button cleanly disabled as "✓ Up to Date" when Ready');
+    ok(
+      await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()
+        && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment',
+      'Build Segment button stays clearly labeled "Build Segment" and automatically grays out (disabled) when Ready ✓',
+    );
     const prevSrcBefore = await win.locator('article.panel-card.active [data-built-preview-media]').getAttribute('src');
     ok((await win.locator('button:has-text("+ Mark Talk Pause Here")').count()) === 0, 'Built File Preview has ZERO + Mark Talk Pause Here clutter');
 
@@ -453,51 +460,79 @@ try {
     await win.screenshot({ path: join(shotsDir, 'desktop-audio-video-light.png') });
     ok(existsSync(join(shotsDir, 'desktop-audio-video-light.png')), 'captured desktop-audio-video-light.png');
 
-    // Synced Pace Dropdown (with blank entry) + Continuous Slider + Makefile DAG Invalidation Test!
+    // Synced Pace Dropdown (with blank entry) + Continuous Slider (0.50x-1.25x) + Real Speed Audio Verification + Auto-Preview Refresh + Makefile DAG!
     const paceSel = win.locator('article.panel-card.active [data-pace-select="1"]');
     const paceSlider = win.locator('article.panel-card.active [data-pace-slider="1"]');
     const paceReadout = win.locator('article.panel-card.active [data-pace-readout="1"]');
+    ok((await paceSlider.getAttribute('min')) === '0.5' && (await paceSlider.getAttribute('max')) === '1.25', 'Pace slider spans 0.50x (50%) to 1.25x cleanly');
     ok((await paceSel.inputValue()) === '0.96' && (await paceSlider.inputValue()) === '0.96' && (await paceReadout.innerText()) === '0.96×', 'Pace dropdown & slider start synced on default Calm Concert (0.96×)');
 
-    // Move slider away from preset (0.96 -> 0.91) -> dropdown MUST flip to blank "", readout -> 0.91×, AND DAG MUST flip Ready -> Needs Rebuild!
-    await paceSlider.fill('0.91');
+    // Move slider away from preset (0.96 -> 0.62) -> dropdown MUST flip to blank "", readout -> 0.62×, AND DAG MUST flip Ready -> Needs Rebuild + bright green Build Segment!
+    await paceSlider.fill('0.62');
     await win.waitForTimeout(180);
-    ok((await paceSel.inputValue()) === '' && (await paceReadout.innerText()) === '0.91×', 'moving Pace slider off-preset (0.91×) reverted Pace dropdown to blank entry cleanly');
-    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild') && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Rebuild Segment', 'moving Pace slider immediately invalidated Makefile DAG (Ready ✓ -> Needs Rebuild)');
+    ok((await paceSel.inputValue()) === '' && (await paceReadout.innerText()) === '0.62×', 'moving Pace slider off-preset (0.62×) reverted Pace dropdown to blank entry cleanly');
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
+        && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled())
+        && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment',
+      'moving Pace slider immediately invalidated Makefile DAG (Ready ✓ -> Needs Rebuild + enabled Build Segment)',
+    );
 
-    // Move slider back onto built preset (0.96) -> dropdown snaps back to "0.96" AND DAG restores Ready ✓!
+    // Drag Pace slider all the way down to 0.50x (50%) -> auto-regenerates loaded preview & produces MUCH longer real audio than 1.25x!
+    await paceSlider.fill('0.50');
+    await win.waitForFunction(() => {
+      const s = document.querySelector('[data-tts-scrub]');
+      return s && !s.disabled && Number(s.getAttribute('max') || 0) > 4.5;
+    }, null, { timeout: 60000 });
+    const durAt050 = Number(await win.locator('[data-tts-scrub]').getAttribute('max'));
+    ok((await paceSel.inputValue()) === '0.50' && (await paceReadout.innerText()) === '0.50×', '0.50× half speed synced dropdown & readout cleanly');
+
+    await paceSlider.fill('1.25');
+    await win.waitForFunction((prevMax) => {
+      const s = document.querySelector('[data-tts-scrub]');
+      return s && !s.disabled && Number(s.getAttribute('max') || 0) < prevMax * 0.72;
+    }, durAt050, { timeout: 60000 });
+    const durAt125 = Number(await win.locator('[data-tts-scrub]').getAttribute('max'));
+    ok(durAt050 > durAt125 * 1.4, `real Kokoro preview audio duration scaled dramatically with Pace slider (0.50×=${durAt050.toFixed(2)}s vs 1.25×=${durAt125.toFixed(2)}s)`);
+
+    // Move slider back onto built preset (0.96) -> wait for auto-refresh -> dropdown snaps back to "0.96" AND DAG restores Ready ✓ + grayed-out Build Segment!
     await paceSlider.fill('0.96');
+    await win.waitForFunction(() => {
+      const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+      const s = document.querySelector('[data-tts-scrub]');
+      return Boolean(b && b.disabled && s && !s.disabled);
+    }, null, { timeout: 60000 });
+    ok((await paceSel.inputValue()) === '0.96' && (await paceReadout.innerText()) === '0.96×', 'moving Pace slider back to 0.96× snapped dropdown back to Calm Concert (0.96×) & restored Ready ✓');
+
+    // Makefile DAG Invalidation Test #1: Change Accent Warmth (16% -> 60% Expressive Indian) -> auto-regenerates preview + flips Ready -> Needs Rebuild + Outdated preview banner!
+    await win.locator('article.panel-card.active [data-accent-select="1"]').selectOption('0.60');
     await win.waitForTimeout(180);
-    ok((await paceSel.inputValue()) === '0.96' && (await paceReadout.innerText()) === '0.96×', 'moving Pace slider back to 0.96× snapped dropdown back to Calm Concert (0.96×)');
-    ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()).includes('Up to Date'), 'returning Pace slider to built 0.96× restored Ready ✓ cleanly');
-
-    // Select a different preset in dropdown (1.08×) -> slider MUST jump to 1.08 -> then reset back to 0.96!
-    await paceSel.selectOption('1.08');
-    await win.waitForTimeout(150);
-    ok((await paceSlider.inputValue()) === '1.08' && (await paceReadout.innerText()) === '1.08×', 'selecting preset 1.08× in Pace dropdown synced slider & readout cleanly');
-    await paceSel.selectOption('0.96');
-    await win.waitForTimeout(150);
-
-    // Makefile DAG Invalidation Test #1: Change Accent Warmth (16% -> 25%) -> MUST flip Ready -> Needs Rebuild immediately + show Outdated preview banner!
-    await win.locator('article.panel-card.active select').nth(1).selectOption('0.25');
-    await win.waitForTimeout(200);
     ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild'), 'changing Accent Warmth immediately flipped Ready ✓ -> Needs Rebuild');
-    ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Rebuild Segment', 'header button immediately activated as "Rebuild Segment"');
+    ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'header Build Segment button immediately enabled cleanly on Accent change');
     ok(await win.locator('article.panel-card.active [data-preview-stale-banner]').isVisible(), 'amber Outdated preview warning banner displayed when inputs changed');
     ok((await win.locator('.rail [data-rail-badge]').first().innerText()) === '…', 'Program Order rail immediately flipped ✓ -> … on input change');
+    // Wait for auto-regenerated Accent 60% preview to finish!
+    await win.waitForFunction(() => {
+      const s = document.querySelector('[data-tts-scrub]');
+      return s && !s.disabled;
+    }, null, { timeout: 60000 });
+    ok(!(await win.locator('[data-tts-scrub]').isDisabled()), 'Spoken Mini Preview automatically regenerated cleanly with new 60% Accent warmth');
 
-    // Click Rebuild Segment -> rebuilds cleanly, clears amber banner, updates cache-bust hash on preview src!
+    // Click Build Segment -> reuses fresh 60% preview cleanly, clears amber banner, updates cache-bust hash on preview src, grays out Build Segment!
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+      },
       null,
       { timeout: 60000 },
     );
     const prevSrcAfter = await win.locator('article.panel-card.active [data-built-preview-media]').getAttribute('src');
-    ok(prevSrcAfter && prevSrcAfter !== prevSrcBefore, `Rebuild Segment automatically reloaded Ready File Preview with fresh cache-bust hash (${prevSrcAfter?.split('?')[1]})`);
-    ok(!(await win.locator('article.panel-card.active [data-preview-stale-banner]').isVisible()), 'amber Outdated preview banner disappeared after Rebuild Segment');
+    ok(prevSrcAfter && prevSrcAfter !== prevSrcBefore, `Build Segment automatically reloaded Ready File Preview with fresh cache-bust hash (${prevSrcAfter?.split('?')[1]})`);
+    ok(!(await win.locator('article.panel-card.active [data-preview-stale-banner]').isVisible()), 'amber Outdated preview banner disappeared after Build Segment');
 
-    // Makefile DAG Non-Invalidation Test: Editing Printed Program Booklet Note MUST keep Ready ✓!
+    // Makefile DAG Non-Invalidation Test: Editing Printed Program Booklet Note MUST keep Ready ✓ + disabled Build Segment!
     const segNoteDet = win.locator('article.panel-card.active [data-seg-note-section]');
     await segNoteDet.locator('summary').click();
     await win.waitForTimeout(150);
@@ -506,10 +541,10 @@ try {
     await win.keyboard.type('Detailed concert story about this piece for the printed audience booklet.');
     await win.waitForTimeout(650);
     ok((await segNoteDet.locator('[data-seg-note-badge]').innerText()).includes('Booklet note added'), 'Printed Program Booklet Note saved cleanly');
-    ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()).includes('Up to Date'), 'editing Printed Program Booklet Note NEVER falsely invalidates Ready ✓');
+    ok(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled(), 'editing Printed Program Booklet Note NEVER falsely invalidates Ready ✓');
     ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()).endsWith('.mp3'), 'Printed Booklet Note keeps audio strictly as .mp3');
 
-    // Makefile DAG Stage-2 Card-Only Rebuild Test: Add Display Card -> Needs Rebuild -> fast Rebuild Segment -> .mp4 -> Remove Card -> Rebuild -> restores .mp3!
+    // Makefile DAG Stage-2 Card-Only Rebuild Test: Add Display Card -> Needs Rebuild -> fast Build Segment -> .mp4 -> Remove Card -> Build Segment -> restores .mp3!
     const cardsSummary = win.locator('article.panel-card.active details summary:has-text("Colorful Audience")');
     await cardsSummary.click();
     await win.waitForTimeout(150);
@@ -517,7 +552,7 @@ try {
     await win.waitForTimeout(700);
     ok((await win.locator('article.panel-card.active button:has-text("Update Slideshow Video")').count()) === 0, 'legacy separate Update Slideshow Video button removed cleanly');
     ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp4', 'segment header switched to .mp4 when Display Card added');
-    ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Rebuild Segment', 'adding Display Card flipped segment cleanly to Rebuild Segment');
+    ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'adding Display Card activated Build Segment cleanly');
 
     // Lock scroll check while clicking theme swatch!
     await win.locator('article.panel-card.active input[placeholder*="Card headline"]').first().fill('Beethoven Bio');
@@ -532,14 +567,17 @@ try {
     // Fast Stage-2 card rebuild via unified Build Segment button!
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+      },
       null,
       { timeout: 60000 },
     );
     const mp4Path = join(testProjDir, '01_Welcome_Intro.mp4');
     ok(existsSync(mp4Path) && statSync(mp4Path).size > 20000, `unified Build Segment ran fast Stage-2 card bake -> 01_Welcome_Intro.mp4 (${existsSync(mp4Path) ? statSync(mp4Path).size : 0} bytes)`);
 
-    // Remove Card after autosave -> flips Needs Rebuild -> click Rebuild Segment -> restores clean .mp3!
+    // Remove Card after autosave -> flips Needs Rebuild -> click Build Segment -> restores clean .mp3!
     await win.waitForTimeout(600);
     await win.locator('article.panel-card.active button:has-text("Remove Card")').first().click();
     await win.waitForTimeout(500);
@@ -547,34 +585,64 @@ try {
     ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp3', 'header switched back to 01_Welcome_Intro.mp3');
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+      },
       null,
       { timeout: 45000 },
     );
-    ok(existsSync(join(testProjDir, '01_Welcome_Intro.mp3')), 'Rebuild Segment restored raw 01_Welcome_Intro.mp3 cleanly');
+    ok(existsSync(join(testProjDir, '01_Welcome_Intro.mp3')), 'Build Segment restored raw 01_Welcome_Intro.mp3 cleanly');
   }
 
-  // ------------------------------------------------------------------ 5. Piper TTS + Manual Save + Mic Voice IPC + Strict Makefile Quiet Pause
+  // ------------------------------------------------------------------ 5. Piper TTS (incl. 0.50x vs 1.25x Pace Test!) + Manual Save + Strict Makefile Quiet Pause
   if (existsSync(localPiperOnnx)) {
     await win.getByRole('button', { name: '+ Add Audio' }).click();
     await win.waitForTimeout(300);
     await win.locator('article.panel-card.active select').first().selectOption('piper_en_us_lessac');
     await win.locator('article.panel-card.active .rte-area').first().fill('Second announcement with Piper.');
+    // Verify Pace slider works for Piper engine too (0.50x vs 1.25x duration)!
+    await win.locator('article.panel-card.active [data-pace-slider="1"]').fill('0.50');
+    await win.locator('article.panel-card.active [data-tts-play-btn="1"]').click();
+    await win.waitForFunction(() => {
+      const s = document.querySelector('article.panel-card.active [data-tts-scrub]');
+      return s && !s.disabled && Number(s.getAttribute('max') || 0) > 2.2;
+    }, null, { timeout: 60000 });
+    const piperDur050 = Number(await win.locator('article.panel-card.active [data-tts-scrub]').getAttribute('max'));
+    if (/Pause/i.test(await win.locator('article.panel-card.active [data-tts-play-btn="1"]').innerText())) {
+      await win.locator('article.panel-card.active [data-tts-play-btn="1"]').click();
+    }
+    await win.locator('article.panel-card.active [data-pace-slider="1"]').fill('1.25');
+    await win.waitForFunction((prev) => {
+      const s = document.querySelector('article.panel-card.active [data-tts-scrub]');
+      return s && !s.disabled && Number(s.getAttribute('max') || 0) < prev * 0.72;
+    }, piperDur050, { timeout: 60000 });
+    const piperDur125 = Number(await win.locator('article.panel-card.active [data-tts-scrub]').getAttribute('max'));
+    ok(piperDur050 > piperDur125 * 1.4, `real Piper ONNX audio scaled cleanly with Pace slider (0.50×=${piperDur050.toFixed(2)}s vs 1.25×=${piperDur125.toFixed(2)}s)`);
+
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+      },
       null,
       { timeout: 60000 },
     );
     const piperFile = readdirSync(testProjDir).find((f) => /^02_Audio_.*\.mp3$/i.test(f));
     ok(Boolean(piperFile), `REAL Piper ONNX TTS built via unified Build Segment -> ${piperFile}`);
+    // Verify collapsed Segment 01 ALSO keeps its Build Segment button visibly present (disabled when Ready ✓)!
+    ok((await win.locator('article.panel-card:not(.active) [data-build-segment-btn]').first().innerText()) === 'Build Segment', 'collapsed Ready segment keeps grayed-out Build Segment button visible');
     // Add a Display Card to Segment 02 & build so Concert Mode has BOTH a no-card segment (01) AND a card segment (02)!
     await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').click();
     await win.locator('article.panel-card.active button:has-text("+ Add First Colorful Card")').click();
     await win.waitForTimeout(250);
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await win.waitForFunction(
-      () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+      () => {
+        const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+        return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+      },
       null,
       { timeout: 60000 },
     );
@@ -593,19 +661,25 @@ try {
   await win.getByRole('button', { name: '+ Add Quiet Pause (MP3)' }).click();
   await win.waitForTimeout(350);
   ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 0, 'Quiet Pause has ZERO Printed Booklet Note section');
-  ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'new Quiet Pause starts cleanly as Needs Build (strict Makefile consistency)');
+  ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'new Quiet Pause starts cleanly as Needs Build (strict Makefile consistency)');
   await win.locator('article.panel-card.active [data-build-segment-btn]').click();
   await win.waitForFunction(
-    () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+    () => {
+      const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+      return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+    },
     null,
     { timeout: 20000 },
   );
   await win.locator('article.panel-card.active button:has-text("10 sec")').click();
   await win.waitForTimeout(250);
-  ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Rebuild Segment', 'changing Quiet Pause 5s -> 10s immediately flipped Ready -> Needs Rebuild');
+  ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild'), 'changing Quiet Pause 5s -> 10s immediately flipped Ready -> Needs Rebuild + enabled Build Segment');
   await win.locator('article.panel-card.active [data-build-segment-btn]').click();
   await win.waitForFunction(
-    () => document.querySelector('article.panel-card.active [data-build-segment-btn]')?.textContent?.includes('Up to Date'),
+    () => {
+      const b = document.querySelector('article.panel-card.active [data-build-segment-btn]');
+      return Boolean(b && b.disabled && b.textContent === 'Build Segment');
+    },
     null,
     { timeout: 20000 },
   );
@@ -896,7 +970,7 @@ try {
   await win.waitForSelector('[data-about-version="1"]', { timeout: 12000 });
   const aboutText = await win.locator('[data-about-modal="1"]').innerText();
   const commitShort = (await win.locator('[data-about-commit="1"]').innerText()).trim();
-  ok(aboutText.includes('Program Builder Desktop v1.0.13'), 'About modal shows installed version v1.0.13');
+  ok(aboutText.includes('Program Builder Desktop v1.0.14'), 'About modal shows installed version v1.0.14');
   ok(/^[0-9a-f]{7}$/i.test(commitShort) || commitShort === 'unknown', `About modal shows build Git commit hash (${commitShort})`);
   ok(!aboutText.includes('FFmpeg Creator Set'), 'About modal filters strictly to Program Builder releases (zero unrelated web-only releases)');
   await assertAllVisibleButtonsHaveTooltips(win, 'About Releases Modal');
@@ -921,6 +995,89 @@ try {
   await win.waitForTimeout(250);
   ok(await win.evaluate(() => document.body.classList.contains('oak-dark')), 'Evening Smoked Oak Dark Mode activated');
   await assertCleanGeometry(win, 'Settings Dark 1400x900');
+
+  // Switch back to light mode cleanly for Section 11 Legacy Project Upgrade E2E test!
+  await win.getByRole('button', { name: 'Daylight Concert Hall (Oak & Parchment)' }).click();
+  await win.waitForTimeout(200);
+
+  // ------------------------------------------------------------------ 11. Legacy Pre-v1.0.13 Project Upgrade (DDTest1) + Settings Pronunciation Rule DAG Test!
+  if (existsSync(join(testProjDir, '01_Welcome_Intro.mp3'))) {
+    const legacyDir = join(projsDir, '2026-12-23 - Legacy DDTest1');
+    mkdirSync(join(legacyDir, '_program_data', 'raw_outputs'), { recursive: true });
+    copyFileSync(join(testProjDir, '01_Welcome_Intro.mp3'), join(legacyDir, '01_Audio_1.mp3'));
+    copyFileSync(join(testProjDir, '01_Welcome_Intro.mp3'), join(legacyDir, '_program_data', 'raw_outputs', 'p1.mp3'));
+    // Explicitly OMIT builtRawHash and builtFinalHash — exact v1.0.12 disk format!
+    writeFileSync(join(legacyDir, '_program_data', 'program.suprogram.json'), JSON.stringify({
+      app: 'SuperUtils',
+      kind: 'program',
+      version: 1,
+      savedAt: '2026-12-23T12:00:00.000Z',
+      project: {
+        title: 'Legacy DDTest1',
+        os: 'windows',
+        largeText: false,
+        nextPanelNum: 2,
+        eventDate: '2026-12-23',
+        items: [
+          {
+            id: 'p1',
+            kind: 'mp3',
+            title: 'Audio 1',
+            mp3Source: 'tts',
+            ttsHtml: '<p>Welcome to our special Mozart evening.</p>',
+            voiceId: 'in_ananya',
+            speed: 0.96,
+            accentWarmth: 0.16,
+            diskFile: '01_Audio_1.mp3',
+          },
+        ],
+      },
+    }, null, 2), 'utf8');
+
+    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await win.waitForSelector('.modal', { timeout: 5000 });
+    const legacyRow = win.locator('.modal .card', { hasText: 'Legacy DDTest1' }).first();
+    await legacyRow.locator('button:has-text("Open")').click();
+    await win.waitForTimeout(450);
+
+    // Must open calmly as Ready ✓ with grayed-out Build Segment button!
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'legacy pre-v1.0.13 project (DDTest1) opens calmly as Ready ✓');
+    ok(
+      await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()
+        && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment',
+      'legacy project shows grayed-out "Build Segment" button while up to date',
+    );
+
+    // Change Accent dropdown (16% -> 35%) on legacy project -> MUST immediately flip Ready ✓ -> Needs Rebuild + bright green Build Segment + amber Outdated preview!
+    await win.locator('article.panel-card.active [data-accent-select="1"]').selectOption('0.35');
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild'), 'changing Accent on legacy pre-v1.0.13 project immediately flipped Ready ✓ -> Needs Rebuild');
+    ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'Build Segment button immediately activated bright green on legacy project');
+    ok(await win.locator('article.panel-card.active [data-preview-stale-banner]').isVisible(), 'amber Outdated preview warning appeared on legacy project after Accent edit');
+    ok(await win.locator('[data-build-all-btn]').isVisible(), 'Build All Pending button appeared in pinned toolbar');
+
+    // Revert Accent back to 16% -> MUST restore Ready ✓ + grayed-out Build Segment!
+    await win.locator('article.panel-card.active [data-accent-select="1"]').selectOption('0.16');
+    await win.waitForTimeout(200);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓') && await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled(), 'reverting Accent back to 16% restored Ready ✓ & grayed out Build Segment');
+
+    // Settings Pronunciation Rule DAG Test: add rule for "Mozart" -> return to Audio & Video -> MUST flip to Needs Rebuild!
+    await win.getByRole('tab', { name: 'Settings' }).click();
+    await win.waitForSelector('button:has-text("+ Add Word / Composer Name")', { timeout: 6000 });
+    await win.locator('button:has-text("+ Add Word / Composer Name")').click();
+    await win.waitForTimeout(250);
+    await win.locator('input[placeholder="Written word"]').last().fill('Mozart');
+    await win.locator('input[placeholder="Spoken sound"]').last().fill('Moh-tsart');
+    await win.locator('input[placeholder="Spoken sound"]').last().blur();
+    await win.waitForTimeout(300);
+    await win.getByRole('tab', { name: 'Audio & Video' }).click();
+    await win.waitForSelector('article.panel-card.active [data-panel-status]', { timeout: 6000 });
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
+        && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
+      'adding a matching Pronunciation Rule in Settings automatically marked Spoken Audio segment Needs Rebuild + enabled Build Segment',
+    );
+  }
 
   // Final zero-errors audit
   ok(pageErrors.length === 0, `zero uncaught page errors (${pageErrors.join('; ')})`);

@@ -1,8 +1,8 @@
-# SuperUtils — hand-off guide & active queue (updated 23 Dec 2026)
+# SuperUtils — hand-off guide & active queue (updated 24 Dec 2026)
 
 On 21 Dec 2026, development transitioned cleanly to the owner's headless Ubuntu `26.04.1 LTS` server (`GEMINI.md`).
-**Completed through 23 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full `214`-unit + `301`-e2e baseline, 8-viewport responsive audit (`v1.0.0`), YouTube Clip (`#22–#24`, `v1.1.0`), all 9 FFmpeg Creator Sets (`#25–#33`, `v1.2.0`–`v1.10.0`), and **Program Builder Desktop `v1.0.13` (`v1.44.0`)** + 8 synced HD tutorial videos (`program-builder-tutorials`).
-**Exact next step:** See top of `docs/RESUME.md` for **`Program Builder Desktop v1.0.14` (`v1.44.1`)** — legacy pre-`v1.0.13` DAG hash baselining, always-visible `Build Segment` button (grayed out when `Ready ✓`), auto-regenerating Spoken Preview + wider Accent warmth (`10%/16%/35%/60%`), and verifying Pace slider speed across ALL Kokoro & Piper voices/accents. (`todo.md` has zero open items.)
+**Completed through 24 Dec 2026:** headless testing & reference verification setup (`playwright@1.66.1`, `Chromium 161`, `yt-dlp 2026.12.12`, static `ffmpeg 6.1.1`, `epubcheck`, `zig 0.17.1`), full `214`-unit + `301`-e2e baseline, 8-viewport responsive audit (`v1.0.0`), YouTube Clip (`#22–#24`, `v1.1.0`), all 9 FFmpeg Creator Sets (`#25–#33`, `v1.2.0`–`v1.10.0`), and **Program Builder Desktop `v1.0.14` (`v1.44.1`)** + 8 synced HD tutorial videos (`program-builder-tutorials`).
+**Exact next step:** Await owner's feedback after trying `Program Builder Desktop v1.0.14` (1-click auto-update) or next pick from `docs/potentials.md`. (`todo.md` has zero open items.)
 `CLAUDE.md` remains the authoritative spec and wins wherever files differ.
 
 ---

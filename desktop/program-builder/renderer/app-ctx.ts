@@ -169,7 +169,7 @@ export function createSyncedPaceControl(opts: {
     max: String(DESKTOP_PACE_MAX),
     step: String(DESKTOP_PACE_STEP),
     value: initial.toFixed(2),
-    'data-tip': opts.sliderTip || 'Drag smoothly to fine-tune speaking speed from 0.75× (slower) to 1.25× (faster) — stays synced with the preset dropdown and Build Segment status.',
+    'data-tip': opts.sliderTip || 'Drag smoothly to fine-tune speaking speed from 0.50× (50% half speed) to 1.25× (faster) — stays synced with the preset dropdown and Build Segment status.',
   }) as HTMLInputElement;
 
   sel.addEventListener('change', () => {

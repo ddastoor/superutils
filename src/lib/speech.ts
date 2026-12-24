@@ -191,12 +191,15 @@ export function speechEngine(post: (m: any) => void) {
         });
         return (out.waveform.data as Float32Array).slice();
       }
-      const { s, cfg } = await piperSessionFor(v, id), inf = cfg.inference;
+      const { s, cfg } = await piperSessionFor(v, id), inf = cfg.inference || ({} as any);
       const { ids } = phonemeIds(p.phonemes, cfg.phoneme_id_map);
+      const noiseScale = Number.isFinite(inf.noise_scale) ? inf.noise_scale : 0.667;
+      const lenScale = (Number.isFinite(inf.length_scale) && inf.length_scale > 0 ? inf.length_scale : 1) / Math.max(0.5, speed || 1);
+      const noiseW = Number.isFinite(inf.noise_w) ? inf.noise_w : 0.8;
       const feeds: Record<string, ort.Tensor> = {
         input: new ort.Tensor('int64', i64(ids), [1, ids.length]),
         input_lengths: new ort.Tensor('int64', i64([ids.length]), [1]),
-        scales: new ort.Tensor('float32', new Float32Array([inf.noise_scale, inf.length_scale / speed, inf.noise_w]), [3]),
+        scales: new ort.Tensor('float32', new Float32Array([noiseScale, lenScale, noiseW]), [3]),
       };
       if ((cfg.num_speakers || 1) > 1) feeds.sid = new ort.Tensor('int64', i64([v.speaker]), [1]);
       const out = await s.run(feeds);

@@ -304,6 +304,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
                     onclick: async () => {
                       ctx.loaded = await ctx.bridge.openProject(c.dir);
                       ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                      ctx.activeTab = 'program';
                       close();
                       ctx.toast(`Opened "${c.title}"`, 'ok');
                       ctx.render();
@@ -531,6 +532,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               onclick: async () => {
                 ctx.loaded = await ctx.bridge.openProject(p.dir);
                 ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                ctx.activeTab = 'program';
                 close();
                 ctx.toast(`Loaded "${p.title}"`, 'ok');
                 ctx.render();

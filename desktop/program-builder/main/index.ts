@@ -32,6 +32,7 @@ import {
 import {
   DESKTOP_TUTORIAL_CATALOG,
   filterProgramBuilderReleases,
+  seedLegacyBuildHashes,
   todayIsoDate,
   type AboutAppInfo,
   type AboutReleaseEntry,
@@ -1038,8 +1039,21 @@ function registerIpcHandlers(): void {
     return state;
   });
 
+  const seedLegacyHashesOnLoad = (state: ReturnType<typeof openExistingProject>) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    if (
+      seedLegacyBuildHashes(state.project, state.built, {
+        pronunciationEnabled: settings.pronunciationEnabled,
+        pronunciationRules: settings.pronunciationRules,
+      })
+    ) {
+      return saveExistingProject(state.dir, state.project, undefined, probeSec);
+    }
+    return state;
+  };
+
   ipcMain.handle('pb:openProject', (_e, dir: string) => {
-    const state = openExistingProject(dir, probeSec);
+    const state = seedLegacyHashesOnLoad(openExistingProject(dir, probeSec));
     registerExtraProjectDir(userDataDir(), defaultProjectsRoot(), state.dir);
     return state;
   });
@@ -1050,7 +1064,7 @@ function registerIpcHandlers(): void {
       properties: ['openDirectory'],
     });
     if (res.canceled || !res.filePaths[0]) return null;
-    const state = openExistingProject(res.filePaths[0], probeSec);
+    const state = seedLegacyHashesOnLoad(openExistingProject(res.filePaths[0], probeSec));
     registerExtraProjectDir(userDataDir(), defaultProjectsRoot(), state.dir);
     return state;
   });
@@ -1479,7 +1493,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('pb:reuseItemFromPastShow', (_e, targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string) => {
-    return reuseItemFromPastShow(targetDir, targetProject, sourceDir, sourceItemId, probeSec);
+    return seedLegacyHashesOnLoad(reuseItemFromPastShow(targetDir, targetProject, sourceDir, sourceItemId, probeSec));
   });
 
   ipcMain.handle('pb:importRegularGuestsFromPastShow', (_e, _targetDir: string, sourceDir: string) => {
@@ -1740,6 +1754,7 @@ function registerIpcHandlers(): void {
     updateSleepBlocker();
     try {
       const res = importReadyShowFromFolder(settings, sourceDir, mode, emitProgress, jobId, probeSec, controller.signal);
+      res.state = seedLegacyHashesOnLoad(res.state);
       saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: res.state.dir });
       return res;
     } finally {
@@ -1826,6 +1841,7 @@ function registerIpcHandlers(): void {
     updateSleepBlocker();
     try {
       const res = await importReadyShowFromZip(settings, zipPath, mode, emitProgress, jobId, probeSec, controller.signal);
+      res.state = seedLegacyHashesOnLoad(res.state);
       saveSettings(userDataDir(), defaultProjectsRoot(), { lastProjectDir: res.state.dir });
       return res;
     } finally {
