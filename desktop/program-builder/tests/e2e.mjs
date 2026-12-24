@@ -357,9 +357,47 @@ try {
   const testProjDir = join(projsDir, readdirSync(projsDir).find((d) => d.includes('Test Concert')));
   ok(existsSync(testProjDir), `created self-contained project folder (${testProjDir})`);
 
+  // ------------------------------------------------------------------ 3b. v1.0.19: Ultra-Minimal Blank Slate Empty Program (Zero Redundant Starter Buttons + Thin "+ Insert Segment Here"!)
+  await win.waitForSelector('[data-empty-program-slate="1"]', { timeout: 5000 });
+  ok(
+    await win.evaluate(() => {
+      const s = document.querySelector('[data-empty-program-slate="1"]');
+      return Boolean(s && !s.classList.contains('card'));
+    }),
+    'empty program renders ultra-minimal blank slate directly on warm linen canvas (no white card box)',
+  );
+  ok(
+    (await win.locator('button:has-text("+ Spoken Announcement (Text → MP3)")').count()) === 0
+      && (await win.locator('button:has-text("+ YouTube Audio (YouTube → MP3)")').count()) === 0
+      && (await win.locator('button:has-text("+ YouTube Video (YouTube → MP4)")').count()) === 0,
+    'zero redundant starter combination buttons on empty program blank slate',
+  );
+  ok((await win.locator('.rail.order-rail').count()) === 0, 'Left Program Order rail stays cleanly hidden while program has 0 segments');
+  ok(
+    (await win.locator('[data-empty-program-slate="1"] button:has-text("+ Insert Segment Here")').isVisible())
+      && (await win.locator('[data-empty-program-slate="1"] button:has-text("Reuse from a Past Program")').isVisible())
+      && (await win.locator('[data-empty-program-slate="1"] button:has-text("Watch Overview Video")').isVisible()),
+    'blank slate displays thin "+ Insert Segment Here", "Reuse from a Past Program", and subtle "▶ Watch Overview Video"',
+  );
+  await assertAllVisibleButtonsHaveTooltips(win, 'Blank Slate Empty Program');
+  await assertCleanGeometry(win, 'Blank Slate Empty Program 1400x900');
+  await win.screenshot({ path: join(shotsDir, 'desktop-empty-blank-slate.png') });
+  ok(existsSync(join(shotsDir, 'desktop-empty-blank-slate.png')), 'captured desktop-empty-blank-slate.png');
+
+  // Verify thin "+ Insert Segment Here" on blank slate expands inline 5-group bar, dismisses on Escape, and inserts Segment 01 cleanly!
+  await win.locator('[data-empty-program-slate="1"] button:has-text("+ Insert Segment Here")').click();
+  await win.waitForSelector('[data-insert-slot-open="1"]', { timeout: 4000 });
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(180);
+  ok((await win.locator('[data-insert-slot-open="1"]').count()) === 0, 'Escape cleanly closes blank-slate "+ Insert Segment Here" bar');
+
+  await win.locator('[data-empty-program-slate="1"] button:has-text("+ Insert Segment Here")').click();
+  await win.locator('[data-insert-group-btn="audio"]').click();
+  await win.locator('[data-insert-group-pop="audio"] [data-add-seg-type="mp3:tts"]').click();
+  await win.waitForTimeout(250);
+
   // ------------------------------------------------------------------ 4. Spoken Mini Preview Player + Zero-Shift Fixed Status Bar + Makefile DAG Unified Build Segment!
-  await addSegmentFromMenu(win, 'audio', 'mp3:tts');
-  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:tts"]').isVisible(), 'Spoken Announcement opens with clear INPUT → OUTPUT title banner');
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:tts"]').isVisible(), 'Spoken Announcement inserted cleanly from blank-slate "+ Insert Segment Here" with clear INPUT → OUTPUT banner');
   const nameIn = win.locator('article.panel-card.active input[placeholder*="Name after the number"]');
   await nameIn.fill('Welcome Intro');
   const rte = win.locator('article.panel-card.active .rte-area').first();

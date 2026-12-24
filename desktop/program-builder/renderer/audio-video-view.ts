@@ -4324,15 +4324,12 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
 
   if (!project.items.length) {
     root.append(
-      el('div', { class: 'card col', style: 'align-items:center;text-align:center;padding:42px 24px' },
-        el('h2', { style: 'font-family:var(--font-serif);margin:0' }, 'Your Concert Program Starts Here'),
-        el('p', { class: 'muted', style: 'max-width:600px;margin:0' },
-          'Pick any single-purpose Input → Output segment type from the 5 calm menus above (Audio, Video, Audio → Visual, Stitch / Combine, or Pause / Stage), or start right below. Every segment clearly shows its Input → Output and numbers automatically (01_, 02_, 03_…).',
+      el('div', { class: 'empty-slate', 'data-empty-program-slate': '1' },
+        renderInsertBar(0),
+        el('p', { class: 'empty-slate-hint' },
+          'Your concert program is a blank slate — pick any Input → Output segment from the menus above or click + Insert Segment Here. Every segment numbers itself automatically (01_, 02_, 03_…).',
         ),
-        el('div', { class: 'row', style: 'margin-top:8px;justify-content:center' },
-          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Start with a Spoken Announcement (Text → MP3).', onclick: () => void addItemOfType('mp3:tts') }, '+ Spoken Announcement (Text → MP3)'),
-          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Start with a YouTube Audio Clip (1 YouTube Link → Extracted MP3).', onclick: () => void addItemOfType('mp3:youtube') }, '+ YouTube Audio (YouTube → MP3)'),
-          el('button', { type: 'button', class: 'btn primary', 'data-tip': 'Start with a YouTube Video Clip (1 YouTube Link → HD MP4).', onclick: () => void addItemOfType('mp4:youtube') }, '+ YouTube Video (YouTube → MP4)'),
+        el('div', { class: 'row', style: 'justify-content:center;gap:10px' },
           el('button', { type: 'button', class: 'btn', 'data-tip': 'Copy a piece you already prepared in an earlier concert.', onclick: () => ctx.openReuseModal() }, 'Reuse from a Past Program'),
           el('button', { type: 'button', class: 'howto-link', 'data-howto-lesson': '01_start_to_finish', 'data-tip': 'Watch the 1-minute Overall Program Structure & Intent video guide.', onclick: () => ctx.openQuickGuideModal('01_start_to_finish') }, '▶ Watch Overview Video'),
         ),

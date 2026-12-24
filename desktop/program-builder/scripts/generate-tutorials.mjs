@@ -482,7 +482,7 @@ try {
     const p1 = join(lDir, '01.png');
     await win.waitForSelector('[data-welcome-screen="1"]', { timeout: 10000 });
     await captureLiveBeat(p1, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 1 of 5: Welcome Screen',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 1 of 6: Welcome Screen',
       caption: 'Every concert lives neatly in its own self-contained folder on your PC. Type your Title, Date, and Venue to begin!',
       spotlightSelector: '[data-welcome-screen="1"] section:nth-of-type(1)',
       spotlightIndex: 1,
@@ -497,7 +497,17 @@ try {
     await win.waitForSelector('[data-av-toolbar="1"]', { timeout: 10000 });
     await win.waitForTimeout(260);
     await win.getByRole('button', { name: 'Simple View' }).click();
-    await win.waitForTimeout(200);
+    await win.waitForTimeout(220);
+
+    // Beat 2: Clean Blank Slate + Thin "+ Insert Segment Here" + 5 Calm Top Menus!
+    const p1b = join(lDir, '01b.png');
+    await captureLiveBeat(p1b, {
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 2 of 6: Clean Blank Slate',
+      caption: 'Every new concert starts as a calm blank slate — pick any Input → Output segment from the 5 top menus, click + Insert Segment Here, or reuse a piece from a past show!',
+      spotlightSelector: '[data-empty-program-slate="1"] .insert-btn',
+      scrollIntoView: false,
+    });
+    beats.push({ png: p1b, narration: 'Each new concert opens as a calm blank slate with zero clutter. Simply pick any segment type from the five menus along the top, click Insert Segment Here right on the canvas, or reuse a piece you already prepared in a past program.' });
 
     // Add 3 classic segments via the new 5 calm grouped menus
     await addSegmentFromMenu('audio', 'mp3:tts');
@@ -506,20 +516,20 @@ try {
     await win.locator('article.panel-card.active .rte-area').first().fill('Good evening dear friends, and welcome to our Beethoven music program.');
     await win.waitForTimeout(450);
 
-    // Beat 2: The 5 Calm Grouped Input -> Output Toolbar Menus!
+    // Beat 3: The 5 Calm Grouped Input -> Output Toolbar Menus!
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 2 of 5: 5 Calm Menus',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 3 of 6: 5 Calm Menus',
       caption: 'Choose from 5 calm menus: + Add Audio, + Add Video, + Audio → Visual, + Stitch / Combine, and + Pause / Stage!',
       spotlightSelector: '[data-av-toolbar="1"]',
       scrollIntoView: false,
     });
     beats.push({ png: p2, narration: 'Instead of confusing hidden tabs, every job has its own simple segment type grouped cleanly across five top menus: Add Audio, Add Video, Audio to Visual, Stitch or Combine, and Pause or Stage.' });
 
-    // Beat 3: Bold INPUT -> OUTPUT Card Banner & Contextual ▶ Watch Guide Button!
+    // Beat 4: Bold INPUT -> OUTPUT Card Banner & Contextual ▶ Watch Guide Button!
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 3 of 5: INPUT → OUTPUT Banner',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 4 of 6: INPUT → OUTPUT Banner',
       caption: 'Every segment clearly displays its INPUT → OUTPUT banner at the top — plus a dedicated ▶ Watch Guide button for that exact type!',
       spotlightSelector: 'article.panel-card.active [data-seg-io-banner]',
       scrollIntoView: false,
@@ -533,20 +543,20 @@ try {
     await win.locator('article.panel-card.active input[placeholder*="Composer"]').fill('Ludwig van Beethoven');
     await win.waitForTimeout(450);
 
-    // Beat 4: Program Order Rail + 4 Main Tabs + Top Project DAG Status!
+    // Beat 5: Program Order Rail + 4 Main Tabs + Top Project DAG Status!
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 4 of 5: Tabs & Project DAG',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 5 of 6: Tabs & Project DAG',
       caption: 'Four tabs hold your whole show: Audio & Video, Program Notes, Attendance, and Settings — while the top bar tracks Project Ready ✓!',
       spotlightSelector: '[data-project-dag-group="1"]',
       scrollIntoView: false,
     });
     beats.push({ png: p4, narration: 'Across the top, four tabs hold your entire evening: Audio and Video, Program Notes, Attendance, and Settings. The top right tracks whether your whole project is Ready or Needs Build, just like a smart checklist.' });
 
-    // Beat 5: Big Pale-Yellow Tooltips + ▶ Tutorials Gallery
+    // Beat 6: Big Pale-Yellow Tooltips + ▶ Tutorials Gallery
     const p5 = join(lDir, '05.png');
     await captureLiveBeat(p5, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 5 of 5: Tooltips & 37 Guides',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 6 of 6: Tooltips & 37 Guides',
       caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Click ▶ Tutorials anytime to browse all 37 short guides.',
       spotlightSelector: '[data-tutorials-btn="1"]',
       scrollIntoView: false,
