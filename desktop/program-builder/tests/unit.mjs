@@ -1494,6 +1494,158 @@ try {
     tts.speed = 0.96;
     assert.equal(SUT.evaluateSegmentBuildStatus(tts, { diskFile: '01_Intro.mp3' }, { rawFile: 'p1.mp3' }).status, 'ready', 'returning slider to built 0.96x restores Ready cleanly');
   });
+
+  // ------------------------------------------------------------------ 21. Whole-Project 3-Tier Makefile DAG, Unfinished Multi-Project Switching & Pre-Show DAG Check
+  await test('Whole-Project Makefile DAG: strict make-all target, unfinished multi-project switching in listProjects, Notes/Order finalize-only, Attendance exclusion & Pre-Show DAG check', async () => {
+    const dagProjsDir = join(sandbox, 'dag-projs');
+    mkdirSync(dagProjsDir, { recursive: true });
+    const settings = SUT.defaultDesktopSettings(dagProjsDir);
+    settings.pronunciationEnabled = true;
+    settings.pronunciationRules = [];
+
+    // 1. Newly created empty project -> status 'empty', builtProjectHash explicitly ''
+    const projA = SUT.createNewProject(settings, { title: 'Concert A — Unfinished', eventDate: '2026-12-25', venue: 'Main Hall' });
+    assert.equal(projA.project.builtProjectHash, '', 'new project starts explicitly tracked with builtProjectHash=""');
+    assert.equal(SUT.evaluateProjectBuildStatus(projA.project, projA.built, projA.rawBuilt).status, 'empty');
+
+    // Add 2 playable segments (TTS + Pause) and leave BOTH unbuilt
+    const s1 = SUT.createItem('mp3', projA.project.nextPanelNum++, { speed: 0.96, accentWarmth: 0.16 });
+    s1.title = 'Opening Speech';
+    s1.mp3Source = 'tts';
+    s1.ttsHtml = '<p>Welcome to our Chopin evening.</p>';
+    const s2 = SUT.createItem('pause', projA.project.nextPanelNum++, { pauseSeconds: 5 });
+    s2.title = 'Pause 5s';
+    projA.project.items.push(s1, s2);
+    let stA = SUT.saveExistingProject(projA.dir, projA.project);
+
+    const eval0 = SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt);
+    assert.equal(eval0.status, 'needs-build');
+    assert.equal(eval0.pendingSegmentCount, 2);
+    assert.equal(eval0.needsProjectFinalizeOnly, false);
+
+    // 2. Build ONLY Segment 1 (leave Segment 2 unfinished!), then create & build Project B cleanly!
+    const fp1 = SUT.computeSegmentFingerprints(s1);
+    let sampleMp3Bytes = Buffer.from('FAKE_MP3_BYTES_FOR_UNIT_TEST');
+    if (hasFfmpeg) {
+      const sampleMp3 = join(sandbox, 'dag_sample_s1.mp3');
+      await SUT.buildNativeSilenceMp3('ffmpeg', sampleMp3, 2);
+      sampleMp3Bytes = readFileSync(sampleMp3);
+    }
+    stA = SUT.saveBuiltItemBytes(stA.dir, stA.project, s1.id, sampleMp3Bytes, 'mp3', true);
+    stA.project.items[0].builtRawHash = fp1.rawHash;
+    stA.project.items[0].builtFinalHash = fp1.finalHash;
+    stA = SUT.saveExistingProject(stA.dir, stA.project);
+
+    // Create Project B, build its segment, AND finalize whole Project B!
+    const projB = SUT.createNewProject(settings, { title: 'Concert B — Complete', eventDate: '2026-12-26', venue: 'Recital Room' });
+    const b1 = SUT.createItem('pause', projB.project.nextPanelNum++, { pauseSeconds: 3 });
+    b1.title = 'Quiet Opening';
+    projB.project.items.push(b1);
+    let stB = SUT.saveBuiltItemBytes(projB.dir, projB.project, b1.id, sampleMp3Bytes, 'mp3', true);
+    const fpb1 = SUT.computeSegmentFingerprints(b1);
+    stB.project.items[0].builtRawHash = fpb1.rawHash;
+    stB.project.items[0].builtFinalHash = fpb1.finalHash;
+    // Before whole-project finalize -> strict make-all says needsProjectFinalizeOnly=true!
+    const preFinB = SUT.evaluateProjectBuildStatus(stB.project, stB.built, stB.rawBuilt);
+    assert.equal(preFinB.status, 'needs-build', 'building individual segment alone does not satisfy strict make-all target');
+    assert.equal(preFinB.pendingSegmentCount, 0);
+    assert.equal(preFinB.needsProjectFinalizeOnly, true);
+
+    stB.project.builtProjectHash = preFinB.projectHash;
+    stB.project.builtProjectAt = new Date().toISOString();
+    stB = SUT.saveExistingProject(stB.dir, stB.project);
+
+    // Verify listProjects() shows exact live DAG status for BOTH unfinished Project A & finished Project B!
+    settings.lastProjectDir = stB.dir;
+    const summaries1 = SUT.listProjects(settings);
+    const sumA = summaries1.find((p) => p.title === 'Concert A — Unfinished');
+    const sumB = summaries1.find((p) => p.title === 'Concert B — Complete');
+    assert.ok(sumA && sumB);
+    assert.equal(sumA.projectBuildStatus, 'needs-build', 'Project A stays Needs Build while working on Project B');
+    assert.equal(sumA.playableCount, 2);
+    assert.equal(sumA.readyCount, 1);
+    assert.equal(sumA.pendingCount, 1);
+    assert.equal(sumB.projectBuildStatus, 'ready', 'Project B shows Project Ready ✓');
+    assert.equal(sumB.pendingCount, 0);
+
+    // 3. Return to Project A, finish Segment 2, finalize Project A -> becomes Project Ready ✓!
+    const fp2 = SUT.computeSegmentFingerprints(stA.project.items[1]);
+    stA = SUT.saveBuiltItemBytes(stA.dir, stA.project, s2.id, sampleMp3Bytes, 'mp3', true);
+    stA.project.items[1].builtRawHash = fp2.rawHash;
+    stA.project.items[1].builtFinalHash = fp2.finalHash;
+    const preFinA = SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt);
+    assert.equal(preFinA.needsProjectFinalizeOnly, true);
+    stA.project.builtProjectHash = preFinA.projectHash;
+    stA.project.lastDeliveredHash = preFinA.projectHash;
+    stA = SUT.saveExistingProject(stA.dir, stA.project);
+    assert.equal(SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt).status, 'ready');
+    assert.equal(SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt).changedSinceLastDelivery, false);
+
+    // 4. Mutating Segment 1 Accent cascades to Project Needs Build (1), flags changedSinceLastDelivery, AND fails runPreShowCheck()!
+    stA.project.items[0].accentWarmth = 0.60;
+    const afterAccent = SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt);
+    assert.equal(afterAccent.status, 'needs-build');
+    assert.equal(afterAccent.pendingSegmentCount, 1);
+    assert.equal(afterAccent.changedSinceLastDelivery, true);
+    const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+    if (hasFfmpeg) {
+      const checkStale = SUT.runPreShowCheck(ffTools, stA.dir, stA.project, { pronunciationEnabled: true, pronunciationRules: [] });
+      assert.equal(checkStale.ok, false, 'runPreShowCheck catches stale built file whose inputs changed');
+      assert.ok(checkStale.issues.some((i) => i.level === 'error' && /Needs Rebuild/i.test(i.message)));
+    }
+
+    // Revert Accent -> Project Ready ✓ & Pre-Show Check passes again!
+    stA.project.items[0].accentWarmth = 0.16;
+    assert.equal(SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt).status, 'ready');
+    if (hasFfmpeg) {
+      assert.equal(SUT.runPreShowCheck(ffTools, stA.dir, stA.project, { pronunciationEnabled: true, pronunciationRules: [] }).ok, true);
+    }
+
+    // 5. Global Settings Pronunciation Rule cascades across projects in listProjects()!
+    const pronSettings = {
+      ...settings,
+      pronunciationEnabled: true,
+      pronunciationRules: [{ id: 'r_chopin', find: 'Chopin', speakAs: 'Shoh-pahn', enabled: true }],
+    };
+    const sumAfterPron = SUT.listProjects(pronSettings).find((p) => p.title === 'Concert A — Unfinished');
+    assert.equal(sumAfterPron?.projectBuildStatus, 'needs-build', 'global Pronunciation Rule invalidates matching project in My Programs');
+    assert.equal(sumAfterPron?.pendingCount, 1);
+
+    // 6. Editing Program Notes or Venue invalidates whole-project finalize ONLY (segments remain Ready ✓!)
+    stA.project.venue = 'Grand Opera Hall';
+    const afterVenue = SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt);
+    assert.equal(afterVenue.status, 'needs-build');
+    assert.equal(afterVenue.pendingSegmentCount, 0, 'venue edit never invalidates built audio/video segments');
+    assert.equal(afterVenue.needsProjectFinalizeOnly, true);
+    stA.project.venue = 'Main Hall';
+    assert.equal(SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt).status, 'ready');
+
+    // 7. Editing Attendance RSVP or Private Speaking Notes NEVER falsely invalidates Project Ready ✓!
+    stA.project.items[0].speakingNotes = 'Smile warmly at the audience.';
+    stA.project.attendance = { guests: [{ id: 'g1', name: 'Mrs. Rao', status: 'coming', extraSeats: 1, attended: true, note: '' }] };
+    assert.equal(SUT.evaluateProjectBuildStatus(stA.project, stA.built, stA.rawBuilt).status, 'ready', 'Attendance & Speaking Notes never invalidate Project Ready ✓');
+
+    // 8. Round-trip serialization preserves builtProjectHash (including empty string '') & lastDeliveredHash!
+    const parsedA = SUT.parseProject(SUT.serializeProject(stA.project)).project;
+    assert.equal(parsedA.builtProjectHash, stA.project.builtProjectHash);
+    assert.equal(parsedA.lastDeliveredHash, stA.project.lastDeliveredHash);
+    const emptyTracked = { ...stA.project, builtProjectHash: '' };
+    assert.equal(SUT.parseProject(SUT.serializeProject(emptyTracked)).project.builtProjectHash, '', 'empty-string builtProjectHash preserved across parseProject');
+
+    // 9. Legacy pre-v1.0.15 already-built project (builtProjectHash === undefined) baselines cleanly as Ready ✓;
+    //    legacy project with unbuilt segment gets builtProjectHash='' (Needs Build)!
+    const legacyDone = SUT.parseProject(SUT.serializeProject(stB.project)).project;
+    delete legacyDone.builtProjectHash;
+    assert.equal(SUT.seedLegacyBuildHashes(legacyDone, stB.built), true);
+    assert.equal(SUT.evaluateProjectBuildStatus(legacyDone, stB.built, stB.rawBuilt).status, 'ready', 'legacy pre-v1.0.15 fully built project opens calmly Project Ready ✓');
+
+    const legacyPartial = SUT.parseProject(SUT.serializeProject(stB.project)).project;
+    delete legacyPartial.builtProjectHash;
+    legacyPartial.items.push(SUT.createItem('pause', 99, { pauseSeconds: 5 }));
+    SUT.seedLegacyBuildHashes(legacyPartial, stB.built);
+    assert.equal(legacyPartial.builtProjectHash, '', 'legacy partially built project gets builtProjectHash="" (never falsely ready)');
+    assert.equal(SUT.evaluateProjectBuildStatus(legacyPartial, stB.built, stB.rawBuilt).status, 'needs-build');
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

@@ -17,6 +17,16 @@ import { el, type AppCtx, type TabViewParts } from './app-ctx';
 
 let docxSaveTimer: number | null = null;
 
+export async function flushPendingNotesSave(ctx: AppCtx): Promise<void> {
+  if (docxSaveTimer) {
+    window.clearTimeout(docxSaveTimer);
+    docxSaveTimer = null;
+    if (ctx.loaded) {
+      try { await ctx.bridge.saveProgramNotesDocx(ctx.loaded.dir, ctx.loaded.project); } catch { /* ignore */ }
+    }
+  }
+}
+
 export function renderNotesTab(ctx: AppCtx): TabViewParts {
   const loaded = ctx.loaded;
   if (!loaded) return { content: el('div', { class: 'card' }, 'Loading program…') };
@@ -30,6 +40,7 @@ export function renderNotesTab(ctx: AppCtx): TabViewParts {
 
   const scheduleDocxSave = () => {
     notes.updatedAt = new Date().toISOString();
+    ctx.syncProjectDagDom();
     if (docxSaveTimer) window.clearTimeout(docxSaveTimer);
     docxSaveTimer = window.setTimeout(async () => {
       docxSaveTimer = null;

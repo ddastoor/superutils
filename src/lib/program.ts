@@ -126,6 +126,14 @@ export interface ProgramProject {
   lobbyMusicFile?: string;
   lobbyMusicEnabled?: boolean;
   lobbyMusicVolume?: number;
+  /** Deterministic whole-project Makefile DAG fingerprint stamped when Build Project finishes cleanly (empty string = explicitly tracked as not yet finalized). */
+  builtProjectHash?: string;
+  /** ISO timestamp when Build Project last completed cleanly. */
+  builtProjectAt?: string;
+  /** Whole-project DAG fingerprint at the time of the most recent USB / Folder / .zip / Movie delivery. */
+  lastDeliveredHash?: string;
+  /** ISO timestamp of the most recent delivery. */
+  lastDeliveredAt?: string;
 }
 
 export interface BundledScriptsSnapshot {
@@ -651,6 +659,10 @@ export function serializeProject(project: ProgramProject, scripts?: BundledScrip
     ...(project.lobbyMusicFile ? { lobbyMusicFile: project.lobbyMusicFile } : {}),
     ...(project.lobbyMusicEnabled !== undefined ? { lobbyMusicEnabled: Boolean(project.lobbyMusicEnabled) } : {}),
     ...(project.lobbyMusicVolume !== undefined ? { lobbyMusicVolume: project.lobbyMusicVolume } : {}),
+    ...(project.builtProjectHash !== undefined ? { builtProjectHash: project.builtProjectHash } : {}),
+    ...(project.builtProjectAt ? { builtProjectAt: project.builtProjectAt } : {}),
+    ...(project.lastDeliveredHash ? { lastDeliveredHash: project.lastDeliveredHash } : {}),
+    ...(project.lastDeliveredAt ? { lastDeliveredAt: project.lastDeliveredAt } : {}),
   };
   const payload: SerializedProjectFile = {
     app: 'SuperUtils',
@@ -780,6 +792,10 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ...(typeof p.lobbyMusicFile === 'string' && p.lobbyMusicFile ? { lobbyMusicFile: p.lobbyMusicFile.slice(0, 140) } : {}),
       ...(typeof p.lobbyMusicEnabled === 'boolean' ? { lobbyMusicEnabled: p.lobbyMusicEnabled } : {}),
       ...(Number.isFinite(Number(p.lobbyMusicVolume)) ? { lobbyMusicVolume: Math.max(0.05, Math.min(1, Number(p.lobbyMusicVolume))) } : {}),
+      ...(typeof p.builtProjectHash === 'string' ? { builtProjectHash: p.builtProjectHash.slice(0, 64) } : {}),
+      ...(typeof p.builtProjectAt === 'string' && p.builtProjectAt ? { builtProjectAt: p.builtProjectAt.slice(0, 40) } : {}),
+      ...(typeof p.lastDeliveredHash === 'string' && p.lastDeliveredHash ? { lastDeliveredHash: p.lastDeliveredHash.slice(0, 64) } : {}),
+      ...(typeof p.lastDeliveredAt === 'string' && p.lastDeliveredAt ? { lastDeliveredAt: p.lastDeliveredAt.slice(0, 40) } : {}),
     },
     scripts: raw.scripts && typeof raw.scripts === 'object' ? raw.scripts : undefined,
   };

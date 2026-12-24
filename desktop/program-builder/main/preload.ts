@@ -82,6 +82,7 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke('pb:bakeDisplayCardsForItem', dir, project, itemId),
   balanceVolumeWholeShow: (dir, project) => ipcRenderer.invoke('pb:balanceVolumeWholeShow', dir, project),
   runPreShowCheck: (dir, project) => ipcRenderer.invoke('pb:runPreShowCheck', dir, project),
+  finalizeProjectBuild: (dir, project) => ipcRenderer.invoke('pb:finalizeProjectBuild', dir, project),
 
   findAlreadyPlayed: (currentDir, query) => ipcRenderer.invoke('pb:findAlreadyPlayed', currentDir, query),
   searchPastShows: (currentDir, query) => ipcRenderer.invoke('pb:searchPastShows', currentDir, query),

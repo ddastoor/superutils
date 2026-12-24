@@ -21,8 +21,11 @@ import {
 import { buildAudioStitchArgs, buildVideoStitchArgs } from '../../../src/lib/program-scripts';
 import { computeCardSlideSchedule, computeContiguousSerialPlan } from '../../../src/lib/program-notes';
 import {
+  evaluateProjectBuildStatus,
+  evaluateSegmentBuildStatus,
   extractYouTubeChapters,
   type ProgressEvent,
+  type SegmentDagOpts,
   type ShowCheckIssue,
   type ShowCheckReport,
   type YtBrowserCookies,
@@ -714,13 +717,20 @@ export async function balanceVolumeWholeShow(
   return done;
 }
 
-export function runPreShowCheck(tools: ToolPaths, dir: string, project: ProgramProject): ShowCheckReport {
+export function runPreShowCheck(
+  tools: ToolPaths,
+  dir: string,
+  project: ProgramProject,
+  dagOpts?: SegmentDagOpts,
+): ShowCheckReport {
   reconcileSerialFilesOnDisk(dir, project);
   const plan = computeContiguousSerialPlan(project.items, true);
   const issues: ShowCheckIssue[] = [];
   let totalPlayable = 0;
   let readyCount = 0;
   let totalDurationSec = 0;
+  const builtMap: Record<string, { diskFile: string; rawFile?: string }> = {};
+  const rawMap: Record<string, { rawFile: string }> = {};
 
   for (const it of project.items) {
     if (!isPlayableKind(it.kind)) continue;
@@ -728,13 +738,32 @@ export function runPreShowCheck(tools: ToolPaths, dir: string, project: ProgramP
     const spec = plan.get(it.id);
     const serial = spec?.serialLabel || '?';
 
+    const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
+    const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp3`);
+    const rawFile = existsSync(rawMp4) ? `${it.id}.mp4` : existsSync(rawMp3) ? `${it.id}.mp3` : undefined;
+    if (rawFile) rawMap[it.id] = { rawFile };
+
     if (!it.diskFile || !existsSync(join(dir, it.diskFile))) {
       issues.push({
         level: 'error',
         itemId: it.id,
         serial,
         title: it.title,
-        message: 'Not built yet. Open this panel and click Build before the show.',
+        message: 'Not built yet. Open this segment and click Build Segment (or Build Project) before the show.',
+      });
+      continue;
+    }
+
+    builtMap[it.id] = { diskFile: it.diskFile, rawFile };
+
+    const segEval = evaluateSegmentBuildStatus(it, builtMap[it.id], rawMap[it.id], dagOpts || {});
+    if (segEval.status === 'needs-build') {
+      issues.push({
+        level: 'error',
+        itemId: it.id,
+        serial,
+        title: it.title,
+        message: `Needs Rebuild: ${segEval.reason}`,
       });
       continue;
     }
@@ -746,7 +775,7 @@ export function runPreShowCheck(tools: ToolPaths, dir: string, project: ProgramP
         itemId: it.id,
         serial,
         title: it.title,
-        message: 'File appears empty or damaged. Please rebuild this item.',
+        message: 'File appears empty or damaged. Please rebuild this segment.',
       });
       continue;
     }
@@ -773,7 +802,16 @@ export function runPreShowCheck(tools: ToolPaths, dir: string, project: ProgramP
   }
 
   if (totalPlayable === 0) {
-    issues.push({ level: 'warn', title: 'Empty program', message: 'Add at least one audio, video, or pause item first.' });
+    issues.push({ level: 'warn', title: 'Empty program', message: 'Add at least one audio, video, or pause segment first.' });
+  } else if (readyCount === totalPlayable) {
+    const projEval = evaluateProjectBuildStatus(project, builtMap, rawMap, dagOpts || {});
+    if (projEval.needsProjectFinalizeOnly) {
+      issues.push({
+        level: 'warn',
+        title: 'Whole-Project Refresh Needed',
+        message: projEval.reason,
+      });
+    }
   }
 
   const hasErrors = issues.some((x) => x.level === 'error');

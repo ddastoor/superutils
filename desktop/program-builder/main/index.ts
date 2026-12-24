@@ -22,6 +22,7 @@ import { basename, extname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import mammoth from 'mammoth';
 import {
+  buildM3uPlaylist,
   effectiveOutputExt,
   isPlayableKind,
   parseProject,
@@ -30,6 +31,7 @@ import {
   type ProgramProject,
 } from '../../../src/lib/program';
 import {
+  computeProjectFingerprint,
   DESKTOP_TUTORIAL_CATALOG,
   filterProgramBuilderReleases,
   seedLegacyBuildHashes,
@@ -48,6 +50,7 @@ import {
 } from '../../../src/lib/program-desktop';
 import {
   buildProgramNotesDocx,
+  buildProgramOrderTxt,
   computeCardSlideSchedule,
   computeContiguousSerialPlan,
   renderAttendanceSheetHtml,
@@ -1473,7 +1476,57 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('pb:runPreShowCheck', (_e, dir: string, project: ProgramProject) => {
-    return runPreShowCheck(getEffectiveTools(), dir, project);
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    return runPreShowCheck(getEffectiveTools(), dir, project, {
+      pronunciationEnabled: settings.pronunciationEnabled,
+      pronunciationRules: settings.pronunciationRules,
+    });
+  });
+
+  ipcMain.handle('pb:finalizeProjectBuild', (_e, dir: string, project: ProgramProject) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const dagOpts = {
+      pronunciationEnabled: settings.pronunciationEnabled,
+      pronunciationRules: settings.pronunciationRules,
+    };
+    const { jobId } = newJob();
+    emitProgress({ jobId, kind: 'ffmpeg', title: `Finalizing "${project.title}"…`, detail: 'Reconciling numbered files & verifying show readiness', pct: 35 });
+    try {
+      ensureProgramScaffold(dir);
+      reconcileSerialFilesOnDisk(dir, project);
+      const report = runPreShowCheck(getEffectiveTools(), dir, project, dagOpts);
+      const durations = collectDurationsMap(dir, project);
+
+      // Refresh whole-project derived outputs (Program_Notes.docx + internal playlist & order manifest)
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Finalizing "${project.title}"…`, detail: 'Syncing Program_Notes.docx with exact durations', pct: 72 });
+      const imgs = new Map<string, Uint8Array>();
+      const imgDir = join(dir, DATA_DIR, 'notes_images');
+      if (existsSync(imgDir)) {
+        for (const f of readdirSync(imgDir)) {
+          try { imgs.set(f, new Uint8Array(readFileSync(join(imgDir, f)))); } catch { /* ignore */ }
+        }
+      }
+      atomicWriteFile(join(dir, 'Program_Notes.docx'), buildProgramNotesDocx(project, { durations, images: imgs }));
+      atomicWriteFile(join(dir, DATA_DIR, 'Program_Playlist.m3u'), buildM3uPlaylist(project.items, durations, true));
+      atomicWriteFile(join(dir, DATA_DIR, 'Program_Order.txt'), buildProgramOrderTxt(project, durations));
+
+      if (report.ok) {
+        project.builtProjectHash = computeProjectFingerprint(project, dagOpts);
+        project.builtProjectAt = new Date().toISOString();
+      }
+      const state = saveExistingProject(dir, project, report.ok ? 'Built complete project' : undefined, probeSec);
+      emitProgress({
+        jobId,
+        kind: 'ffmpeg',
+        title: report.ok ? `Project "${project.title}" is built and ready!` : `Project build finished with ${report.totalPlayable - report.readyCount} pending item(s)`,
+        detail: `${report.readyCount}/${report.totalPlayable} segments verified`,
+        pct: 100,
+        done: true,
+      });
+      return { state, report };
+    } finally {
+      finishJob(jobId);
+    }
   });
 
   // ---- Cross-Program History & Reuse ----
@@ -1728,10 +1781,17 @@ function registerIpcHandlers(): void {
         atomicWriteFile(join(dir, 'Presenter_Cue_Sheet.pdf'), pdfBytes);
       }
       const settings = loadSettings(userDataDir(), defaultProjectsRoot());
-      return exportToUsbDisk(dir, project, opts, durations, emitProgress, jobId, controller.signal, {
+      const out = exportToUsbDisk(dir, project, opts, durations, emitProgress, jobId, controller.signal, {
         settings,
         extraBlockedDirs: getProtectedUserDirs(),
       });
+      project.lastDeliveredHash = computeProjectFingerprint(project, {
+        pronunciationEnabled: settings.pronunciationEnabled,
+        pronunciationRules: settings.pronunciationRules,
+      });
+      project.lastDeliveredAt = new Date().toISOString();
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      return out;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1805,7 +1865,7 @@ function registerIpcHandlers(): void {
         const pdfBytes = await renderHtmlToPdfBytes(built.html, built.paperSize, built.isBooklet);
         atomicWriteFile(join(dir, 'Presenter_Cue_Sheet.pdf'), pdfBytes);
       }
-      return await exportConcertPackageZip(
+      const out = await exportConcertPackageZip(
         dir,
         project,
         res.filePath,
@@ -1815,6 +1875,14 @@ function registerIpcHandlers(): void {
         jobId,
         controller.signal,
       );
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      project.lastDeliveredHash = computeProjectFingerprint(project, {
+        pronunciationEnabled: settings.pronunciationEnabled,
+        pronunciationRules: settings.pronunciationRules,
+      });
+      project.lastDeliveredAt = new Date().toISOString();
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      return out;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1861,7 +1929,15 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
-      return await exportWholeShowMovie(getEffectiveTools(), dir, project, res.filePath, emitProgress, jobId, controller.signal);
+      const out = await exportWholeShowMovie(getEffectiveTools(), dir, project, res.filePath, emitProgress, jobId, controller.signal);
+      const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+      project.lastDeliveredHash = computeProjectFingerprint(project, {
+        pronunciationEnabled: settings.pronunciationEnabled,
+        pronunciationRules: settings.pronunciationRules,
+      });
+      project.lastDeliveredAt = new Date().toISOString();
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      return out;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();

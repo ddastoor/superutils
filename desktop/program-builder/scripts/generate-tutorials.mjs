@@ -383,7 +383,7 @@ try {
       spotlightSelector: 'article.panel-card.active [data-tts-preview-bar]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, adjust accent warmth, fine-tune speaking pace from fifty percent to one hundred twenty-five percent with the dropdown or smooth slider, and add breath pauses. Preview right here with Play, Pause, or From Start—then click the green Build Segment button at the top, which automatically grays out once your numbered MP3 is ready!' });
+    beats.push({ png: p1, narration: 'First, Read Text Aloud lets you type your script, pick a warm studio voice like Ananya or a British host, adjust accent warmth, fine-tune speaking pace from fifty percent to one hundred twenty-five percent with the dropdown or smooth slider, and add breath pauses. Preview right here with Play, Pause, or From Start—then click the green Build Segment button, or click Build Project at the very top whenever you want to rebuild all pending segments and finalize the whole concert in one go!' });
 
     // Actually build Spoken Audio 01 via the unified header Build Segment button so later lessons have a real playable track!
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
@@ -804,6 +804,10 @@ try {
 
     // Beat 1: Rehearsal Mode
     await win.getByRole('button', { name: 'Rehearse' }).click();
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
     await win.waitForSelector('.stage-overlay', { timeout: 6000 });
     await win.waitForTimeout(350);
     const p1 = join(lDir, '01.png');
@@ -819,6 +823,10 @@ try {
 
     // Beat 2: Concert Mode Lobby Screen (Sound Check & Soft Lobby Music!)
     await win.getByRole('button', { name: '▶ Concert Mode' }).click();
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
     await win.waitForSelector('.stage-overlay', { timeout: 6000 });
     await win.waitForTimeout(350);
     const p2 = join(lDir, '02.png');
@@ -891,21 +899,25 @@ try {
     });
     beats.push({ png: p0, narration: 'Lesson 8: Delivering your finished concert to a USB stick, transferring to another laptop, syncing with Google Drive, and keeping the app updated.' });
 
-    // Beat 1: Deliver / USB Menu (USB, Self-Contained Folder, Single .zip, Receive Ready Show!)
+    // Beat 1: Whole-Project Build Status + Deliver / USB Menu (Smart Guard!)
     await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
     await win.waitForTimeout(250);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Lesson 8', stepLabel: 'Step 1 of 4: Delivery Options',
-      caption: 'Deliver / USB gives you every option: USB Disk, Self-Contained Folder, Single Concert File (.zip), or Receive Show on Mom’s laptop!',
-      spotlightSelector: '.menu-pop',
+      lessonLabel: 'Lesson 8', stepLabel: 'Step 1 of 4: Build Project & Delivery',
+      caption: 'The top bar shows Project Ready ✓ or Project Needs Build! You can leave a show unfinished and switch freely in My Programs — Deliver / USB always reminds you to build first!',
+      spotlightSelector: '[data-project-dag-group="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'Click Deliver at the top to send your show to a USB stick, export a self-contained folder, pack one single zip file for WhatsApp or email, or receive a show on your concert laptop.' });
+    beats.push({ png: p1, narration: 'Look at the top right of the concert bar: Project Ready or Project Needs Build tracks your entire concert automatically. You can freely leave a concert unfinished and switch to another show in My Programs—and whenever you click Deliver for USB or Concert Mode, the app offers one-click Build Project First so you never copy outdated files!' });
 
-    // Beat 2: Enhanced USB Disk Dialog (Dated Folder vs Root + Safe Delete Existing First!)
+    // Beat 2: Enhanced USB Disk Dialog (pass through Smart Guard -> Dated Folder vs Root + Safe Delete Existing First!)
     await win.locator('.menu-item:has-text("Send Program to USB Disk")').click();
-    await win.waitForSelector('.modal', { timeout: 5000 });
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
+    await win.waitForSelector('[data-usb-folder-choice="1"]', { timeout: 5000 });
     await win.waitForTimeout(250);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {

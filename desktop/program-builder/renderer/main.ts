@@ -1,13 +1,24 @@
 // Main Entrypoint for Program Builder Desktop ("Aged Oak & Classy Concert Hall" Shell).
 import { setIdle } from '../../../src/lifecycle';
-import { todayIsoDate, type ProgressEvent } from '../../../src/lib/program-desktop';
+import {
+  evaluateProjectBuildStatus,
+  todayIsoDate,
+  type ProgressEvent,
+  type ProjectBuildEval,
+} from '../../../src/lib/program-desktop';
 
 // Desktop app is always an active studio (unlike SuperUtils Web's multi-tab router, never auto-terminate shared workers!)
 setIdle(false);
 import { fmtHumanDuration } from '../../../src/lib/program-notes';
 import { el, svgIcon, type ActiveTab, type AppCtx } from './app-ctx';
 import { renderAttendanceTab } from './attendance-view';
-import { renderAudioVideoTab, stopTtsPreviewAudio } from './audio-video-view';
+import {
+  buildSegmentForCtx,
+  flushPendingAudioSave,
+  getPendingMicInfo,
+  renderAudioVideoTab,
+  stopTtsPreviewAudio,
+} from './audio-video-view';
 import {
   hasOpenModal,
   positionPopoverMenu,
@@ -16,6 +27,7 @@ import {
   showModal,
   showMyProgramsModal,
   showPrintModal,
+  showProjectGuardModal,
   showQuickGuideModal,
   showReuseModal,
   showSetupModal,
@@ -23,7 +35,7 @@ import {
   showVoiceManagerModal,
   showWikiModal,
 } from './modals';
-import { renderNotesTab } from './notes-view';
+import { flushPendingNotesSave, renderNotesTab } from './notes-view';
 import { mountStageOverlay } from './rehearsal-concert';
 import { renderSettingsTab } from './settings-view';
 import { hideTooltipNow, initTooltipSystem } from './tooltips';
@@ -203,7 +215,172 @@ const ctx: AppCtx = {
   activeItemId: null,
   activeJob: null,
   activeItemProgressId: null,
+  projectBuilding: false,
   savedLabel: 'All changes saved ✓',
+
+  getProjectDagEval(): ProjectBuildEval | null {
+    if (!ctx.loaded) return null;
+    const mic = getPendingMicInfo();
+    return evaluateProjectBuildStatus(
+      ctx.loaded.project,
+      ctx.loaded.built,
+      ctx.loaded.rawBuilt,
+      {
+        pronunciationEnabled: ctx.settings?.pronunciationEnabled,
+        pronunciationRules: ctx.settings?.pronunciationRules,
+        pendingMicItemId: mic.itemId,
+        pendingMicToken: mic.token,
+      },
+    );
+  },
+
+  syncProjectDagDom() {
+    const projEval = ctx.getProjectDagEval();
+    const pill = document.querySelector('[data-project-dag-pill]') as HTMLElement | null;
+    const btn = document.querySelector('[data-build-project-btn]') as HTMLButtonElement | null;
+    if (!projEval) return;
+    if (pill) {
+      const cls = projEval.status === 'ready' ? 'ok' : projEval.status === 'empty' ? 'empty' : 'warn';
+      pill.className = `project-dag-pill ${cls}`;
+      pill.textContent = projEval.status === 'ready'
+        ? 'Project Ready ✓'
+        : projEval.status === 'empty'
+          ? 'No Segments Yet'
+          : projEval.pendingSegmentCount > 0
+            ? `Project Needs Build (${projEval.pendingSegmentCount})`
+            : 'Project Needs Rebuild';
+      pill.setAttribute('data-project-dag-status', projEval.status);
+      pill.setAttribute('data-tip', projEval.reason);
+    }
+    if (btn) {
+      const needsBuild = projEval.status === 'needs-build';
+      btn.disabled = ctx.projectBuilding || !needsBuild;
+      btn.className = `oak-btn build-proj${needsBuild && !ctx.projectBuilding ? ' active' : ''}`;
+      btn.textContent = ctx.projectBuilding ? 'Building Project…' : 'Build Project';
+      btn.setAttribute(
+        'data-tip',
+        ctx.projectBuilding
+          ? 'Building all pending segments and finalizing the whole project…'
+          : needsBuild
+            ? `${projEval.reason} — skips already-built segments in 0 seconds and updates Program Notes & running order.`
+            : projEval.status === 'ready'
+              ? 'Entire project is completely built and up to date — automatically activates whenever any segment, order, concert detail, or Program Note changes.'
+              : 'Add at least one Audio, Video, or Quiet Pause segment first to build the project.',
+      );
+    }
+  },
+
+  async buildProjectNow(): Promise<boolean> {
+    if (!ctx.loaded) return false;
+    if (ctx.projectBuilding) {
+      ctx.toast('Project build is already running…', 'info');
+      return false;
+    }
+    await flushPendingAudioSave(ctx);
+    await flushPendingNotesSave(ctx);
+    const initialEval = ctx.getProjectDagEval();
+    if (!initialEval) return false;
+    if (initialEval.status === 'empty') {
+      ctx.toast('Add at least one Audio, Video, or Quiet Pause segment before building the project.', 'info');
+      return false;
+    }
+    if (initialEval.status === 'ready') {
+      ctx.toast('Entire project is already built and up to date ✓', 'ok');
+      return true;
+    }
+
+    ctx.projectBuilding = true;
+    ctx.syncProjectDagDom();
+    const totalPending = initialEval.pendingSegments.length;
+    let builtCount = 0;
+
+    try {
+      for (let i = 0; i < initialEval.pendingSegments.length; i++) {
+        const seg = initialEval.pendingSegments[i];
+        ctx.setLocalProgress(
+          {
+            jobId: `proj_seg_${i}`,
+            kind: 'ffmpeg',
+            title: `Building Project (${i + 1} of ${totalPending}): ${seg.title}`,
+            detail: `Compiling ${seg.fileName}…`,
+            pct: Math.round((i / (totalPending + 1)) * 90),
+          },
+          { itemId: seg.id },
+        );
+        const ok = await buildSegmentForCtx(ctx, seg.id, { quiet: true, skipRender: true });
+        if (!ok) {
+          ctx.activeTab = 'program';
+          ctx.activeItemId = seg.id;
+          ctx.toast(`Stopped project build at "${seg.title}" — fix this segment and click Build Project again.`, 'err');
+          return false;
+        }
+        builtCount++;
+      }
+
+      // Finalize whole-project target (reconcile 01_/02_/03_, refresh Program_Notes.docx + playlist/order, verify all files, stamp builtProjectHash)
+      ctx.setLocalProgress(
+        {
+          jobId: 'proj_finalize',
+          kind: 'ffmpeg',
+          title: `Finalizing "${ctx.loaded.project.title}"…`,
+          detail: 'Verifying all numbered files & updating Program Notes…',
+          pct: 94,
+        },
+        { itemId: null },
+      );
+      const { state, report } = await bridge.finalizeProjectBuild(ctx.loaded.dir, ctx.loaded.project);
+      ctx.loaded = state;
+      if (!report.ok) {
+        const firstErr = report.issues.find((x) => x.level === 'error');
+        ctx.toast(firstErr ? `Project needs attention: ${firstErr.title} — ${firstErr.message}` : 'Some segments still need attention.', 'err');
+        return false;
+      }
+
+      ctx.toast(
+        builtCount > 0
+          ? `Project built & ready ✓ (rebuilt ${builtCount} segment${builtCount === 1 ? '' : 's'} & synced Program Notes!)`
+          : 'Project finalized & ready ✓ (all segments were already up to date!)',
+        'ok',
+      );
+      ctx.scheduleIdleGDriveSync('project-build');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Project build did not finish.', 'err');
+      return false;
+    } finally {
+      ctx.projectBuilding = false;
+      ctx.activeItemProgressId = null;
+      render();
+    }
+  },
+
+  async ensureProjectReadyOrConfirm(
+    actionLabel: string,
+    onProceed: () => void | Promise<void>,
+    opts?: { allowWhenEmpty?: boolean },
+  ): Promise<void> {
+    if (!ctx.loaded) return;
+    await flushPendingAudioSave(ctx);
+    await flushPendingNotesSave(ctx);
+    const projEval = ctx.getProjectDagEval();
+    if (!projEval) {
+      await onProceed();
+      return;
+    }
+    if (projEval.status === 'empty') {
+      if (opts?.allowWhenEmpty) {
+        await onProceed();
+      } else {
+        ctx.toast(`Add and build at least one segment before ${actionLabel}.`, 'info');
+      }
+      return;
+    }
+    if (projEval.status === 'ready') {
+      await onProceed();
+      return;
+    }
+    showProjectGuardModal(ctx, actionLabel, projEval, onProceed);
+  },
 
   setLocalProgress(ev: ProgressEvent | null, opts?: { itemId?: string | null; onCancel?: () => void }) {
     if (clearProgressTimer) { window.clearTimeout(clearProgressTimer); clearProgressTimer = null; }
@@ -341,24 +518,34 @@ const ctx: AppCtx = {
   openPrintModal: (kind) => showPrintModal(ctx, kind),
   openWikiModal: (opts) => showWikiModal(ctx, opts),
   openReuseModal: () => showReuseModal(ctx),
-  openUsbExportModal: (mode = 'usb') => showUsbExportModal(ctx, mode),
+  openUsbExportModal: (mode = 'usb') => {
+    void ctx.ensureProjectReadyOrConfirm(
+      mode === 'folder' ? 'Export to Self-Contained Folder' : 'Send Program to USB Disk',
+      () => showUsbExportModal(ctx, mode),
+    );
+  },
   async exportConcertZipNow() {
     if (!ctx.loaded) return;
-    try {
-      await ctx.saveProjectNow();
-      const res = await bridge.exportConcertZip(ctx.loaded.dir, ctx.loaded.project, {
-        includeHandoutPdf: true,
-        includeCuePdf: true,
-        includeAttendancePdf: true,
-      });
-      if (res) {
-        const fileName = res.zipPath.split(/[\\/]/).pop() || res.zipPath;
-        ctx.toast(`Saved Concert Package "${fileName}" (${res.exportedFiles} segment${res.exportedFiles === 1 ? '' : 's'})!`, 'ok');
-        ctx.triggerAutoGDriveBackup('zip-delivery');
+    await ctx.ensureProjectReadyOrConfirm('Export Single Concert File (.zip)', async () => {
+      if (!ctx.loaded) return;
+      try {
+        await ctx.saveProjectNow();
+        const res = await bridge.exportConcertZip(ctx.loaded.dir, ctx.loaded.project, {
+          includeHandoutPdf: true,
+          includeCuePdf: true,
+          includeAttendancePdf: true,
+        });
+        if (res) {
+          ctx.loaded = await bridge.openProject(ctx.loaded.dir);
+          const fileName = res.zipPath.split(/[\\/]/).pop() || res.zipPath;
+          ctx.toast(`Saved Concert Package "${fileName}" (${res.exportedFiles} segment${res.exportedFiles === 1 ? '' : 's'})!`, 'ok');
+          ctx.triggerAutoGDriveBackup('zip-delivery');
+          render();
+        }
+      } catch (e: any) {
+        ctx.toast(e?.message || 'Concert Package export failed.', 'err');
       }
-    } catch (e: any) {
-      ctx.toast(e?.message || 'Concert Package export failed.', 'err');
-    }
+    });
   },
   openConcertHandoffModal: () => showConcertHandoffModal(ctx),
   openQuickGuideModal: (initialLessonId?: string) => showQuickGuideModal(ctx, initialLessonId ? { initialLessonId } : undefined),
@@ -366,16 +553,22 @@ const ctx: AppCtx = {
 
   openRehearsal(startIndex?: number) {
     if (!ctx.loaded) return;
-    stopTtsPreviewAudio();
-    stageMode = { mode: 'rehearsal', startIndex };
-    mountStage();
+    void ctx.ensureProjectReadyOrConfirm('Rehearsal Mode', () => {
+      if (!ctx.loaded) return;
+      stopTtsPreviewAudio();
+      stageMode = { mode: 'rehearsal', startIndex };
+      mountStage();
+    }, { allowWhenEmpty: true });
   },
 
   openConcertMode(startIndex?: number) {
     if (!ctx.loaded) return;
-    stopTtsPreviewAudio();
-    stageMode = { mode: 'concert', startIndex };
-    mountStage();
+    void ctx.ensureProjectReadyOrConfirm('Concert Mode', () => {
+      if (!ctx.loaded) return;
+      stopTtsPreviewAudio();
+      stageMode = { mode: 'concert', startIndex };
+      mountStage();
+    }, { allowWhenEmpty: true });
   },
 
   async refreshGDriveHeaderState() {
@@ -742,6 +935,7 @@ function renderInner(): void {
     : 0;
   const targetSec = (project?.targetDurationMin || 0) * 60;
   const overTarget = targetSec > 0 && totalSec > targetSec;
+  const projEval = ctx.getProjectDagEval();
 
   // ---- Aged Oak Top Header ----
   const tabs: Array<[ActiveTab, string, string]> = [
@@ -762,6 +956,16 @@ function renderInner(): void {
 
   const deliverMenuPop = deliverMenuOpen
     ? el('div', { class: 'menu-pop', 'data-deliver-menu-pop': '1', role: 'menu' },
+        projEval && projEval.status === 'needs-build' && el('div', {
+          class: 'whisper-banner',
+          style: 'margin-bottom:4px;font-size:0.88em;padding:7px 10px',
+          'data-deliver-stale-hint': '1',
+        }, `Project Needs Build (${projEval.pendingSegmentCount > 0 ? `${projEval.pendingSegmentCount} pending` : 'finalize needed'}) — Delivery options will offer 1-click Build Project first!`),
+        projEval && projEval.status === 'ready' && projEval.changedSinceLastDelivery && el('div', {
+          class: 'whisper-banner',
+          style: 'margin-bottom:4px;font-size:0.88em;padding:7px 10px',
+          'data-deliver-outdated-hint': '1',
+        }, 'Project updated since your last export — re-export below to keep USB or Mom’s laptop in sync.'),
         el('button', {
           type: 'button',
           class: 'menu-item',
@@ -798,13 +1002,18 @@ function renderInner(): void {
           onclick: async () => {
             deliverMenuOpen = false; render();
             if (!loaded) return;
-            try {
-              const res = await bridge.exportWholeShowMovie(loaded.dir, loaded.project);
-              if (res) {
-                ctx.toast(`Saved full-show movie (${fmtHumanDuration(res.durationSec)}) with chapters!`, 'ok');
-                ctx.triggerAutoGDriveBackup('whole-show-movie');
-              }
-            } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
+            await ctx.ensureProjectReadyOrConfirm('Export Whole Show Movie (.mp4)', async () => {
+              if (!ctx.loaded) return;
+              try {
+                const res = await bridge.exportWholeShowMovie(ctx.loaded.dir, ctx.loaded.project);
+                if (res) {
+                  ctx.loaded = await bridge.openProject(ctx.loaded.dir);
+                  ctx.toast(`Saved full-show movie (${fmtHumanDuration(res.durationSec)}) with chapters!`, 'ok');
+                  ctx.triggerAutoGDriveBackup('whole-show-movie');
+                  render();
+                }
+              } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
+            });
           },
         }, el('strong', null, '5. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
         el('button', {
@@ -815,13 +1024,16 @@ function renderInner(): void {
           onclick: async () => {
             deliverMenuOpen = false; render();
             if (!loaded) return;
-            try {
-              const res = await bridge.exportAudienceTakeHomePack(loaded.dir, loaded.project);
-              if (res) {
-                ctx.toast(`Saved Audience Take-Home Pack to "${res.destDir}"!`, 'ok');
-                ctx.triggerAutoGDriveBackup('take-home-pack');
-              }
-            } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
+            await ctx.ensureProjectReadyOrConfirm('Audience Take-Home Pack', async () => {
+              if (!ctx.loaded) return;
+              try {
+                const res = await bridge.exportAudienceTakeHomePack(ctx.loaded.dir, ctx.loaded.project);
+                if (res) {
+                  ctx.toast(`Saved Audience Take-Home Pack to "${res.destDir}"!`, 'ok');
+                  ctx.triggerAutoGDriveBackup('take-home-pack');
+                }
+              } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
+            });
           },
         }, el('strong', null, '6. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
         el('div', { style: 'border-top:1px solid var(--border);padding-top:6px;margin-top:2px;display:flex;justify-content:flex-end' },
@@ -947,6 +1159,10 @@ function renderInner(): void {
         placeholder: 'Program Title (e.g. Evening with Beethoven)',
         'data-tip': 'Edit the name of this music program (automatically renames the concert folder and updates Program Notes and Concert Mode).',
         value: project.title,
+        oninput: (e: Event) => {
+          project.title = (e.target as HTMLInputElement).value;
+          ctx.syncProjectDagDom();
+        },
         onchange: async (e: Event) => {
           const val = (e.target as HTMLInputElement).value.trim();
           if (val && loaded) {
@@ -964,6 +1180,7 @@ function renderInner(): void {
         value: project.eventDate || todayIsoDate(),
         onchange: async (e: Event) => {
           project.eventDate = (e.target as HTMLInputElement).value;
+          ctx.syncProjectDagDom();
           await ctx.saveProjectNow();
         },
       }),
@@ -973,8 +1190,13 @@ function renderInner(): void {
         placeholder: 'Time (6:30 PM)',
         'data-tip': 'Optional starting time of your music evening (for example, 6:30 PM).',
         value: project.eventTime || '',
+        oninput: (e: Event) => {
+          project.eventTime = (e.target as HTMLInputElement).value;
+          ctx.syncProjectDagDom();
+        },
         onchange: async (e: Event) => {
           project.eventTime = (e.target as HTMLInputElement).value;
+          ctx.syncProjectDagDom();
           await ctx.saveProjectNow();
         },
       }),
@@ -984,8 +1206,13 @@ function renderInner(): void {
         placeholder: 'Venue / Hall',
         'data-tip': 'Optional hall or room name where this concert takes place.',
         value: project.venue || '',
+        oninput: (e: Event) => {
+          project.venue = (e.target as HTMLInputElement).value;
+          ctx.syncProjectDagDom();
+        },
         onchange: async (e: Event) => {
           project.venue = (e.target as HTMLInputElement).value;
+          ctx.syncProjectDagDom();
           await ctx.saveProjectNow();
         },
       }),
@@ -994,6 +1221,36 @@ function renderInner(): void {
         'data-tip': 'Total number of segments and combined running time of all built audio and video pieces in this program.',
       },
         `${project.items.length} ${project.items.length === 1 ? 'segment' : 'segments'}${totalSec > 0 ? ` · ${fmtHumanDuration(totalSec)}` : ''}${overTarget ? ` (over ${project.targetDurationMin}m goal)` : ''}`,
+      ),
+      projEval && el('div', { class: 'project-dag-group', 'data-project-dag-group': '1' },
+        el('span', {
+          class: `project-dag-pill ${projEval.status === 'ready' ? 'ok' : projEval.status === 'empty' ? 'empty' : 'warn'}`,
+          'data-project-dag-pill': '1',
+          'data-project-dag-status': projEval.status,
+          'data-tip': projEval.reason,
+        },
+          projEval.status === 'ready'
+            ? 'Project Ready ✓'
+            : projEval.status === 'empty'
+              ? 'No Segments Yet'
+              : projEval.pendingSegmentCount > 0
+                ? `Project Needs Build (${projEval.pendingSegmentCount})`
+                : 'Project Needs Rebuild',
+        ),
+        el('button', {
+          type: 'button',
+          class: `oak-btn build-proj${projEval.status === 'needs-build' && !ctx.projectBuilding ? ' active' : ''}`,
+          disabled: ctx.projectBuilding || projEval.status !== 'needs-build',
+          'data-build-project-btn': '1',
+          'data-tip': ctx.projectBuilding
+            ? 'Building all pending segments and finalizing the whole project…'
+            : projEval.status === 'needs-build'
+              ? `${projEval.reason} — skips already-built segments in 0 seconds and updates Program Notes & running order.`
+              : projEval.status === 'ready'
+                ? 'Entire project is completely built and up to date — automatically activates whenever any segment, order, concert detail, or Program Note changes.'
+                : 'Add at least one Audio, Video, or Quiet Pause segment first to build the project.',
+          onclick: () => void ctx.buildProjectNow(),
+        }, ctx.projectBuilding ? 'Building Project…' : 'Build Project'),
       ),
     ),
   );

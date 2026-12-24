@@ -6,6 +6,7 @@ import {
   createItem,
   effectiveClipUrl,
   isPlayableKind,
+  itemFilename,
   makeClipRow,
   richHtmlToNarration,
   type ProgramItem,
@@ -134,7 +135,11 @@ export interface ProjectSummary {
   eventTime: string;
   venue: string;
   itemCount: number;
+  playableCount?: number;
   readyCount: number;
+  pendingCount?: number;
+  projectBuildStatus?: 'empty' | 'ready' | 'needs-build';
+  projectBuildReason?: string;
   totalDurationSec: number;
   updatedAt: string;
   isCurrent?: boolean;
@@ -526,10 +531,10 @@ export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
   {
     id: '02_audio_segments',
     number: 2,
-    rev: 2,
+    rev: 3,
     title: 'Audio Segments: Voice, Mic, YouTube & MP3s',
-    summary: 'Spoken Voice with the Play/Pause/From Start preview player, synced Pace slider (0.50×–1.25×), Accent warmth & breath pauses, always-visible Build Segment button, Record My Own Voice, YouTube audio, or uploading an MP3.',
-    durationLabel: '1:25',
+    summary: 'Spoken Voice with the Play/Pause/From Start preview player, synced Pace slider (0.50×–1.25×), Accent warmth & breath pauses, always-visible Build Segment & Build Project buttons, Record My Own Voice, YouTube audio, or uploading an MP3.',
+    durationLabel: '1:28',
     fileName: '02_audio_segments.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}02_audio_segments.mp4`,
   },
@@ -586,10 +591,10 @@ export const DESKTOP_TUTORIAL_CATALOG: readonly TutorialVideoEntry[] = [
   {
     id: '08_usb_transfer_sync_updates',
     number: 8,
-    rev: 1,
+    rev: 2,
     title: 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & About',
-    summary: 'Deliver / USB menu, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, offline Video Tutorials library, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
-    durationLabel: '1:27',
+    summary: 'Whole-Project Build DAG & My Programs status badges, Deliver / USB Smart Guard, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, offline Video Tutorials library, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
+    durationLabel: '1:36',
     fileName: '08_usb_transfer_sync_updates.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
   },
@@ -1583,17 +1588,101 @@ export function computeSegmentFingerprints(item: ProgramItem, opts: SegmentDagOp
   return { rawHash, finalHash, hasDisplayCards };
 }
 
+export interface PendingSegmentSummary {
+  id: string;
+  serialLabel: string;
+  title: string;
+  fileName: string;
+  reason: string;
+}
+
+export interface ProjectBuildEval {
+  status: 'empty' | 'ready' | 'needs-build';
+  projectHash: string;
+  playableCount: number;
+  readySegmentCount: number;
+  pendingSegmentCount: number;
+  pendingSegments: PendingSegmentSummary[];
+  /** True when all playable segments are individually Ready ✓, but whole-project order, title/date/venue, or Program Notes changed since the last Build Project. */
+  needsProjectFinalizeOnly: boolean;
+  /** True when this project was previously delivered (USB/Folder/.zip/Movie) and changed since then. */
+  changedSinceLastDelivery: boolean;
+  reason: string;
+}
+
+export interface ProjectDagOpts extends SegmentDagOpts {
+  /** Optional map of itemId -> pending in-memory mic take token (for live unsaved microphone takes). */
+  pendingMicItemId?: string | null;
+}
+
 /**
- * Baselines Makefile DAG fingerprints (`builtRawHash` & `builtFinalHash`) ONCE for any already-built
- * legacy pre-v1.0.13 segment whose disk file exists without saved hashes.
- * That way older concerts open calmly as `Ready ✓`, and the very first edit to ANY input (Accent, Pace,
- * Voice, Script, Pronunciation Rules, YouTube clips, Pause seconds, Polish, or Display Cards) immediately
- * flips `Ready ✓` -> `Needs Rebuild` and activates the `Build Segment` button!
+ * Computes the deterministic whole-project Makefile DAG fingerprint (`make all` target).
+ * Depends on every segment's order, serial numbering, finalHash (cascading all Stage-1 & Stage-2 inputs),
+ * concert metadata (title/date/time/venue), and Program Notes / Per-Segment Printed Booklet Notes.
+ * Attendance RSVP check-ins and Private Speaking Notes intentionally do NOT invalidate the project build.
+ */
+export function computeProjectFingerprint(project: ProgramProject, opts: ProjectDagOpts = {}): string {
+  const playableTotal = project.items.filter((it) => isPlayableKind(it.kind)).length;
+  const pad = Math.max(2, String(Math.max(1, playableTotal)).length);
+  let serialIdx = 0;
+
+  const orderedItems = project.items.map((it) => {
+    const playable = isPlayableKind(it.kind);
+    const serialLabel = playable ? String(serialIdx + 1).padStart(pad, '0') : '';
+    const fileName = playable ? itemFilename(serialIdx, playableTotal, it, true) : '';
+    if (playable) serialIdx++;
+    const segOpts: SegmentDagOpts = {
+      pronunciationEnabled: opts.pronunciationEnabled,
+      pronunciationRules: opts.pronunciationRules,
+      pendingMicToken: opts.pendingMicItemId && opts.pendingMicItemId === it.id ? opts.pendingMicToken : undefined,
+    };
+    const fp = playable ? computeSegmentFingerprints(it, segOpts) : null;
+    return {
+      id: it.id,
+      k: it.kind,
+      t: (it.title || '').trim(),
+      a: (it.artist || '').trim(),
+      s: serialLabel,
+      f: fileName,
+      fh: fp ? fp.finalHash : '',
+      pn: (it.programNoteHtml || '').trim(),
+    };
+  });
+
+  const n = project.notes;
+  const notesSpec = {
+    sub: (n?.subtitle || '').trim(),
+    pres: (n?.presenterName || '').trim(),
+    body: (n?.bodyHtml || '').trim(),
+    cov: (n?.coverImageFile || '').trim(),
+    ord: n ? n.includeOrderOfProgram !== false : true,
+    exp: n ? n.includeSegmentNotes !== false : true,
+    pap: n?.paperSize || 'A4',
+    lay: n?.layout || 'standard',
+  };
+
+  return fnv1aDualHex(JSON.stringify({
+    title: (project.title || '').trim(),
+    date: (project.eventDate || '').trim(),
+    time: (project.eventTime || '').trim(),
+    venue: (project.venue || '').trim(),
+    items: orderedItems,
+    notes: notesSpec,
+  }));
+}
+
+/**
+ * Baselines Makefile DAG fingerprints (`builtRawHash`, `builtFinalHash`, and legacy `project.builtProjectHash`)
+ * ONCE for already-built projects created before the corresponding DAG tier shipped.
+ * - Pre-v1.0.13 built segments get `builtRawHash` & `builtFinalHash` seeded so the very first edit flips Ready -> Needs Rebuild.
+ * - Pre-v1.0.15 already-completely-built projects (`project.builtProjectHash === undefined` with 0 pending segments) get
+ *   `project.builtProjectHash` baselined once; projects with unbuilt/stale segments get `builtProjectHash = ''` so leaving
+ *   a project unfinished and switching back NEVER falsely flips it ready!
  */
 export function seedLegacyBuildHashes(
   project: ProgramProject,
   built: Record<string, { diskFile?: string; rawFile?: string } | undefined>,
-  opts: SegmentDagOpts = {},
+  opts: ProjectDagOpts = {},
 ): boolean {
   let changed = false;
   for (const it of project.items) {
@@ -1605,7 +1694,117 @@ export function seedLegacyBuildHashes(
     if (!it.builtFinalHash) it.builtFinalHash = fp.finalHash;
     changed = true;
   }
+
+  if (project.builtProjectHash === undefined) {
+    const playable = project.items.filter((it) => isPlayableKind(it.kind));
+    if (playable.length > 0) {
+      const allReadyOnDisk = playable.every((it) => {
+        const b = built?.[it.id];
+        if (!b?.diskFile) return false;
+        const ev = evaluateSegmentBuildStatus(it, b, null, opts);
+        return ev.status === 'ready';
+      });
+      project.builtProjectHash = allReadyOnDisk ? computeProjectFingerprint(project, opts) : '';
+      changed = true;
+    } else {
+      project.builtProjectHash = '';
+      changed = true;
+    }
+  }
   return changed;
+}
+
+/** Evaluates strict whole-project Makefile DAG status (`empty` | `ready` | `needs-build`). */
+export function evaluateProjectBuildStatus(
+  project: ProgramProject,
+  built: Record<string, { diskFile?: string; rawFile?: string } | undefined> | undefined | null,
+  rawBuilt: Record<string, { rawFile?: string } | undefined> | undefined | null,
+  opts: ProjectDagOpts = {},
+): ProjectBuildEval {
+  const playableItems = project.items.filter((it) => isPlayableKind(it.kind));
+  const playableCount = playableItems.length;
+  const pad = Math.max(2, String(Math.max(1, playableCount)).length);
+  const projectHash = computeProjectFingerprint(project, opts);
+  const changedSinceLastDelivery = Boolean(project.lastDeliveredHash && project.lastDeliveredHash !== projectHash);
+
+  if (playableCount === 0) {
+    return {
+      status: 'empty',
+      projectHash,
+      playableCount: 0,
+      readySegmentCount: 0,
+      pendingSegmentCount: 0,
+      pendingSegments: [],
+      needsProjectFinalizeOnly: false,
+      changedSinceLastDelivery,
+      reason: 'Add at least one Audio, Video, or Quiet Pause segment first',
+    };
+  }
+
+  const pendingSegments: PendingSegmentSummary[] = [];
+  let readySegmentCount = 0;
+
+  playableItems.forEach((it, idx) => {
+    const segOpts: SegmentDagOpts = {
+      pronunciationEnabled: opts.pronunciationEnabled,
+      pronunciationRules: opts.pronunciationRules,
+      pendingMicToken: opts.pendingMicItemId && opts.pendingMicItemId === it.id ? opts.pendingMicToken : undefined,
+    };
+    const ev = evaluateSegmentBuildStatus(it, built?.[it.id], rawBuilt?.[it.id], segOpts);
+    if (ev.status === 'ready') {
+      readySegmentCount++;
+    } else {
+      pendingSegments.push({
+        id: it.id,
+        serialLabel: String(idx + 1).padStart(pad, '0'),
+        title: it.title || `Segment ${idx + 1}`,
+        fileName: itemFilename(idx, playableCount, it, true),
+        reason: ev.reason,
+      });
+    }
+  });
+
+  const pendingSegmentCount = pendingSegments.length;
+  if (pendingSegmentCount > 0) {
+    return {
+      status: 'needs-build',
+      projectHash,
+      playableCount,
+      readySegmentCount,
+      pendingSegmentCount,
+      pendingSegments,
+      needsProjectFinalizeOnly: false,
+      changedSinceLastDelivery,
+      reason: `${pendingSegmentCount} of ${playableCount} segment${playableCount === 1 ? '' : 's'} need${pendingSegmentCount === 1 ? 's' : ''} building — click Build Project`,
+    };
+  }
+
+  // Strict Makefile `make all` target: all segments are built, now verify whole-project target hash matches!
+  if (!project.builtProjectHash || project.builtProjectHash !== projectHash) {
+    return {
+      status: 'needs-build',
+      projectHash,
+      playableCount,
+      readySegmentCount,
+      pendingSegmentCount: 0,
+      pendingSegments: [],
+      needsProjectFinalizeOnly: true,
+      changedSinceLastDelivery,
+      reason: 'Project order, details, or Program Notes changed — click Build Project to finalize whole show',
+    };
+  }
+
+  return {
+    status: 'ready',
+    projectHash,
+    playableCount,
+    readySegmentCount,
+    pendingSegmentCount: 0,
+    pendingSegments: [],
+    needsProjectFinalizeOnly: false,
+    changedSinceLastDelivery,
+    reason: 'Entire project is built and up to date',
+  };
 }
 
 /** Evaluates Makefile DAG status (`ready` vs `needs-build`) and whether a fast Stage-2 card-only rebuild suffices. */
@@ -1724,6 +1923,7 @@ export interface DesktopBridge {
   bakeDisplayCardsForItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   balanceVolumeWholeShow(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
   runPreShowCheck(dir: string, project: ProgramProject): Promise<ShowCheckReport>;
+  finalizeProjectBuild(dir: string, project: ProgramProject): Promise<{ state: LoadedProjectState; report: ShowCheckReport }>;
 
   // History ("Already Played Before?"), Repertoire Archive & Reuse Across All Past Shows
   findAlreadyPlayed(currentDir: string, query: { urls?: string[]; title?: string }): Promise<PastShowMatch[]>;

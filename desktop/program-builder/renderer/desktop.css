@@ -279,6 +279,63 @@ button, input, select, textarea {
 }
 .runtime-pill.over { background: #a85c13; color: #fff; border-color: #ffd089; }
 
+.project-dag-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.project-dag-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.86em;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.project-dag-pill.ok {
+  background: rgba(46, 139, 87, 0.24);
+  border-color: rgba(114, 214, 158, 0.65);
+  color: #cbf7dd;
+}
+.project-dag-pill.warn {
+  background: rgba(196, 118, 24, 0.34);
+  border-color: rgba(250, 198, 102, 0.78);
+  color: #ffe8b8;
+}
+.project-dag-pill.empty {
+  background: rgba(255, 248, 232, 0.1);
+  border-color: rgba(201, 157, 82, 0.35);
+  color: #e6d6bc;
+}
+
+.oak-btn.build-proj {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.92em;
+}
+.oak-btn.build-proj.active {
+  background: #237a4b;
+  border-color: #8ee3b3;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(15, 77, 43, 0.45);
+}
+.oak-btn.build-proj.active:hover {
+  background: #2a9259;
+}
+.oak-btn.build-proj:disabled {
+  background: rgba(255, 248, 232, 0.08);
+  border-color: rgba(201, 157, 82, 0.25);
+  color: rgba(247, 239, 226, 0.45);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 /* ---------------- Permanent Fixed-Height Top Status Strip (Zero Vertical Layout Shift!) ---------------- */
 
 #pb-activity-slot {

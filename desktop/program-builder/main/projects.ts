@@ -39,6 +39,8 @@ import {
   defaultAttendanceData,
   defaultDesktopSettings,
   defaultProgramNotes,
+  evaluateProjectBuildStatus,
+  seedLegacyBuildHashes,
   todayIsoDate,
   type AttendanceGuest,
   type ConcertArchiveRow,
@@ -352,14 +354,30 @@ export function discoverAllProjectDirs(settings: DesktopSettings): string[] {
 export function listProjects(settings: DesktopSettings): ProjectSummary[] {
   const dirs = discoverAllProjectDirs(settings);
   const currentAbs = settings.lastProjectDir ? resolve(settings.lastProjectDir) : '';
+  const dagOpts = {
+    pronunciationEnabled: settings.pronunciationEnabled,
+    pronunciationRules: settings.pronunciationRules,
+  };
   const list: ProjectSummary[] = [];
   for (const dir of dirs) {
     try {
       const rawText = readFileSync(projectJsonPath(dir), 'utf8');
       const rawObj = JSON.parse(rawText);
       const { project } = parseProject(rawText);
-      const playable = project.items.filter((it) => isPlayableKind(it.kind));
-      const readyCount = playable.filter((it) => it.diskFile && existsSync(join(dir, it.diskFile))).length;
+      const built: Record<string, { diskFile: string; rawFile?: string }> = {};
+      const rawBuilt: Record<string, { rawFile: string }> = {};
+      for (const it of project.items) {
+        const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
+        const rawMp3 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp3`);
+        const rawFile = existsSync(rawMp4) ? `${it.id}.mp4` : existsSync(rawMp3) ? `${it.id}.mp3` : undefined;
+        if (rawFile) rawBuilt[it.id] = { rawFile };
+        if (it.diskFile && existsSync(join(dir, it.diskFile))) {
+          built[it.id] = { diskFile: it.diskFile, rawFile };
+        }
+      }
+      // Read-only legacy baseline in memory so older built projects report cleanly without mutating untouched folders
+      seedLegacyBuildHashes(project, built, dagOpts);
+      const projEval = evaluateProjectBuildStatus(project, built, rawBuilt, dagOpts);
       const updatedAt = String(rawObj.savedAt || statSync(projectJsonPath(dir)).mtime.toISOString());
       list.push({
         dir,
@@ -369,7 +387,11 @@ export function listProjects(settings: DesktopSettings): ProjectSummary[] {
         eventTime: project.eventTime || '',
         venue: project.venue || '',
         itemCount: project.items.length,
-        readyCount,
+        playableCount: projEval.playableCount,
+        readyCount: projEval.readySegmentCount,
+        pendingCount: projEval.pendingSegmentCount,
+        projectBuildStatus: projEval.status,
+        projectBuildReason: projEval.reason,
         totalDurationSec: 0,
         updatedAt,
         isCurrent: dir === currentAbs,
@@ -396,7 +418,11 @@ export function createNewProject(
         targetDurationMin: settings.defaultTargetDurationMin || 0,
         notes: defaultProgramNotes(settings.defaultPresenterName, settings.defaultPaperSize, settings.defaultHandoutLayout),
         attendance: defaultAttendanceData(),
+        builtProjectHash: '',
       };
+  if (opts.seedSample) {
+    project.builtProjectHash = '';
+  }
   if (opts.seedSample && settings.defaultPresenterName && project.notes) {
     project.notes.presenterName = settings.defaultPresenterName;
   }

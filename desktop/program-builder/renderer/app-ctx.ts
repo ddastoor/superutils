@@ -10,6 +10,7 @@ import {
   type DesktopSettings,
   type LoadedProjectState,
   type ProgressEvent,
+  type ProjectBuildEval,
   type VoiceStatusEntry,
 } from '../../../src/lib/program-desktop';
 
@@ -55,8 +56,13 @@ export interface AppCtx {
   activeItemId: string | null;
   activeJob: ProgressEvent | null;
   activeItemProgressId: string | null;
+  projectBuilding: boolean;
   savedLabel: string;
   render(): void;
+  getProjectDagEval(): ProjectBuildEval | null;
+  syncProjectDagDom(): void;
+  buildProjectNow(): Promise<boolean>;
+  ensureProjectReadyOrConfirm(actionLabel: string, onProceed: () => void | Promise<void>, opts?: { allowWhenEmpty?: boolean }): Promise<void>;
   setLocalProgress(ev: ProgressEvent | null, opts?: { itemId?: string | null; onCancel?: () => void }): void;
   cancelActiveJob(): void;
   toast(msg: string, kind?: 'info' | 'ok' | 'err'): void;

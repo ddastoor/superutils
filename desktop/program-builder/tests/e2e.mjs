@@ -880,10 +880,17 @@ try {
   await win.waitForTimeout(900);
   ok(existsSync(join(testProjDir, 'Attendance_Sheet.pdf')), 'saved real Attendance_Sheet.pdf');
 
-  // ------------------------------------------------------------------ 9. Concert Mode: Big ▶ PLAY + Big ⏸ PAUSE + Auto-Pause Activation + Auto Full-Stage Cinema View!
+  // ------------------------------------------------------------------ 9. Whole-Project Makefile DAG (Smart Guard + Build Project) & Concert Mode: Big ▶ PLAY + Big ⏸ PAUSE + Auto Full-Stage!
+  // Before running Build Project, clicking ▶ Concert Mode MUST trigger the Smart Project Guard modal (listing any pending/finalize state)!
+  ok((await win.locator('[data-project-dag-pill="1"]').getAttribute('data-project-dag-status')) === 'needs-build', 'top bar honestly shows Project Needs Build before Build Project is run');
+  ok(!(await win.locator('[data-build-project-btn="1"]').isDisabled()), 'top-bar Build Project button is bright green and enabled before project finalize');
   await win.getByRole('button', { name: '▶ Concert Mode' }).click();
-  await win.waitForSelector('.stage-overlay', { timeout: 6000 });
-  ok(/concert lobby screen/i.test(await win.locator('.stage-overlay').innerText()), 'Concert Mode opened on Lobby Welcome Screen');
+  await win.waitForSelector('[data-project-guard-modal="1"]', { timeout: 6000 });
+  await assertAllVisibleButtonsHaveTooltips(win, 'Smart Project Build Guard Modal');
+  // Click "Build Project First & Continue" -> finalizes the whole project cleanly & opens Concert Mode automatically!
+  await win.locator('[data-guard-build-continue="1"]').click();
+  await win.waitForSelector('.stage-overlay', { timeout: 60000 });
+  ok(/concert lobby screen/i.test(await win.locator('.stage-overlay').innerText()), 'Smart Guard "Build Project First & Continue" built whole project and opened Concert Mode Lobby cleanly');
   ok(await win.locator('[data-concert-play-btn="1"]').isVisible() && await win.locator('[data-concert-pause-btn="1"]').isVisible(), 'dedicated Big ▶ PLAY & Big ⏸ PAUSE buttons visible right from start of Concert Mode');
   ok((await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'true', 'Big ⏸ PAUSE automatically active while waiting on Lobby screen');
 
@@ -941,6 +948,7 @@ try {
   await win.keyboard.press('Escape');
   await win.waitForTimeout(300);
   ok((await win.locator('.stage-overlay').count()) === 0, 'Escape exited Concert Mode cleanly');
+  ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Ready ✓') && await win.locator('[data-build-project-btn="1"]').isDisabled(), 'after Build Project finalized show, top bar shows Project Ready ✓ and grayed-out Build Project button');
 
   // ------------------------------------------------------------------ 10. Settings (Tooltips On/Off Toggle + Video Tutorials Card + Synced Default Pace + Dark Oak + About Button) & Program Builder "About" Releases Modal!
   await win.getByRole('tab', { name: 'Settings' }).click();
@@ -970,7 +978,7 @@ try {
   await win.waitForSelector('[data-about-version="1"]', { timeout: 12000 });
   const aboutText = await win.locator('[data-about-modal="1"]').innerText();
   const commitShort = (await win.locator('[data-about-commit="1"]').innerText()).trim();
-  ok(aboutText.includes('Program Builder Desktop v1.0.14'), 'About modal shows installed version v1.0.14');
+  ok(aboutText.includes('Program Builder Desktop v1.0.15'), 'About modal shows installed version v1.0.15');
   ok(/^[0-9a-f]{7}$/i.test(commitShort) || commitShort === 'unknown', `About modal shows build Git commit hash (${commitShort})`);
   ok(!aboutText.includes('FFmpeg Creator Set'), 'About modal filters strictly to Program Builder releases (zero unrelated web-only releases)');
   await assertAllVisibleButtonsHaveTooltips(win, 'About Releases Modal');
@@ -1040,28 +1048,83 @@ try {
     await legacyRow.locator('button:has-text("Open")').click();
     await win.waitForTimeout(450);
 
-    // Must open calmly as Ready ✓ with grayed-out Build Segment button!
+    // Must open calmly as Ready ✓ AND Project Ready ✓ with grayed-out Build Segment & Build Project buttons!
     ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'legacy pre-v1.0.13 project (DDTest1) opens calmly as Ready ✓');
     ok(
       await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()
         && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment',
       'legacy project shows grayed-out "Build Segment" button while up to date',
     );
+    ok(
+      (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Ready ✓')
+        && await win.locator('[data-build-project-btn="1"]').isDisabled(),
+      'legacy fully built project opens calmly as Project Ready ✓ with grayed-out Build Project button',
+    );
 
-    // Change Accent dropdown (16% -> 35%) on legacy project -> MUST immediately flip Ready ✓ -> Needs Rebuild + bright green Build Segment + amber Outdated preview!
+    // Change Accent dropdown (16% -> 35%) on legacy project -> MUST immediately flip BOTH Segment AND Whole Project to Needs Rebuild!
     await win.locator('article.panel-card.active [data-accent-select="1"]').selectOption('0.35');
-    await win.waitForTimeout(200);
+    await win.waitForTimeout(550);
     ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild'), 'changing Accent on legacy pre-v1.0.13 project immediately flipped Ready ✓ -> Needs Rebuild');
     ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'Build Segment button immediately activated bright green on legacy project');
     ok(await win.locator('article.panel-card.active [data-preview-stale-banner]').isVisible(), 'amber Outdated preview warning appeared on legacy project after Accent edit');
-    ok(await win.locator('[data-build-all-btn]').isVisible(), 'Build All Pending button appeared in pinned toolbar');
+    ok(
+      (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Build (1)')
+        && !(await win.locator('[data-build-project-btn="1"]').isDisabled()),
+      'segment edit automatically cascaded up to top bar: Project Needs Build (1) + bright green Build Project button',
+    );
 
-    // Revert Accent back to 16% -> MUST restore Ready ✓ + grayed-out Build Segment!
+    // Leave Legacy DDTest1 UNFINISHED and switch to our finished Test Concert via My Programs!
+    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await win.waitForSelector('.modal [data-proj-status-badge]', { timeout: 6000 });
+    const legacyCardInModal = win.locator('.modal [data-my-program-card="Legacy DDTest1"]').first();
+    const finishedCardInModal = win.locator('.modal [data-my-program-card="Test Concert"]').first();
+    ok((await legacyCardInModal.locator('[data-proj-status-badge]').innerText()).includes('Needs Build'), 'My Programs shows Needs Build badge on unfinished Legacy DDTest1');
+    ok((await finishedCardInModal.locator('[data-proj-status-badge]').innerText()).includes('Project Ready ✓'), 'My Programs shows Project Ready ✓ badge on finalized Test Concert');
+    // Switch freely to finished Test Concert without blocking, then switch back to unfinished Legacy DDTest1!
+    await finishedCardInModal.locator('button:has-text("Open")').click();
+    await win.waitForTimeout(450);
+    ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Ready ✓'), 'switched freely away from unfinished project to finished Test Concert');
+
+    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await win.waitForSelector('.modal [data-my-program-card="Legacy DDTest1"]', { timeout: 6000 });
+    await win.locator('.modal [data-my-program-card="Legacy DDTest1"] button:has-text("Open")').click();
+    await win.waitForTimeout(450);
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
+        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Build (1)'),
+      'returning to unfinished Legacy DDTest1 preserved exact Needs Rebuild status on both Segment and Project',
+    );
+
+    // Revert Accent back to 16% -> MUST restore BOTH Segment Ready ✓ AND Project Ready ✓!
     await win.locator('article.panel-card.active [data-accent-select="1"]').selectOption('0.16');
-    await win.waitForTimeout(200);
-    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓') && await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled(), 'reverting Accent back to 16% restored Ready ✓ & grayed out Build Segment');
+    await win.waitForTimeout(300);
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓')
+        && await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()
+        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Ready ✓')
+        && await win.locator('[data-build-project-btn="1"]').isDisabled(),
+      'reverting Accent back to 16% restored both Segment Ready ✓ and Project Ready ✓',
+    );
 
-    // Settings Pronunciation Rule DAG Test: add rule for "Mozart" -> return to Audio & Video -> MUST flip to Needs Rebuild!
+    // Edit Concert Venue -> Segment stays Ready ✓ (no audio rebuild!) while top bar flips to Project Needs Rebuild -> click Build Project -> fast 0ms segment skip restores Project Ready ✓!
+    await win.locator('input[aria-label="Concert venue"]').fill('Symphony Hall');
+    await win.locator('input[aria-label="Concert venue"]').blur();
+    await win.waitForTimeout(250);
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'editing concert venue keeps built audio segment Ready ✓');
+    ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Rebuild') && !(await win.locator('[data-build-project-btn="1"]').isDisabled()), 'editing concert venue activates Project Needs Rebuild + Build Project button');
+    await win.locator('[data-build-project-btn="1"]').click();
+    await win.waitForFunction(
+      () => {
+        const pill = document.querySelector('[data-project-dag-pill="1"]');
+        const btn = document.querySelector('[data-build-project-btn="1"]');
+        return Boolean(pill?.textContent?.includes('Project Ready ✓') && btn?.disabled);
+      },
+      null,
+      { timeout: 15000 },
+    );
+    ok(true, 'clicking Build Project ran fast project finalize (skipping fresh segments) and restored Project Ready ✓');
+
+    // Settings Pronunciation Rule DAG Test: add rule for "Mozart" -> return to Audio & Video -> MUST flip BOTH Segment AND Project to Needs Rebuild!
     await win.getByRole('tab', { name: 'Settings' }).click();
     await win.waitForSelector('button:has-text("+ Add Word / Composer Name")', { timeout: 6000 });
     await win.locator('button:has-text("+ Add Word / Composer Name")').click();
@@ -1074,8 +1137,10 @@ try {
     await win.waitForSelector('article.panel-card.active [data-panel-status]', { timeout: 6000 });
     ok(
       (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
-        && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
-      'adding a matching Pronunciation Rule in Settings automatically marked Spoken Audio segment Needs Rebuild + enabled Build Segment',
+        && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled())
+        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Build (1)')
+        && !(await win.locator('[data-build-project-btn="1"]').isDisabled()),
+      'adding a matching Pronunciation Rule in Settings automatically marked BOTH Spoken Audio segment and entire Project Needs Build',
     );
   }
 

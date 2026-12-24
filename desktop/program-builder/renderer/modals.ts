@@ -16,6 +16,7 @@ import {
   type PaperSize,
   type PastShowMatch,
   type PrinterOption,
+  type ProjectBuildEval,
   type ProjectSummary,
   type RemovableDrive,
   type RepertoireArchiveReport,
@@ -515,21 +516,49 @@ export function showMyProgramsModal(ctx: AppCtx): void {
       return;
     }
     listWrap.replaceChildren(
-      ...projs.map((p) =>
-        el('div', { class: 'card row-between', style: `padding:12px 14px;${p.isCurrent ? 'border-color:var(--accent);background:var(--surface-2)' : ''}` },
+      ...projs.map((p) => {
+        const playable = p.playableCount ?? p.itemCount;
+        const pending = p.pendingCount ?? Math.max(0, playable - p.readyCount);
+        const pStatus = p.projectBuildStatus || (playable === 0 ? 'empty' : pending > 0 ? 'needs-build' : 'ready');
+        const statusLabel = pStatus === 'ready'
+          ? 'Project Ready ✓'
+          : pStatus === 'empty'
+            ? 'Empty'
+            : pending > 0
+              ? `Needs Build · ${pending} of ${playable} pending`
+              : 'Needs Project Rebuild';
+        const statusCls = pStatus === 'ready' ? 'ok' : pStatus === 'empty' ? '' : 'warn';
+        const statusTip = p.projectBuildReason || (pStatus === 'ready'
+          ? 'Every segment and whole-project file is built and up to date.'
+          : 'You can leave this project unfinished and switch freely — open it anytime and click Build Project to finish.');
+        return el('div', {
+          class: 'card row-between',
+          'data-my-program-card': p.title,
+          style: `padding:12px 14px;${p.isCurrent ? 'border-color:var(--accent);background:var(--surface-2)' : ''}`,
+        },
           el('div', { class: 'col', style: 'gap:3px;flex:1' },
             el('div', { class: 'row' },
               el('strong', { style: 'font-size:1.05em' }, p.title),
               p.isCurrent && el('span', { class: 'badge ok' }, 'Open Now'),
+              el('span', {
+                class: `badge ${statusCls}`,
+                'data-proj-status-badge': pStatus,
+                'data-tip': statusTip,
+              }, statusLabel),
             ),
-            el('span', { class: 'muted' }, [p.eventDate || 'No date', p.venue, `${p.itemCount} ${p.itemCount === 1 ? 'segment' : 'segments'} (${p.readyCount} ready)`].filter(Boolean).join(' · ')),
+            el('span', { class: 'muted' }, [
+              p.eventDate || 'No date',
+              p.venue,
+              `${p.itemCount} ${p.itemCount === 1 ? 'segment' : 'segments'}${playable > 0 ? ` (${p.readyCount}/${playable} built)` : ''}`,
+            ].filter(Boolean).join(' · ')),
           ),
           el('div', { class: 'row' },
             !p.isCurrent && el('button', {
               type: 'button',
               class: 'btn sm primary',
-              'data-tip': 'Switch to this saved concert program and load it into the main workspace.',
+              'data-tip': 'Switch freely to this saved concert program (any unfinished work in your current program stays safely saved with its Needs Build indicators).',
               onclick: async () => {
+                if (ctx.loaded) await ctx.saveProjectNow();
                 ctx.loaded = await ctx.bridge.openProject(p.dir);
                 ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
                 ctx.activeTab = 'program';
@@ -549,6 +578,7 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               class: 'btn sm',
               'data-tip': 'Make a full separate duplicate of this concert (helpful if you want to reuse a similar layout for next month).',
               onclick: async () => {
+                if (ctx.loaded) await ctx.saveProjectNow();
                 const dup = await ctx.bridge.duplicateProject(p.dir, `${p.title} (Copy)`, todayIsoDate());
                 ctx.loaded = dup;
                 close();
@@ -580,8 +610,8 @@ export function showMyProgramsModal(ctx: AppCtx): void {
               },
             }, 'Delete'),
           ),
-        ),
-      ),
+        );
+      }),
     );
   };
   void loadList();
@@ -1112,9 +1142,11 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
           includeConcertPackage,
         });
         const prefix = (!isFolderMode && wipeTargetFirst) ? 'Cleared USB drive & copied' : 'Exported';
+        ctx.loaded = await ctx.bridge.openProject(loaded.dir);
         ctx.toast(`${prefix} ${res.exportedFiles} numbered file${res.exportedFiles === 1 ? '' : 's'} to "${res.destDir}"!`, 'ok');
         ctx.triggerAutoGDriveBackup(isFolderMode ? 'folder-delivery' : 'usb-delivery');
         close();
+        ctx.render();
       } catch (e: any) { ctx.toast(e?.message || 'Export failed.', 'err'); }
       finally { copyBtn.disabled = false; usbProgSlot.replaceChildren(); }
     },
@@ -2017,4 +2049,71 @@ export function showAboutModal(ctx: AppCtx): void {
 
   const close = showModal('About Program Builder — Releases & Technical Info', wrap, []);
   void loadAndRender(false);
+}
+
+// ------------------------------------------------------------------ 11. Smart Project Build Guard Modal
+
+export function showProjectGuardModal(
+  ctx: AppCtx,
+  actionLabel: string,
+  projEval: ProjectBuildEval,
+  onProceed: () => void | Promise<void>,
+): void {
+  const listItems = projEval.pendingSegments.length > 0
+    ? projEval.pendingSegments.map((seg) =>
+        el('li', { style: 'margin:4px 0' },
+          el('strong', null, `${seg.fileName} `),
+          el('span', { class: 'muted' }, `— ${seg.reason}`),
+        ),
+      )
+    : [
+        el('li', { style: 'margin:4px 0' },
+          el('strong', null, 'Whole-project refresh needed '),
+          el('span', { class: 'muted' }, '— All segments are built, but the concert order, title/date/venue, or Program Notes changed since the last Build Project.'),
+        ),
+      ];
+
+  const intro = projEval.pendingSegmentCount > 0
+    ? `${projEval.pendingSegmentCount} of ${projEval.playableCount} segment${projEval.playableCount === 1 ? '' : 's'} in this project still need${projEval.pendingSegmentCount === 1 ? 's' : ''} to be built (or rebuilt after your recent changes) before ${actionLabel}:`
+    : `Your segments are built, but the whole project needs a quick finalization pass (updating running order & Program_Notes.docx) before ${actionLabel}:`;
+
+  const body = el('div', { class: 'col', 'data-project-guard-modal': '1', style: 'gap:12px' },
+    el('p', { style: 'margin:0;line-height:1.5' }, intro),
+    el('ul', { style: 'margin:0;padding-left:22px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px 16px 12px 32px' }, ...listItems),
+    el('p', { class: 'muted', style: 'margin:0;font-size:0.93em' },
+      'Clicking "Build Project First & Continue" automatically skips every unchanged segment in 0 seconds, rebuilds only what changed, and proceeds right away.',
+    ),
+  );
+
+  const cancelBtn = el('button', {
+    type: 'button',
+    class: 'btn',
+    'data-tip': 'Go back to your workspace without starting this action yet.',
+    onclick: () => close(),
+  }, 'Cancel');
+
+  const continueAnywayBtn = el('button', {
+    type: 'button',
+    class: 'btn',
+    'data-guard-continue-anyway': '1',
+    'data-tip': `Proceed with ${actionLabel} right now using only the older files currently on disk (unbuilt or modified segments will not reflect your latest edits).`,
+    onclick: () => {
+      close();
+      void onProceed();
+    },
+  }, 'Continue Anyway');
+
+  const buildAndContinueBtn = el('button', {
+    type: 'button',
+    class: 'btn ok',
+    'data-guard-build-continue': '1',
+    'data-tip': `Rebuild only the pending/outdated segments, finalize the entire project cleanly, and immediately continue to ${actionLabel}.`,
+    onclick: async () => {
+      close();
+      const ok = await ctx.buildProjectNow();
+      if (ok) await onProceed();
+    },
+  }, 'Build Project First & Continue');
+
+  const close = showModal(`Project Needs Build Before ${actionLabel}`, body, [cancelBtn, continueAnywayBtn, buildAndContinueBtn]);
 }

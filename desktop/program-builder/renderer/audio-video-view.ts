@@ -271,6 +271,376 @@ function syncTtsPreviewDom(item: ProgramItem, ctx: AppCtx): void {
   }
 }
 
+export function getPendingMicInfo(): { itemId: string | null; token: string } {
+  if (recItemId && recStatus === 'recorded' && recBlob && recTakeToken) {
+    return { itemId: recItemId, token: recTakeToken };
+  }
+  return { itemId: null, token: '' };
+}
+
+export async function flushPendingAudioSave(ctx: AppCtx): Promise<void> {
+  if (audioSaveTimer) { window.clearTimeout(audioSaveTimer); audioSaveTimer = null; }
+  if (ctx.loaded) await ctx.saveProjectNow();
+}
+
+function getDagEvalForCtx(ctx: AppCtx, it: ProgramItem): SegmentBuildEval {
+  return evaluateSegmentBuildStatus(
+    it,
+    ctx.loaded?.built[it.id],
+    ctx.loaded?.rawBuilt?.[it.id],
+    {
+      pronunciationEnabled: ctx.settings.pronunciationEnabled,
+      pronunciationRules: ctx.settings.pronunciationRules,
+      pendingMicToken: recItemId === it.id && recStatus === 'recorded' && recBlob ? recTakeToken : '',
+    },
+  );
+}
+
+function attachPreviewAudioForCtx(
+  ctx: AppCtx,
+  item: ProgramItem,
+  cacheKey: string,
+  blob: Blob,
+  durationSec: number,
+  isSampleFallback: boolean,
+): TtsPreviewState {
+  stopTtsPreviewAudio();
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  const st: TtsPreviewState = { itemId: item.id, cacheKey, blob, url, audio, durationSec, isSampleFallback };
+  ttsPreview = st;
+  const refresh = () => {
+    const live = ctx.loaded?.project.items.find((x) => x.id === item.id) || item;
+    syncTtsPreviewDom(live, ctx);
+  };
+  audio.addEventListener('timeupdate', refresh);
+  audio.addEventListener('play', refresh);
+  audio.addEventListener('pause', refresh);
+  audio.addEventListener('ended', refresh);
+  audio.addEventListener('loadedmetadata', refresh);
+  return st;
+}
+
+/** Updates Ready/Needs Build badges, header Build Segment button, Left Rail, Stale Preview & top Project DAG in-place (zero scroll jump!). */
+export function syncBuildStatusDomForCtx(ctx: AppCtx, changedItemId?: string): void {
+  const liveProj = ctx.loaded?.project;
+  if (!liveProj) return;
+  let totalPlayable = 0;
+  let readyPlayable = 0;
+
+  for (const it of liveProj.items) {
+    const ev = getDagEvalForCtx(ctx, it);
+    const ready = ev.status === 'ready';
+    const builtInfo = ctx.loaded?.built[it.id];
+    if (isPlayableKind(it.kind)) {
+      totalPlayable++;
+      if (ready) readyPlayable++;
+    }
+
+    // 1. Left Rail item badge & subtitle
+    const railBadge = document.querySelector(`[data-rail-badge="${it.id}"]`);
+    if (railBadge) {
+      railBadge.className = `badge ${ready ? 'ok' : 'warn'}`;
+      railBadge.textContent = ready ? '✓' : '…';
+    }
+    const railSub = document.querySelector(`[data-rail-sub="${it.id}"]`);
+    if (railSub && isPlayableKind(it.kind)) {
+      railSub.textContent = ready && builtInfo?.durationSec
+        ? fmtMinSec(builtInfo.durationSec)
+        : (builtInfo ? 'Needs Rebuild' : 'Needs Build');
+    }
+
+    // 2. Expanded/collapsed header status badge & unified Build Segment button
+    if (!changedItemId || changedItemId === it.id) {
+      const statusEl = document.querySelector(`[data-panel-status="${it.id}"]`);
+      if (statusEl && isPlayableKind(it.kind)) {
+        statusEl.className = `badge ${ready ? 'ok' : 'warn'}`;
+        statusEl.textContent = ready
+          ? `Ready ✓${builtInfo?.durationSec ? ` · ${fmtMinSec(builtInfo.durationSec)}` : ''}`
+          : (builtInfo ? 'Needs Rebuild' : 'Needs Build');
+        statusEl.setAttribute('data-tip', ev.reason);
+      }
+      const buildBtn = document.querySelector(`[data-build-segment-btn="${it.id}"]`) as HTMLButtonElement | null;
+      if (buildBtn && isPlayableKind(it.kind)) {
+        const isBusy = busyItemId === it.id;
+        buildBtn.disabled = isBusy || ready;
+        buildBtn.className = `btn sm ${isBusy || ready ? '' : 'ok'}`;
+        buildBtn.textContent = isBusy ? 'Building…' : 'Build Segment';
+        buildBtn.setAttribute(
+          'data-tip',
+          ready
+            ? 'This segment’s output file is already built and up to date — automatically activates whenever you change any input.'
+            : ev.reason,
+        );
+      }
+      const staleBanner = document.querySelector(`[data-preview-stale-banner="${it.id}"]`) as HTMLElement | null;
+      if (staleBanner) {
+        staleBanner.style.display = !ready && builtInfo ? '' : 'none';
+        staleBanner.textContent = `Outdated preview — ${ev.reason}.`;
+      }
+    }
+  }
+
+  const pendingCount = totalPlayable - readyPlayable;
+  const readyCountEl = document.querySelector('[data-rail-ready-count]');
+  if (readyCountEl) readyCountEl.textContent = `${readyPlayable}/${totalPlayable} ready`;
+  const pillTodo = document.querySelector('[data-rail-pill="todo"]');
+  if (pillTodo) pillTodo.textContent = `Needs Build (${pendingCount})`;
+  const pillReady = document.querySelector('[data-rail-pill="ready"]');
+  if (pillReady) pillReady.textContent = `Ready (${readyPlayable})`;
+
+  // Cascade segment DAG status up to the persistent top-bar Project DAG indicator & Build Project button!
+  ctx.syncProjectDagDom();
+}
+
+/** Unified Makefile DAG single-segment builder — callable from any segment card OR whole-project Build Project! */
+export async function buildSegmentForCtx(
+  ctx: AppCtx,
+  itemId: string,
+  opts: { quiet?: boolean; skipRender?: boolean } = {},
+): Promise<boolean> {
+  if (!ctx.loaded) return false;
+  const dir = ctx.loaded.dir;
+  const getLive = (id: string) => ctx.loaded?.project.items.find((x) => x.id === id);
+  const initialItem = getLive(itemId);
+  if (!initialItem || !isPlayableKind(initialItem.kind)) return true;
+
+  await flushPendingAudioSave(ctx);
+  const liveItem = getLive(itemId) || initialItem;
+  const ev = getDagEvalForCtx(ctx, liveItem);
+
+  if (ev.status === 'ready') {
+    if (!opts.quiet) ctx.toast(`"${liveItem.title}" is already built and up to date!`, 'info');
+    return true;
+  }
+
+  const stampBuiltHashesAndSave = async (id: string, rawHash: string, finalHash: string) => {
+    const liveProj = ctx.loaded?.project;
+    if (!liveProj) return;
+    const liveIt = liveProj.items.find((x) => x.id === id);
+    if (liveIt) {
+      liveIt.builtRawHash = rawHash;
+      liveIt.builtFinalHash = finalHash;
+      if (liveProj.builtProjectHash === undefined) liveProj.builtProjectHash = '';
+      ctx.loaded = await ctx.bridge.saveProject(dir, liveProj);
+    }
+  };
+
+  // Fast Path (Real Makefile DAG!): Stage 1 raw output is already fresh — ONLY bake/update Stage 2 Display Cards!
+  if (ev.needsCardBakeOnly) {
+    busyItemId = liveItem.id;
+    ctx.setLocalProgress(
+      { jobId: `cards_${Date.now()}`, kind: 'ffmpeg', title: `Updating Display Cards for "${liveItem.title}"…`, detail: 'Reusing existing audio/video (no re-download needed!)', pct: 15, cancellable: true },
+      { itemId: liveItem.id },
+    );
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      ctx.loaded = await ctx.bridge.bakeDisplayCardsForItem(dir, ctx.loaded!.project, liveItem.id);
+      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      if (!opts.quiet) ctx.toast(`Updated Display Cards for "${liveItem.title}" cleanly!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not apply display cards.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  if (liveItem.kind === 'pause') {
+    busyItemId = liveItem.id;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      ctx.loaded = await ctx.bridge.buildSilenceItem(dir, ctx.loaded!.project, liveItem.id, liveItem.pauseSeconds);
+      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      if (!opts.quiet) ctx.toast(`Built ${liveItem.pauseSeconds}s quiet pause!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not create pause file.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'tts') {
+    const input = getEffectiveTtsInput(liveItem, ctx);
+    if (input.isSampleFallback) {
+      ctx.toast(`Please type some words for "${liveItem.title}" before building.`, 'err');
+      return false;
+    }
+    const vStatus = ctx.voices.find((v) => v.id === input.vSpec.id);
+    if (vStatus && !vStatus.installed) {
+      ctx.toast(`"${input.vSpec.label}" is not downloaded yet—opening Voice Manager…`, 'info');
+      ctx.openVoiceManagerModal();
+      return false;
+    }
+
+    if (previewAbortCtrl) {
+      try { previewAbortCtrl.abort(); } catch { /* ignore */ }
+      previewAbortCtrl = null;
+      previewAbortItemId = null;
+      previewBusyItemId = null;
+    }
+    busyItemId = liveItem.id;
+    const jobId = `tts_build_${Date.now().toString(36)}`;
+    const ac = new AbortController();
+    const jobTitle = `Building Spoken Audio (${liveItem.title})…`;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      let mp3Blob: Blob;
+      let durationSec: number;
+      let reusedPreview = false;
+
+      if (ttsPreview && ttsPreview.itemId === liveItem.id && ttsPreview.cacheKey === input.cacheKey && !ttsPreview.isSampleFallback) {
+        ttsPreview.audio.pause();
+        mp3Blob = ttsPreview.blob;
+        durationSec = ttsPreview.durationSec;
+        reusedPreview = true;
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Reusing your fresh preview audio — saving numbered MP3…', pct: 88 }, { itemId: liveItem.id });
+      } else {
+        ctx.setLocalProgress(
+          { jobId, kind: 'tts', title: jobTitle, detail: 'Starting voice engine…', pct: 5, cancellable: true },
+          { itemId: liveItem.id, onCancel: () => ac.abort() },
+        );
+        const { synthesizeNarrationMp3 } = await import('../../../src/lib/program-media');
+        const res = await synthesizeNarrationMp3(input.spokenText, {
+          voiceId: input.vSpec.id,
+          speed: input.speed,
+          accentWarmth: input.accentWarmth,
+          baseUrl: ctx.bridge.modelBaseUrl,
+          signal: ac.signal,
+          onProgress: (frac, label) => {
+            ctx.setLocalProgress(
+              { jobId, kind: 'tts', title: jobTitle, detail: label, pct: Math.max(5, Math.min(96, Math.round(frac * 100))), cancellable: true },
+              { itemId: liveItem.id, onCancel: () => ac.abort() },
+            );
+          },
+          voiceOverride: {
+            engine: input.vSpec.engine,
+            lang: input.vSpec.lang,
+            speaker: input.vSpec.speaker,
+            blend: input.vSpec.blend,
+            localPiperKey: input.vSpec.piper?.key,
+          },
+        });
+        mp3Blob = res.blob;
+        durationSec = res.durationSec;
+        attachPreviewAudioForCtx(ctx, liveItem, input.cacheKey, mp3Blob, durationSec, false);
+      }
+
+      ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Saving numbered file into your program folder…', pct: 97 }, { itemId: liveItem.id });
+      const bytes = new Uint8Array(await mp3Blob.arrayBuffer());
+      await flushPendingAudioSave(ctx);
+      ctx.loaded = await ctx.bridge.saveBuiltItemBytes(dir, liveItem.id, bytes, 'mp3', true);
+      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      if (!opts.quiet) {
+        ctx.setLocalProgress({ jobId, kind: 'tts', title: `Built "${liveItem.title}" (${fmtMinSec(durationSec)})!`, detail: reusedPreview ? 'Reused preview audio' : '', pct: 100, done: true }, { itemId: null });
+        ctx.toast(`Built "${liveItem.title}" (${fmtMinSec(durationSec)})!`, 'ok');
+      }
+      return true;
+    } catch (e: any) {
+      const msg = e?.message || 'Could not create spoken voice.';
+      ctx.setLocalProgress({ jobId, kind: 'tts', title: 'Voice build stopped', detail: msg, pct: 100, done: true, error: msg }, { itemId: null });
+      if (!/abort/i.test(msg)) ctx.toast(msg, 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'record') {
+    const hasNewTake = recItemId === liveItem.id && recStatus === 'recorded' && recBlob;
+    if (!hasNewTake && !liveItem.uploadedMediaFile) {
+      ctx.toast(`Please record your voice for "${liveItem.title}" first, then build.`, 'err');
+      return false;
+    }
+    busyItemId = liveItem.id;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      if (hasNewTake && recBlob) {
+        const bytes = new Uint8Array(await recBlob.arrayBuffer());
+        ctx.loaded = await ctx.bridge.saveRecordedVoiceForItem(dir, ctx.loaded!.project, liveItem.id, bytes, recMimeExt);
+        resetVoiceRecorder(null);
+      } else {
+        ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, ctx.loaded!.project, liveItem.id);
+      }
+      const postItem = getLive(liveItem.id) || liveItem;
+      const postEv = getDagEvalForCtx(ctx, postItem);
+      await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
+      if (!opts.quiet) ctx.toast(`Built polished voice recording for "${liveItem.title}"!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not build voice recording.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  if ((liveItem.kind === 'mp4' && liveItem.mp4Source === 'youtube') || (liveItem.kind === 'mp3' && liveItem.mp3Source === 'youtube')) {
+    if (!effectiveClipUrl(liveItem.clips, 0)) {
+      ctx.toast(`Please paste a YouTube link for "${liveItem.title}" before building.`, 'err');
+      return false;
+    }
+    busyItemId = liveItem.id;
+    ytLoginNeededItems.delete(liveItem.id);
+    ctx.setLocalProgress(
+      { jobId: `yt_pre_${Date.now()}`, kind: 'youtube', title: `Building "${liveItem.title}"…`, detail: 'Connecting to YouTube…', pct: -1, cancellable: true },
+      { itemId: liveItem.id },
+    );
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      ctx.loaded = await ctx.bridge.buildYouTubeItem(dir, ctx.loaded!.project, liveItem.id);
+      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      if (!opts.quiet) ctx.toast(`Built "${liveItem.title}" successfully!`, 'ok');
+      return true;
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      if (msg.includes('YOUTUBE_LOGIN_NEEDED')) {
+        ytLoginNeededItems.add(liveItem.id);
+        ctx.toast('YouTube asked for sign-in—use the 1-click Edge/Chrome button in this card.', 'err');
+      } else {
+        ctx.toast(msg, 'err');
+      }
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  if (liveItem.uploadedMediaFile) {
+    busyItemId = liveItem.id;
+    syncBuildStatusDomForCtx(ctx, liveItem.id);
+    try {
+      ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, ctx.loaded!.project, liveItem.id);
+      await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
+      if (!opts.quiet) ctx.toast(`Built "${liveItem.title}"!`, 'ok');
+      return true;
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not build uploaded file.', 'err');
+      return false;
+    } finally {
+      busyItemId = null;
+      ctx.activeItemProgressId = null;
+      if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
+    }
+  }
+
+  ctx.toast(`Choose an audio or video file (or enter content) for "${liveItem.title}" first before building.`, 'err');
+  return false;
+}
+
 export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
   ensureAvDismissHandlers();
   latestAvCtx = ctx;
@@ -293,97 +663,14 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     stopTtsPreviewAudio();
   }
 
-  const getDagEval = (it: ProgramItem): SegmentBuildEval =>
-    evaluateSegmentBuildStatus(
-      it,
-      ctx.loaded?.built[it.id],
-      ctx.loaded?.rawBuilt?.[it.id],
-      {
-        pronunciationEnabled: ctx.settings.pronunciationEnabled,
-        pronunciationRules: ctx.settings.pronunciationRules,
-        pendingMicToken: recItemId === it.id && recStatus === 'recorded' && recBlob ? recTakeToken : '',
-      },
-    );
+  const getDagEval = (it: ProgramItem): SegmentBuildEval => getDagEvalForCtx(ctx, it);
 
   const isItemReady = (it: ProgramItem): boolean => getDagEval(it).status === 'ready';
 
   const getLiveItem = (itemId: string): ProgramItem | undefined =>
     ctx.loaded?.project.items.find((x) => x.id === itemId);
 
-  /** Updates Ready/Needs Build badges, header Build Segment button, Left Rail, Build All Pending & Stale Preview in-place (zero scroll jump!). */
-  const syncBuildStatusDom = (changedItemId?: string) => {
-    const liveProj = ctx.loaded?.project;
-    if (!liveProj) return;
-    let totalPlayable = 0;
-    let readyPlayable = 0;
-
-    for (const it of liveProj.items) {
-      const ev = getDagEval(it);
-      const ready = ev.status === 'ready';
-      const builtInfo = ctx.loaded?.built[it.id];
-      if (isPlayableKind(it.kind)) {
-        totalPlayable++;
-        if (ready) readyPlayable++;
-      }
-
-      // 1. Left Rail item badge & subtitle
-      const railBadge = document.querySelector(`[data-rail-badge="${it.id}"]`);
-      if (railBadge) {
-        railBadge.className = `badge ${ready ? 'ok' : 'warn'}`;
-        railBadge.textContent = ready ? '✓' : '…';
-      }
-      const railSub = document.querySelector(`[data-rail-sub="${it.id}"]`);
-      if (railSub && isPlayableKind(it.kind)) {
-        railSub.textContent = ready && builtInfo?.durationSec
-          ? fmtMinSec(builtInfo.durationSec)
-          : (builtInfo ? 'Needs Rebuild' : 'Needs Build');
-      }
-
-      // 2. Expanded/collapsed header status badge & unified Build Segment button
-      if (!changedItemId || changedItemId === it.id) {
-        const statusEl = document.querySelector(`[data-panel-status="${it.id}"]`);
-        if (statusEl && isPlayableKind(it.kind)) {
-          statusEl.className = `badge ${ready ? 'ok' : 'warn'}`;
-          statusEl.textContent = ready
-            ? `Ready ✓${builtInfo?.durationSec ? ` · ${fmtMinSec(builtInfo.durationSec)}` : ''}`
-            : (builtInfo ? 'Needs Rebuild' : 'Needs Build');
-          statusEl.setAttribute('data-tip', ev.reason);
-        }
-        const buildBtn = document.querySelector(`[data-build-segment-btn="${it.id}"]`) as HTMLButtonElement | null;
-        if (buildBtn && isPlayableKind(it.kind)) {
-          const isBusy = busyItemId === it.id;
-          buildBtn.disabled = isBusy || ready;
-          buildBtn.className = `btn sm ${isBusy || ready ? '' : 'ok'}`;
-          buildBtn.textContent = isBusy ? 'Building…' : 'Build Segment';
-          buildBtn.setAttribute(
-            'data-tip',
-            ready
-              ? 'This segment’s output file is already built and up to date — automatically activates whenever you change any input.'
-              : ev.reason,
-          );
-        }
-        const staleBanner = document.querySelector(`[data-preview-stale-banner="${it.id}"]`) as HTMLElement | null;
-        if (staleBanner) {
-          staleBanner.style.display = !ready && builtInfo ? '' : 'none';
-          staleBanner.textContent = `Outdated preview — ${ev.reason}.`;
-        }
-      }
-    }
-
-    const pendingCount = totalPlayable - readyPlayable;
-    const readyCountEl = document.querySelector('[data-rail-ready-count]');
-    if (readyCountEl) readyCountEl.textContent = `${readyPlayable}/${totalPlayable} ready`;
-    const pillTodo = document.querySelector('[data-rail-pill="todo"]');
-    if (pillTodo) pillTodo.textContent = `Needs Build (${pendingCount})`;
-    const pillReady = document.querySelector('[data-rail-pill="ready"]');
-    if (pillReady) pillReady.textContent = `Ready (${readyPlayable})`;
-
-    const buildAllBtn = document.querySelector('[data-build-all-btn]') as HTMLButtonElement | null;
-    if (buildAllBtn) {
-      buildAllBtn.style.display = pendingCount > 0 ? '' : 'none';
-      buildAllBtn.textContent = `Build All Pending (${pendingCount})`;
-    }
-  };
+  const syncBuildStatusDom = (changedItemId?: string) => syncBuildStatusDomForCtx(ctx, changedItemId);
 
   const scheduleSave = (reRender = false, changedItemId?: string) => {
     if (reRender) ctx.render();
@@ -397,10 +684,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     audioSaveTimer = window.setTimeout(() => { audioSaveTimer = null; void ctx.saveProjectNow(); }, 120);
   }
 
-  const flushSaveNow = () => {
-    if (audioSaveTimer) { window.clearTimeout(audioSaveTimer); audioSaveTimer = null; }
-    return ctx.saveProjectNow();
-  };
+  const flushSaveNow = () => flushPendingAudioSave(ctx);
 
   const checkAlreadyPlayed = async (item: ProgramItem) => {
     const urls = (item.clips || []).map((c) => c.url).filter(Boolean);
@@ -489,23 +773,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     blob: Blob,
     durationSec: number,
     isSampleFallback: boolean,
-  ): TtsPreviewState => {
-    stopTtsPreviewAudio();
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    const st: TtsPreviewState = { itemId: item.id, cacheKey, blob, url, audio, durationSec, isSampleFallback };
-    ttsPreview = st;
-    const refresh = () => {
-      const live = getLiveItem(item.id) || item;
-      syncTtsPreviewDom(live, ctx);
-    };
-    audio.addEventListener('timeupdate', refresh);
-    audio.addEventListener('play', refresh);
-    audio.addEventListener('pause', refresh);
-    audio.addEventListener('ended', refresh);
-    audio.addEventListener('loadedmetadata', refresh);
-    return st;
-  };
+  ): TtsPreviewState => attachPreviewAudioForCtx(ctx, item, cacheKey, blob, durationSec, isSampleFallback);
 
   const playOrPauseTtsPreview = async (
     item: ProgramItem,
@@ -616,263 +884,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     }
   };
 
-  // ---- Unified Makefile DAG Builder (Single Build Segment entry point for EVERY playable segment!) ----
-  const stampBuiltHashesAndSave = async (itemId: string, rawHash: string, finalHash: string) => {
-    const liveProj = ctx.loaded?.project;
-    if (!liveProj) return;
-    const liveIt = liveProj.items.find((x) => x.id === itemId);
-    if (liveIt) {
-      liveIt.builtRawHash = rawHash;
-      liveIt.builtFinalHash = finalHash;
-      ctx.loaded = await ctx.bridge.saveProject(dir, liveProj);
-    }
-  };
-
-  const buildSegment = async (item: ProgramItem): Promise<boolean> => {
-    if (!isPlayableKind(item.kind)) return true;
-    await flushSaveNow();
-    const liveItem = getLiveItem(item.id) || item;
-    const ev = getDagEval(liveItem);
-
-    if (ev.status === 'ready') {
-      ctx.toast(`"${liveItem.title}" is already built and up to date!`, 'info');
-      return true;
-    }
-
-    // Fast Path (Real Makefile DAG!): Stage 1 raw output is already fresh — ONLY bake/update Stage 2 Display Cards!
-    if (ev.needsCardBakeOnly) {
-      busyItemId = liveItem.id;
-      ctx.setLocalProgress(
-        { jobId: `cards_${Date.now()}`, kind: 'ffmpeg', title: `Updating Display Cards for "${liveItem.title}"…`, detail: 'Reusing existing audio/video (no re-download needed!)', pct: 15, cancellable: true },
-        { itemId: liveItem.id },
-      );
-      syncBuildStatusDom(liveItem.id);
-      try {
-        ctx.loaded = await ctx.bridge.bakeDisplayCardsForItem(dir, ctx.loaded!.project, liveItem.id);
-        await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
-        ctx.toast(`Updated Display Cards for "${liveItem.title}" cleanly!`, 'ok');
-        return true;
-      } catch (e: any) {
-        ctx.toast(e?.message || 'Could not apply display cards.', 'err');
-        return false;
-      } finally {
-        busyItemId = null;
-        ctx.activeItemProgressId = null;
-        ctx.render();
-      }
-    }
-
-    // Stage 1 + automatic Stage 2 chaining per segment kind & source
-    if (liveItem.kind === 'pause') {
-      busyItemId = liveItem.id;
-      syncBuildStatusDom(liveItem.id);
-      try {
-        ctx.loaded = await ctx.bridge.buildSilenceItem(dir, ctx.loaded!.project, liveItem.id, liveItem.pauseSeconds);
-        await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
-        ctx.toast(`Built ${liveItem.pauseSeconds}s quiet pause!`, 'ok');
-        return true;
-      } catch (e: any) {
-        ctx.toast(e?.message || 'Could not create pause file.', 'err');
-        return false;
-      } finally {
-        busyItemId = null;
-        ctx.activeItemProgressId = null;
-        ctx.render();
-      }
-    }
-
-    if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'tts') {
-      const input = getEffectiveTtsInput(liveItem, ctx);
-      if (input.isSampleFallback) {
-        ctx.toast('Please type some words for this spoken announcement before clicking Build Segment.', 'err');
-        return false;
-      }
-      const vStatus = ctx.voices.find((v) => v.id === input.vSpec.id);
-      if (vStatus && !vStatus.installed) {
-        ctx.toast(`"${input.vSpec.label}" is not downloaded yet—opening Voice Manager…`, 'info');
-        ctx.openVoiceManagerModal();
-        return false;
-      }
-
-      if (previewAbortCtrl) {
-        try { previewAbortCtrl.abort(); } catch { /* ignore */ }
-        previewAbortCtrl = null;
-        previewAbortItemId = null;
-        previewBusyItemId = null;
-      }
-      busyItemId = liveItem.id;
-      const jobId = `tts_build_${Date.now().toString(36)}`;
-      const ac = new AbortController();
-      const jobTitle = `Building Spoken Audio (${liveItem.title})…`;
-      syncBuildStatusDom(liveItem.id);
-      try {
-        let mp3Blob: Blob;
-        let durationSec: number;
-        let reusedPreview = false;
-
-        // Zero-wait reuse if Dad already previewed this exact script & voice!
-        if (ttsPreview && ttsPreview.itemId === liveItem.id && ttsPreview.cacheKey === input.cacheKey && !ttsPreview.isSampleFallback) {
-          ttsPreview.audio.pause();
-          mp3Blob = ttsPreview.blob;
-          durationSec = ttsPreview.durationSec;
-          reusedPreview = true;
-          ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Reusing your fresh preview audio — saving numbered MP3…', pct: 88 }, { itemId: liveItem.id });
-        } else {
-          ctx.setLocalProgress(
-            { jobId, kind: 'tts', title: jobTitle, detail: 'Starting voice engine…', pct: 5, cancellable: true },
-            { itemId: liveItem.id, onCancel: () => ac.abort() },
-          );
-          const { synthesizeNarrationMp3 } = await import('../../../src/lib/program-media');
-          const res = await synthesizeNarrationMp3(input.spokenText, {
-            voiceId: input.vSpec.id,
-            speed: input.speed,
-            accentWarmth: input.accentWarmth,
-            baseUrl: ctx.bridge.modelBaseUrl,
-            signal: ac.signal,
-            onProgress: (frac, label) => {
-              ctx.setLocalProgress(
-                { jobId, kind: 'tts', title: jobTitle, detail: label, pct: Math.max(5, Math.min(96, Math.round(frac * 100))), cancellable: true },
-                { itemId: liveItem.id, onCancel: () => ac.abort() },
-              );
-            },
-            voiceOverride: {
-              engine: input.vSpec.engine,
-              lang: input.vSpec.lang,
-              speaker: input.vSpec.speaker,
-              blend: input.vSpec.blend,
-              localPiperKey: input.vSpec.piper?.key,
-            },
-          });
-          mp3Blob = res.blob;
-          durationSec = res.durationSec;
-          // Also populate Mini Preview Player cache so clicking Play afterward is instant!
-          attachPreviewAudio(liveItem, input.cacheKey, mp3Blob, durationSec, false);
-        }
-
-        ctx.setLocalProgress({ jobId, kind: 'tts', title: jobTitle, detail: 'Saving numbered file into your program folder…', pct: 97 }, { itemId: liveItem.id });
-        const bytes = new Uint8Array(await mp3Blob.arrayBuffer());
-        await flushSaveNow();
-        ctx.loaded = await ctx.bridge.saveBuiltItemBytes(dir, liveItem.id, bytes, 'mp3', true);
-        await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
-        ctx.setLocalProgress({ jobId, kind: 'tts', title: `Built "${liveItem.title}" (${fmtMinSec(durationSec)})!`, detail: reusedPreview ? 'Reused preview audio' : '', pct: 100, done: true }, { itemId: null });
-        ctx.toast(`Built "${liveItem.title}" (${fmtMinSec(durationSec)})!`, 'ok');
-        return true;
-      } catch (e: any) {
-        const msg = e?.message || 'Could not create spoken voice.';
-        ctx.setLocalProgress({ jobId, kind: 'tts', title: 'Voice build stopped', detail: msg, pct: 100, done: true, error: msg }, { itemId: null });
-        if (!/abort/i.test(msg)) ctx.toast(msg, 'err');
-        return false;
-      } finally {
-        busyItemId = null;
-        ctx.activeItemProgressId = null;
-        ctx.render();
-      }
-    }
-
-    if (liveItem.kind === 'mp3' && liveItem.mp3Source === 'record') {
-      const hasNewTake = recItemId === liveItem.id && recStatus === 'recorded' && recBlob;
-      if (!hasNewTake && !liveItem.uploadedMediaFile) {
-        ctx.toast('Please record your voice first (click Start Recording, then Stop & Review), then click Build Segment.', 'err');
-        return false;
-      }
-      busyItemId = liveItem.id;
-      syncBuildStatusDom(liveItem.id);
-      try {
-        if (hasNewTake && recBlob) {
-          const bytes = new Uint8Array(await recBlob.arrayBuffer());
-          ctx.loaded = await ctx.bridge.saveRecordedVoiceForItem(dir, ctx.loaded!.project, liveItem.id, bytes, recMimeExt);
-          resetVoiceRecorder(null);
-        } else {
-          ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, ctx.loaded!.project, liveItem.id);
-        }
-        const postItem = getLiveItem(liveItem.id) || liveItem;
-        const postEv = getDagEval(postItem);
-        await stampBuiltHashesAndSave(liveItem.id, postEv.rawHash, postEv.finalHash);
-        ctx.toast(`Built polished voice recording for "${liveItem.title}"!`, 'ok');
-        return true;
-      } catch (e: any) {
-        ctx.toast(e?.message || 'Could not build voice recording.', 'err');
-        return false;
-      } finally {
-        busyItemId = null;
-        ctx.activeItemProgressId = null;
-        ctx.render();
-      }
-    }
-
-    if ((liveItem.kind === 'mp4' && liveItem.mp4Source === 'youtube') || (liveItem.kind === 'mp3' && liveItem.mp3Source === 'youtube')) {
-      if (!effectiveClipUrl(liveItem.clips, 0)) {
-        ctx.toast('Please paste a YouTube link first before clicking Build Segment.', 'err');
-        return false;
-      }
-      busyItemId = liveItem.id;
-      ytLoginNeededItems.delete(liveItem.id);
-      ctx.setLocalProgress(
-        { jobId: `yt_pre_${Date.now()}`, kind: 'youtube', title: `Building "${liveItem.title}"…`, detail: 'Connecting to YouTube…', pct: -1, cancellable: true },
-        { itemId: liveItem.id },
-      );
-      syncBuildStatusDom(liveItem.id);
-      try {
-        ctx.loaded = await ctx.bridge.buildYouTubeItem(dir, ctx.loaded!.project, liveItem.id);
-        await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
-        ctx.toast(`Built "${liveItem.title}" successfully!`, 'ok');
-        return true;
-      } catch (e: any) {
-        const msg = String(e?.message || e);
-        if (msg.includes('YOUTUBE_LOGIN_NEEDED')) {
-          ytLoginNeededItems.add(liveItem.id);
-          ctx.toast('YouTube asked for sign-in—use the 1-click Edge/Chrome button in this card.', 'err');
-        } else {
-          ctx.toast(msg, 'err');
-        }
-        return false;
-      } finally {
-        busyItemId = null;
-        ctx.activeItemProgressId = null;
-        ctx.render();
-      }
-    }
-
-    if (liveItem.uploadedMediaFile) {
-      busyItemId = liveItem.id;
-      syncBuildStatusDom(liveItem.id);
-      try {
-        ctx.loaded = await ctx.bridge.buildAudioOrVideoUploadItem(dir, ctx.loaded!.project, liveItem.id);
-        await stampBuiltHashesAndSave(liveItem.id, ev.rawHash, ev.finalHash);
-        ctx.toast(`Built "${liveItem.title}"!`, 'ok');
-        return true;
-      } catch (e: any) {
-        ctx.toast(e?.message || 'Could not build uploaded file.', 'err');
-        return false;
-      } finally {
-        busyItemId = null;
-        ctx.activeItemProgressId = null;
-        ctx.render();
-      }
-    }
-
-    ctx.toast('Choose an audio or video file (or enter content) first before clicking Build Segment.', 'err');
-    return false;
-  };
-
-  const buildAllPending = async () => {
-    const pending = project.items.filter((it) => isPlayableKind(it.kind) && !isItemReady(it));
-    if (!pending.length) { ctx.toast('All segments in this program are already built and up to date!', 'ok'); return; }
-    let okCount = 0;
-    for (let i = 0; i < pending.length; i++) {
-      const it = getLiveItem(pending[i].id);
-      if (!it || isItemReady(it)) continue;
-      ctx.setLocalProgress(
-        { jobId: `batch_${i}`, kind: 'ffmpeg', title: `Building segment ${i + 1} of ${pending.length}: ${it.title}`, detail: 'Running Makefile build…', pct: Math.round((i / pending.length) * 100) },
-        { itemId: it.id },
-      );
-      const ok = await buildSegment(it);
-      if (ok) okCount++;
-    }
-    ctx.setLocalProgress({ jobId: 'batch_done', kind: 'ffmpeg', title: `Finished building ${okCount} of ${pending.length} pending segments!`, detail: '', pct: 100, done: true }, { itemId: null });
-    ctx.toast(`Built ${okCount} pending segment${okCount === 1 ? '' : 's'}!`, okCount > 0 ? 'ok' : 'info');
-    ctx.render();
-  };
+  // ---- Unified Makefile DAG Builder (delegates to exported module-level builder) ----
+  const buildSegment = (item: ProgramItem): Promise<boolean> => buildSegmentForCtx(ctx, item.id);
 
   // ---- Optional Embedded YouTube "Watch & Pick Times" Mini-Player ----
   function renderYtTimePicker(
@@ -2695,14 +2708,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       el('button', { type: 'button', class: 'btn', 'data-tip': 'Search all your previous concerts and copy any spoken intro, song, video, Display Card, or booklet note straight into today’s show!', onclick: () => ctx.openReuseModal() }, 'Reuse from Past Show…'),
     ),
     el('div', { class: 'row' },
-      el('button', {
-        type: 'button',
-        class: 'btn ok',
-        'data-build-all-btn': '1',
-        style: pendingCount > 0 ? '' : 'display:none',
-        'data-tip': 'Automatically build or rebuild every segment marked Needs Build in one click!',
-        onclick: () => void buildAllPending(),
-      }, `Build All Pending (${pendingCount})`),
       checkMenuWrap,
     ),
   );
