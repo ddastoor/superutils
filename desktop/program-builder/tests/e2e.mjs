@@ -126,10 +126,23 @@ async function assertAllVisibleButtonsHaveTooltips(win, label) {
   ok(missing.length === 0, `[${label}] 100% of visible buttons & menu options have plain-English tooltips (${missing.join(', ')})`);
 }
 
+async function openTopMenu(win, menuId) {
+  await win.locator(`[data-top-menu-btn="${menuId}"]`).click();
+  await win.waitForSelector(`[data-top-menu-pop="${menuId}"]`, { timeout: 5000 });
+}
+
+async function clickTopMenuItem(win, menuId, itemId) {
+  await openTopMenu(win, menuId);
+  await win.locator(`[data-top-menu-pop="${menuId}"] [data-menu-item="${itemId}"]`).click();
+  await win.waitForTimeout(220);
+}
+
 async function addSegmentFromMenu(win, groupId, typeId) {
-  await win.locator(`[data-add-group-btn="${groupId}"]`).click();
-  await win.waitForSelector(`[data-add-group-pop="${groupId}"]`, { timeout: 5000 });
-  await win.locator(`[data-add-group-pop="${groupId}"] [data-add-seg-type="${typeId}"]`).click();
+  await win.locator('[data-insert-trigger]').last().click();
+  await win.waitForSelector(`[data-insert-group-btn="${groupId}"]`, { timeout: 5000 });
+  await win.locator(`[data-insert-group-btn="${groupId}"]`).click();
+  await win.waitForSelector(`[data-insert-group-pop="${groupId}"]`, { timeout: 5000 });
+  await win.locator(`[data-insert-group-pop="${groupId}"] [data-add-seg-type="${typeId}"]`).click();
   await win.waitForTimeout(300);
 }
 
@@ -173,17 +186,20 @@ try {
   await assertCleanGeometry(win, 'Welcome Screen 1400x900');
   await assertAllVisibleButtonsHaveTooltips(win, 'Welcome Screen');
 
-  // Verify permanent 44px fixed-height top status strip exists & is calm blank when idle
+  // Verify permanent 32px fixed-height top status strip exists & compact ~80px 2-tier Aged Oak header saves massive vertical space!
   const idleSlot = await win.evaluate(() => {
     const slot = document.getElementById('pb-activity-slot');
+    const hdr = document.querySelector('.oak-header');
     const main = document.querySelector('main.main-area');
     return {
       slotH: Math.round(slot?.getBoundingClientRect().height || 0),
+      hdrH: Math.round(hdr?.getBoundingClientRect().height || 0),
       slotChildren: slot?.children.length || 0,
       mainTop: Math.round(main?.getBoundingClientRect().top || 0),
     };
   });
-  ok(idleSlot.slotH === 44 && idleSlot.slotChildren === 0, `permanent fixed-height top status strip is ${idleSlot.slotH}px & blank when idle`);
+  ok(idleSlot.slotH === 32 && idleSlot.slotChildren === 0, `permanent slim fixed-height top status strip is ${idleSlot.slotH}px & blank when idle`);
+  ok(idleSlot.hdrH <= 96, `compact 2-tier Aged Oak header stays ultra-slim (${idleSlot.hdrH}px <= 96px)`);
 
   // Click Welcome Screen's "▶ Watch Guided Video Tours" -> verify 6 Core Guides + 37 total across categories & Escape dismissal!
   await win.locator('button:has-text("Watch Guided Video Tours")').click();
@@ -293,51 +309,63 @@ try {
   // Re-open Deliver / USB menu -> clicking outside on workspace closes it cleanly!
   await win.locator('[data-deliver-btn="1"]').click();
   await win.waitForSelector('[data-deliver-menu-pop="1"]', { timeout: 5000 });
-  await win.mouse.click(20, 420);
+  await win.mouse.click(820, 420);
   await win.waitForTimeout(180);
   ok((await win.locator('[data-deliver-menu-pop="1"]').count()) === 0, 'clicking outside cleanly closed Deliver / USB menu');
 
-  // Check & Balance Show menu -> outside click + Escape both close cleanly!
+  // Zero redundant top Audio & Video helper strip + Single-line Row 2 compact header (<=92px at 1400w!) + Check & Balance Show cleanly inside top Show ▾ menu!
   await win.setViewportSize({ width: 1400, height: 900 });
   await win.waitForTimeout(150);
-  await win.locator('[data-check-menu-btn="1"]').click();
-  await win.waitForSelector('[data-check-menu-pop="1"]', { timeout: 5000 });
-  await assertAllVisibleButtonsHaveTooltips(win, 'Check & Balance Show Menu');
+  const loadedHdrH = await win.evaluate(() => Math.round(document.querySelector('.oak-header')?.getBoundingClientRect().height || 0));
+  ok(loadedHdrH <= 92, `loaded program 2-tier Aged Oak header stays ultra-compact without wrapping (${loadedHdrH}px <= 92px at 1400w!)`);
+  ok((await win.locator('#pb-tab-toolbar').count()) === 0 && (await win.locator('[data-av-toolbar="1"]').count()) === 0, 'Audio & Video tab has ZERO redundant top helper strip (maximum vertical real estate!)');
+  await openTopMenu(win, 'show');
+  ok(
+    (await win.locator('[data-top-menu-pop="show"] [data-menu-item="pre-show-check"]').isVisible())
+      && (await win.locator('[data-top-menu-pop="show"] [data-menu-item="balance-volume"]').isVisible()),
+    'Pre-Show Readiness Check & Balance Volume Across Whole Show live cleanly inside top Show ▾ menu',
+  );
+  await assertAllVisibleButtonsHaveTooltips(win, 'Show Menu (Check & Balance)');
   await win.mouse.click(20, 420);
   await win.waitForTimeout(180);
-  ok((await win.locator('[data-check-menu-pop="1"]').count()) === 0, 'clicking outside cleanly closed Check & Balance Show menu');
-  await win.locator('[data-check-menu-btn="1"]').click();
-  await win.waitForSelector('[data-check-menu-pop="1"]', { timeout: 5000 });
-  await win.keyboard.press('Escape');
-  await win.waitForTimeout(180);
-  ok((await win.locator('[data-check-menu-pop="1"]').count()) === 0, 'pressing Escape cleanly closed Check & Balance Show menu');
+  ok((await win.locator('[data-top-menu-pop="show"]').count()) === 0, 'clicking outside cleanly closed Show ▾ menu');
 
-  // + Insert Segment Here -> Escape + outside click both dismiss cleanly!
-  await win.locator('button:has-text("+ Insert Segment Here")').first().click();
+  // + Insert Segment Here -> includes all 5 groups + Reuse from Past Show…, dismisses on Escape & outside click!
+  await win.locator('[data-insert-trigger]').first().click();
   await win.waitForSelector('[data-insert-slot-open="1"]', { timeout: 4000 });
+  ok(await win.locator('[data-insert-slot-open="1"] [data-insert-reuse-btn="1"]').isVisible(), '+ Insert Segment Here bar includes "Reuse from Past Show…" right alongside the 5 segment groups');
+  await assertAllVisibleButtonsHaveTooltips(win, '+ Insert Segment Here Bar');
   await win.keyboard.press('Escape');
   await win.waitForTimeout(150);
   ok((await win.locator('[data-insert-slot-open="1"]').count()) === 0, 'pressing Escape cleanly closed + Insert Segment Here bar');
-  await win.locator('button:has-text("+ Insert Segment Here")').first().click();
+  await win.locator('[data-insert-trigger]').first().click();
   await win.waitForSelector('[data-insert-slot-open="1"]', { timeout: 4000 });
   await win.mouse.click(20, 420);
   await win.waitForTimeout(150);
   ok((await win.locator('[data-insert-slot-open="1"]').count()) === 0, 'clicking outside cleanly closed + Insert Segment Here bar');
 
+  // Audit all 4 classic desktop menu bar menus (File, Show, View, Help) + 📅 Details popover: 100% tooltips & Escape dismissal!
+  for (const mId of ['file', 'show', 'view', 'help', 'details']) {
+    await openTopMenu(win, mId);
+    await assertAllVisibleButtonsHaveTooltips(win, `Classic Top Menu (${mId})`);
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(140);
+    ok((await win.locator(`[data-top-menu-pop="${mId}"]`).count()) === 0, `Escape cleanly closed top "${mId}" menu/popover`);
+  }
+
   // Switch to All Features and audit 100% tooltip coverage across Audio & Video
-  await win.getByRole('button', { name: 'Simple View' }).click();
-  await win.waitForTimeout(200);
+  await clickTopMenuItem(win, 'view', 'simple-mode');
   await assertAllVisibleButtonsHaveTooltips(win, 'Audio & Video Tab (All Features)');
 
-  await win.getByRole('button', { name: 'A', exact: true }).click();
-  ok(await win.evaluate(() => document.body.classList.contains('scale-large')), 'text scale A -> A+ (Large) works');
-  await win.getByRole('button', { name: 'A+', exact: true }).click();
-  ok(await win.evaluate(() => document.body.classList.contains('scale-xlarge')), 'text scale A+ -> A++ (Extra Large) works');
-  await win.getByRole('button', { name: 'A++', exact: true }).click();
-  ok(await win.evaluate(() => document.body.classList.contains('scale-normal')), 'text scale A++ -> A (Normal) works');
+  await clickTopMenuItem(win, 'view', 'text-scale-large');
+  ok(await win.evaluate(() => document.body.classList.contains('scale-large')), 'View -> Text Size: Large (A+) works');
+  await clickTopMenuItem(win, 'view', 'text-scale-xlarge');
+  ok(await win.evaluate(() => document.body.classList.contains('scale-xlarge')), 'View -> Text Size: Extra Large (A++) works');
+  await clickTopMenuItem(win, 'view', 'text-scale-normal');
+  ok(await win.evaluate(() => document.body.classList.contains('scale-normal')), 'View -> Text Size: Normal (A) works');
 
   // ------------------------------------------------------------------ 3. Create Brand-New Program ("Test Concert") + Stacked Modal LIFO Escape Test
-  await win.getByRole('button', { name: '☰ My Programs' }).click();
+  await clickTopMenuItem(win, 'file', 'my-programs');
   await win.waitForSelector('.modal', { timeout: 6000 });
   await assertAllVisibleButtonsHaveTooltips(win, 'My Programs Modal');
   // Stack a Confirm modal on top by clicking Delete -> press Escape ONCE -> ONLY Confirm closes, My Programs stays open!
@@ -375,9 +403,9 @@ try {
   ok((await win.locator('.rail.order-rail').count()) === 0, 'Left Program Order rail stays cleanly hidden while program has 0 segments');
   ok(
     (await win.locator('[data-empty-program-slate="1"] button:has-text("+ Insert Segment Here")').isVisible())
-      && (await win.locator('[data-empty-program-slate="1"] button:has-text("Reuse from a Past Program")').isVisible())
+      && (await win.locator('[data-empty-program-slate="1"] button:has-text("Reuse from a Past Program")').count()) === 0
       && (await win.locator('[data-empty-program-slate="1"] button:has-text("Watch Overview Video")').isVisible()),
-    'blank slate displays thin "+ Insert Segment Here", "Reuse from a Past Program", and subtle "▶ Watch Overview Video"',
+    'blank slate displays ONLY thin "+ Insert Segment Here" (which contains Reuse from Past Show…) and subtle "▶ Watch Overview Video"',
   );
   await assertAllVisibleButtonsHaveTooltips(win, 'Blank Slate Empty Program');
   await assertCleanGeometry(win, 'Blank Slate Empty Program 1400x900');
@@ -419,18 +447,15 @@ try {
     const mainTopBefore = await win.evaluate(() => Math.round(document.querySelector('main.main-area')?.getBoundingClientRect().top || 0));
 
     // Click Mini Preview Player ▶ Play!
-    const barTopBefore = await win.evaluate(() => Math.round(document.getElementById('pb-tab-toolbar')?.getBoundingClientRect().top || 0));
     await win.locator('[data-tts-play-btn="1"]').click();
     await win.waitForSelector('#pb-activity-slot.is-active', { timeout: 6000 });
     const busyGeo = await win.evaluate(() => {
       const slot = document.getElementById('pb-activity-slot');
-      const bar = document.getElementById('pb-tab-toolbar');
       const main = document.querySelector('main.main-area');
       const cancel = document.querySelector('[data-activity-cancel]');
       const inCardProg = document.querySelectorAll('article.panel-card.active [data-live-progress]').length;
       return {
         slotH: Math.round(slot?.getBoundingClientRect().height || 0),
-        barTop: Math.round(bar?.getBoundingClientRect().top || 0),
         mainTop: Math.round(main?.getBoundingClientRect().top || 0),
         cancelRight: cancel ? Math.round(cancel.getBoundingClientRect().right) : 0,
         vw: window.innerWidth,
@@ -438,29 +463,12 @@ try {
       };
     });
     ok(
-      busyGeo.slotH === 44 && busyGeo.barTop === barTopBefore && busyGeo.mainTop === mainTopBefore,
-      `permanent top status bar caused ZERO vertical shift of pinned toolbar (${barTopBefore}px -> ${busyGeo.barTop}px) or workspace (${mainTopBefore}px -> ${busyGeo.mainTop}px, slot=${busyGeo.slotH}px)`,
+      busyGeo.slotH === 32 && busyGeo.mainTop === mainTopBefore,
+      `permanent slim 32px top status bar caused ZERO vertical shift of Audio & Video workspace (${mainTopBefore}px -> ${busyGeo.mainTop}px, slot=${busyGeo.slotH}px)`,
     );
     ok(busyGeo.cancelRight > 0 && busyGeo.cancelRight <= busyGeo.vw - 4, `Cancel button 100% unclipped inside 1024px viewport (right=${busyGeo.cancelRight}/${busyGeo.vw})`);
     ok(busyGeo.inCardProg === 0, 'zero duplicate in-card progress bar shifting segment buttons');
-
-    // Verify Pinned Audio & Video Toolbar NEVER disappears when scrolling deep down!
-    const avPinCheck = await win.evaluate(() => {
-      const bar = document.querySelector('[data-av-toolbar="1"]');
-      const main = document.querySelector('main.main-area');
-      const rail = document.querySelector('.order-rail');
-      const beforeTop = Math.round(bar?.getBoundingClientRect().top || -1);
-      if (main) main.scrollTop = 650;
-      const afterTop = Math.round(bar?.getBoundingClientRect().top || -1);
-      const barBottom = Math.round(bar?.getBoundingClientRect().bottom || 0);
-      const railTop = Math.round(rail?.getBoundingClientRect().top || 0);
-      if (main) main.scrollTop = 0;
-      return { beforeTop, afterTop, barBottom, railTop };
-    });
-    ok(
-      avPinCheck.beforeTop > 0 && avPinCheck.beforeTop === avPinCheck.afterTop && avPinCheck.railTop >= avPinCheck.barBottom - 1,
-      `Audio & Video toolbar stays permanently pinned while scrolling (${avPinCheck.beforeTop}px -> ${avPinCheck.afterTop}px, railTop=${avPinCheck.railTop} >= barBottom=${avPinCheck.barBottom})`,
-    );
+    ok((await win.locator('#pb-tab-toolbar').count()) === 0, 'zero redundant top toolbar dock stealing height on Audio & Video tab');
 
     // Wait for preview synthesis to finish & start playing
     await win.waitForFunction(() => {
@@ -761,8 +769,11 @@ try {
   // ------------------------------------------------------------------ 6. Video Segment: YouTube Chapters + Playlist Checklists + Multi-Clip Split & Undo + Watch & Pick Times!
   await addSegmentFromMenu(win, 'video', 'mp4:youtube');
 
-  // Top-bar "▶ Tutorials" button + contextual "▶ Watch Guide" button in the segment's INPUT → OUTPUT banner!
-  ok(await win.locator('[data-tutorials-btn="1"]').isVisible(), 'clearly labeled "▶ Tutorials" button visible in top Aged Oak bar');
+  // Help menu -> "▶ Guided Video Tutorials" + contextual "▶ Watch Guide" button in the segment's INPUT → OUTPUT banner!
+  await openTopMenu(win, 'help');
+  ok(await win.locator('[data-tutorials-btn="1"]').isVisible(), 'clearly labeled "▶ Guided Video Tutorials" menu item visible inside Help ▾ menu');
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(140);
   await win.locator('article.panel-card.active [data-howto-lesson="seg_09_youtube_video_clip"]').click();
   await win.waitForSelector('[data-tutorials-modal="1"]', { timeout: 6000 });
   await win.waitForSelector('[data-tutorial-row="seg_09_youtube_video_clip"]', { timeout: 6000 });
@@ -821,15 +832,16 @@ try {
   await win.waitForTimeout(200);
   ok((await win.locator('article.panel-card.active [data-yt-multi-clip-bar="1"]').count()) === 0, 'Multi-Clip Expand Bar hides again cleanly when back to 1 clip');
 
-  // Test Watch & Pick Times + Radio URL stripping + Zero Talk Pause button!
-  await win.locator('article.panel-card.active button:has-text("Watch & Pick Times")').first().click();
+  // Test Auto-Open Main Embedded YouTube Video Player + Zero Talk Pause clutter + In-Place Mark Start + Hide/Show toggle!
   await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
   ok((await win.locator('button:has-text("Pause to Talk Here")').count()) === 0, 'YouTube Time Picker has ZERO Pause to Talk Here clutter');
   await win.evaluate(() => { const f = document.querySelector('.yt-picker-box iframe'); if (f) f.setAttribute('data-stay-alive', 'yes'); });
   await win.locator('article.panel-card.active [data-yt-mark-start="1"]').click();
   await win.waitForTimeout(200);
-  ok(await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes'), 'Mark/Unmark Start updated in-place WITHOUT reloading YouTube iframe');
-  await win.locator('article.panel-card.active button:has-text("Hide Video Time Picker")').first().click();
+  ok(await win.evaluate(() => document.querySelector('.yt-picker-box iframe')?.getAttribute('data-stay-alive') === 'yes'), 'Mark/Unmark Start updated in-place WITHOUT reloading auto-open YouTube iframe');
+  await win.locator('article.panel-card.active [data-yt-picker-btn="1"]').click();
+  await win.waitForTimeout(150);
+  ok((await win.locator('article.panel-card.active .yt-picker-box iframe').count()) === 0, 'clicking Hide Video Player cleanly tucked away the embedded player');
 
   // Now create a fresh blank Video segment and test "Create Separate Segments" with "Concert Auto-Pause" between sections + replace-if-empty!
   await addSegmentFromMenu(win, 'video', 'mp4:youtube');
@@ -1028,7 +1040,7 @@ try {
   // Toggle Show Helpful Tooltips OFF -> hover button -> assert NO tooltip shows -> toggle back ON!
   await win.locator('[data-tooltips-off="1"]').click();
   await win.waitForTimeout(200);
-  await win.locator('[data-about-btn="1"]').hover();
+  await win.locator('[data-top-menu-btn="help"]').hover();
   await win.waitForTimeout(420);
   ok(await win.evaluate(() => document.getElementById('pb-tooltip')?.classList.contains('show') !== true), 'Settings "Show Helpful Tooltips: Off" cleanly disables hover tooltips');
   await win.locator('[data-tooltips-on="1"]').click();
@@ -1053,12 +1065,12 @@ try {
   await win.waitForTimeout(200);
   ok((await win.locator('[data-about-modal="1"]').count()) === 0, 'Escape cleanly closed About modal');
 
-  // Also open About directly from top Aged Oak header button!
-  await win.locator('[data-about-btn="1"]').click();
+  // Also open About directly from Help ▾ menu!
+  await clickTopMenuItem(win, 'help', 'about');
   await win.waitForSelector('[data-about-modal="1"]', { timeout: 6000 });
   await win.keyboard.press('Escape');
   await win.waitForTimeout(200);
-  ok((await win.locator('[data-about-modal="1"]').count()) === 0, 'top-bar About button opened & closed cleanly');
+  ok((await win.locator('[data-about-modal="1"]').count()) === 0, 'Help -> About Program Builder opened & closed cleanly');
 
   // Evening Dark Oak check
   await win.getByRole('button', { name: 'Evening Concert Hall (Dark Smoked Oak)' }).click();
@@ -1104,7 +1116,7 @@ try {
       },
     }, null, 2), 'utf8');
 
-    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await clickTopMenuItem(win, 'file', 'my-programs');
     await win.waitForSelector('.modal', { timeout: 5000 });
     const legacyRow = win.locator('.modal .card', { hasText: 'Legacy DDTest1' }).first();
     await legacyRow.locator('button:has-text("Open")').click();
@@ -1130,13 +1142,13 @@ try {
     ok(!(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()) && (await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'Build Segment button immediately activated bright green on legacy project');
     ok(await win.locator('article.panel-card.active [data-preview-stale-banner]').isVisible(), 'amber Outdated preview warning appeared on legacy project after Accent edit');
     ok(
-      (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Build (1)')
+      (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Needs Build (1)')
         && !(await win.locator('[data-build-project-btn="1"]').isDisabled()),
-      'segment edit automatically cascaded up to top bar: Project Needs Build (1) + bright green Build Project button',
+      'segment edit automatically cascaded up to top bar: Needs Build (1) + bright green Build Project button',
     );
 
-    // Leave Legacy DDTest1 UNFINISHED and switch to our finished Test Concert via My Programs!
-    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    // Leave Legacy DDTest1 UNFINISHED and switch to our finished Test Concert via File -> My Programs!
+    await clickTopMenuItem(win, 'file', 'my-programs');
     await win.waitForSelector('.modal [data-proj-status-badge]', { timeout: 6000 });
     const legacyCardInModal = win.locator('.modal [data-my-program-card="Legacy DDTest1"]').first();
     const finishedCardInModal = win.locator('.modal [data-my-program-card="Test Concert"]').first();
@@ -1147,13 +1159,13 @@ try {
     await win.waitForTimeout(450);
     ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Ready ✓'), 'switched freely away from unfinished project to finished Test Concert');
 
-    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await clickTopMenuItem(win, 'file', 'my-programs');
     await win.waitForSelector('.modal [data-my-program-card="Legacy DDTest1"]', { timeout: 6000 });
     await win.locator('.modal [data-my-program-card="Legacy DDTest1"] button:has-text("Open")').click();
     await win.waitForTimeout(450);
     ok(
       (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
-        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Build (1)'),
+        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Needs Build (1)'),
       'returning to unfinished Legacy DDTest1 preserved exact Needs Rebuild status on both Segment and Project',
     );
 
@@ -1168,12 +1180,14 @@ try {
       'reverting Accent back to 16% restored both Segment Ready ✓ and Project Ready ✓',
     );
 
-    // Edit Concert Venue -> Segment stays Ready ✓ (no audio rebuild!) while top bar flips to Project Needs Rebuild -> click Build Project -> fast 0ms segment skip restores Project Ready ✓!
-    await win.locator('input[aria-label="Concert venue"]').fill('Symphony Hall');
-    await win.locator('input[aria-label="Concert venue"]').blur();
+    // Edit Concert Venue inside the compact "📅 Details ▾" popover -> Segment stays Ready ✓ while top bar flips to Needs Rebuild -> Build Project restores Project Ready ✓!
+    await openTopMenu(win, 'details');
+    await win.locator('[data-show-details-pop="1"] input[aria-label="Concert venue"]').fill('Symphony Hall');
+    await win.locator('[data-show-details-pop="1"] input[aria-label="Concert venue"]').blur();
+    await win.keyboard.press('Escape');
     await win.waitForTimeout(250);
-    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'editing concert venue keeps built audio segment Ready ✓');
-    ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Rebuild') && !(await win.locator('[data-build-project-btn="1"]').isDisabled()), 'editing concert venue activates Project Needs Rebuild + Build Project button');
+    ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'editing concert venue inside Details popover keeps built audio segment Ready ✓');
+    ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Needs Rebuild') && !(await win.locator('[data-build-project-btn="1"]').isDisabled()), 'editing concert venue activates Needs Rebuild + Build Project button');
     await win.locator('[data-build-project-btn="1"]').click();
     await win.waitForFunction(
       () => {
@@ -1200,14 +1214,13 @@ try {
     ok(
       (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Needs Rebuild')
         && !(await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled())
-        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Needs Build (1)')
+        && (await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Needs Build (1)')
         && !(await win.locator('[data-build-project-btn="1"]').isDisabled()),
       'adding a matching Pronunciation Rule in Settings automatically marked BOTH Spoken Audio segment and entire Project Needs Build',
     );
 
     // ------------------------------------------------------------------ 12. Program Order Left-Rail "Build Pending (K)" & "Rebuild All" (make -B) E2E!
-    // Add 2 brand-new unbuilt Quiet Pause segments on Legacy DDTest1 (which already has 1 pending TTS -> total 3 pending? Wait: let's switch to clean finished Test Concert so we verify 2/2 pending skipped-ready exactness!)
-    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await clickTopMenuItem(win, 'file', 'my-programs');
     await win.waitForSelector('.modal [data-my-program-card="Test Concert"]', { timeout: 6000 });
     await win.locator('.modal [data-my-program-card="Test Concert"] button:has-text("Open")').click();
     await win.waitForTimeout(450);
@@ -1221,9 +1234,10 @@ try {
     await addSegmentFromMenu(win, 'pause-stage', 'pause');
     ok(!(await win.locator('[data-rail-build-pending="1"]').isDisabled()) && (await win.locator('[data-rail-build-pending="1"]').innerText()) === 'Build Pending (2)', 'adding 2 unbuilt Quiet Pauses activated left-rail Build Pending (2) button');
 
-    // Filter to Needs Build (2) and click Build Pending (2) -> builds ONLY the 2 pending pauses + finalizes whole project!
+    // Filter to Needs Build (2): verify filter-safe bottom "+ Insert Segment Here" pill stays available even when filtered!
     await win.locator('[data-rail-pill="todo"]').click();
     await win.waitForTimeout(200);
+    ok((await win.locator('[data-insert-trigger]').count()) === 1, 'filter-safe "+ Insert Segment Here" pill stays available at the bottom even while filtered to Needs Build');
     await win.locator('[data-rail-build-pending="1"]').click();
     await win.waitForFunction(
       () => {
@@ -1259,29 +1273,50 @@ try {
     ok(mtimeAfter > mtimeBefore, `Rebuild All forced a genuine fresh rebuild of already-ready segments (${mtimeBefore} -> ${mtimeAfter}) and restored Project Ready ✓`);
   }
 
-  // ------------------------------------------------------------------ 13. v1.0.17: 5 Calm Grouped Menus (All 31 Input->Output Types!), Card Visibility Matrix, Real FFmpeg Visual/Curtain/Countdown Builds & Topological Combine DAG!
-  // Audit all 5 grouped toolbar menus: exact 31 types, 100% tooltips, compact 1024px bounds, Escape & click-outside dismissal!
+  // ------------------------------------------------------------------ 13. v1.0.20: Unified "+ Insert Segment Here" (All 31 Input->Output Types + Positional Reuse from Past Show!), Strict Purity, Visual/Curtain/Countdown & Combine DAG!
+  // Switch rail filter back to All and audit all 5 grouped menus inside "+ Insert Segment Here": exact 31 types, 100% tooltips, Escape dismissal!
+  await win.locator('[data-rail-pill="all"]').click();
+  await win.waitForTimeout(200);
   const expectedCounts = { audio: 8, video: 6, 'audio-visual': 6, stitch: 8, 'pause-stage': 3 };
   let totalMenuTypes = 0;
   for (const [gid, exp] of Object.entries(expectedCounts)) {
-    await win.locator(`[data-add-group-btn="${gid}"]`).click();
-    await win.waitForSelector(`[data-add-group-pop="${gid}"]`, { timeout: 5000 });
-    const cnt = await win.locator(`[data-add-group-pop="${gid}"] [data-add-seg-type]`).count();
-    ok(cnt === exp, `toolbar group "${gid}" lists exact ${exp} single-purpose Input→Output segment types`);
+    await win.locator('[data-insert-trigger]').first().click();
+    await win.waitForSelector(`[data-insert-group-btn="${gid}"]`, { timeout: 5000 });
+    await win.locator(`[data-insert-group-btn="${gid}"]`).click();
+    await win.waitForSelector(`[data-insert-group-pop="${gid}"]`, { timeout: 5000 });
+    const cnt = await win.locator(`[data-insert-group-pop="${gid}"] [data-add-seg-type]`).count();
+    ok(cnt === exp, `+ Insert Segment Here group "${gid}" lists exact ${exp} single-purpose Input→Output segment types`);
     totalMenuTypes += cnt;
-    await assertAllVisibleButtonsHaveTooltips(win, `Add Menu (${gid})`);
+    await assertAllVisibleButtonsHaveTooltips(win, `Insert Menu (${gid})`);
     if (gid === 'audio-visual') {
       await win.screenshot({ path: join(shotsDir, 'desktop-5-grouped-menus.png') });
       ok(existsSync(join(shotsDir, 'desktop-5-grouped-menus.png')), 'captured desktop-5-grouped-menus.png');
     }
     await win.keyboard.press('Escape');
     await win.waitForTimeout(120);
-    ok((await win.locator(`[data-add-group-pop="${gid}"]`).count()) === 0, `Escape cleanly closed "${gid}" toolbar menu`);
+    ok((await win.locator(`[data-insert-group-pop="${gid}"]`).count()) === 0, `Escape cleanly closed "${gid}" insert menu`);
   }
-  ok(totalMenuTypes === 31, 'all 5 calm grouped toolbar menus cover exact 31 Input→Output segment types');
+  ok(totalMenuTypes === 31, 'all 5 calm grouped menus inside "+ Insert Segment Here" cover exact 31 Input→Output segment types');
+
+  // Test EXACT POSITIONAL "Reuse from Past Show…" inside "+ Insert Segment Here" at slot 0 (above existing 01_ segment!):
+  const firstRailBeforeReuse = await win.locator('.rail .rail-item .rail-name').first().innerText();
+  await win.locator('[data-insert-trigger="0"]').click();
+  await win.waitForSelector('[data-insert-slot-open="1"] [data-insert-reuse-btn="1"]', { timeout: 5000 });
+  await win.locator('[data-insert-slot-open="1"] [data-insert-reuse-btn="1"]').click();
+  await win.waitForSelector('.modal [data-reuse-copy-btn]', { timeout: 6000 });
+  ok((await win.locator('.modal [data-reuse-copy-btn]').first().innerText()).includes('#1'), 'Reuse modal confirms exact positional insertion at #1');
+  await assertAllVisibleButtonsHaveTooltips(win, 'Positional Reuse from Past Show Modal');
+  await win.locator('.modal [data-reuse-copy-btn]').first().click();
+  await win.waitForTimeout(450);
+  const firstRailAfterReuse = await win.locator('.rail .rail-item .rail-name').first().innerText();
+  const secondRailAfterReuse = await win.locator('.rail .rail-item .rail-name').nth(1).innerText();
+  ok(
+    firstRailAfterReuse.startsWith('01_') && secondRailAfterReuse.startsWith('02_') && secondRailAfterReuse.slice(3) === firstRailBeforeReuse.slice(3),
+    `Positional Reuse inserted segment right at slot #1 (${firstRailAfterReuse}) and shifted previous #1 cleanly to #2 (${secondRailAfterReuse})`,
+  );
 
   // Create a fresh program specifically to exercise the brand-new granular types + Combine DAG end-to-end!
-  await win.getByRole('button', { name: '☰ My Programs' }).click();
+  await clickTopMenuItem(win, 'file', 'my-programs');
   await win.waitForSelector('.modal', { timeout: 6000 });
   await win.locator('.modal input[placeholder*="Program Title"]').fill('Granular 31-Type QA');
   await win.locator('.modal button:has-text("+ Create New Program")').click();
@@ -1289,17 +1324,14 @@ try {
   const granDir = join(projsDir, readdirSync(projsDir).find((d) => d.includes('Granular 31-Type QA')));
   ok(existsSync(granDir), `created Granular 31-Type QA folder (${granDir})`);
 
-  // 13a. YouTube Audio Clip (mp3:youtube) -> verify Switch Output MP3 <-> MP4 + Chapters create separate .mp3 segments!
+  // 13a. Strict Segment Purity on YouTube Audio Clip (mp3:youtube): ZERO Switch Output, ZERO Change Type, ZERO Add Clip from Another Video!
   await addSegmentFromMenu(win, 'audio', 'mp3:youtube');
-  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:youtube"]').isVisible(), 'YouTube Audio Clip shows INPUT: YouTube Video Link → OUTPUT: Audio (.mp3) banner');
+  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:youtube"]').isVisible(), 'YouTube Audio Clip shows sleek 1-line INPUT → OUTPUT banner');
+  ok((await win.locator('article.panel-card.active [data-switch-yt-output]').count()) === 0, 'strict purity: ZERO "Switch Output" button on segment card');
+  ok((await win.locator('article.panel-card.active [data-change-type-btn]').count()) === 0, 'strict purity: ZERO "Change Type" menu on segment card');
+  ok((await win.locator('article.panel-card.active [data-yt-add-other-list="1"]').count()) === 0, 'strict purity: single-source mp3:youtube hides "+ Add Clip from Another YouTube Video"');
   ok((await win.locator('article.panel-card.active details summary:has-text("Colorful Audience")').count()) === 1, 'YouTube Audio Clip shows Live On-Screen Display Cards section');
   ok((await win.locator('article.panel-card.active [data-seg-note-section]').count()) === 1, 'YouTube Audio Clip shows Printed Program Booklet Note section');
-  await win.locator('article.panel-card.active [data-switch-yt-output]').click();
-  await win.waitForTimeout(250);
-  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp4:youtube"]').isVisible(), '1-click Switch Output switched YouTube Audio (.mp3) -> YouTube Video (.mp4)');
-  await win.locator('article.panel-card.active [data-switch-yt-output]').click();
-  await win.waitForTimeout(250);
-  ok(await win.locator('article.panel-card.active [data-seg-io-banner="mp3:youtube"]').isVisible(), '1-click Switch Output switched cleanly back to YouTube Audio (.mp3)');
   await win.locator('article.panel-card.active input[placeholder*="YouTube"]').first().fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
   await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
   await win.waitForSelector('[data-yt-chapters-card="1"]', { timeout: 6000 });
@@ -1409,15 +1441,17 @@ try {
     );
   }
 
-  // ------------------------------------------------------------------ 14. v1.0.18: Unified Single-Player YouTube Clip List, 5 Studio Upgrades, Mistake-Proof Unmarking, Selective Checkbox Extraction & Super DAG!
+  // ------------------------------------------------------------------ 14. v1.0.20: Auto-Open Embedded YouTube Player + Floating Bottom-Right PiP Mini Video Review + Strict Purity + Multi-Source Stitch Clip List!
   await addSegmentFromMenu(win, 'audio', 'mp3:youtube');
   await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
-  // Fetch mocked chapter/duration metadata so Slim Visual Timeline Strip & Chapters checklist are active!
+  // Main embedded YouTube iframe MUST AUTO-OPEN IMMEDIATELY on paste without clicking any Show/Watch button!
+  await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
+  ok((await win.locator('article.panel-card.active .yt-picker-box iframe').count()) === 1, 'pasting a YouTube URL auto-opened the main embedded YouTube player immediately (zero extra click!)');
+  ok((await win.locator('article.panel-card.active [data-yt-add-other-clip="1"]').count()) === 0, 'strict purity: single-source mp3:youtube guide card hides "+ Add Clip from Another Video"');
+  // Fetch mocked chapter/duration metadata so sleek 1-line .yt-meta-oneline strip & Slim Visual Timeline Strip appear!
   await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
   await win.waitForTimeout(350);
-  await win.locator('article.panel-card.active [data-yt-picker-btn="1"]').click();
-  await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
-  ok((await win.locator('article.panel-card.active .yt-picker-box iframe').count()) === 1, 'unified YouTube workspace mounts exact 1 shared player iframe');
+  ok((await win.locator('article.panel-card.active [data-yt-meta-strip="1"]').count()) === 1 && (await win.locator('article.panel-card.active .yt-preview-box').count()) === 0, 'YouTube metadata renders as sleek 1-line strip (zero bulky thumbnail card)');
   ok((await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 1, 'YouTube workspace renders Slim Visual Timeline Strip once duration is known');
   await win.evaluate(() => { const f = document.querySelector('article.panel-card.active .yt-picker-box iframe'); if (f) f.setAttribute('data-v18-alive', 'yes'); });
 
@@ -1503,7 +1537,44 @@ try {
   await win.waitForTimeout(180);
   ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2, '1-click ↺ Undo Last Action undid Duplicate cleanly');
 
-  // Add Clip #3 from ANOTHER YouTube video -> reorder Clip #3 UP to #1 -> test ▶ Preview Sequence -> Selective Checkbox Extraction + Undo Split!
+  // Test Independent Floating Bottom-Right PiP Mini Video Review ("▶ Review") on Clip #1 -> NEVER disturbs main big working iframe!
+  await win.locator('article.panel-card.active [data-yt-review-clip="0"]').click();
+  await win.waitForSelector('#pb-clip-pip[data-pip-mode="single"]', { timeout: 5000 });
+  ok(
+    (await win.locator('#pb-clip-pip [data-pip-yt-iframe]').count()) === 1
+      && (await win.locator('#pb-clip-pip [data-pip-play-pause="1"]').isVisible())
+      && (await win.locator('#pb-clip-pip [data-pip-restart="1"]').isVisible())
+      && (await win.locator('#pb-clip-pip [data-pip-slider="1"]').isVisible()),
+    'clicking ▶ Review opened independent Floating Bottom-Right PiP Mini Video Player with its own iframe, Play/Pause, ⏮ Start & clip-relative slider',
+  );
+  ok(await win.evaluate(() => document.querySelector('article.panel-card.active .yt-picker-box iframe')?.getAttribute('data-v18-alive') === 'yes'), 'opening PiP Mini Player left the main big YouTube working iframe 100% untouched & alive');
+  await assertAllVisibleButtonsHaveTooltips(win, 'YouTube Workspace + Floating PiP Mini Video Player');
+  await assertCleanGeometry(win, 'YouTube Workspace + Floating PiP 1400x900');
+  await win.mouse.move(10, 10);
+  await win.waitForTimeout(180);
+  await win.screenshot({ path: join(shotsDir, 'desktop-youtube-pip.png') });
+  await win.screenshot({ path: join(shotsDir, 'desktop-youtube-cliplist.png') });
+  ok(existsSync(join(shotsDir, 'desktop-youtube-pip.png')), 'captured desktop-youtube-pip.png');
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(180);
+  ok((await win.locator('#pb-clip-pip').count()) === 0, 'pressing Escape cleanly closed Floating PiP Mini Video Player');
+
+  // Test Whole-List Sequence Review ("▶ Review All 2 Clips") inside Floating PiP -> Escape closes cleanly!
+  await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').click();
+  await win.waitForSelector('#pb-clip-pip[data-pip-mode="sequence"]', { timeout: 5000 });
+  ok((await win.locator('#pb-clip-pip [data-pip-title="1"]').innerText()).includes('Sequence'), '▶ Review All 2 Clips launched independent Sequence Mode inside Floating PiP Mini Player');
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(180);
+
+  // Now open a MULTI-SOURCE YouTube Stitch type (mp3:youtube-stitch, starts with 2 clip rows!) -> verify "+ Add Clip from Another YouTube Video" IS shown + multi-video reorder + selective extraction + Undo Split!
+  await addSegmentFromMenu(win, 'stitch', 'mp3:youtube-stitch');
+  await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+  await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
+  await win.locator('article.panel-card.active [data-yt-clip-start="0"]').fill('0:10');
+  await win.locator('article.panel-card.active [data-yt-clip-end="0"]').fill('0:15');
+  await win.locator('article.panel-card.active [data-yt-clip-start="1"]').fill('0:15');
+  await win.locator('article.panel-card.active [data-yt-clip-end="1"]').fill('0:20');
+  ok((await win.locator('article.panel-card.active [data-yt-add-other-list="1"]').isVisible()), 'multi-source mp3:youtube-stitch clearly shows "+ Add Clip from Another YouTube Video"');
   await win.locator('article.panel-card.active [data-yt-add-other-list="1"]').click();
   await win.waitForTimeout(200);
   await win.locator('article.panel-card.active [data-yt-clip-url]').last().fill('https://www.youtube.com/watch?v=PB_E2E_CH02');
@@ -1512,19 +1583,6 @@ try {
   await win.locator('article.panel-card.active [data-yt-clip-end="2"]').fill('0:25');
   await win.mouse.move(10, 10);
   await win.waitForTimeout(220);
-
-  // Audit 100% tooltips & capture visual screenshot of our brand-new unified Watch & Pick Times + Timeline + Clip List!
-  await assertAllVisibleButtonsHaveTooltips(win, 'Unified YouTube Watch & Pick Times + Clip List');
-  await assertCleanGeometry(win, 'Unified YouTube Clip List 1400x900');
-  await win.screenshot({ path: join(shotsDir, 'desktop-youtube-cliplist.png') });
-  ok(existsSync(join(shotsDir, 'desktop-youtube-cliplist.png')), 'captured desktop-youtube-cliplist.png');
-
-  // Test ▶ Preview Sequence -> switches to ■ Stop Sequence -> Stop cleanly!
-  await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').click();
-  await win.waitForTimeout(200);
-  ok((await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').innerText()).includes('Stop Sequence'), '▶ Preview Sequence enters live sequence mode cleanly');
-  await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').click();
-  await win.waitForTimeout(150);
 
   // Move Clip #3 ("Video B Encore") UP twice -> becomes Clip #1, while Clips #2 & #3 STILL point to PB_E2E_CH01!
   await win.locator('article.panel-card.active [data-yt-clip-up="2"]').click();
@@ -1622,19 +1680,31 @@ try {
     await win.locator('.rail .rail-item', { hasText: 'Evening_Raga_Live' }).click();
     await win.waitForTimeout(500);
 
-    // Wait for shared HTML5 <audio> metadata to load so Slim Visual Timeline Strip renders!
+    // Wait for shared HTML5 <audio> metadata to load so Slim Visual Timeline Strip & Per-Clip Mini Audio Players render!
     await win.waitForSelector('article.panel-card.active [data-local-shared-player]', { timeout: 6000 });
     await win.waitForSelector('article.panel-card.active [data-clip-timeline="1"]', { timeout: 6000 });
-    ok((await win.locator('article.panel-card.active [data-local-shared-player]').count()) === 1, 'Local PC-File workspace mounts exact 1 shared <audio> player');
+    ok((await win.locator('article.panel-card.active [data-local-shared-player]').count()) === 1, 'Local PC-File workspace mounts exact 1 main working <audio> player');
     ok((await win.locator('article.panel-card.active [data-seg-io-banner="mp3:upload"]').count()) === 1, '3-clip local audio keeps chosen mp3:upload type calm & intact');
+    ok((await win.locator('article.panel-card.active [data-local-add-other-file="1"]').count()) === 0, 'strict purity: single-source mp3:upload hides "+ Add Clip from Another Audio File…"');
+    ok(
+      (await win.locator('article.panel-card.active [data-local-mini-player]').count()) === 3
+        && (await win.locator('article.panel-card.active [data-local-mini-play]').count()) === 3
+        && (await win.locator('article.panel-card.active [data-local-mini-restart]').count()) === 3
+        && (await win.locator('article.panel-card.active [data-local-mini-slider]').count()) === 3
+        && (await win.locator('article.panel-card.active [data-local-seq-bar="1"]').count()) === 1,
+      'EVERY audio clip row renders its own inline Mini Audio Player (▶/⏸, ⏮, slider, clock) + independent Whole-List Sequence Review Bar',
+    );
     ok((await win.locator('article.panel-card.active [data-local-clip-count="3"]').innerText()).includes('Joins into 1 file:'), 'Local Clip List header displays "3 clips → Joins into 1 file:"');
     ok((await win.locator('article.panel-card.active [data-local-total-dur="1"]').innerText()).includes('0:06'), 'Local Live Total Combined Length accurately sums 2s + 2s + 2s = 0:06');
 
-    // Audit 100% plain-English tooltips, geometry & capture screenshot desktop-local-cliplist.png!
-    await assertAllVisibleButtonsHaveTooltips(win, 'Universal Local PC-File Clip List + Timeline');
-    await assertCleanGeometry(win, 'Local PC-File Clip List 1400x900');
+    // Audit 100% plain-English tooltips, geometry & capture screenshots desktop-local-miniplayers.png + desktop-local-cliplist.png!
+    await assertAllVisibleButtonsHaveTooltips(win, 'Universal Local PC-File Clip List + Per-Clip Mini Audio Players');
+    await assertCleanGeometry(win, 'Local PC-File Clip List + Mini Audio Players 1400x900');
+    await win.mouse.move(10, 10);
+    await win.waitForTimeout(150);
+    await win.screenshot({ path: join(shotsDir, 'desktop-local-miniplayers.png') });
     await win.screenshot({ path: join(shotsDir, 'desktop-local-cliplist.png') });
-    ok(existsSync(join(shotsDir, 'desktop-local-cliplist.png')), 'captured desktop-local-cliplist.png');
+    ok(existsSync(join(shotsDir, 'desktop-local-miniplayers.png')), 'captured desktop-local-miniplayers.png');
 
     // Test invalid-range guard (0:04 -> 0:01) -> red alert -> ⇄ Swap -> ↺ Undo -> restore valid 0:00 -> 0:02!
     await win.locator('article.panel-card.active [data-local-clip-start="0"]').fill('0:04');
@@ -1664,6 +1734,30 @@ try {
       (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓')
         && (await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
       'REAL native FFmpeg built 3-clip Local PC-File segment cleanly -> Ready ✓ & grayed out Build button',
+    );
+
+    // Independent Per-Clip Mini Audio Player Read-Only & Main-Player-Isolation Verification:
+    // Park main big <audio> player at 2.5s -> play & restart Clip #2's inline mini player -> main playhead MUST stay at 2.5s AND Ready ✓ MUST remain intact!
+    await win.evaluate(() => {
+      const a = document.querySelector('article.panel-card.active [data-local-shared-player]');
+      if (a) a.currentTime = 2.5;
+    });
+    await win.locator('article.panel-card.active [data-local-mini-play="1"]').click();
+    await win.waitForTimeout(220);
+    await win.locator('article.panel-card.active [data-local-mini-restart="1"]').click();
+    await win.waitForTimeout(180);
+    // Pause mini player cleanly
+    await win.locator('article.panel-card.active [data-local-mini-play="1"]').click();
+    await win.waitForTimeout(120);
+    const mainTimeAfterMini = await win.evaluate(() => {
+      const a = document.querySelector('article.panel-card.active [data-local-shared-player]');
+      return a ? a.currentTime : -1;
+    });
+    ok(Math.abs(mainTimeAfterMini - 2.5) < 0.25, `playing Clip #2 inline Mini Audio Player left main big player parked untouched at ${mainTimeAfterMini.toFixed(2)}s`);
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓')
+        && (await win.locator('article.panel-card.active [data-build-segment-btn]').isDisabled()),
+      'using inline Per-Clip Mini Audio Player is strictly read-only (never falsely invalidates Merkle DAG Ready ✓)',
     );
 
     // Super Merkle DAG check: reorder Clip #2 UP -> flips Needs Rebuild immediately -> reorder back -> restores Ready ✓!

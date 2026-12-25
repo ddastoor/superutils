@@ -1250,21 +1250,21 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '01_start_to_finish',
     number: 1,
-    rev: 4,
+    rev: 5,
     category: 'core',
     title: 'Overall Program Structure & Intent of Program Builder',
     summary: 'The big picture: Welcome Screen, clean blank-slate workspace with "+ Insert Segment Here", the 5 calm Input → Output segment menus, bold INPUT → OUTPUT card headers, hovering any button for big pale-yellow help tips, strict 3-tier Makefile DAG, Save & Cloud Sync.',
-    durationLabel: '1:48',
+    durationLabel: '1:56',
     fileName: '01_start_to_finish.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}01_start_to_finish.mp4`,
   },
   {
     id: '05_two_card_types',
     number: 2,
-    rev: 3,
+    rev: 4,
     category: 'core',
-    title: 'Program Notes, On-Screen Cards & Per-Segment Printout Cards',
-    summary: 'How to craft Live On-Screen TV/Projector Display Cards (shown automatically only where they make sense!) vs. detailed Per-Segment Printed Booklet Notes (for the paper handout while each piece plays), plus Word .docx Notes & Folded Booklet printing.',
+    title: 'Program Notes, Concert Cards & Printable Note Cards',
+    summary: 'How to craft Live On-Screen Concert Cards (shown automatically only where they make sense!) vs. detailed Per-Segment Printable Note Cards (for the paper handout while each piece plays), plus Word .docx Notes & Folded Booklet printing.',
     durationLabel: '1:26',
     fileName: '05_two_card_types.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}05_two_card_types.mp4`,
@@ -1272,7 +1272,7 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '04_pauses_reordering',
     number: 3,
-    rev: 5,
+    rev: 6,
     category: 'core',
     title: 'Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering',
     summary: 'Managing your show sequence: inserting any of the 31 segment types anywhere, Change Type…, Build Segment, Build Pending, Rebuild All, Build Project, SOURCE building-block badges, Up/Down renumbering & Undo.',
@@ -1283,7 +1283,7 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '06_notes_attendance',
     number: 4,
-    rev: 3,
+    rev: 4,
     category: 'core',
     title: 'Attendance Guest List, Sign-In Sheets & WhatsApp Invites',
     summary: 'Tracking RSVPs, printing clean Attendance Sign-In Sheets with blank rows, reusing regular guests from past evenings, and sending 1-click WhatsApp invitations & post-concert listening links.',
@@ -1294,7 +1294,7 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '07_rehearsal_concert_mode',
     number: 5,
-    rev: 3,
+    rev: 4,
     category: 'core',
     title: 'Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls',
     summary: 'Previewing in Rehearsal Mode, running Concert Mode with automatic Full-Stage Cinema View on plain tracks, small Exit Full Stage button, dedicated Big ▶ PLAY & Big ⏸ PAUSE buttons, Sound Check & Lobby Music.',
@@ -1305,7 +1305,7 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '08_usb_transfer_sync_updates',
     number: 6,
-    rev: 4,
+    rev: 5,
     category: 'core',
     title: 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & Auto-Updates',
     summary: 'Whole-Project Build DAG & My Programs status badges, Deliver / USB Smart Guard, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
@@ -1316,27 +1316,27 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
 ];
 
 const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
-  seg_06_youtube_audio_clip: 2,
-  seg_07_audio_file_pc: 2,
-  seg_08_extract_audio_pc_video: 2,
-  seg_09_youtube_video_clip: 2,
-  seg_10_video_file_pc: 2,
-  seg_15_audio_calm_scenery: 2,
-  seg_16_audio_music_visualizer: 2,
-  seg_17_audio_lyrics_guide: 2,
-  seg_18_song_portrait_cover: 2,
-  seg_20_youtube_audio_visuals: 2,
-  seg_21_stitch_youtube_mp3: 2,
-  seg_22_join_local_audio: 2,
-  seg_23_extract_join_videos_mp3: 2,
-  seg_25_stitch_youtube_mp4: 2,
-  seg_26_join_local_video: 2,
+  seg_06_youtube_audio_clip: 3,
+  seg_07_audio_file_pc: 3,
+  seg_08_extract_audio_pc_video: 3,
+  seg_09_youtube_video_clip: 3,
+  seg_10_video_file_pc: 3,
+  seg_15_audio_calm_scenery: 3,
+  seg_16_audio_music_visualizer: 3,
+  seg_17_audio_lyrics_guide: 3,
+  seg_18_song_portrait_cover: 3,
+  seg_20_youtube_audio_visuals: 3,
+  seg_21_stitch_youtube_mp3: 3,
+  seg_22_join_local_audio: 3,
+  seg_23_extract_join_videos_mp3: 3,
+  seg_25_stitch_youtube_mp4: 3,
+  seg_26_join_local_video: 3,
 };
 
 const SEGMENT_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = SEGMENT_TYPE_CATALOG.map((spec, idx) => ({
   id: spec.tutorialId,
   number: CORE_TUTORIAL_ENTRIES.length + idx + 1,
-  rev: UPDATED_SEG_TUTORIAL_REVS[spec.tutorialId] || 1,
+  rev: UPDATED_SEG_TUTORIAL_REVS[spec.tutorialId] || 2,
   category: spec.group,
   segmentTypeId: spec.id,
   title: `${spec.name} (${spec.pill})`,
@@ -3122,7 +3122,7 @@ export interface DesktopBridge {
   findAlreadyPlayed(currentDir: string, query: { urls?: string[]; title?: string }): Promise<PastShowMatch[]>;
   searchPastShows(currentDir: string, query: string): Promise<PastShowMatch[]>;
   getRepertoireArchive(): Promise<RepertoireArchiveReport>;
-  reuseItemFromPastShow(targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string): Promise<LoadedProjectState>;
+  reuseItemFromPastShow(targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string, insertAtIndex?: number): Promise<LoadedProjectState>;
   importRegularGuestsFromPastShow(targetDir: string, sourceDir: string): Promise<AttendanceGuest[]>;
 
   // Program Notes (Word .docx Editor, Assets, Wikipedia, Printing & PDFs)

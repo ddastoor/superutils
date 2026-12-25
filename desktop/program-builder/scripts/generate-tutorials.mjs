@@ -128,10 +128,23 @@ const win = await app.firstWindow();
 await win.setViewportSize({ width: 1280, height: 720 });
 await win.waitForSelector('.oak-header', { timeout: 15000 });
 
+async function openTopMenu(menuId) {
+  await win.locator(`[data-top-menu-btn="${menuId}"]`).click();
+  await win.waitForSelector(`[data-top-menu-pop="${menuId}"]`, { timeout: 5000 });
+}
+
+async function clickTopMenuItem(menuId, itemId) {
+  await openTopMenu(menuId);
+  await win.locator(`[data-top-menu-pop="${menuId}"] [data-menu-item="${itemId}"]`).click();
+  await win.waitForTimeout(240);
+}
+
 async function addSegmentFromMenu(groupId, typeId) {
-  await win.locator(`[data-add-group-btn="${groupId}"]`).click();
-  await win.waitForSelector(`[data-add-group-pop="${groupId}"]`, { timeout: 5000 });
-  await win.locator(`[data-add-group-pop="${groupId}"] [data-add-seg-type="${typeId}"]`).click();
+  await win.locator('[data-insert-trigger]').last().click();
+  await win.waitForSelector(`[data-insert-group-btn="${groupId}"]`, { timeout: 5000 });
+  await win.locator(`[data-insert-group-btn="${groupId}"]`).click();
+  await win.waitForSelector(`[data-insert-group-pop="${groupId}"]`, { timeout: 5000 });
+  await win.locator(`[data-insert-group-pop="${groupId}"] [data-add-seg-type="${typeId}"]`).click();
   await win.waitForTimeout(260);
 }
 
@@ -160,6 +173,7 @@ async function clearOverlay() {
   await win.evaluate(() => {
     document.getElementById('pb-tut-overlay')?.remove();
     document.getElementById('pb-tut-card')?.remove();
+    document.getElementById('pb-tut-clean-style')?.remove();
   });
 }
 
@@ -183,23 +197,77 @@ async function captureTitleCard(outPng, { kicker, title, subtitle, footer }) {
   await clearOverlay();
 }
 
-async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true }) {
+async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true, scrollTopZero = false }) {
   await clearOverlay();
+  // Move cursor to neutral top-left corner, blur inputs, and hide any stray tooltips or transient toasts!
+  await win.mouse.move(1, 1).catch(() => {});
+  await win.evaluate((resetScroll) => {
+    (document.activeElement)?.blur?.();
+    const st = document.createElement('style');
+    st.id = 'pb-tut-clean-style';
+    st.textContent = '#pb-tooltip, .pb-tooltip, .toast-wrap, .toast { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }';
+    document.head.append(st);
+    if (resetScroll) {
+      const mainEl = document.querySelector('main.main-area');
+      if (mainEl) mainEl.scrollTop = 0;
+    }
+  }, scrollTopZero);
+  await win.waitForTimeout(80);
+
   let box = null;
+  let clampInsideMain = false;
+  let safeTop = 4;
+  const safeBottom = 616; // leaves crisp room for bottom caption bar at 720px height
+
   if (spotlightSelector) {
     try {
-      const loc = win.locator(spotlightSelector).nth(spotlightIndex);
-      if (scrollIntoView) {
-        await loc.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
-        await win.waitForTimeout(100);
+      // Smart scroll into the visible band strictly BELOW sticky header/toolbar and ABOVE bottom caption!
+      const info = await win.evaluate(({ sel, idx, allowScroll, captionTop }) => {
+        const nodes = document.querySelectorAll(sel);
+        const target = nodes[idx];
+        if (!target) return null;
+        const mainEl = document.querySelector('main.main-area');
+        const inMain = Boolean(mainEl && mainEl.contains(target));
+        const barEl = document.getElementById('pb-tab-toolbar');
+        const hdrEl = document.querySelector('.oak-header');
+        const barRect = barEl && barEl.getBoundingClientRect().height > 0 ? barEl.getBoundingClientRect() : null;
+        const hdrRect = hdrEl ? hdrEl.getBoundingClientRect() : null;
+        const stickyBottom = Math.max(barRect ? barRect.bottom : 0, hdrRect ? hdrRect.bottom : 0);
+
+        if (inMain && mainEl && allowScroll) {
+          const r0 = target.getBoundingClientRect();
+          const visTop = stickyBottom + 12;
+          const visBot = captionTop - 12;
+          if (r0.top < visTop) {
+            mainEl.scrollTop = Math.max(0, mainEl.scrollTop - (visTop - r0.top));
+          } else if (r0.bottom > visBot) {
+            const delta = r0.bottom - visBot;
+            const maxDown = Math.max(0, r0.top - visTop);
+            mainEl.scrollTop += Math.min(delta, maxDown);
+          }
+        }
+        const r = target.getBoundingClientRect();
+        return {
+          x: r.left,
+          y: r.top,
+          width: r.width,
+          height: r.height,
+          inMain,
+          stickyBottom,
+        };
+      }, { sel: spotlightSelector, idx: spotlightIndex, allowScroll: scrollIntoView, captionTop: safeBottom });
+
+      if (info && info.width > 4 && info.height > 4) {
+        box = { x: info.x, y: info.y, width: info.width, height: info.height };
+        clampInsideMain = info.inMain;
+        safeTop = info.inMain ? Math.max(4, info.stickyBottom + 2) : 4;
       }
-      box = await loc.boundingBox({ timeout: 2500 }).catch(() => null);
     } catch {
       box = null;
     }
   }
 
-  await win.evaluate(({ lessonLabel, stepLabel, caption, box }) => {
+  await win.evaluate(({ lessonLabel, stepLabel, caption, box, clampInsideMain, safeTop, safeBottom }) => {
     const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const wrap = document.createElement('div');
     wrap.id = 'pb-tut-overlay';
@@ -209,10 +277,15 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     if (box && box.width > 4 && box.height > 4) {
       const pad = 7;
       const left = Math.max(4, box.x - pad);
-      const top = Math.max(4, box.y - pad);
+      const rawTop = Math.max(4, box.y - pad);
+      const rawBot = Math.min(window.innerHeight - 4, box.y + box.height + pad);
+      const top = clampInsideMain ? Math.max(safeTop, rawTop) : rawTop;
+      const bot = clampInsideMain ? Math.min(safeBottom, rawBot) : rawBot;
       const w = Math.min(window.innerWidth - left - 4, box.width + pad * 2);
-      const h = Math.min(window.innerHeight - top - 4, box.height + pad * 2);
-      spotHtml = `<div style="position:fixed;left:${left}px;top:${top}px;width:${w}px;height:${h}px;border:4px solid #f4c152;border-radius:12px;box-shadow:0 0 0 6px rgba(244,193,82,0.30),0 0 28px rgba(244,193,82,0.55);background:rgba(255,232,163,0.06);"></div>`;
+      const h = Math.max(0, bot - top);
+      if (h > 14 && w > 14) {
+        spotHtml = `<div style="position:fixed;left:${left}px;top:${top}px;width:${w}px;height:${h}px;border:4px solid #f4c152;border-radius:12px;box-shadow:0 0 0 6px rgba(244,193,82,0.30),0 0 28px rgba(244,193,82,0.55);background:rgba(255,232,163,0.06);"></div>`;
+      }
     }
 
     const badgeHtml = `
@@ -222,14 +295,14 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     `;
 
     const captionHtml = `
-      <div style="position:fixed;left:36px;right:36px;bottom:14px;padding:13px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:20px;line-height:1.38;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
+      <div style="position:fixed;left:36px;right:36px;bottom:12px;padding:11px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:19px;line-height:1.35;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
         ${esc(caption)}
       </div>
     `;
 
     wrap.innerHTML = spotHtml + badgeHtml + captionHtml;
     document.body.append(wrap);
-  }, { lessonLabel, stepLabel, caption, box });
+  }, { lessonLabel, stepLabel, caption, box, clampInsideMain, safeTop, safeBottom });
 
   await win.waitForTimeout(70);
   await win.screenshot({ path: outPng });
@@ -319,7 +392,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Recording")',
   },
   'mp3:youtube': {
-    how: 'Paste any YouTube video or playlist link and click Check Link and Chapters. Load checked YouTube chapters right into this segment’s Clip List, or open Watch and Pick Times to mark Start and End, cut with Split Here, duplicate, reorder up or down, preview the sequence, and undo any mistake with one click. All clips in this list join smoothly into one numbered MP3 — or check specific clips below to extract them into separate numbered segments, with optional Concert Card and Printable Note Card copying!',
+    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically! Pause to mark Start and End, cut with Split Here, load YouTube chapters, duplicate, reorder up or down, and click Review on any clip to open an independent floating mini video player without ever moving your main video. All clips join smoothly into one numbered MP3 — or check specific clips below to extract them into separate numbered segments!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -330,15 +403,15 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:upload': {
-    how: 'Pick an MP3, WAV, or M4A file from your computer to open your single shared audio player and visual timeline bar. Play your track, mark Start and End times, cut with Split Here, duplicate, add clips from other audio files, reorder up or down, and hear everything in order with Preview Sequence. All clips join into one clean numbered MP3 — or check specific clips to extract them into their own segments with optional Concert Card copying!',
+    how: 'Pick an MP3, WAV, or M4A file from your computer to open your main audio player and visual timeline bar. Mark one or more Start and End clips from this file, split, duplicate, and reorder up or down. Every clip row includes its own inline mini audio player with Play, Restart, and a scrub slider so you can review each clip independently without ever moving the main player. All clips join into one clean numbered MP3 — or check clips to extract them into separate segments!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:video-extract': {
-    how: 'Pick any MP4, MOV, or MKV video from your computer whose music you want as pure audio. Use the built-in shared player and timeline bar to mark one or more Start and End clips, split, duplicate, add passages from other PC videos, and reorder up or down. Build Segment extracts crystal-clear sound and joins all clips into one MP3 — or check clips below to extract them into separate numbered MP3 segments!',
+    how: 'Pick any MP4, MOV, or MKV video from your computer whose music you want as pure audio. Use the built-in main video player and timeline bar to mark one or more Start and End clips from this video, split, duplicate, reorder up or down, and click Review on any clip to check it in a separate floating mini video player. Build Segment extracts crystal-clear sound and joins all clips into one MP3 — or check clips to extract separate MP3 segments!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:youtube': {
-    how: 'Paste a YouTube video or playlist link and click Check Link and Chapters. Load chapters into this segment’s Clip List or open Watch and Pick Times to mark Start and End, cut with Split Here, duplicate, unmark or swap mistakes without reloading, and reorder clips up or down. Build Segment joins every clip here into one crisp HD MP4 — or check specific clips below to extract them into separate numbered MP4 segments!',
+    how: 'Paste a YouTube video or playlist link and the built-in embedded video player opens automatically! Pause to mark Start and End, cut with Split Here, load chapters, duplicate, unmark or swap mistakes without reloading, and click Review on any clip to check it inside a floating bottom-right mini video player while your main video stays parked. Build Segment joins every clip here into one crisp HD MP4 — or check clips below to extract separate numbered MP4 segments!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -349,7 +422,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:upload': {
-    how: 'Choose any MP4, MOV, or MKV video stored on your computer. Inside this single shared video player and visual timeline strip, you can mark exact Start and End ranges, split at the playhead, duplicate, add clips from another PC video, reorder up or down, and preview your sequence. Build Segment saves one numbered MP4 — or check clips to extract them into separate numbered segments anytime!',
+    how: 'Choose any MP4, MOV, or MKV video stored on your computer. Inside this main video player and visual timeline strip, mark exact Start and End ranges from this video, split at the playhead, duplicate, reorder up or down, and click Review on any clip to open a separate floating mini video player without disturbing your main player. Build Segment saves one numbered MP4 — or check clips to extract them into separate numbered segments anytime!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:photos': {
@@ -369,19 +442,19 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Camera")',
   },
   'mp4:audio-scenery': {
-    how: 'Pick one or more MP3 or WAV recordings from your PC, mark exact Start and End clips, split, duplicate, reorder, and preview the sequence right in the Clip List above — then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall or Moonlit Lake. Build Segment joins your clips and renders one calming scenic video, or check specific clips to extract them into separate scenic segments!',
+    how: 'Pick an MP3 or WAV recording from your PC, mark Start and End clips, split, duplicate, and audition every clip on its own inline mini audio player right beside each row — then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall or Moonlit Lake. Build Segment joins your clips into one calming scenic video, or check specific clips to extract separate scenic segments!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-visualizer': {
-    how: 'Pick your PC audio file, build your ordered Clip List with Start and End times, Split Here, and Preview Sequence, then choose Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render one full 1080p video reacting live to every note — or extract checked clips into separate visualizer segments anytime!',
+    how: 'Pick your PC audio file, build your ordered Clip List with Start and End times and per-clip mini audio players, then choose Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render one full 1080p video reacting live to every note — or extract checked clips into separate visualizer segments anytime!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-lyrics': {
-    how: 'Pick your song audio file and trim or arrange its Clip List above with Start, End, Split Here, and Preview Sequence — then paste lyrics, translations, or listening notes below. Click Build Segment to create one crisp 1080p reading guide video your audience can follow effortlessly.',
+    how: 'Pick your song audio file, arrange its Clip List with per-clip mini audio players above, then paste lyrics, translations, or listening notes below. Click Build Segment to create one crisp 1080p reading guide video your audience can follow effortlessly.',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-portrait': {
-    how: 'Choose your audio track, trim or arrange multiple passages right inside the Clip List with Start and End markers, and pick a composer portrait or album cover from your computer or Wikipedia. Build Segment joins your audio clips cleanly into one framed 1080p portrait video.',
+    how: 'Choose your audio track, trim or arrange multiple passages inside the Clip List with per-clip mini audio players, and pick a composer portrait or album cover from your computer or Wikipedia. Build Segment joins your audio clips cleanly into one framed 1080p portrait video.',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:tts-portrait': {
@@ -389,7 +462,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active .rte-area',
   },
   'mp4:yt-visual': {
-    how: 'Paste any YouTube music link whose original video is shaky or dark, load its chapters or mark multiple Start and End clips in the Clip List with Split Here, Duplicate, and Preview Sequence, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Build Segment joins your clips and pairs clean audio with serene 1080p visuals — or check clips to extract separate visual segments!',
+    how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically so you can mark clips or load chapters, click Review on any clip in a floating mini preview player, and choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Build Segment pairs clean audio with serene 1080p visuals!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -400,7 +473,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:youtube-stitch': {
-    how: 'Build an ordered Clip List from one or more YouTube videos using Watch and Pick Times, YouTube Chapters, Split Here, and Duplicate. Reorder clips up or down, hear them back-to-back with Preview Sequence, pick a smooth crossfade or gap, and click Build Segment to join all clips into one seamless MP3 — or check specific clips to extract them into separate numbered segments!',
+    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player, YouTube Chapters, and Add Clip from Another YouTube Video. Reorder clips up or down, click Review or Review All Clips to check them in a separate floating mini video player, pick a smooth crossfade or gap, and click Build Segment to join all clips into one seamless MP3!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -411,7 +484,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:youtube-stitch': {
-    how: 'Build an ordered Clip List from one or more YouTube videos using Watch and Pick Times, YouTube Chapters, Split Here, and Duplicate. Reorder clips freely, check your flow with Preview Sequence, and click Build Segment to join all clips into one smooth highlight reel MP4 — or check specific clips below to extract them into separate numbered MP4 tracks!',
+    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player, YouTube Chapters, and Add Clip from Another YouTube Video. Reorder clips freely, check individual clips or the whole sequence in the floating mini video player, and click Build Segment to join all clips into one smooth highlight reel MP4!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -422,15 +495,15 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:multi-upload': {
-    how: 'Choose two or more MP3 or WAV files from your computer to populate this segment’s Clip List. Trim any clip’s Start and End on the shared player and visual timeline bar, split, duplicate, reorder up or down, test the full order with Preview Sequence, pick a crossfade or brief pause, and click Build Segment to join them into one seamless MP3 — or check specific clips to extract them into separate numbered tracks!',
+    how: 'Choose two or more MP3 or WAV files from your computer to populate this segment’s Clip List. Trim any clip on the main player, audition each clip independently on its own inline mini audio player (or click Review All Clips), add more files anytime, reorder up or down, pick a crossfade or brief pause, and click Build Segment to join them into one seamless MP3!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:multi-video-extract': {
-    how: 'Pick two or more video files from your computer, trim Start and End ranges in the shared player, reorder clips up or down, and preview your full sequence. Clicking Build Segment strips the video cleanly and joins every audio clip into one seamless MP3 — or check specific clips below to extract them into separate numbered MP3 segments!',
+    how: 'Pick two or more video files from your computer, trim Start and End ranges in the main player, reorder clips up or down, and click Review or Review All Clips in the floating mini video player. Clicking Build Segment strips the video cleanly and joins every audio clip into one seamless MP3!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:multi-upload': {
-    how: 'Select two or more MP4 or MOV videos from your computer, mark exact Start and End times on the shared video player and timeline bar, split, duplicate, reorder up or down, and click Build Segment to stitch them cleanly into one continuous 1080p MP4 — or check specific clips to extract them into separate numbered segments anytime!',
+    how: 'Select two or more MP4 or MOV videos from your computer, mark exact Start and End times on the main video player, check each clip independently in the floating mini video player, reorder up or down, and click Build Segment to stitch them cleanly into one continuous 1080p MP4!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:combine-segments': {
@@ -473,12 +546,12 @@ try {
     await captureTitleCard(p0, {
       kicker: 'Core Guide 1 of 6 · Program Builder Overview',
       title: 'Overall Program Structure & Intent of Program Builder',
-      subtitle: 'How the whole app fits together: 5 calm Input → Output menus, bold card banners, big yellow help tips, and strict Makefile DAG builds.',
+      subtitle: 'Compact File/Show/View/Help menu bar, clean + Insert Segment Here bar, clear INPUT → OUTPUT cards, yellow help tips, and strict Makefile DAG builds.',
       footer: 'Narrated by Ananya · 1280×720 HD',
     });
-    beats.push({ png: p0, narration: 'Welcome to Program Builder! In this opening guide, let us look at the overall structure and purpose of the app so everything feels calm, simple, and crystal clear.' });
+    beats.push({ png: p0, narration: 'Welcome to Program Builder! In this opening guide, let us look at the overall structure and purpose of the app so everything feels calm, spacious, and crystal clear.' });
 
-    // Beat 1: Fresh Welcome Screen
+    // Beat 1: Fresh Welcome Screen (scroll slightly so "+ Create My First Program" sits cleanly above caption!)
     const p1 = join(lDir, '01.png');
     await win.waitForSelector('[data-welcome-screen="1"]', { timeout: 10000 });
     await captureLiveBeat(p1, {
@@ -486,7 +559,7 @@ try {
       caption: 'Every concert lives neatly in its own self-contained folder on your PC. Type your Title, Date, and Venue to begin!',
       spotlightSelector: '[data-welcome-screen="1"] section:nth-of-type(1)',
       spotlightIndex: 1,
-      scrollIntoView: false,
+      scrollIntoView: true,
     });
     beats.push({ png: p1, narration: 'When you first open Program Builder, you see this warm Welcome Screen. Simply type your concert name, date, and venue, then click Create My First Program. Every concert lives inside one self-contained folder on your computer.' });
 
@@ -494,47 +567,56 @@ try {
     await win.locator('input[aria-label="First program title"]').fill('Evening with Beethoven');
     await win.locator('input[aria-label="First program venue"]').fill('Community Music Hall');
     await win.locator('button:has-text("+ Create My First Program")').click();
-    await win.waitForSelector('[data-av-toolbar="1"]', { timeout: 10000 });
+    await win.waitForSelector('[data-empty-program-slate="1"]', { timeout: 10000 });
     await win.waitForTimeout(260);
-    await win.getByRole('button', { name: 'Simple View' }).click();
+    await clickTopMenuItem('view', 'simple-mode');
     await win.waitForTimeout(220);
 
-    // Beat 2: Clean Blank Slate + Thin "+ Insert Segment Here" + 5 Calm Top Menus!
+    // Beat 2: Clean Blank Slate + Thin "+ Insert Segment Here" + Maximum Workspace Height!
     const p1b = join(lDir, '01b.png');
     await captureLiveBeat(p1b, {
       lessonLabel: 'Core Guide 1', stepLabel: 'Step 2 of 6: Clean Blank Slate',
-      caption: 'Every new concert starts as a calm blank slate — pick any Input → Output segment from the 5 top menus, click + Insert Segment Here, or reuse a piece from a past show!',
-      spotlightSelector: '[data-empty-program-slate="1"] .insert-btn',
+      caption: 'Every new concert starts as a spacious blank slate — click + Insert Segment Here anywhere to add any segment type or reuse from a past show!',
+      spotlightSelector: '[data-empty-program-slate="1"] [data-insert-trigger]',
       scrollIntoView: false,
+      scrollTopZero: true,
     });
-    beats.push({ png: p1b, narration: 'Each new concert opens as a calm blank slate with zero clutter. Simply pick any segment type from the five menus along the top, click Insert Segment Here right on the canvas, or reuse a piece you already prepared in a past program.' });
+    beats.push({ png: p1b, narration: 'Each new concert opens as a spacious blank slate with a slim File, Show, View, and Help menu bar at the very top so you get maximum room to work. Simply click Insert Segment Here right on the canvas whenever you want to add a piece.' });
 
-    // Add 3 classic segments via the new 5 calm grouped menus
-    await addSegmentFromMenu('audio', 'mp3:tts');
+    // Beat 3: Opened "+ Insert Segment Here" Bar (5 Calm Groups + Reuse from Past Show…)
+    await win.locator('[data-insert-trigger]').first().click();
+    await win.waitForSelector('[data-insert-slot-open="1"]', { timeout: 5000 });
+    await win.waitForTimeout(160);
+    const p2 = join(lDir, '02.png');
+    await captureLiveBeat(p2, {
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 3 of 6: + Insert Segment Here',
+      caption: 'Clicking + Insert Segment Here opens 5 calm menus (+ Audio, + Video, + Audio → Visual, + Stitch / Combine, + Pause / Stage) plus Reuse from Past Show!',
+      spotlightSelector: '[data-insert-slot-open="1"]',
+      scrollIntoView: false,
+      scrollTopZero: true,
+    });
+    beats.push({ png: p2, narration: 'Clicking Insert Segment Here right at the spot you want opens five calm menus—Audio, Video, Audio to Visual, Stitch or Combine, and Pause or Stage—plus Reuse from Past Show so you can drop in a piece from an earlier concert at that exact position.' });
+
+    // Pick Spoken Announcement from the open bar!
+    await win.locator('[data-insert-group-btn="audio"]').click();
+    await win.waitForSelector('[data-insert-group-pop="audio"]', { timeout: 5000 });
+    await win.locator('[data-insert-group-pop="audio"] [data-add-seg-type="mp3:tts"]').click();
+    await win.waitForTimeout(260);
     await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Welcome Introduction');
     await win.locator('article.panel-card.active input[placeholder*="Composer"]').fill('Host');
     await win.locator('article.panel-card.active .rte-area').first().fill('Good evening dear friends, and welcome to our Beethoven music program.');
     await win.waitForTimeout(450);
 
-    // Beat 3: The 5 Calm Grouped Input -> Output Toolbar Menus!
-    const p2 = join(lDir, '02.png');
-    await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 3 of 6: 5 Calm Menus',
-      caption: 'Choose from 5 calm menus: + Add Audio, + Add Video, + Audio → Visual, + Stitch / Combine, and + Pause / Stage!',
-      spotlightSelector: '[data-av-toolbar="1"]',
-      scrollIntoView: false,
-    });
-    beats.push({ png: p2, narration: 'Instead of confusing hidden tabs, every job has its own simple segment type grouped cleanly across five top menus: Add Audio, Add Video, Audio to Visual, Stitch or Combine, and Pause or Stage.' });
-
-    // Beat 4: Bold INPUT -> OUTPUT Card Banner & Contextual ▶ Watch Guide Button!
+    // Beat 4: Sleek 1-Line INPUT -> OUTPUT Card Banner & Contextual ▶ Watch Guide Button!
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
       lessonLabel: 'Core Guide 1', stepLabel: 'Step 4 of 6: INPUT → OUTPUT Banner',
-      caption: 'Every segment clearly displays its INPUT → OUTPUT banner at the top — plus a dedicated ▶ Watch Guide button for that exact type!',
+      caption: 'Every segment shows a clean 1-line INPUT → OUTPUT banner with only what belongs to that type — plus a dedicated ▶ Watch Guide button!',
       spotlightSelector: 'article.panel-card.active [data-seg-io-banner]',
-      scrollIntoView: false,
+      scrollIntoView: true,
+      scrollTopZero: true,
     });
-    beats.push({ png: p3, narration: 'Whenever you open a segment, a clear banner right at the top tells you exactly what the input is and what the output file will be—alongside a dedicated Watch Guide button made specifically for that exact segment type.' });
+    beats.push({ png: p3, narration: 'Whenever you open a segment, a clean one-line banner right at the top shows its exact input and output file—with zero distracting options from other types, plus a Watch Guide button made specifically for that segment.' });
 
     // Add Quiet Pause & YouTube Video so rail looks rich
     await addSegmentFromMenu('pause-stage', 'pause');
@@ -543,34 +625,40 @@ try {
     await win.locator('article.panel-card.active input[placeholder*="Composer"]').fill('Ludwig van Beethoven');
     await win.waitForTimeout(450);
 
-    // Beat 5: Program Order Rail + 4 Main Tabs + Top Project DAG Status!
+    // Beat 5: Compact Header + 4 Main Tabs + Top Project DAG Status!
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
       lessonLabel: 'Core Guide 1', stepLabel: 'Step 5 of 6: Tabs & Project DAG',
-      caption: 'Four tabs hold your whole show: Audio & Video, Program Notes, Attendance, and Settings — while the top bar tracks Project Ready ✓!',
+      caption: 'Four tabs hold your whole show (Audio & Video, Program Notes, Attendance, Settings) — while the top right tracks Project Ready ✓!',
       spotlightSelector: '[data-project-dag-group="1"]',
       scrollIntoView: false,
+      scrollTopZero: true,
     });
-    beats.push({ png: p4, narration: 'Across the top, four tabs hold your entire evening: Audio and Video, Program Notes, Attendance, and Settings. The top right tracks whether your whole project is Ready or Needs Build, just like a smart checklist.' });
+    beats.push({ png: p4, narration: 'Across the slim top bar, four tabs hold your entire evening: Audio and Video, Program Notes, Attendance, and Settings. The top right tracks whether your whole project is Ready or Needs Build, just like a smart checklist.' });
 
-    // Beat 6: Big Pale-Yellow Tooltips + ▶ Tutorials Gallery
+    // Beat 6: Help Menu -> 37 Guided Video Tutorials + Big Pale-Yellow Tooltips!
+    await openTopMenu('help');
+    await win.waitForTimeout(160);
     const p5 = join(lDir, '05.png');
     await captureLiveBeat(p5, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 6 of 6: Tooltips & 37 Guides',
-      caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Click ▶ Tutorials anytime to browse all 37 short guides.',
-      spotlightSelector: '[data-tutorials-btn="1"]',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 6 of 6: Help Menu & 37 Guides',
+      caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Open Help ▾ anytime to browse all 37 short narrated guides.',
+      spotlightSelector: '[data-top-menu-pop="help"] [data-tutorials-btn="1"]',
       scrollIntoView: false,
+      scrollTopZero: true,
     });
-    beats.push({ png: p5, narration: 'If you ever wonder what any button does, simply rest your mouse over it for a large pale-yellow explanation, or click Tutorials at the top anytime to watch any of our thirty-seven short narrated guides.' });
+    beats.push({ png: p5, narration: 'If you ever wonder what any button does, rest your mouse over it for a large pale-yellow explanation, or open the Help menu at the top anytime to watch any of our thirty-seven short narrated guides.' });
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(140);
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
       kicker: 'Core Guide 1 Complete ✓',
       title: 'Simple Single-Purpose Segments, One Clean Folder',
-      subtitle: 'Pick the exact Input → Output type you want, click Build Segment, and enjoy a stress-free musical evening.',
-      footer: 'Up Next: Core Guide 2 — Program Notes, On-Screen Cards & Printout Cards',
+      subtitle: 'Click + Insert Segment Here anywhere, click Build Segment, and enjoy a stress-free musical evening.',
+      footer: 'Up Next: Core Guide 2 — Concert Cards & Printable Note Cards',
     });
-    beats.push({ png: pEnd, narration: 'Everything saves automatically as you work. Next, watch Core Guide 2 to see how On-Screen TV Cards and Printed Program Booklet Cards work side by side.' });
+    beats.push({ png: pEnd, narration: 'Everything saves automatically as you work. Next, watch Core Guide 2 to see how live Concert Cards and Printable Note Cards work side by side.' });
 
     manifest.push(await buildLessonMp4('01_start_to_finish', 1, 'Overall Program Structure & Intent of Program Builder', true, beats));
   }
@@ -708,15 +796,15 @@ try {
     });
     beats.push({ png: p1, narration: 'The left Program Order panel tracks every segment. Whenever you change any input—like voice, pace, trim, or theme—that segment automatically flips to Needs Build. Click Build Pending to compile only what changed, or Rebuild All to rebuild everything cleanly.' });
 
-    // Beat 2: Unified Build Segment + Change Type…
+    // Beat 2: Unified Build Segment + Strict Single-Purpose Segment Purity!
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 3', stepLabel: 'Step 2 of 4: Build Segment & Change Type',
-      caption: 'Every playable card has the same Build Segment button (grays out when Ready ✓) — plus Change Type… if you ever want to switch segment types!',
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 2 of 4: Unified Build Segment',
+      caption: 'Every playable segment shares one clear Build Segment button that automatically grays out once its output file is Ready ✓!',
       spotlightSelector: 'article.panel-card.active [data-build-segment-btn]',
       scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'Every playable segment shares one consistent Build Segment button that automatically grays out once its output file is up to date. Picked a different type by mistake? Click Change Type right below to switch cleanly.' });
+    beats.push({ png: p2, narration: 'Every playable segment stays clean and focused on its own single task, sharing one consistent Build Segment button that automatically grays out once its output file is up to date.' });
 
     // Beat 3: + Insert Segment Here & ↑ Move Up / ↓ Move Down
     await addSegmentFromMenu('pause-stage', 'stop');
@@ -834,8 +922,8 @@ try {
     await win.getByRole('tab', { name: 'Audio & Video' }).click();
     await win.waitForTimeout(250);
 
-    // Beat 1: Rehearsal Mode
-    await win.getByRole('button', { name: 'Rehearse' }).click();
+    // Beat 1: Rehearsal Mode (launched cleanly from top Show ▾ menu!)
+    await clickTopMenuItem('show', 'rehearse');
     await win.waitForTimeout(220);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-guard-continue-anyway="1"]').click();
@@ -845,11 +933,11 @@ try {
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
       lessonLabel: 'Core Guide 5', stepLabel: 'Step 1 of 4: Rehearsal Mode',
-      caption: 'At home, click Rehearse to preview every piece with your private notes beside it. Need a quick edit? Click Edit This Segment!',
+      caption: 'At home, open Show ▾ → Rehearse Show to preview every piece with your private notes beside it. Click Edit This Segment anytime!',
       spotlightSelector: 'button:has-text("Edit This Segment")',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'Before concert day, click Rehearse to preview your show at home. If you spot a tweak, click Edit This Segment to jump straight to that exact card.' });
+    beats.push({ png: p1, narration: 'Before concert day, open the Show menu and click Rehearse Show to preview your program at home. If you spot a tweak, click Edit This Segment to jump straight to that exact card.' });
     await win.getByRole('button', { name: 'Exit Rehearsal' }).click();
     await win.waitForTimeout(220);
 
@@ -974,14 +1062,18 @@ try {
     await win.locator('.modal button:has-text("Close")').click();
     await win.waitForTimeout(180);
 
+    await openTopMenu('help');
+    await win.waitForTimeout(160);
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 4: Save, Sync, Tutorials & About',
-      caption: 'Click Save anytime, ☁ Cloud Sync for Google Drive, ▶ Tutorials for all 37 offline guides, or About for full release notes & 1-click updates!',
-      spotlightSelector: '[data-about-btn="1"]',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 4: Menus, Sync & Updates',
+      caption: 'File ▾ has My Programs & Cloud Sync, Show ▾ has Pre-Show Check & Balance Volume, and Help ▾ has all 37 Tutorials & About / Updates!',
+      spotlightSelector: '[data-top-menu-pop="help"] [data-about-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Finally, click Save anytime for a restore point, connect Cloud Sync for automatic Google Drive backup, download tutorials offline inside Tutorials or Settings, install updates in one click, or open About for version history and release notes.' });
+    beats.push({ png: p4, narration: 'Finally, use the slim top menus anytime: File for My Programs and Google Drive Cloud Sync, Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-seven video tutorials and one-click updates.' });
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(140);
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
@@ -1001,7 +1093,7 @@ try {
   // Create a clean demo concert with 2 starter items so even "Combine Existing Segments" has live candidates to show!
   const anySegWanted = CAT.SEGMENT_TYPE_CATALOG.some((s, i) => wantVideo(s.tutorialId, 7 + i, false));
   if (anySegWanted) {
-    await win.getByRole('button', { name: '☰ My Programs' }).click();
+    await clickTopMenuItem('file', 'my-programs');
     await win.waitForSelector('.modal', { timeout: 6000 });
     await win.locator('.modal input[placeholder*="Program Title"]').fill('Segment Showcase');
     await win.locator('.modal button:has-text("+ Create New Program")').click();
@@ -1037,7 +1129,7 @@ try {
     // Beat 0: Aged Oak Title Card with exact INPUT -> OUTPUT
     const p0 = join(sDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: `Segment Guide ${idx + 1} of 31 · ${grpMeta?.buttonLabel.replace(/[+▾]/g, '').trim() || spec.group}`,
+      kicker: `Segment Guide ${idx + 1} of 31 · ${grpMeta?.shortButtonLabel.replace(/[+▾]/g, '').trim() || spec.group}`,
       title: spec.name,
       subtitle: `INPUT: ${spec.inputLabel}   →   OUTPUT: ${spec.outputLabel}`,
       footer: `${spec.pill} · Narrated by Ananya`,
@@ -1047,25 +1139,27 @@ try {
       narration: `${spec.name}. Input: ${spec.inputLabel}. Output: ${spec.outputLabel}.`,
     });
 
-    // Beat 1: Live Spotlight on the exact Toolbar Menu item!
-    await win.locator(`[data-add-group-btn="${spec.group}"]`).click();
-    await win.waitForSelector(`[data-add-group-pop="${spec.group}"]`, { timeout: 5000 });
+    // Beat 1: Live Spotlight on the exact "+ Insert Segment Here" Menu item!
+    await win.locator('[data-insert-trigger]').last().click();
+    await win.waitForSelector(`[data-insert-group-btn="${spec.group}"]`, { timeout: 5000 });
+    await win.locator(`[data-insert-group-btn="${spec.group}"]`).click();
+    await win.waitForSelector(`[data-insert-group-pop="${spec.group}"]`, { timeout: 5000 });
     await win.waitForTimeout(160);
     const p1 = join(sDir, '01.png');
     await captureLiveBeat(p1, {
       lessonLabel: spec.name,
-      stepLabel: 'Step 1 of 3: Add Segment',
-      caption: `Open "${grpMeta?.buttonLabel}" in the top toolbar and choose "${spec.name}" (${spec.pill}).`,
-      spotlightSelector: `[data-add-group-pop="${spec.group}"] [data-add-seg-type="${spec.id}"]`,
+      stepLabel: 'Step 1 of 3: Insert Segment',
+      caption: `Click + Insert Segment Here, open "${grpMeta?.shortButtonLabel}", and choose "${spec.name}" (${spec.pill}).`,
+      spotlightSelector: `[data-insert-group-pop="${spec.group}"] [data-add-seg-type="${spec.id}"]`,
       scrollIntoView: true,
     });
     beats.push({
       png: p1,
-      narration: `To add this segment, click ${grpMeta?.buttonLabel.replace(/[+▾]/g, '').trim()} at the top and choose ${spec.name}.`,
+      narration: `To add this segment, click Insert Segment Here, open ${grpMeta?.shortButtonLabel.replace(/[+▾]/g, '').trim()}, and choose ${spec.name}.`,
     });
 
     // Click the menu item to create the real live segment card!
-    await win.locator(`[data-add-group-pop="${spec.group}"] [data-add-seg-type="${spec.id}"]`).click();
+    await win.locator(`[data-insert-group-pop="${spec.group}"] [data-add-seg-type="${spec.id}"]`).click();
     await win.waitForTimeout(260);
     if (guideExtra.demoSetup) {
       await guideExtra.demoSetup();
@@ -1146,9 +1240,12 @@ try {
     }
   };
   extractFrame('01_start_to_finish.mp4', 1.0, 'preview_core_title.png');
-  extractFrame('01_start_to_finish.mp4', 20.0, 'preview_core_menus.png');
-  extractFrame('seg_15_audio_calm_scenery.mp4', 12.0, 'preview_seg_scenery.png');
-  extractFrame('seg_24_combine_segments_mp3.mp4', 24.0, 'preview_seg_combine.png');
+  extractFrame('01_start_to_finish.mp4', 28.0, 'preview_core_insert_bar.png');
+  extractFrame('01_start_to_finish.mp4', 44.0, 'preview_core_banner.png');
+  extractFrame('08_usb_transfer_sync_updates.mp4', 40.0, 'preview_core_help_menu.png');
+  extractFrame('seg_06_youtube_audio_clip.mp4', 18.0, 'preview_seg_youtube_audio.png');
+  extractFrame('seg_07_ready_made_audio.mp4', 14.0, 'preview_seg_local_audio.png');
+  extractFrame('seg_24_combine_segments_mp3.mp4', 20.0, 'preview_seg_combine.png');
 
   const totalMb = (fullLessons.reduce((s, m) => s + (m.sizeBytes || 0), 0) / 1048576).toFixed(2);
   console.log(`\nTutorial generation complete: ${fullLessons.length} videos tracked in ${outDir} (${totalMb} MB total)!\n`);

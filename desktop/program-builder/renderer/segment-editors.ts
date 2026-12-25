@@ -40,8 +40,8 @@ import {
   type SegmentTypeId,
 } from '../../../src/lib/program-desktop';
 import { fmtMinSec } from '../../../src/lib/program-notes';
-import { parseTime } from '../../../src/lib/ytclip';
 import { el, type AppCtx } from './app-ctx';
+import { openClipPipPreview, type PipClipEntry } from './clip-pip';
 
 // Ephemeral per-item state for the unified Local PC-File Clip Workspace (survives re-renders cleanly!)
 const localActiveClipId = new Map<string, string>();
@@ -193,90 +193,12 @@ export function renderSegmentGroupMenu(
 }
 
 /**
- * Renders the prominent, unmistakable `INPUT: ... → OUTPUT: ...` title strip right at the top of every
- * opened segment card — plus contextual `▶ Watch Guide`, 1-click YouTube `Switch Output: MP3 ↔ MP4`,
- * and a subtle `Change Type… ▾` popover!
+ * Renders the prominent, unmistakable `INPUT: ... → OUTPUT: ...` 1-line title strip right at the top
+ * of every opened segment card — strictly necessary & sufficient (NO type switchers or distractions!),
+ * with the contextual `▶ Watch Guide` tutorial pill on the right!
  */
-export function renderSegmentIoBanner(
-  ctx: AppCtx,
-  item: ProgramItem,
-  opts: {
-    changeMenuOpen: boolean;
-    onToggleChangeMenu: () => void;
-    onChangeType: (nextType: SegmentTypeId) => void;
-    onSwitchYouTubeOutput?: () => void;
-  },
-): HTMLElement {
+export function renderSegmentIoBanner(ctx: AppCtx, item: ProgramItem): HTMLElement {
   const spec = getSegmentTypeMeta(item);
-  const curTypeId = getSegmentTypeId(item);
-  const isYouTubeSwitchable =
-    curTypeId === 'mp3:youtube'
-    || curTypeId === 'mp4:youtube'
-    || curTypeId === 'mp3:youtube-stitch'
-    || curTypeId === 'mp4:youtube-stitch';
-  const canChangeType = item.kind === 'mp3' || item.kind === 'mp4';
-
-  const switchBtn = isYouTubeSwitchable && opts.onSwitchYouTubeOutput
-    ? el('button', {
-        type: 'button',
-        class: 'btn sm',
-        'data-switch-yt-output': item.id,
-        'data-tip': item.kind === 'mp3'
-          ? 'Switch this YouTube segment from Audio Only (.mp3) to Full HD Video (.mp4) while keeping all pasted links, chapters, and clip timestamps intact!'
-          : 'Switch this YouTube segment from Full Video (.mp4) to Extracted Audio Only (.mp3) while keeping all pasted links, chapters, and clip timestamps intact!',
-        onclick: () => opts.onSwitchYouTubeOutput?.(),
-      }, item.kind === 'mp3' ? '⇄ Switch Output to MP4 Video' : '⇄ Switch Output to MP3 Audio')
-    : null;
-
-  const changeBtn = canChangeType
-    ? el('button', {
-        type: 'button',
-        class: 'btn sm',
-        'data-change-type-btn': item.id,
-        'aria-expanded': String(opts.changeMenuOpen),
-        'data-tip': 'Picked a different segment type by mistake? Switch this card cleanly to another Input → Output type.',
-        onclick: () => opts.onToggleChangeMenu(),
-      }, 'Change Type… ▾')
-    : null;
-
-  const changePop = canChangeType && opts.changeMenuOpen
-    ? el('div', { class: 'menu-pop seg-menu-pop', 'data-change-type-pop': item.id, role: 'menu' },
-        ...(['audio', 'video', 'audio-visual', 'stitch'] as SegmentGroupId[]).flatMap((gid) => {
-          const grpTitle = gid === 'audio'
-            ? 'Audio (.mp3)'
-            : gid === 'video'
-              ? 'Video (.mp4)'
-              : gid === 'audio-visual'
-                ? 'Audio → Visual Video (.mp4)'
-                : 'Stitch / Combine';
-          const grpSpecs = SEGMENT_TYPE_CATALOG.filter((s) => s.group === gid);
-          return [
-            el('div', { class: 'seg-menu-subhead' }, grpTitle),
-            ...grpSpecs.map((s) =>
-              el('button', {
-                type: 'button',
-                class: 'menu-item',
-                role: 'menuitem',
-                disabled: s.id === curTypeId,
-                'data-change-type-opt': s.id,
-                'data-tip': `Switch this segment to "${s.name}" (${s.pill}).`,
-                onclick: () => opts.onChangeType(s.id),
-              },
-                el('div', { class: 'row-between', style: 'width:100%;gap:8px' },
-                  el('strong', null, `${s.id === curTypeId ? '✓ ' : ''}${s.name}`),
-                  el('span', { class: 'seg-menu-pill' }, s.pill),
-                ),
-              ),
-            ),
-          ];
-        }),
-      )
-    : null;
-
-  const changeWrap = canChangeType
-    ? el('div', { class: 'menu-wrap', 'data-change-type-wrap': item.id }, changeBtn, changePop)
-    : null;
-
   const guideBtn = el('button', {
     type: 'button',
     class: 'howto-link',
@@ -291,7 +213,7 @@ export function renderSegmentIoBanner(
       el('span', { class: 'seg-io-arrow', 'aria-hidden': 'true' }, '→'),
       el('span', { class: 'seg-io-tag' }, el('span', { class: 'lbl' }, 'OUTPUT'), spec.outputLabel),
     ),
-    el('div', { class: 'row', style: 'gap:6px' }, switchBtn, changeWrap, guideBtn),
+    guideBtn,
   );
 }
 
@@ -354,14 +276,15 @@ export function renderLocalMediaClipWorkspace(
     || item.mp4Source === 'audio-visualizer'
     || item.mp4Source === 'audio-lyrics'
     || item.mp4Source === 'audio-portrait';
+  // Strict Single-Source vs. Multi-Source Purity: only Stitch/Join segment types show "+ Add Clip from Another File"!
+  const isMultiSourceType =
+    (item.kind === 'mp3' && (item.mp3Source === 'multi-upload' || item.mp3Source === 'multi-video-extract'))
+    || (item.kind === 'mp4' && item.mp4Source === 'multi-upload');
 
   const box = el('div', { class: 'col', 'data-local-clip-workspace': item.id, style: 'gap:10px' });
 
   // Empty state: single unmistakable file picker button!
   if (clips0.length === 0) {
-    const isMultiType =
-      (item.kind === 'mp3' && (item.mp3Source === 'multi-upload' || item.mp3Source === 'multi-video-extract'))
-      || (item.kind === 'mp4' && item.mp4Source === 'multi-upload');
     box.append(
       el('div', { class: 'card col', style: 'padding:14px 16px;background:var(--surface-2);gap:10px' },
         el('div', { class: 'row' },
@@ -369,12 +292,12 @@ export function renderLocalMediaClipWorkspace(
             type: 'button',
             class: 'btn primary',
             'data-local-pick-initial': item.id,
-            'data-tip': isMultiType
+            'data-tip': isMultiSourceType
               ? `Pick one or more ${isAudioPick ? 'MP3 / WAV / M4A audio' : 'MP4 / MOV / MKV video'} files from your computer to start your Clip List.`
-              : `Pick ${isAudioPick ? 'an MP3 / WAV / M4A audio' : 'an MP4 / MOV / MKV video'} file from your computer — then optionally clip multiple parts, reorder, or add clips from other PC files!`,
+              : `Pick ${isAudioPick ? 'an MP3 / WAV / M4A audio' : 'an MP4 / MOV / MKV video'} file from your computer — then optionally clip multiple parts from this file and reorder them.`,
             onclick: async () => {
               try {
-                if (isMultiType) {
+                if (isMultiSourceType) {
                   const res = await ctx.bridge.importMultipleMediaForItem(dir, item.id, mediaKind);
                   if (res) {
                     ctx.loaded = res.state;
@@ -394,10 +317,12 @@ export function renderLocalMediaClipWorkspace(
                 ctx.toast(e?.message || `Could not load ${pickLabel.toLowerCase()} file.`, 'err');
               }
             },
-          }, isMultiType ? `+ Choose ${pickLabel} Files from PC…` : `Choose ${pickLabel} File from PC…`),
+          }, isMultiSourceType ? `+ Choose ${pickLabel} Files from PC…` : `Choose ${pickLabel} File from PC…`),
         ),
         el('p', { class: 'muted', style: 'margin:0;font-size:0.92em' },
-          `Pick ${isMultiType ? 'your PC files' : `a ${pickLabel.toLowerCase()} file`} above — once loaded, you can play it right here, mark Start & End clips, split, duplicate, add clips from other files, reorder ↑/↓, and Build Segment (or split into separate numbered segments).`,
+          isMultiSourceType
+            ? `Pick your PC ${pickLabel.toLowerCase()} files above — once loaded, you can play them, mark Start & End clips, add clips from other files, review each clip independently, reorder ↑/↓, and Build Segment.`
+            : `Pick a ${pickLabel.toLowerCase()} file above — once loaded, you can play it right here, mark one or more Start & End clips from this file, review each clip independently, reorder ↑/↓, and Build Segment.`,
         ),
       ),
     );
@@ -433,7 +358,6 @@ export function renderLocalMediaClipWorkspace(
 
   let activeFile = ensureLocalClips()[getActiveIdx()]?.file || '';
   let liveTimeSec = 0;
-  let testStopTarget: { clipIdx: number; endSec: number | null; isSequence: boolean } | null = null;
   let seqPlayingIdx: number | null = null;
 
   const mediaUrlFor = (relFile: string) =>
@@ -448,6 +372,258 @@ export function renderLocalMediaClipWorkspace(
       ? 'width:100%;max-height:310px;border-radius:10px;background:#000'
       : 'width:100%',
   }) as HTMLMediaElement;
+
+  const getKnownDur = (file: string): number | null => {
+    const cached = localFileDurCache.get(`${dir}::${file}`);
+    if (cached && Number.isFinite(cached) && cached > 0) return cached;
+    if (file === activeFile && Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) {
+      localFileDurCache.set(`${dir}::${file}`, mediaEl.duration);
+      return mediaEl.duration;
+    }
+    return null;
+  };
+
+  const getClipWindow = (row: LocalClipRow): { startSec: number; endSec: number | null; durSec: number } => {
+    const chk = validateYouTubeClip(row);
+    const known = getKnownDur(row.file);
+    const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
+    const endSec = row.mode === 'range'
+      ? chk.endSec
+      : (row.mode === 'from-start' ? chk.endSec : known);
+    const durSec = endSec !== null && endSec > startSec
+      ? endSec - startSec
+      : (known && known > startSec ? known - startSec : 60);
+    return { startSec, endSec, durSec: Math.max(0.5, durSec) };
+  };
+
+  // ---- Independent Isolated Mini Audio Controller (for Local Audio Clip Lists!) ----
+  // NEVER touches, seeks, or alters `mediaEl.currentTime`! Strictly read-only for Merkle DAG!
+  const miniAudioEl = mediaKind === 'audio' ? new Audio() : null;
+  if (miniAudioEl) miniAudioEl.preload = 'metadata';
+  let miniMode: 'idle' | 'clip' | 'sequence' = 'idle';
+  let miniClipId: string | null = null;
+  let miniSeqIdx = 0;
+  let miniPlaying = false;
+  let miniFileLoaded = '';
+  const miniRowRelSec = new Map<string, number>(); // clipId -> relative progress inside that clip's Start..End window
+
+  type MiniRowDomRefs = {
+    wrap: HTMLElement;
+    playBtn: HTMLButtonElement;
+    slider: HTMLInputElement;
+    clock: HTMLElement;
+    row: LocalClipRow;
+  };
+  const miniRowRefs = new Map<string, MiniRowDomRefs>();
+  let miniSeqRefs: {
+    wrap: HTMLElement;
+    playBtn: HTMLButtonElement;
+    slider: HTMLInputElement;
+    clock: HTMLElement;
+    entries: Array<{ row: LocalClipRow; idx: number; startSec: number; endSec: number | null; durSec: number; offsetSec: number }>;
+    totalSec: number;
+  } | null = null;
+
+  const syncMiniAudioDom = () => {
+    for (const [cid, ref] of miniRowRefs.entries()) {
+      const win = getClipWindow(ref.row);
+      const isThis = miniMode === 'clip' && miniClipId === cid;
+      const rel = Math.max(0, Math.min(win.durSec, miniRowRelSec.get(cid) ?? 0));
+      ref.slider.max = String(win.durSec);
+      ref.slider.value = String(rel);
+      ref.playBtn.textContent = isThis && miniPlaying ? '⏸' : '▶';
+      ref.wrap.classList.toggle('is-playing', isThis && miniPlaying);
+      const hasKnown = win.endSec !== null || Boolean(getKnownDur(ref.row.file));
+      ref.clock.textContent = `${formatClipClock(rel)} / ${hasKnown ? formatClipClock(win.durSec) : 'End'}`;
+    }
+    if (miniSeqRefs) {
+      const activeEntry = miniSeqRefs.entries[miniSeqIdx];
+      const curRel = activeEntry ? (miniRowRelSec.get(`seq:${activeEntry.row.id}`) ?? 0) : 0;
+      const totalCur = miniMode === 'sequence' && activeEntry
+        ? Math.min(miniSeqRefs.totalSec, activeEntry.offsetSec + curRel)
+        : 0;
+      miniSeqRefs.slider.max = String(Math.max(0.5, miniSeqRefs.totalSec));
+      miniSeqRefs.slider.value = String(totalCur);
+      miniSeqRefs.playBtn.textContent = miniMode === 'sequence' && miniPlaying
+        ? `⏸ Pause (#${miniSeqIdx + 1}/${miniSeqRefs.entries.length})`
+        : `▶ Review All ${miniSeqRefs.entries.length} Clips`;
+      miniSeqRefs.wrap.classList.toggle('is-playing', miniMode === 'sequence' && miniPlaying);
+      miniSeqRefs.clock.textContent = `${formatClipClock(totalCur)} / ${formatClipClock(miniSeqRefs.totalSec)}`;
+    }
+  };
+
+  const pauseMiniAudio = (resetMode = false) => {
+    if (miniAudioEl) miniAudioEl.pause();
+    miniPlaying = false;
+    if (resetMode) {
+      miniMode = 'idle';
+      miniClipId = null;
+      seqPlayingIdx = null;
+    }
+    syncMiniAudioDom();
+  };
+
+  const loadMiniAudioAndPlay = (relFile: string, absSeekSec: number, autoPlay: boolean) => {
+    if (!miniAudioEl) return;
+    if (autoPlay) mediaEl.pause(); // Gently pause main working player WITHOUT changing mediaEl.currentTime!
+    const needLoad = miniFileLoaded !== relFile || !miniAudioEl.src;
+    if (!needLoad) {
+      try { miniAudioEl.currentTime = Math.max(0, absSeekSec); } catch { /* ignore */ }
+      if (autoPlay) {
+        miniPlaying = true;
+        void miniAudioEl.play().catch(() => { miniPlaying = false; syncMiniAudioDom(); });
+      }
+      syncMiniAudioDom();
+      return;
+    }
+    miniFileLoaded = relFile;
+    miniAudioEl.pause();
+    miniAudioEl.src = mediaUrlFor(relFile);
+    miniAudioEl.load();
+    miniAudioEl.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(miniAudioEl.duration) && miniAudioEl.duration > 0) {
+        localFileDurCache.set(`${dir}::${relFile}`, miniAudioEl.duration);
+      }
+      try { miniAudioEl.currentTime = Math.max(0, absSeekSec); } catch { /* ignore */ }
+      if (autoPlay) {
+        miniPlaying = true;
+        void miniAudioEl.play().catch(() => { miniPlaying = false; syncMiniAudioDom(); });
+      }
+      syncMiniAudioDom();
+    }, { once: true });
+    if (autoPlay) miniPlaying = true;
+    syncMiniAudioDom();
+  };
+
+  const startMiniClip = (cIdx: number, restartFromZero = false) => {
+    const liveClips = ensureLocalClips();
+    const row = liveClips[cIdx];
+    if (!row || !miniAudioEl) return;
+    const chk = validateYouTubeClip(row);
+    if (!chk.valid) {
+      ctx.toast(`Fix Clip #${cIdx + 1} first: ${chk.error}`, 'err');
+      return;
+    }
+    const win = getClipWindow(row);
+    if (!restartFromZero && miniMode === 'clip' && miniClipId === row.id && miniPlaying) {
+      pauseMiniAudio(false);
+      return;
+    }
+    let rel = restartFromZero ? 0 : (miniRowRelSec.get(row.id) ?? 0);
+    if (rel >= win.durSec - 0.15) rel = 0;
+    miniRowRelSec.set(row.id, rel);
+    miniMode = 'clip';
+    miniClipId = row.id;
+    seqPlayingIdx = null;
+    loadMiniAudioAndPlay(row.file, win.startSec + rel, true);
+  };
+
+  const startMiniSequenceAt = (entryIdx: number, relOffset = 0, autoPlay = true) => {
+    if (!miniSeqRefs || !miniAudioEl) return;
+    const entry = miniSeqRefs.entries[entryIdx];
+    if (!entry) {
+      pauseMiniAudio(true);
+      refreshClipListDom();
+      return;
+    }
+    miniMode = 'sequence';
+    miniClipId = entry.row.id;
+    miniSeqIdx = entryIdx;
+    seqPlayingIdx = entry.idx;
+    miniRowRelSec.set(`seq:${entry.row.id}`, Math.max(0, relOffset));
+    loadMiniAudioAndPlay(entry.row.file, entry.startSec + Math.max(0, relOffset), autoPlay);
+    refreshClipListDom();
+  };
+
+  if (miniAudioEl) {
+    const finishMiniWindow = () => {
+      if (miniMode === 'sequence' && miniSeqRefs) {
+        const next = miniSeqIdx + 1;
+        if (next < miniSeqRefs.entries.length) {
+          startMiniSequenceAt(next, 0, true);
+        } else {
+          pauseMiniAudio(true);
+          refreshClipListDom();
+        }
+        return;
+      }
+      if (miniMode === 'clip' && miniClipId) {
+        const ref = miniRowRefs.get(miniClipId);
+        if (ref) miniRowRelSec.set(miniClipId, getClipWindow(ref.row).durSec);
+      }
+      pauseMiniAudio(false);
+    };
+    miniAudioEl.addEventListener('timeupdate', () => {
+      if (!box.isConnected) { miniAudioEl.pause(); return; }
+      const t = miniAudioEl.currentTime || 0;
+      if (miniMode === 'clip' && miniClipId) {
+        const ref = miniRowRefs.get(miniClipId);
+        if (!ref) return;
+        const win = getClipWindow(ref.row);
+        if (win.endSec !== null && t >= win.endSec - 0.08) {
+          finishMiniWindow();
+          return;
+        }
+        miniRowRelSec.set(miniClipId, Math.max(0, t - win.startSec));
+        syncMiniAudioDom();
+      } else if (miniMode === 'sequence' && miniSeqRefs) {
+        const entry = miniSeqRefs.entries[miniSeqIdx];
+        if (!entry) return;
+        if (entry.endSec !== null && t >= entry.endSec - 0.08) {
+          finishMiniWindow();
+          return;
+        }
+        miniRowRelSec.set(`seq:${entry.row.id}`, Math.max(0, t - entry.startSec));
+        syncMiniAudioDom();
+      }
+    });
+    miniAudioEl.addEventListener('ended', finishMiniWindow);
+    miniAudioEl.addEventListener('pause', () => { miniPlaying = false; syncMiniAudioDom(); });
+    miniAudioEl.addEventListener('play', () => { miniPlaying = true; syncMiniAudioDom(); });
+  }
+
+  // Gently pause mini audio if Dad presses Play on the main big working player (zero playhead interference!)
+  mediaEl.addEventListener('play', () => {
+    if (miniPlaying) pauseMiniAudio(false);
+  });
+
+  // ---- Local Video Independent Floating PiP Mini Preview Helper ----
+  const openLocalVideoPip = (mode: 'single' | 'sequence', startClipIdx: number) => {
+    const liveClips = ensureLocalClips();
+    const targetList = mode === 'single' ? [liveClips[startClipIdx]].filter(Boolean) : liveClips;
+    const entries: PipClipEntry[] = [];
+    for (let i = 0; i < targetList.length; i++) {
+      const r = targetList[i];
+      const realIdx = mode === 'single' ? startClipIdx : i;
+      const chk = validateYouTubeClip(r);
+      if (!chk.valid) {
+        ctx.toast(`Fix Clip #${realIdx + 1} first: ${chk.error}`, 'err');
+        return;
+      }
+      const win = getClipWindow(r);
+      entries.push({
+        clipIndex: realIdx,
+        label: r.label || r.file,
+        sourceKind: 'local-video',
+        localUrl: mediaUrlFor(r.file),
+        startSec: win.startSec,
+        endSec: win.endSec,
+        sourceDurationSec: getKnownDur(r.file),
+      });
+    }
+    if (!entries.length) return;
+    openClipPipPreview({
+      title: getLiveItem().title || 'Video Clip',
+      entries,
+      startEntryIdx: 0,
+      mode,
+      onWillPlay: () => { mediaEl.pause(); }, // Never moves mediaEl.currentTime!
+      onActiveClipChange: (ci) => {
+        seqPlayingIdx = ci;
+        refreshClipListDom();
+      },
+    });
+  };
 
   const loadFileIntoPlayer = (relFile: string, seekSec: number | null, autoPlay: boolean) => {
     const sameFile = relFile === activeFile;
@@ -475,71 +651,9 @@ export function renderLocalMediaClipWorkspace(
       if (autoPlay) void mediaEl.play().catch(() => {});
       refreshPlayerUi();
       refreshClipListHeaderDom();
+      syncMiniAudioDom();
     };
     mediaEl.addEventListener('loadedmetadata', finishSeek, { once: true });
-  };
-
-  const stopSequence = (pauseMedia = true) => {
-    testStopTarget = null;
-    seqPlayingIdx = null;
-    if (pauseMedia) mediaEl.pause();
-    refreshPlayerUi();
-    refreshClipListDom();
-  };
-
-  const playClipAt = (cIdx: number, isSequence: boolean) => {
-    const liveClips = ensureLocalClips();
-    const row = liveClips[cIdx];
-    if (!row) {
-      stopSequence(true);
-      return;
-    }
-    const chk = validateYouTubeClip(row);
-    if (!chk.valid) {
-      stopSequence(true);
-      ctx.toast(`Fix Clip #${cIdx + 1} first: ${chk.error}`, 'err');
-      return;
-    }
-    localActiveClipId.set(item.id, row.id);
-    const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
-    const endSec = row.mode === 'range' ? chk.endSec : (row.mode === 'from-start' ? chk.endSec : null);
-    testStopTarget = { clipIdx: cIdx, endSec, isSequence };
-    seqPlayingIdx = isSequence ? cIdx : null;
-    loadFileIntoPlayer(row.file, startSec, true);
-    refreshPlayerUi();
-    refreshClipListDom();
-    if (!isSequence) {
-      ctx.toast(
-        endSec !== null
-          ? `Testing Clip #${cIdx + 1} (${formatClipClock(startSec)} → ${formatClipClock(endSec)}) — auto-pauses at End!`
-          : `Playing Clip #${cIdx + 1} from ${formatClipClock(startSec)}`,
-        'info',
-      );
-    }
-  };
-
-  const advanceSequenceOrStop = () => {
-    const cur = testStopTarget;
-    if (!cur) return;
-    if (cur.isSequence) {
-      const liveClips = ensureLocalClips();
-      const nextIdx = cur.clipIdx + 1;
-      if (nextIdx < liveClips.length) {
-        playClipAt(nextIdx, true);
-      } else {
-        stopSequence(true);
-        ctx.toast(`Finished previewing all ${liveClips.length} clips in order ✓`, 'ok');
-      }
-    } else {
-      const finishedIdx = cur.clipIdx;
-      const finishedEnd = cur.endSec;
-      testStopTarget = null;
-      mediaEl.pause();
-      if (finishedEnd !== null) {
-        ctx.toast(`Reached Clip #${finishedIdx + 1} End (${formatClipClock(finishedEnd)}) ✓`, 'ok');
-      }
-      refreshPlayerUi();
-    }
   };
 
   // ---- Dynamic Hosts (zero-reload DOM updates!) ----
@@ -590,39 +704,6 @@ export function renderLocalMediaClipWorkspace(
     },
   }, '↺ Undo Last Action') as HTMLButtonElement;
 
-  const testActiveBtn = el('button', {
-    type: 'button',
-    class: 'btn sm ok',
-    'data-local-test-active': '1',
-    'data-tip': 'Seek right to this clip’s Start and play until its End (auto-pauses cleanly at End!).',
-    onclick: () => playClipAt(getActiveIdx(), false),
-  }, '▶ Test Active Clip') as HTMLButtonElement;
-
-  const previewSeqBtn = el('button', {
-    type: 'button',
-    class: 'btn sm',
-    'data-local-preview-seq': '1',
-    'data-tip': 'Play every clip in this segment’s Clip List back-to-back in exact order so you can audition the stitched result before clicking Build Segment!',
-    onclick: () => {
-      if (seqPlayingIdx !== null) {
-        stopSequence(true);
-        ctx.toast('Stopped sequence preview.', 'info');
-      } else {
-        playClipAt(0, true);
-      }
-    },
-  }, '▶ Preview Sequence') as HTMLButtonElement;
-
-  const getKnownDur = (file: string): number | null => {
-    const cached = localFileDurCache.get(`${dir}::${file}`);
-    if (cached && Number.isFinite(cached) && cached > 0) return cached;
-    if (file === activeFile && Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) {
-      localFileDurCache.set(`${dir}::${file}`, mediaEl.duration);
-      return mediaEl.duration;
-    }
-    return null;
-  };
-
   const updatePlayheadUi = () => {
     const lbl = formatClipClock(liveTimeSec);
     timeReadout.textContent = `Current time: ${lbl}`;
@@ -646,25 +727,19 @@ export function renderLocalMediaClipWorkspace(
       localFileDurCache.set(`${dir}::${activeFile}`, mediaEl.duration);
       refreshPlayerUi();
       refreshClipListHeaderDom();
+      syncMiniAudioDom();
     }
   });
   mediaEl.addEventListener('timeupdate', () => {
     liveTimeSec = Math.max(0, mediaEl.currentTime || 0);
     updatePlayheadUi();
-    if (testStopTarget && testStopTarget.endSec !== null && liveTimeSec >= testStopTarget.endSec) {
-      advanceSequenceOrStop();
-    }
   });
   mediaEl.addEventListener('pause', () => {
     liveTimeSec = Math.max(0, mediaEl.currentTime || 0);
     updatePlayheadUi();
   });
-  mediaEl.addEventListener('ended', () => {
-    if (testStopTarget) advanceSequenceOrStop();
-  });
 
   const seekBy = (delta: number) => {
-    if (testStopTarget) stopSequence(false);
     const dur = Number.isFinite(mediaEl.duration) && mediaEl.duration > 0 ? mediaEl.duration : Infinity;
     const target = Math.max(0, Math.min(dur, (mediaEl.currentTime || liveTimeSec) + delta));
     try { mediaEl.currentTime = target; } catch { /* ignore */ }
@@ -680,11 +755,6 @@ export function renderLocalMediaClipWorkspace(
     const chk = validateYouTubeClip(row);
     const undoLen = localUndoStack.get(item.id)?.length || 0;
     undoMarkBtn.disabled = undoLen === 0;
-    previewSeqBtn.style.display = liveClips.length >= 2 ? '' : 'none';
-    previewSeqBtn.className = `btn sm ${seqPlayingIdx !== null ? 'danger' : 'ok'}`;
-    previewSeqBtn.textContent = seqPlayingIdx !== null
-      ? `■ Stop Sequence (Playing #${seqPlayingIdx + 1}/${liveClips.length})`
-      : `▶ Preview Sequence (All ${liveClips.length} Clips)`;
 
     const firstFile = liveClips[0]?.file || '';
     const srcNote = idx === 0
@@ -711,7 +781,6 @@ export function renderLocalMediaClipWorkspace(
           blocks,
           onSelectClip: (ci) => selectClipRow(ci),
           onSeekTo: (sec) => {
-            if (testStopTarget) stopSequence(false);
             try { mediaEl.currentTime = Math.max(0, sec); } catch { /* ignore */ }
             liveTimeSec = Math.max(0, sec);
             updatePlayheadUi();
@@ -806,6 +875,78 @@ export function renderLocalMediaClipWorkspace(
     const countLabel = liveClips.length >= 2
       ? `Clip List (${liveClips.length} clips → Joins into 1 file: ${outLabel})`
       : `Clip List (1 clip → Output: ${outLabel})`;
+
+    miniSeqRefs = null;
+    let seqReviewControl: HTMLElement | null = null;
+    if (liveClips.length >= 2) {
+      if (mediaKind === 'audio') {
+        const entries: Array<{ row: LocalClipRow; idx: number; startSec: number; endSec: number | null; durSec: number; offsetSec: number }> = [];
+        let acc = 0;
+        liveClips.forEach((r, idx) => {
+          const w = getClipWindow(r);
+          entries.push({ row: r, idx, startSec: w.startSec, endSec: w.endSec, durSec: w.durSec, offsetSec: acc });
+          acc += w.durSec;
+        });
+        const seqPlayBtn = el('button', {
+          type: 'button',
+          class: 'btn sm ok',
+          'data-local-preview-seq': '1',
+          'data-tip': `Review all ${liveClips.length} audio clips back-to-back in this independent mini player (your main player stays parked where you left it!).`,
+          onclick: () => {
+            if (miniMode === 'sequence' && miniPlaying) {
+              pauseMiniAudio(false);
+            } else if (miniMode === 'sequence' && !miniPlaying && miniSeqRefs) {
+              const curE = miniSeqRefs.entries[miniSeqIdx];
+              const curRel = curE ? (miniRowRelSec.get(`seq:${curE.row.id}`) ?? 0) : 0;
+              startMiniSequenceAt(miniSeqIdx, curRel, true);
+            } else {
+              startMiniSequenceAt(0, 0, true);
+            }
+          },
+        }, `▶ Review All ${liveClips.length} Clips`) as HTMLButtonElement;
+        const seqRestartBtn = el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-local-seq-restart': '1',
+          'data-tip': 'Restart the whole Clip List sequence from Clip #1 Start.',
+          onclick: () => startMiniSequenceAt(0, 0, true),
+        }, '⏮');
+        const seqSlider = el('input', {
+          type: 'range',
+          min: '0',
+          max: String(Math.max(0.5, acc)),
+          step: '0.25',
+          value: '0',
+          class: 'clip-mini-slider',
+          'data-local-seq-slider': '1',
+          'aria-label': 'Clip list sequence review position',
+          'data-tip': 'Drag to jump anywhere across the whole audio Clip List sequence without moving the main big player.',
+          oninput: (e: Event) => {
+            const target = Number((e.target as HTMLInputElement).value) || 0;
+            const foundIdx = entries.findIndex((en) => target < en.offsetSec + en.durSec);
+            const useIdx = foundIdx >= 0 ? foundIdx : Math.max(0, entries.length - 1);
+            const en = entries[useIdx];
+            if (!en) return;
+            startMiniSequenceAt(useIdx, Math.max(0, target - en.offsetSec), miniPlaying);
+          },
+        }) as HTMLInputElement;
+        const seqClock = el('span', { class: 'clip-mini-clock', 'data-local-seq-clock': '1' }, `0:00 / ${formatClipClock(acc)}`);
+        const seqWrap = el('div', { class: 'clip-mini-audio is-seq', 'data-local-seq-bar': '1' },
+          seqPlayBtn, seqRestartBtn, seqSlider, seqClock,
+        );
+        miniSeqRefs = { wrap: seqWrap, playBtn: seqPlayBtn, slider: seqSlider, clock: seqClock, entries, totalSec: acc };
+        seqReviewControl = seqWrap;
+      } else {
+        seqReviewControl = el('button', {
+          type: 'button',
+          class: 'btn sm ok',
+          'data-local-preview-seq': '1',
+          'data-tip': `Open the floating bottom-right mini video player to watch all ${liveClips.length} clips back-to-back (your main working video player stays untouched!).`,
+          onclick: () => openLocalVideoPip('sequence', 0),
+        }, `▶ Review All ${liveClips.length} Clips`);
+      }
+    }
+
     const nodes: HTMLElement[] = [
       el('div', { class: 'clip-list-header', 'data-local-clip-stats': '1' },
         el('div', { class: 'row', style: 'gap:8px' },
@@ -813,6 +954,7 @@ export function renderLocalMediaClipWorkspace(
           el('span', { class: `badge ${stats.hasInvalid ? 'warn' : 'ok'}`, 'data-local-total-dur': '1' }, `Total: ${totalLbl}`),
         ),
         el('div', { class: 'row', style: 'gap:6px' },
+          seqReviewControl,
           liveClips.length === 1 && el('button', {
             type: 'button',
             class: 'btn sm',
@@ -842,13 +984,13 @@ export function renderLocalMediaClipWorkspace(
       );
     }
     clipListHeaderHost.replaceChildren(...nodes);
+    syncMiniAudioDom();
   };
 
   const selectClipRow = (cIdx: number) => {
     const liveClips = ensureLocalClips();
     const row = liveClips[cIdx];
     if (!row) return;
-    if (testStopTarget) stopSequence(false);
     localActiveClipId.set(item.id, row.id);
     const chk = validateYouTubeClip(row);
     const targetSeek = row.mode === 'range' && chk.startSec !== null ? chk.startSec : null;
@@ -1002,6 +1144,7 @@ export function renderLocalMediaClipWorkspace(
     }
 
     const listWrap = el('div', { class: 'yt-clip-list', 'data-local-clip-list': '1' });
+    miniRowRefs.clear();
     const checkedSet = localCheckedClipIds.get(item.id) || new Set<string>();
     const liveIds = new Set(liveClips.map((c) => c.id));
     for (const oldId of [...checkedSet]) {
@@ -1166,6 +1309,56 @@ export function renderLocalMediaClipWorkspace(
           })
         : null;
 
+      // Build inline Per-Clip Mini Audio Player for Local Audio, or Floating PiP "▶ Review" button for Local Video!
+      let inlineMiniAudio: HTMLElement | null = null;
+      if (mediaKind === 'audio') {
+        const win0 = getClipWindow(row);
+        const rel0 = Math.max(0, Math.min(win0.durSec, miniRowRelSec.get(row.id) ?? 0));
+        const mPlayBtn = el('button', {
+          type: 'button',
+          class: 'btn sm primary',
+          'data-local-mini-play': String(cIdx),
+          'data-tip': `Play or pause ONLY Clip #${cIdx + 1} (${formatClipClock(win0.startSec)} → ${win0.endSec !== null ? formatClipClock(win0.endSec) : 'End'}) right here without moving your main player above!`,
+          onclick: () => startMiniClip(cIdx, false),
+        }, miniMode === 'clip' && miniClipId === row.id && miniPlaying ? '⏸' : '▶') as HTMLButtonElement;
+        const mRestartBtn = el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-local-mini-restart': String(cIdx),
+          'data-tip': `Jump straight back to Clip #${cIdx + 1}’s Start and play ONLY this clip (your main player stays untouched!).`,
+          onclick: () => startMiniClip(cIdx, true),
+        }, '⏮');
+        const mSlider = el('input', {
+          type: 'range',
+          min: '0',
+          max: String(win0.durSec),
+          step: '0.25',
+          value: String(rel0),
+          class: 'clip-mini-slider',
+          'data-local-mini-slider': String(cIdx),
+          'aria-label': `Clip ${cIdx + 1} mini player position`,
+          'data-tip': `Scrub anywhere strictly inside Clip #${cIdx + 1}’s Start → End window without touching the main player.`,
+          oninput: (e: Event) => {
+            const nextRel = Number((e.target as HTMLInputElement).value) || 0;
+            miniRowRelSec.set(row.id, nextRel);
+            const curWin = getClipWindow(row);
+            if (miniMode === 'clip' && miniClipId === row.id && miniAudioEl) {
+              try { miniAudioEl.currentTime = curWin.startSec + nextRel; } catch { /* ignore */ }
+            }
+            syncMiniAudioDom();
+          },
+        }) as HTMLInputElement;
+        const mClock = el('span', { class: 'clip-mini-clock', 'data-local-mini-clock': String(cIdx) },
+          `${formatClipClock(rel0)} / ${formatClipClock(win0.durSec)}`,
+        );
+        const mWrap = el('div', {
+          class: `clip-mini-audio${miniMode === 'clip' && miniClipId === row.id && miniPlaying ? ' is-playing' : ''}`,
+          'data-local-mini-player': String(cIdx),
+        }, mPlayBtn, mRestartBtn, mSlider, mClock);
+        miniRowRefs.set(row.id, { wrap: mWrap, playBtn: mPlayBtn, slider: mSlider, clock: mClock, row });
+        inlineMiniAudio = mWrap;
+      }
+
       rowEl.append(
         el('div', { class: 'row-between', style: 'gap:8px' },
           el('div', { class: 'row', style: 'gap:8px;flex:1;min-width:0' },
@@ -1185,20 +1378,20 @@ export function renderLocalMediaClipWorkspace(
               type: 'button',
               class: 'yt-clip-num-btn',
               'data-local-select-clip': String(cIdx),
-              'data-tip': `Select Clip #${cIdx + 1} to inspect, play, mark, or unmark its Start & End times in the player above.`,
+              'data-tip': `Select Clip #${cIdx + 1} to mark, split, or unmark its Start & End times in the main player above.`,
               onclick: () => selectClipRow(cIdx),
             }, `#${cIdx + 1}`),
             el('span', { class: 'yt-clip-src-pill' }, isSameFile ? 'Same file as Clip #1' : row.file),
             clipLabelIn,
           ),
           el('div', { class: 'row', style: 'gap:5px' },
-            el('button', {
+            mediaKind === 'video' && el('button', {
               type: 'button',
-              class: 'btn sm',
-              'data-local-test-clip': String(cIdx),
-              'data-tip': `Seek the player to Clip #${cIdx + 1}’s Start and play until its End (auto-pauses cleanly at End!).`,
-              onclick: () => playClipAt(cIdx, false),
-            }, '▶ Test'),
+              class: 'btn sm ok',
+              'data-local-review-clip': String(cIdx),
+              'data-tip': `Open Clip #${cIdx + 1} in an independent floating bottom-right mini video player (Start → End) without moving your main big video player!`,
+              onclick: () => openLocalVideoPip('single', cIdx),
+            }, '▶ Review'),
             el('button', {
               type: 'button',
               class: 'btn sm',
@@ -1254,6 +1447,7 @@ export function renderLocalMediaClipWorkspace(
               onclick: () => {
                 const res = removeLocalClip(liveClips, cIdx);
                 if (!res) return;
+                if (miniClipId === res.removed.id) pauseMiniAudio(true);
                 const prevUndo = localDeletedClipUndo.get(item.id);
                 if (prevUndo?.timer) window.clearTimeout(prevUndo.timer);
                 live.localClips = res.nextClips;
@@ -1273,7 +1467,10 @@ export function renderLocalMediaClipWorkspace(
             }, 'Remove Clip'),
           ),
         ),
-        el('div', { class: 'row', style: 'gap:8px' }, modeSel, rangeControls),
+        el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap' },
+          el('div', { class: 'row', style: 'gap:8px' }, modeSel, rangeControls),
+          inlineMiniAudio,
+        ),
         rowInvalidHost,
       );
 
@@ -1292,7 +1489,7 @@ export function renderLocalMediaClipWorkspace(
             'data-tip': `Add another time clip from THIS same ${pickLabel.toLowerCase()} file right into the Clip List without reloading the player!`,
             onclick: () => addClipFromSameFile(),
           }, `+ Add Clip from This ${pickLabel} File`),
-          el('button', {
+          isMultiSourceType && el('button', {
             type: 'button',
             class: 'btn sm',
             'data-local-add-other-file': '1',
@@ -1307,6 +1504,7 @@ export function renderLocalMediaClipWorkspace(
     );
 
     clipListHost.replaceChildren(...nodes);
+    syncMiniAudioDom();
   }
 
   function refreshMultiBarDom(): void {
@@ -1455,11 +1653,11 @@ export function renderLocalMediaClipWorkspace(
     );
   }
 
-  // Assemble Single Shared Player Box + Clip List
+  // Assemble Main Working Player Box + Clip List (independent per-clip mini players live right in the Clip List below!)
   const playerCard = el('div', { class: 'yt-picker-box', 'data-local-player-box': item.id },
     el('div', { class: 'row-between', style: 'gap:8px' },
       activeBadgeEl,
-      el('div', { class: 'row', style: 'gap:6px' }, testActiveBtn, previewSeqBtn),
+      el('span', { class: 'muted', style: 'font-size:0.86em' }, mediaKind === 'audio' ? 'Main player stays parked while you review clips below' : 'Main player stays parked while you open floating ▶ Review'),
     ),
     mediaEl,
     timelineHost,

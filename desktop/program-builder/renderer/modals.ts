@@ -49,7 +49,7 @@ export function hasOpenModal(): boolean {
   return modalStack.length > 0;
 }
 
-/** Clamps a dropdown menu (.menu-pop) cleanly inside viewport bounds with scrollable max-height so items never clip off-screen. */
+/** Clamps a dropdown menu (.menu-pop) cleanly inside viewport bounds (auto-flipping upward near the bottom!) so items never clip off-screen. */
 export function positionPopoverMenu(pop: HTMLElement | null, anchor: HTMLElement | null): void {
   if (!pop || !anchor || !pop.isConnected || !anchor.isConnected) return;
   const aRect = anchor.getBoundingClientRect();
@@ -59,6 +59,7 @@ export function positionPopoverMenu(pop: HTMLElement | null, anchor: HTMLElement
 
   pop.style.position = 'fixed';
   pop.style.right = 'auto';
+  pop.style.bottom = 'auto';
   const menuW = Math.min(Math.max(pop.offsetWidth || 360, 330), 430, vw - margin * 2);
   pop.style.width = `${Math.round(menuW)}px`;
 
@@ -66,12 +67,28 @@ export function positionPopoverMenu(pop: HTMLElement | null, anchor: HTMLElement
   if (left < margin) left = Math.min(aRect.left, vw - margin - menuW);
   left = Math.max(margin, Math.min(vw - margin - menuW, left));
 
-  const top = Math.max(margin, aRect.bottom + 6);
-  const availHeight = Math.max(180, vh - top - margin);
+  const clampedAnchorTop = Math.max(margin, Math.min(vh - margin, aRect.top));
+  const clampedAnchorBot = Math.max(margin, Math.min(vh - margin, aRect.bottom));
+  const spaceBelow = vh - clampedAnchorBot - 6 - margin;
+  const spaceAbove = clampedAnchorTop - 6 - margin;
+  const naturalH = Math.max(120, pop.scrollHeight || pop.offsetHeight || 280);
+
+  // Open below if it fits (or below has more space); otherwise flip cleanly ABOVE the button!
+  const openAbove = spaceBelow < Math.min(naturalH, 320) && spaceAbove > spaceBelow;
+  if (openAbove) {
+    const maxH = Math.max(120, Math.min(vh - margin * 2, spaceAbove));
+    const usedH = Math.min(naturalH, maxH);
+    const top = Math.max(margin, Math.min(vh - margin - usedH, clampedAnchorTop - 6 - usedH));
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.maxHeight = `${Math.round(maxH)}px`;
+  } else {
+    const top = Math.max(margin, Math.min(vh - margin - 120, clampedAnchorBot + 6));
+    const maxH = Math.max(120, vh - top - margin);
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.maxHeight = `${Math.round(maxH)}px`;
+  }
 
   pop.style.left = `${Math.round(left)}px`;
-  pop.style.top = `${Math.round(top)}px`;
-  pop.style.maxHeight = `${Math.round(availHeight)}px`;
   pop.style.overflowY = 'auto';
 }
 
@@ -1530,9 +1547,12 @@ export function showWikiModal(
 
 // ------------------------------------------------------------------ 7. Search All Past Shows & Reuse
 
-export function showReuseModal(ctx: AppCtx): void {
+export function showReuseModal(ctx: AppCtx, opts?: { insertAtIndex?: number }): void {
   const loaded = ctx.loaded;
   if (!loaded) return;
+  const insertAt = typeof opts?.insertAtIndex === 'number' && Number.isFinite(opts.insertAtIndex)
+    ? Math.max(0, Math.min(loaded.project.items.length, Math.floor(opts.insertAtIndex)))
+    : undefined;
   const qIn = el('input', { class: 'input', style: 'flex:1', placeholder: 'Search across ALL past programs (e.g. Beethoven, Welcome, Lata)…' }) as HTMLInputElement;
   const list = el('div', { class: 'col', style: 'gap:8px' });
 
@@ -1547,20 +1567,24 @@ export function showReuseModal(ctx: AppCtx): void {
         el('div', { class: 'card row-between', style: 'padding:10px 14px' },
           el('div', { class: 'col', style: 'gap:2px;flex:1' },
             el('strong', null, `${h.itemTitle}${h.artist ? ` — ${h.artist}` : ''}`),
-            el('span', { class: 'muted' }, `From "${h.projectTitle}"${h.eventDate ? ` (${h.eventDate})` : ''}${h.hasBuiltMedia ? ' · Already Built ✓' : ''}${h.hasDisplayCards ? ' · Has Display Cards' : ''}`),
+            el('span', { class: 'muted' }, `From "${h.projectTitle}"${h.eventDate ? ` (${h.eventDate})` : ''}${h.hasBuiltMedia ? ' · Already Built ✓' : ''}${h.hasDisplayCards ? ' · Has Concert Cards' : ''}`),
           ),
           el('button', {
             type: 'button',
             class: 'btn sm primary',
-            'data-tip': 'Copy this segment (including its built audio/video, Display Cards, and Printed Booklet Note) straight into today’s concert.',
+            'data-reuse-copy-btn': h.itemId,
+            'data-tip': insertAt !== undefined
+              ? `Copy this segment (including its built audio/video, Concert Cards, and Printable Note Card) right at slot #${insertAt + 1} (all numbers update cleanly!).`
+              : 'Copy this segment (including its built audio/video, Concert Cards, and Printable Note Card) straight into today’s concert.',
             onclick: async () => {
-              ctx.loaded = await ctx.bridge.reuseItemFromPastShow(loaded.dir, loaded.project, h.projectDir, h.itemId);
-              ctx.activeItemId = ctx.loaded.project.items[ctx.loaded.project.items.length - 1]?.id || null;
+              const targetIdx = insertAt ?? loaded.project.items.length;
+              ctx.loaded = await ctx.bridge.reuseItemFromPastShow(loaded.dir, loaded.project, h.projectDir, h.itemId, insertAt);
+              ctx.activeItemId = ctx.loaded.project.items[targetIdx]?.id || ctx.loaded.project.items[ctx.loaded.project.items.length - 1]?.id || null;
               close();
               ctx.toast(`Copied "${h.itemTitle}" into today’s program!`, 'ok');
               ctx.render();
             },
-          }, '+ Copy into Today’s Show'),
+          }, insertAt !== undefined ? `+ Insert at #${insertAt + 1}` : '+ Copy into Today’s Show'),
         ),
       ),
     );
@@ -1568,7 +1592,13 @@ export function showReuseModal(ctx: AppCtx): void {
   qIn.oninput = () => void runSearch();
   void runSearch();
 
-  const body = el('div', { class: 'col' }, qIn, list);
+  const body = el('div', { class: 'col' },
+    insertAt !== undefined && el('div', { class: 'muted', style: 'font-size:0.9em' },
+      `The segment you pick will be inserted directly at position #${insertAt + 1} (and all 01_, 02_, 03_… numbers will shift automatically).`,
+    ),
+    qIn,
+    list,
+  );
   const close = showModal('Search All Past Programs & Reuse a Segment', body, []);
   window.setTimeout(() => qIn.focus(), 50);
 }
@@ -1590,7 +1620,7 @@ export function showQuickGuideModal(
   const tabVideosBtn = el('button', {
     type: 'button',
     class: `btn sm ${activeSubTab === 'videos' ? 'primary' : ''}`,
-    'data-tip': 'Watch 8 short, calm narrated video tours showing every part of Program Builder step by step.',
+    'data-tip': 'Watch 37 short, calm narrated video tours showing every part of Program Builder step by step.',
   }, 'Video Guides (All 37 Narrated Lessons)');
   const tabGuideBtn = el('button', {
     type: 'button',
@@ -1736,15 +1766,29 @@ export function showQuickGuideModal(
               type: 'button',
               class: 'btn sm',
               disabled: idx <= 0,
-              'data-tip': 'Switch to the previous video lesson in the 8-part series.',
-              onclick: () => { if (idx > 0) { selectedId = tutorials[idx - 1].id; renderVideoUi(); } },
+              'data-tip': 'Switch to the previous video lesson in the 37-guide series.',
+              onclick: () => {
+                if (idx > 0) {
+                  const prev = tutorials[idx - 1];
+                  selectedId = prev.id;
+                  if (prev.cached && prev.updateAvailable) void loadAndPlayTutorial(prev.id, true);
+                  else renderVideoUi();
+                }
+              },
             }, '⏮ Previous'),
             el('button', {
               type: 'button',
               class: 'btn sm primary',
               disabled: idx < 0 || idx >= tutorials.length - 1,
-              'data-tip': 'Advance to the next short video lesson in the 8-part series.',
-              onclick: () => { if (idx >= 0 && idx < tutorials.length - 1) { selectedId = tutorials[idx + 1].id; renderVideoUi(); } },
+              'data-tip': 'Advance to the next short video lesson in the 37-guide series.',
+              onclick: () => {
+                if (idx >= 0 && idx < tutorials.length - 1) {
+                  const next = tutorials[idx + 1];
+                  selectedId = next.id;
+                  if (next.cached && next.updateAvailable) void loadAndPlayTutorial(next.id, true);
+                  else renderVideoUi();
+                }
+              },
             }, 'Next Lesson ⏭'),
           ),
         ),
@@ -1760,7 +1804,8 @@ export function showQuickGuideModal(
           style: `padding:10px 14px;cursor:pointer;${isSel ? 'border-color:var(--accent);background:var(--surface-2)' : ''}`,
           onclick: () => {
             selectedId = t.id;
-            renderVideoUi();
+            if (t.cached && t.updateAvailable) void loadAndPlayTutorial(t.id, true);
+            else renderVideoUi();
           },
         },
           el('div', { class: 'col', style: 'gap:2px;flex:1' },
@@ -1884,10 +1929,15 @@ export function showQuickGuideModal(
         activeCat = (hit.category || 'core') as typeof activeCat;
       }
     }
+    const activeEntry = list.find((t) => t.id === selectedId);
     renderVideoUi();
     if (requestedLessonId) {
       const targetRow = listSlot.querySelector(`[data-tutorial-row="${requestedLessonId}"]`) as HTMLElement | null;
       targetRow?.scrollIntoView({ block: 'nearest' });
+    }
+    // Automatically refresh an outdated cached lesson so online users never accidentally watch an old video!
+    if (activeSubTab === 'videos' && activeEntry && activeEntry.cached && activeEntry.updateAvailable) {
+      void loadAndPlayTutorial(activeEntry.id, true);
     }
   });
 }

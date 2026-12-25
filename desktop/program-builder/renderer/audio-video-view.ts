@@ -42,7 +42,6 @@ import {
 import { parseLink, parseTime } from '../../../src/lib/ytclip';
 import {
   applyPronunciationRules,
-  applySegmentTypeToItem,
   createItemOfSegmentType,
   DESKTOP_ACCENT_WARMTHS,
   desktopVoiceById,
@@ -65,6 +64,7 @@ import {
 } from '../../../src/lib/program-desktop';
 import { computeContiguousSerialPlan, fmtMinSec, stripHtmlToPlain } from '../../../src/lib/program-notes';
 import { renderDisplayCardsSection } from './card-editor';
+import { closeClipPipPreview, openClipPipPreview, type PipClipEntry } from './clip-pip';
 import { createSyncedPaceControl, el, svgIcon, type AppCtx, type TabViewParts } from './app-ctx';
 import { hasOpenModal, positionPopoverMenu } from './modals';
 import { hideTooltipNow } from './tooltips';
@@ -93,20 +93,16 @@ const DEFAULT_VOICE_SAMPLE = 'Good evening, dear friends. Welcome to our music a
 let filterMode: FilterMode = 'all';
 let lastRenderedProjectDir = '';
 let insertSlotOpen: number | null = null;
-let openAddMenuGroup: SegmentGroupId | null = null;
 let openInsertMenuGroup: SegmentGroupId | null = null;
-let openChangeTypeItemId: string | null = null;
 let undoDeleted: { item: ProgramItem; index: number } | null = null;
 let undoSplit: { undo: MultiClipExpandUndo; segmentCount: number; timer: number | null } | null = null;
 let busyItemId: string | null = null;
-let showCheckMenuOpen = false;
 let audioSaveTimer: number | null = null;
 const ytMetaCache = new Map<string, YtVideoMeta>();
-const ytWorkspaceOpen = new Set<string>(); // itemId -> single shared Watch & Pick Times workspace open
-const ytActiveClipId = new Map<string, string>(); // itemId -> currently selected clip.id in workspace
+const ytWorkspaceCollapsed = new Set<string>(); // itemId -> user explicitly collapsed main embedded YouTube player (AUTO-OPEN by default!)
+const ytActiveClipId = new Map<string, string>(); // itemId -> currently selected clip.id in main working player
 const ytPickerSeekOnOpen = new Map<string, number>(); // itemId -> initial seek seconds
-const ytTestClipStopAt = new Map<string, { clipIdx: number; endSec: number | null; isSequence: boolean }>(); // itemId -> auto-pause / sequence advance target
-const ytSequencePlayingIdx = new Map<string, number>(); // itemId -> active clip index during ▶ Preview Sequence
+const ytPipReviewIdx = new Map<string, number>(); // itemId -> active clip index highlighted while floating PiP mini player is reviewing
 const ytMarkUndoStack = new Map<string, Array<{ clips: YtClipRow[]; activeId: string; desc: string }>>();
 const ytDeletedClipUndo = new Map<string, { clip: YtClipRow; index: number; timer: number | null }>();
 const ytCustomUrlOpen = new Set<string>(); // clip.id -> show inline custom URL box on clip 2+
@@ -168,7 +164,7 @@ let camStream: MediaStream | null = null;
 let camTimer: number | null = null;
 let camErrorMsg = '';
 
-// Single global dismissal binding for Check & Balance menu, 5 Add menus, Change Type menu & Insert Segment bar
+// Single global dismissal binding for + Insert Segment Here bar & its 5 segment-group menus
 let avDismissBound = false;
 let latestAvCtx: AppCtx | null = null;
 
@@ -179,10 +175,7 @@ function ensureAvDismissHandlers(): void {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || hasOpenModal()) return;
     let changed = false;
-    if (showCheckMenuOpen) { showCheckMenuOpen = false; changed = true; }
-    if (openAddMenuGroup !== null) { openAddMenuGroup = null; changed = true; }
     if (openInsertMenuGroup !== null) { openInsertMenuGroup = null; changed = true; }
-    if (openChangeTypeItemId !== null) { openChangeTypeItemId = null; changed = true; }
     if (insertSlotOpen !== null) { insertSlotOpen = null; changed = true; }
     if (changed) {
       e.preventDefault();
@@ -194,10 +187,7 @@ function ensureAvDismissHandlers(): void {
   document.addEventListener('pointerdown', (e: PointerEvent) => {
     const target = e.target as HTMLElement | null;
     let changed = false;
-    if (showCheckMenuOpen && !target?.closest('[data-check-menu-wrap]')) { showCheckMenuOpen = false; changed = true; }
-    if (openAddMenuGroup !== null && !target?.closest('[data-add-group-wrap]')) { openAddMenuGroup = null; changed = true; }
     if (openInsertMenuGroup !== null && !target?.closest('[data-insert-group-wrap]')) { openInsertMenuGroup = null; changed = true; }
-    if (openChangeTypeItemId !== null && !target?.closest('[data-change-type-wrap]')) { openChangeTypeItemId = null; changed = true; }
     if (insertSlotOpen !== null && !target?.closest('[data-insert-slot-open]')) { insertSlotOpen = null; openInsertMenuGroup = null; changed = true; }
     if (changed) {
       hideTooltipNow();
@@ -206,22 +196,10 @@ function ensureAvDismissHandlers(): void {
   }, true);
 
   window.addEventListener('resize', () => {
-    if (showCheckMenuOpen) {
+    if (openInsertMenuGroup) {
       positionPopoverMenu(
-        document.querySelector('[data-check-menu-pop]') as HTMLElement | null,
-        document.querySelector('[data-check-menu-btn]') as HTMLElement | null,
-      );
-    }
-    if (openAddMenuGroup) {
-      positionPopoverMenu(
-        document.querySelector(`[data-add-group-pop="${openAddMenuGroup}"]`) as HTMLElement | null,
-        document.querySelector(`[data-add-group-btn="${openAddMenuGroup}"]`) as HTMLElement | null,
-      );
-    }
-    if (openChangeTypeItemId) {
-      positionPopoverMenu(
-        document.querySelector(`[data-change-type-pop="${openChangeTypeItemId}"]`) as HTMLElement | null,
-        document.querySelector(`[data-change-type-btn="${openChangeTypeItemId}"]`) as HTMLElement | null,
+        document.querySelector(`[data-insert-group-pop="${openInsertMenuGroup}"]`) as HTMLElement | null,
+        document.querySelector(`[data-insert-group-btn="${openInsertMenuGroup}"]`) as HTMLElement | null,
       );
     }
   });
@@ -963,9 +941,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     lastRenderedProjectDir = dir;
     filterMode = 'all';
     insertSlotOpen = null;
-    openAddMenuGroup = null;
     openInsertMenuGroup = null;
-    openChangeTypeItemId = null;
+    closeClipPipPreview();
   }
   const simple = ctx.settings.simpleMode;
   const serialPlan = computeContiguousSerialPlan(project.items, true);
@@ -1031,7 +1008,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     const idx = atIndex !== undefined ? Math.max(0, Math.min(project.items.length, atIndex)) : project.items.length;
     project.items.splice(idx, 0, it);
     ctx.activeItemId = it.id;
-    openAddMenuGroup = null;
     openInsertMenuGroup = null;
     insertSlotOpen = null;
     undoDeleted = null;
@@ -1376,12 +1352,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
               el('button', {
                 type: 'button',
                 class: 'btn sm',
-                'data-tip': `Open Watch & Pick Times and jump straight to ${fmtSecClock(ch.startSec)} ("${ch.title}") to listen before selecting it.`,
+                'data-tip': `Jump the embedded video player straight to ${fmtSecClock(ch.startSec)} ("${ch.title}") to listen before selecting it.`,
                 onclick: () => {
-                  ytWorkspaceOpen.add(item.id);
+                  ytWorkspaceCollapsed.delete(item.id);
                   if (item.clips[0]) ytActiveClipId.set(item.id, item.clips[0].id);
                   ytPickerSeekOnOpen.set(item.id, ch.startSec);
-                  ytTestClipStopAt.delete(item.id);
                   ctx.toast(`Jumped preview to "${ch.title}" (${fmtSecClock(ch.startSec)})`, 'info');
                   ctx.render();
                 },
@@ -1561,50 +1536,70 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       }
     };
 
-    // ---- Top Primary Link Bar (always uncluttered!) ----
+    // Strict Single-Source vs. Multi-Source Purity: only YouTube Stitch segment types show "+ Add Clip from Another Video" & "Change Video…"
+    const curSegType = getSegmentTypeId(item);
+    const isMultiSourceYt = curSegType === 'mp3:youtube-stitch' || curSegType === 'mp4:youtube-stitch';
+
+    // ---- Top Primary Link Bar (Main Embedded Player Auto-Opens Automatically on Paste/Load!) ----
     const primaryLink = parseLink(firstUrl);
-    const workspaceIsOpen = ytWorkspaceOpen.has(item.id);
+    const hasPrimaryVideo = Boolean(primaryLink && primaryLink.kind === 'video');
+    const isPlayerExpanded = () => !ytWorkspaceCollapsed.has(item.id);
+    const syncTogglePickerBtn = () => {
+      const clips = ensureClips();
+      const activeLk = parseLink(effectiveClipUrl(clips, getActiveClipIdx()) || effectiveClipUrl(clips, 0));
+      const validVid = Boolean(activeLk && activeLk.kind === 'video');
+      const openNow = validVid && isPlayerExpanded();
+      togglePickerBtn.disabled = !validVid;
+      togglePickerBtn.className = `btn sm ${openNow ? 'primary' : ''}`;
+      togglePickerBtn.textContent = openNow ? '▾ Hide Video Player' : '▸ Show Video Player';
+    };
+
     const togglePickerBtn = el('button', {
       type: 'button',
       'data-yt-picker-btn': '1',
-      class: `btn sm ${workspaceIsOpen ? 'primary' : ''}`,
-      disabled: !primaryLink || primaryLink.kind !== 'video',
-      'data-tip': 'Open ONE shared built-in YouTube player right here so you can watch, mark Start/End, split, unmark mistakes, preview sequence, and add multiple clips without reloading!',
+      class: `btn sm ${hasPrimaryVideo && isPlayerExpanded() ? 'primary' : ''}`,
+      disabled: !hasPrimaryVideo,
+      'data-tip': 'Show or tuck away the main embedded YouTube working player (opens automatically whenever you paste a YouTube video link!).',
       onclick: () => {
         const activeIdx = getActiveClipIdx();
         const clips = ensureClips();
         const liveLink = parseLink(effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0));
         if (!liveLink || liveLink.kind !== 'video') return;
-        if (ytWorkspaceOpen.has(item.id)) {
-          ytWorkspaceOpen.delete(item.id);
-          ytTestClipStopAt.delete(item.id);
-          ytSequencePlayingIdx.delete(item.id);
-        } else {
-          ytWorkspaceOpen.add(item.id);
-        }
-        ctx.render();
+        if (ytWorkspaceCollapsed.has(item.id)) ytWorkspaceCollapsed.delete(item.id);
+        else ytWorkspaceCollapsed.add(item.id);
+        syncTogglePickerBtn();
+        mountOrUpdateMainPlayer(false);
       },
-    }, workspaceIsOpen ? '▾ Hide Video Time Picker' : '▸ Watch & Pick Times') as HTMLButtonElement;
+    }, hasPrimaryVideo && isPlayerExpanded() ? '▾ Hide Video Player' : '▸ Show Video Player') as HTMLButtonElement;
 
     const primaryUrlIn = el('input', {
       class: 'input',
       style: 'flex:1;min-width:240px',
       placeholder: 'Paste YouTube video or playlist link here (e.g. https://www.youtube.com/watch?v=...)',
       'data-yt-primary-url': item.id,
-      'data-tip': 'Paste any YouTube video or playlist link here. If the video has chapters or is a playlist, a handy checklist of sections appears automatically!',
+      'data-tip': 'Paste any YouTube video or playlist link here — the built-in video player opens automatically so you can pause and mark Start & End right away!',
       value: ensureClips()[0]?.url || '',
       oninput: (e: Event) => {
         const val = (e.target as HTMLInputElement).value.trim();
         const clips = ensureClips();
         if (clips[0]) clips[0].url = val;
         const p = parseLink(val);
-        togglePickerBtn.disabled = !p || p.kind !== 'video';
+        if (p && p.kind === 'video') {
+          ytWorkspaceCollapsed.delete(item.id);
+        }
+        syncTogglePickerBtn();
+        mountOrUpdateMainPlayer(false);
+        refreshClipListHeaderDom();
+        refreshClipListDom();
+        syncBuildStatusDom(item.id);
         scheduleSave(false, item.id);
       },
       onchange: async (e: Event) => {
         const val = (e.target as HTMLInputElement).value.trim();
         const clips = ensureClips();
         if (clips[0]) clips[0].url = val;
+        syncTogglePickerBtn();
+        mountOrUpdateMainPlayer(false);
         scheduleSave(false, item.id);
         if (val && !ytMetaCache.has(val)) {
           await inspectYouTubeLink(val);
@@ -1626,26 +1621,27 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     );
 
     if (firstMeta) {
+      const metaDetails = [
+        firstMeta.channel || 'YouTube',
+        firstMeta.isPlaylist
+          ? `${firstMeta.playlistEntries?.length || 0} videos`
+          : `Length: ${fmtMinSec(firstMeta.durationSec)}`,
+        firstMeta.chapters?.length ? `${firstMeta.chapters.length} sections found ✓` : '',
+      ].filter(Boolean).join(' · ');
       box.append(
-        el('div', { class: 'yt-preview-box' },
-          firstMeta.thumbnailUrl && el('img', { src: firstMeta.thumbnailUrl, alt: '' }),
-          el('div', { class: 'col', style: 'gap:3px;flex:1' },
-            el('strong', null, firstMeta.isPlaylist ? `Playlist: ${firstMeta.playlistTitle || firstMeta.title}` : firstMeta.title),
-            el('span', { class: 'muted' }, [
-              firstMeta.channel || 'YouTube',
-              firstMeta.isPlaylist
-                ? `${firstMeta.playlistEntries?.length || 0} videos`
-                : `Length: ${fmtMinSec(firstMeta.durationSec)}`,
-              firstMeta.chapters?.length ? `${firstMeta.chapters.length} sections found ✓` : '',
-            ].filter(Boolean).join(' · ')),
-            !firstMeta.isPlaylist && firstMeta.playlistId && el('button', {
-              type: 'button',
-              class: 'btn sm',
-              style: 'align-self:flex-start;margin-top:4px',
-              'data-tip': 'This video link belongs to a YouTube playlist — click to load all videos in that playlist as a selectable checklist.',
-              onclick: () => void inspectYouTubeLink(`https://www.youtube.com/playlist?list=${firstMeta.playlistId}`),
-            }, 'Load All Videos in This YouTube Playlist…'),
+        el('div', { class: 'yt-meta-oneline', 'data-yt-meta-strip': '1' },
+          el('div', { class: 'row', style: 'gap:8px;min-width:0;flex:1' },
+            el('strong', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' },
+              firstMeta.isPlaylist ? `Playlist: ${firstMeta.playlistTitle || firstMeta.title}` : firstMeta.title,
+            ),
+            el('span', { class: 'muted', style: 'flex-shrink:0' }, metaDetails),
           ),
+          !firstMeta.isPlaylist && firstMeta.playlistId && el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'This video link belongs to a YouTube playlist — click to load all videos in that playlist as a selectable checklist.',
+            onclick: () => void inspectYouTubeLink(`https://www.youtube.com/playlist?list=${firstMeta.playlistId}`),
+          }, 'Load Playlist…'),
         ),
       );
 
@@ -1653,33 +1649,27 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       if (chaptersCard) box.append(chaptersCard);
     }
 
-    // ---- Shared Player Controller References (zero-reload DOM updates!) ----
+    // ---- Shared Main Player Controller References (zero-reload DOM updates!) ----
     let mountedVidId = '';
     let liveTimeSec = 0;
     let playerSeekTo: ((sec: number, autoPlay?: boolean) => void) | null = null;
     let playerPause: (() => void) | null = null;
     let refreshPlayerUi: (() => void) | null = null;
 
+    const playerSlot = el('div', { 'data-yt-player-slot': item.id });
     const clipListHeaderHost = el('div');
     const clipListHost = el('div', { class: 'col', style: 'gap:10px' });
     const multiBarHost = el('div', { class: 'col', style: 'gap:8px' });
 
     const refreshAllInPlace = (shouldSave = true) => {
+      syncTogglePickerBtn();
+      mountOrUpdateMainPlayer(false);
       refreshClipListHeaderDom();
       refreshClipListDom();
       refreshMultiBarDom();
       refreshPlayerUi?.();
       syncBuildStatusDom(item.id);
       if (shouldSave) scheduleSave(false, item.id);
-    };
-
-    const stopYtSequence = (pauseVideo = true) => {
-      ytTestClipStopAt.delete(item.id);
-      ytSequencePlayingIdx.delete(item.id);
-      if (pauseVideo) playerPause?.();
-      refreshClipListHeaderDom();
-      refreshClipListDom();
-      refreshPlayerUi?.();
     };
 
     const runUndoLastMark = () => {
@@ -1694,78 +1684,53 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       refreshAllInPlace(true);
     };
 
-    const startClipPlayback = (cIdx: number, isSequence: boolean) => {
+    // ---- Independent Floating Bottom-Right PiP Mini Video Review (NEVER disturbs main working iframe!) ----
+    const openYtPipReview = (mode: 'single' | 'sequence', startClipIdx: number) => {
       const clips = ensureClips();
-      const row = clips[cIdx];
-      if (!row) {
-        if (isSequence) stopYtSequence(true);
-        return;
+      const targets = mode === 'single' ? [clips[startClipIdx]].filter(Boolean) : clips;
+      const entries: PipClipEntry[] = [];
+      for (let i = 0; i < targets.length; i++) {
+        const row = targets[i];
+        const realIdx = mode === 'single' ? startClipIdx : i;
+        const chk = validateYouTubeClip(row);
+        if (!chk.valid) {
+          ctx.toast(`Fix Clip #${realIdx + 1} first: ${chk.error}`, 'err');
+          return;
+        }
+        const effUrl = effectiveClipUrl(clips, realIdx);
+        const lk = parseLink(effUrl);
+        if (!lk || lk.kind !== 'video') {
+          ctx.toast(`Paste a valid YouTube link for Clip #${realIdx + 1} first.`, 'err');
+          return;
+        }
+        const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
+        const endSec = row.mode === 'range'
+          ? chk.endSec
+          : (row.mode === 'from-start' ? chk.endSec : getKnownDurForUrl(effUrl));
+        entries.push({
+          clipIndex: realIdx,
+          label: row.label || '',
+          sourceKind: 'youtube',
+          videoId: lk.id,
+          directStreamUrl: ytFallbackStream.get(lk.id),
+          startSec,
+          endSec: endSec !== null && endSec > startSec ? endSec : null,
+          sourceDurationSec: getKnownDurForUrl(effUrl) || ytVideoDurCache.get(lk.id) || null,
+        });
       }
-      const chk = validateYouTubeClip(row);
-      if (!chk.valid) {
-        if (isSequence) stopYtSequence(true);
-        ctx.toast(`Fix Clip ${cIdx + 1} first: ${chk.error}`, 'err');
-        return;
-      }
-      const effUrl = effectiveClipUrl(clips, cIdx);
-      const lk = parseLink(effUrl);
-      if (!lk || lk.kind !== 'video') {
-        if (isSequence) stopYtSequence(true);
-        ctx.toast(`Paste a valid YouTube link for Clip ${cIdx + 1} first.`, 'err');
-        return;
-      }
-      ytActiveClipId.set(item.id, row.id);
-      const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
-      const endSec = row.mode === 'range'
-        ? chk.endSec
-        : (row.mode === 'from-start' ? chk.endSec : getKnownDurForUrl(effUrl));
-
-      ytTestClipStopAt.set(item.id, { clipIdx: cIdx, endSec: endSec !== null && endSec > startSec ? endSec : null, isSequence });
-      if (isSequence) ytSequencePlayingIdx.set(item.id, cIdx);
-      else ytSequencePlayingIdx.delete(item.id);
-
-      if (ytWorkspaceOpen.has(item.id) && mountedVidId === lk.id && playerSeekTo) {
-        playerSeekTo(startSec, true);
-        refreshClipListHeaderDom();
-        refreshClipListDom();
-        refreshPlayerUi?.();
-        ctx.toast(
-          isSequence
-            ? `Playing sequence — Clip #${cIdx + 1} of ${clips.length} (${fmtSecClock(startSec)}${endSec !== null ? ` → ${fmtSecClock(endSec)}` : ''})`
-            : (endSec !== null
-                ? `Testing Clip #${cIdx + 1} (${fmtSecClock(startSec)} → ${fmtSecClock(endSec)}) — auto-pauses at End!`
-                : `Playing Clip #${cIdx + 1} from ${fmtSecClock(startSec)}`),
-          'info',
-        );
-      } else {
-        ytWorkspaceOpen.add(item.id);
-        ytPickerSeekOnOpen.set(item.id, startSec);
-        ctx.toast(
-          isSequence
-            ? `Starting sequence at Clip #${cIdx + 1} (${fmtSecClock(startSec)})…`
-            : `Opening player at Clip #${cIdx + 1} (${fmtSecClock(startSec)})…`,
-          'info',
-        );
-        ctx.render();
-      }
-    };
-
-    const triggerTestClip = (cIdx: number) => startClipPlayback(cIdx, false);
-
-    const startOrStopSequence = () => {
-      if (ytSequencePlayingIdx.has(item.id)) {
-        stopYtSequence(true);
-        ctx.toast('Stopped sequence preview.', 'info');
-        return;
-      }
-      const clips = ensureClips();
-      const bad = validateItemYouTubeClips(getCurItem());
-      if (bad) {
-        ctx.toast(`Fix Clip ${bad.clipIndex + 1} first: ${bad.check.error}`, 'err');
-        return;
-      }
-      if (!clips.length) return;
-      startClipPlayback(0, true);
+      if (!entries.length) return;
+      openClipPipPreview({
+        title: getCurItem().title || 'YouTube Clip',
+        entries,
+        startEntryIdx: 0,
+        mode,
+        onWillPlay: () => { playerPause?.(); }, // Gently pauses main working iframe's sound WITHOUT moving its playhead!
+        onActiveClipChange: (ci) => {
+          if (ci === null) ytPipReviewIdx.delete(item.id);
+          else ytPipReviewIdx.set(item.id, ci);
+          refreshClipListDom();
+        },
+      });
     };
 
     const addClipFromSameVideo = () => {
@@ -1814,16 +1779,12 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       if (!row) return;
       const prevVidId = mountedVidId;
       ytActiveClipId.set(item.id, row.id);
-      ytTestClipStopAt.delete(item.id);
-      ytSequencePlayingIdx.delete(item.id);
       const nextVidId = getVideoIdForClip(cIdx);
-      if (ytWorkspaceOpen.has(item.id) && nextVidId && nextVidId !== prevVidId) {
+      if (isPlayerExpanded() && nextVidId && nextVidId !== prevVidId) {
         const chk = validateYouTubeClip(row);
         if (row.mode === 'range' && chk.startSec !== null) ytPickerSeekOnOpen.set(item.id, chk.startSec);
-        ctx.render();
-        return;
-      }
-      if (ytWorkspaceOpen.has(item.id) && playerSeekTo && row.mode === 'range') {
+        mountOrUpdateMainPlayer(true);
+      } else if (isPlayerExpanded() && playerSeekTo && row.mode === 'range') {
         const s = parseTime(row.startText);
         if (Number.isFinite(s) && s >= 0) playerSeekTo(s, false);
       }
@@ -1832,17 +1793,15 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       refreshPlayerUi?.();
     };
 
-    // ---- Shared Single "Watch & Pick Times" Workspace (NEVER stacks multiple iframes!) ----
+    // ---- Main Big Embedded Working Player (Auto-Open on Paste/Load; NEVER disturbed by per-clip PiP reviews!) ----
     const renderSharedPlayerWorkspace = (): HTMLElement | null => {
-      if (!ytWorkspaceOpen.has(item.id)) return null;
+      if (ytWorkspaceCollapsed.has(item.id)) return null;
       const clips = ensureClips();
       const activeIdx = getActiveClipIdx();
       const effUrl = effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0);
       const link = parseLink(effUrl);
       if (!link || link.kind !== 'video') {
-        return el('div', { class: 'whisper-banner' },
-          `Paste a valid YouTube video link for Clip #${activeIdx + 1} to load the Watch & Pick Times player.`,
-        );
+        return null;
       }
 
       const vidId = link.id;
@@ -1887,14 +1846,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         onclick: () => runUndoLastMark(),
       }, '↺ Undo Last Action') as HTMLButtonElement;
 
-      const testActiveBtn = el('button', {
-        type: 'button',
-        class: 'btn sm ok',
-        'data-yt-test-active': '1',
-        'data-tip': 'Seek right to this clip’s Start and play until End (auto-pausing cleanly at End so you can hear & see the exact cut!).',
-        onclick: () => triggerTestClip(getActiveClipIdx()),
-      }, '▶ Test Active Clip') as HTMLButtonElement;
-
       const refreshTimeline = () => {
         const liveClips = ensureClips();
         const curIdx = getActiveClipIdx();
@@ -1910,7 +1861,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           curVid,
           dur,
           curIdx,
-          ytSequencePlayingIdx.get(item.id) ?? null,
+          ytPipReviewIdx.get(item.id) ?? null,
           (_c, i) => getVideoIdForClip(i),
         );
         if (!blocks.length) {
@@ -1924,8 +1875,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             blocks,
             onSelectClip: (ci) => selectClipRow(ci),
             onSeekTo: (s) => {
-              ytTestClipStopAt.delete(item.id);
-              ytSequencePlayingIdx.delete(item.id);
               playerSeekTo?.(s, false);
             },
           }),
@@ -2044,29 +1993,10 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         setEndBtn.textContent = endMatchesNow ? `✓ Unmark End (${lbl})` : `Mark End Here (${lbl})`;
         splitHereBtn.textContent = `✂ Split Here (${lbl})`;
 
-        // Move timeline playhead needle smoothly without rebuilding DOM!
         const head = timelineHost.querySelector('[data-clip-timeline-playhead]') as HTMLElement | null;
         const curDur = getKnownDurForUrl(effectiveClipUrl(liveClips, getActiveClipIdx())) || ytVideoDurCache.get(mountedVidId) || 0;
         if (head && curDur > 0) {
           head.style.left = `${Math.max(0, Math.min(100, (liveTimeSec / curDur) * 100)).toFixed(2)}%`;
-        }
-
-        // Auto-pause cleanly at End during ▶ Test Clip, or auto-advance during ▶ Preview Sequence!
-        const testStop = ytTestClipStopAt.get(item.id);
-        if (testStop && testStop.endSec !== null && liveTimeSec >= testStop.endSec) {
-          ytTestClipStopAt.delete(item.id);
-          if (testStop.isSequence) {
-            const nextIdx = testStop.clipIdx + 1;
-            if (nextIdx < liveClips.length) {
-              startClipPlayback(nextIdx, true);
-            } else {
-              stopYtSequence(true);
-              ctx.toast(`Finished previewing all ${liveClips.length} clips in sequence ✓`, 'ok');
-            }
-          } else {
-            playerPause?.();
-            ctx.toast(`Reached Clip #${testStop.clipIdx + 1} End (${fmtSecClock(testStop.endSec)}) ✓`, 'ok');
-          }
         }
       };
 
@@ -2085,19 +2015,10 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             v.currentTime = initialSeek;
             updateTimeUi(initialSeek);
           }
-          if (ytTestClipStopAt.has(item.id)) void v.play().catch(() => {});
         }, { once: true });
         v.ontimeupdate = () => updateTimeUi(v.currentTime || 0);
         v.onpause = () => updateTimeUi(v.currentTime || 0);
-        v.onended = () => {
-          const st = ytTestClipStopAt.get(item.id);
-          if (st?.isSequence) {
-            const nextIdx = st.clipIdx + 1;
-            if (nextIdx < ensureClips().length) startClipPlayback(nextIdx, true);
-            else { stopYtSequence(true); ctx.toast('Finished previewing sequence ✓', 'ok'); }
-          }
-        };
-        seekBy = (d) => { ytTestClipStopAt.delete(item.id); ytSequencePlayingIdx.delete(item.id); v.currentTime = Math.max(0, (v.currentTime || 0) + d); updateTimeUi(v.currentTime); };
+        seekBy = (d) => { v.currentTime = Math.max(0, (v.currentTime || 0) + d); updateTimeUi(v.currentTime); };
         playerSeekTo = (sec, autoPlay) => {
           v.currentTime = Math.max(0, sec);
           updateTimeUi(v.currentTime);
@@ -2118,7 +2039,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         };
         const onMsg = (ev: MessageEvent) => {
           if (!ifr.isConnected) { window.removeEventListener('message', onMsg); return; }
-          if (typeof ev.data !== 'string' || (!ev.data.includes('currentTime') && !ev.data.includes('duration') && !ev.data.includes('playerState'))) return;
+          if (ev.source !== ifr.contentWindow) return;
+          if (typeof ev.data !== 'string' || (!ev.data.includes('currentTime') && !ev.data.includes('duration'))) return;
           try {
             const msg = JSON.parse(ev.data);
             const d = msg?.info?.duration;
@@ -2129,25 +2051,13 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             }
             const t = msg?.info?.currentTime;
             if (typeof t === 'number' && Number.isFinite(t)) updateTimeUi(t);
-            // YouTube playerState === 0 means video ended
-            if (msg?.info?.playerState === 0) {
-              const st = ytTestClipStopAt.get(item.id);
-              if (st?.isSequence) {
-                const nextIdx = st.clipIdx + 1;
-                if (nextIdx < ensureClips().length) startClipPlayback(nextIdx, true);
-                else { stopYtSequence(true); ctx.toast('Finished previewing sequence ✓', 'ok'); }
-              }
-            }
           } catch { /* ignore */ }
         };
         window.addEventListener('message', onMsg);
         ifr.onload = () => {
           ifr.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: `${item.id}:${vidId}` }), '*');
-          if (ytTestClipStopAt.has(item.id)) sendYt('playVideo');
         };
         seekBy = (d) => {
-          ytTestClipStopAt.delete(item.id);
-          ytSequencePlayingIdx.delete(item.id);
           const target = Math.max(0, liveTimeSec + d);
           sendYt('seekTo', [target, true]);
           updateTimeUi(target);
@@ -2214,7 +2124,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         const liveClips = ensureClips();
         const idx = getActiveClipIdx();
         const dur = getKnownDurForUrl(effectiveClipUrl(liveClips, idx)) || ytVideoDurCache.get(mountedVidId) || null;
-        // Materialize URLs before split so both halves carry explicit URL!
         const mat = materializeClipUrls(liveClips);
         const splitRes = splitMediaClipAtTime(mat, idx, liveTimeSec, dur);
         if (!splitRes.nextClips) {
@@ -2237,7 +2146,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             ctx.toast('Loading direct playable stream…', 'info');
             const res = await ctx.bridge.resolveYouTubeStreamUrl(effUrl);
             ytFallbackStream.set(vidId, res.streamUrl);
-            ctx.render();
+            mountOrUpdateMainPlayer(true);
           } catch (e: any) {
             ctx.toast(e?.message || 'Could not load direct stream.', 'err');
           }
@@ -2247,7 +2156,10 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       renderActiveSummary();
 
       const leftCol = el('div', { class: 'yt-picker-left' },
-        el('div', { class: 'row-between' }, activeBadgeEl, testActiveBtn),
+        el('div', { class: 'row-between' },
+          activeBadgeEl,
+          el('span', { class: 'muted', style: 'font-size:0.84em' }, 'Stays parked while you open ▶ Review below'),
+        ),
         playerHost,
         timelineHost,
         el('div', { class: 'row' },
@@ -2262,11 +2174,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       );
 
       const guideCard = el('aside', { class: 'yt-picker-guide', 'aria-label': 'How to pick clip times' },
-        el('h4', null, 'How to Pick & Manage Clips (Easy Steps)'),
+        el('h4', null, 'How to Pick & Review Clips'),
         el('ol', { class: 'yt-picker-steps' },
-          el('li', null, el('strong', null, 'Mark Start & End (or ✂ Split Here): '), 'Pause and click ', el('strong', null, 'Mark Start Here'), ' / ', el('strong', null, 'Mark End Here'), ' — or click ', el('strong', null, '✂ Split Here'), ' to cut a clip right at the playhead!'),
-          el('li', null, el('strong', null, 'Made a mistake? '), 'Click ', el('strong', null, '✕'), ' on any Start/End chip, click ', el('strong', null, '↺ Undo Last Action'), ', or use ', el('strong', null, '⇄ Swap'), ' — the video stays right where you are!'),
-          el('li', null, el('strong', null, 'One File or Separate Files: '), 'All clips here join into ', el('strong', null, `1 file (${outputFileLabel})`), ' — or check specific clips below to extract them into their own numbered segments!'),
+          el('li', null, el('strong', null, 'Mark Start & End (or ✂ Split Here): '), 'Pause here and click ', el('strong', null, 'Mark Start Here'), ' / ', el('strong', null, 'Mark End Here'), '.'),
+          el('li', null, el('strong', null, 'Review Separately: '), 'Click ', el('strong', null, '▶ Review'), ' on any clip below to open a mini bottom-right preview player — this big video never moves!'),
+          el('li', null, el('strong', null, 'One File or Separate Files: '), 'All clips here join into ', el('strong', null, `1 file (${outputFileLabel})`), ' — or check clips below to extract them into separate segments.'),
         ),
         el('div', { class: 'row' },
           el('button', {
@@ -2276,7 +2188,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             'data-tip': 'Add another clip from THIS same YouTube video without closing or reloading the player!',
             onclick: () => addClipFromSameVideo(),
           }, '+ Add Clip from This Video'),
-          el('button', {
+          isMultiSourceYt && el('button', {
             type: 'button',
             class: 'btn sm',
             'data-yt-add-other-clip': '1',
@@ -2288,6 +2200,28 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
 
       pickerBox.append(el('div', { class: 'yt-picker-grid' }, leftCol, guideCard));
       return pickerBox;
+    };
+
+    const mountOrUpdateMainPlayer = (forceRemount = false) => {
+      const clips = ensureClips();
+      const activeIdx = getActiveClipIdx();
+      const activeLk = parseLink(effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0));
+      const nextVidId = activeLk && activeLk.kind === 'video' ? activeLk.id : '';
+      if (ytWorkspaceCollapsed.has(item.id) || !nextVidId) {
+        if (playerSlot.childElementCount > 0) playerSlot.replaceChildren();
+        mountedVidId = '';
+        playerSeekTo = null;
+        playerPause = null;
+        refreshPlayerUi = null;
+        return;
+      }
+      if (!forceRemount && mountedVidId === nextVidId && playerSlot.childElementCount > 0) {
+        refreshPlayerUi?.();
+        return;
+      }
+      const ws = renderSharedPlayerWorkspace();
+      if (ws) playerSlot.replaceChildren(ws);
+      else playerSlot.replaceChildren();
     };
 
     // ---- Clip List Header (Golden Invariant Output Label + Live Total Duration + Preview Sequence + Overlap Whisper!) ----
@@ -2304,7 +2238,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const countLabel = liveClips.length >= 2
         ? `Clip List (${liveClips.length} clips → Joins into 1 file: ${outputFileLabel})`
         : `Clip List (1 clip → Output: ${outputFileLabel})`;
-      const seqActive = ytSequencePlayingIdx.has(item.id);
       const nodes: HTMLElement[] = [
         el('div', { class: 'clip-list-header', 'data-yt-clip-stats': '1' },
           el('div', { class: 'row', style: 'gap:8px' },
@@ -2314,13 +2247,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           el('div', { class: 'row', style: 'gap:6px' },
             liveClips.length >= 2 && el('button', {
               type: 'button',
-              class: `btn sm ${seqActive ? 'danger' : 'ok'}`,
+              class: 'btn sm ok',
               'data-yt-preview-sequence': '1',
-              'data-tip': seqActive
-                ? 'Stop playing the Clip List sequence.'
-                : `Play Clip #1 → #${liveClips.length} back-to-back automatically right inside the shared player so you can hear the exact joined order before building!`,
-              onclick: () => startOrStopSequence(),
-            }, seqActive ? '■ Stop Sequence' : `▶ Preview Sequence (All ${liveClips.length} Clips)`),
+              'data-tip': `Open the independent floating bottom-right mini video player to watch Clip #1 → #${liveClips.length} back-to-back (your main big player stays parked!).`,
+              onclick: () => openYtPipReview('sequence', 0),
+            }, `▶ Review All ${liveClips.length} Clips`),
           ),
         ),
       ];
@@ -2341,7 +2272,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const activeIdx = getActiveClipIdx();
       const firstVidId = getVideoIdForClip(0);
       const delUndo = ytDeletedClipUndo.get(item.id);
-      const seqIdx = ytSequencePlayingIdx.get(item.id);
+      const seqIdx = ytPipReviewIdx.get(item.id);
       let checkedSet = ytCheckedClipIds.get(item.id);
       if (!checkedSet) {
         checkedSet = new Set();
@@ -2583,7 +2514,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
               }, `#${cIdx + 1}`),
               srcPill,
               clipLabelIn,
-              isSameAsFirst && !showInlineUrl && el('button', {
+              isMultiSourceYt && isSameAsFirst && !showInlineUrl && el('button', {
                 type: 'button',
                 class: 'btn sm',
                 'data-tip': 'Switch this clip to pull from a DIFFERENT YouTube video link instead of Clip #1’s video.',
@@ -2593,12 +2524,12 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             el('div', { class: 'row', style: 'gap:5px' },
               el('button', {
                 type: 'button',
-                class: 'btn sm',
+                class: 'btn sm ok',
                 disabled: !clipVidId,
-                'data-yt-test-clip': String(cIdx),
-                'data-tip': `Seek the player to Clip #${cIdx + 1}’s Start and play until its End (auto-pauses cleanly at End!).`,
-                onclick: () => triggerTestClip(cIdx),
-              }, '▶ Test'),
+                'data-yt-review-clip': String(cIdx),
+                'data-tip': `Open Clip #${cIdx + 1} in an independent floating bottom-right mini video player (Start → End) — your main big working video stays untouched!`,
+                onclick: () => openYtPipReview('single', cIdx),
+              }, '▶ Review'),
               el('button', {
                 type: 'button',
                 class: 'btn sm',
@@ -2671,11 +2602,10 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
                   }
                   ctx.toast(`Removed Clip #${cIdx + 1} — click Undo Remove Clip anytime to restore`, 'info');
                   const nextActiveVid = getVideoIdForClip(getActiveClipIdx());
-                  if (ytWorkspaceOpen.has(item.id) && nextActiveVid && nextActiveVid !== mountedVidId) {
-                    scheduleSave(true);
-                  } else {
-                    refreshAllInPlace(true);
+                  if (isPlayerExpanded() && nextActiveVid && nextActiveVid !== mountedVidId) {
+                    mountOrUpdateMainPlayer(true);
                   }
+                  refreshAllInPlace(true);
                 },
               }, 'Remove Clip'),
             ),
@@ -2745,8 +2675,9 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
                     refreshPlayerUi?.();
                     syncBuildStatusDom(item.id);
                     scheduleSave(false, item.id);
-                  } else if (ytWorkspaceOpen.has(item.id) && isActive && lk && lk.kind === 'video' && lk.id !== mountedVidId) {
-                    scheduleSave(true);
+                  } else if (isPlayerExpanded() && isActive && lk && lk.kind === 'video' && lk.id !== mountedVidId) {
+                    mountOrUpdateMainPlayer(true);
+                    refreshAllInPlace(true);
                   } else {
                     refreshAllInPlace(true);
                   }
@@ -2777,7 +2708,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
               'data-tip': 'Add another clip from THIS same YouTube video right into the Clip List above without reloading the player!',
               onclick: () => addClipFromSameVideo(),
             }, '+ Add Another Clip'),
-            el('button', {
+            isMultiSourceYt && el('button', {
               type: 'button',
               class: 'btn sm',
               'data-yt-add-other-list': '1',
@@ -3025,12 +2956,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       );
     }
 
-    const playerWorkspace = renderSharedPlayerWorkspace();
-    if (playerWorkspace) box.append(playerWorkspace);
+    mountOrUpdateMainPlayer(true);
     refreshClipListHeaderDom();
     refreshClipListDom();
     refreshMultiBarDom();
-    box.append(clipListHeaderHost, clipListHost, multiBarHost);
+    box.append(playerSlot, clipListHeaderHost, clipListHost, multiBarHost);
 
     if (ytLoginNeededItems.has(item.id)) {
       const browserName = ctx.bridge.platform === 'windows' ? 'Microsoft Edge' : 'Google Chrome';
@@ -3121,7 +3051,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             buildHeaderBtn,
             el('button', { type: 'button', class: 'btn sm', disabled: idx === 0, 'data-tip': 'Move this segment earlier in the concert order (all 01_, 02_, 03_ numbers update automatically).', onclick: () => void moveItem(idx, -1) }, '↑ Up'),
             el('button', { type: 'button', class: 'btn sm', disabled: idx === project.items.length - 1, 'data-tip': 'Move this segment later in the concert order (all 01_, 02_, 03_ numbers update automatically).', onclick: () => void moveItem(idx, 1) }, '↓ Down'),
-            el('button', { type: 'button', class: 'btn sm primary', 'data-tip': 'Expand this segment to edit its script, YouTube link, Display Cards, or Printed Booklet Note.', onclick: () => { ctx.activeItemId = item.id; ctx.render(); } }, 'Edit Segment'),
+            el('button', { type: 'button', class: 'btn sm primary', 'data-tip': 'Expand this segment to edit its script, YouTube link, Display Cards, or Printed Booklet Note.', onclick: () => { closeClipPipPreview(); ctx.activeItemId = item.id; ctx.render(); } }, 'Edit Segment'),
           ),
         ),
       );
@@ -3203,43 +3133,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         })
       : null;
 
-    body.append(
-      renderSegmentIoBanner(ctx, item, {
-        changeMenuOpen: openChangeTypeItemId === item.id,
-        onToggleChangeMenu: () => {
-          openChangeTypeItemId = openChangeTypeItemId === item.id ? null : item.id;
-          ctx.render();
-          if (openChangeTypeItemId === item.id) {
-            window.requestAnimationFrame(() => {
-              positionPopoverMenu(
-                document.querySelector(`[data-change-type-pop="${item.id}"]`) as HTMLElement | null,
-                document.querySelector(`[data-change-type-btn="${item.id}"]`) as HTMLElement | null,
-              );
-            });
-          }
-        },
-        onChangeType: (nextType: SegmentTypeId) => {
-          openChangeTypeItemId = null;
-          if (ttsPreview?.itemId === item.id) stopTtsPreviewAudio();
-          if (recItemId === item.id) resetVoiceRecorder(null);
-          if (camItemId === item.id) resetWebcamRecorder(null);
-          applySegmentTypeToItem(item, nextType);
-          ctx.toast(`Switched segment to "${getSegmentTypeMeta(item).name}" — click Build Segment when ready!`, 'info');
-          scheduleSave(true);
-        },
-        onSwitchYouTubeOutput: () => {
-          const curId = getSegmentTypeId(item);
-          const nextId: SegmentTypeId =
-            curId === 'mp3:youtube' ? 'mp4:youtube'
-              : curId === 'mp4:youtube' ? 'mp3:youtube'
-                : curId === 'mp3:youtube-stitch' ? 'mp4:youtube-stitch'
-                  : 'mp3:youtube-stitch';
-          applySegmentTypeToItem(item, nextId, { keepTitle: true });
-          ctx.toast(`Switched output to ${item.kind.toUpperCase()} — all YouTube links & timestamps preserved!`, 'ok');
-          scheduleSave(true);
-        },
-      }),
-    );
+    body.append(renderSegmentIoBanner(ctx, item));
 
     body.append(el('div', { class: 'row' }, el('strong', null, item.kind === 'stop' ? 'Label:' : 'Name:'), titleInput, artistInput));
 
@@ -4132,16 +4026,17 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     return card;
   }
 
-  // ---- Insert-Between Helper Bar (5 Calm Input -> Output Menus, dismisses on Escape or click-outside!) ----
+  // ---- Unified Insert-Between Helper Bar (All 5 Input -> Output Menus + Positional "Reuse from Past Show…") ----
   function renderInsertBar(atIdx: number): HTMLElement {
     const isOpen = insertSlotOpen === atIdx;
-    const wrap = el('div', { class: 'insert-slot', ...(isOpen ? { 'data-insert-slot-open': '1' } : {}) });
+    const wrap = el('div', { class: 'insert-slot', 'data-insert-slot': String(atIdx), ...(isOpen ? { 'data-insert-slot-open': '1' } : {}) });
     if (!isOpen) {
       wrap.append(
         el('button', {
           type: 'button',
           class: 'insert-btn',
-          'data-tip': 'Insert any of the 31 Audio, Video, Audio → Visual, Stitch / Combine, or Pause / Stage segment types right at this exact spot (all 01_, 02_, 03_ numbers shift cleanly!).',
+          'data-insert-trigger': String(atIdx),
+          'data-tip': 'Insert any of the 31 Audio, Video, Audio → Visual, Stitch / Combine, Pause / Stage segment types—or reuse a piece from a past show—right at this exact spot (all 01_, 02_, 03_ numbers shift cleanly!).',
           onclick: () => { insertSlotOpen = atIdx; openInsertMenuGroup = null; ctx.render(); },
         }, '+ Insert Segment Here'),
       );
@@ -4174,106 +4069,31 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       el('div', { class: 'row card', style: 'padding:8px 12px' },
         el('span', { class: 'muted' }, 'Insert here:'),
         ...groupButtons,
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-insert-reuse-btn': '1',
+          'data-tip': 'Search all your previous concerts and copy any spoken intro, song, video, Concert Card, or Printable Note Card directly into this exact spot!',
+          onclick: () => {
+            insertSlotOpen = null;
+            openInsertMenuGroup = null;
+            if (filterMode !== 'all') filterMode = 'all';
+            ctx.render();
+            ctx.openReuseModal({ insertAtIndex: atIdx });
+          },
+        }, 'Reuse from Past Show…'),
         el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Close this insert bar (or press Escape / click outside).', onclick: () => { insertSlotOpen = null; openInsertMenuGroup = null; ctx.render(); } }, 'Cancel'),
       ),
     );
     return wrap;
   }
 
-  // ---- Main Tab Layout ----
+  // ---- Main Tab Layout (Zero redundant top helper strip — maximum vertical workspace!) ----
   const root = el('div', { class: 'col' });
 
   const totalPlayable = project.items.filter((it) => isPlayableKind(it.kind)).length;
   const readyPlayable = project.items.filter((it) => isPlayableKind(it.kind) && isItemReady(it)).length;
   const pendingCount = totalPlayable - readyPlayable;
-
-  const checkMenuBtn = el('button', {
-    type: 'button',
-    class: 'btn',
-    'data-check-menu-btn': '1',
-    'aria-expanded': String(showCheckMenuOpen),
-    'data-tip': 'Open final concert polish checks: verify every numbered file plays cleanly, or automatically match volume evenly across the whole show.',
-    onclick: () => { showCheckMenuOpen = !showCheckMenuOpen; openAddMenuGroup = null; ctx.render(); },
-  }, 'Check & Balance Show ▾');
-
-  const checkMenuPop = showCheckMenuOpen
-    ? el('div', { class: 'menu-pop', 'data-check-menu-pop': '1', role: 'menu' },
-        el('button', {
-          type: 'button',
-          class: 'menu-item',
-          role: 'menuitem',
-          'data-tip': 'Inspect every numbered audio and video file in this concert to verify nothing is missing or unbuilt before guests arrive.',
-          onclick: async () => {
-            showCheckMenuOpen = false;
-            const report = await ctx.bridge.runPreShowCheck(dir, project);
-            const summary = report.ok
-              ? `All ${report.readyCount} files verified and ready (${fmtMinSec(report.totalDurationSec)} total)!`
-              : `${report.readyCount} of ${report.totalPlayable} ready — ${report.issues.filter((i) => i.level === 'error').length} segment(s) need attention.`;
-            ctx.toast(summary, report.ok ? 'ok' : 'err');
-            await ctx.confirm(
-              'Pre-Show Readiness Check',
-              report.issues.map((i) => `${i.level === 'ok' ? '✓' : i.level === 'warn' ? '!' : '✗'} ${i.serial ? `${i.serial}. ` : ''}${i.title}: ${i.message}`).join('\n'),
-              'Got It',
-            );
-            ctx.render();
-          },
-        }, el('strong', null, 'Pre-Show Readiness Check'), el('span', null, 'Verify every 01_–30_ file plays cleanly before guests arrive')),
-        el('button', {
-          type: 'button',
-          class: 'menu-item',
-          role: 'menuitem',
-          'data-tip': 'Automatically equalize loudness across all your spoken announcements, YouTube pieces, and uploads so you never need to touch the speaker volume knob.',
-          onclick: async () => {
-            showCheckMenuOpen = false;
-            try {
-              ctx.loaded = await ctx.bridge.balanceVolumeWholeShow(dir, project);
-              ctx.toast('Volume balanced evenly across the entire show!', 'ok');
-              ctx.render();
-            } catch (e: any) { ctx.toast(e?.message || 'Volume balance failed.', 'err'); }
-          },
-        }, el('strong', null, 'Balance Volume Across Whole Show'), el('span', null, 'Make spoken intros, YouTube songs & uploads match hall loudness')),
-      )
-    : null;
-
-  const checkMenuWrap = el('div', { class: 'menu-wrap', 'data-check-menu-wrap': '1' }, checkMenuBtn, checkMenuPop);
-
-  if (showCheckMenuOpen && checkMenuPop) {
-    window.requestAnimationFrame(() => positionPopoverMenu(checkMenuPop, checkMenuBtn));
-  }
-
-  // 5 Calm Grouped Add-Segment Menus (`+ Add Audio ▾`, `+ Add Video ▾`, `+ Audio → Visual ▾`, `+ Stitch / Combine ▾`, `+ Pause / Stage ▾`)
-  const addMenuWraps = SEGMENT_GROUP_META.map((grp) => {
-    const isOpen = openAddMenuGroup === grp.id;
-    const btn = el('button', {
-      type: 'button',
-      class: `btn ${grp.primary ? 'primary' : ''}`,
-      'data-add-group-btn': grp.id,
-      'aria-expanded': String(isOpen),
-      'data-tip': grp.tip,
-      onclick: () => {
-        showCheckMenuOpen = false;
-        openAddMenuGroup = isOpen ? null : grp.id;
-        ctx.render();
-      },
-    }, grp.buttonLabel);
-    const pop = isOpen
-      ? renderSegmentGroupMenu(grp.id, (typeId) => void addItemOfType(typeId), { 'data-add-group-pop': grp.id })
-      : null;
-    if (isOpen && pop) {
-      window.requestAnimationFrame(() => positionPopoverMenu(pop, btn));
-    }
-    return el('div', { class: 'menu-wrap', 'data-add-group-wrap': grp.id }, btn, pop);
-  });
-
-  const avToolbar = el('div', { class: 'av-toolbar', 'data-av-toolbar': '1' },
-    el('div', { class: 'row' },
-      ...addMenuWraps,
-      el('button', { type: 'button', class: 'btn', 'data-tip': 'Search all your previous concerts and copy any spoken intro, song, video, Display Card, or booklet note straight into today’s show!', onclick: () => ctx.openReuseModal() }, 'Reuse from Past Show…'),
-    ),
-    el('div', { class: 'row' },
-      checkMenuWrap,
-    ),
-  );
 
   if (undoDeleted) {
     root.append(
@@ -4327,15 +4147,14 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       el('div', { class: 'empty-slate', 'data-empty-program-slate': '1' },
         renderInsertBar(0),
         el('p', { class: 'empty-slate-hint' },
-          'Your concert program is a blank slate — pick any Input → Output segment from the menus above or click + Insert Segment Here. Every segment numbers itself automatically (01_, 02_, 03_…).',
+          'Your concert program is a blank slate — click + Insert Segment Here above to add any Audio, Video, Audio → Visual, Stitch / Combine, Pause / Stage segment, or reuse a piece from a past show. Every segment numbers itself automatically (01_, 02_, 03_…).',
         ),
         el('div', { class: 'row', style: 'justify-content:center;gap:10px' },
-          el('button', { type: 'button', class: 'btn', 'data-tip': 'Copy a piece you already prepared in an earlier concert.', onclick: () => ctx.openReuseModal() }, 'Reuse from a Past Program'),
           el('button', { type: 'button', class: 'howto-link', 'data-howto-lesson': '01_start_to_finish', 'data-tip': 'Watch the 1-minute Overall Program Structure & Intent video guide.', onclick: () => ctx.openQuickGuideModal('01_start_to_finish') }, '▶ Watch Overview Video'),
         ),
       ),
     );
-    return { toolbar: avToolbar, content: root };
+    return { content: root };
   }
 
   // Two-column layout: Sticky Left Program Order Rail + Right Segment Cards
@@ -4418,6 +4237,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           ? `Open building-block source "${it.title}" (${segMeta.pill}). Used inside a Combine Existing Segments track — edits auto-trigger DAG rebuild!`
           : `Open "${it.title}" (${spec ? spec.fileName : segMeta.name}) for editing.`,
         onclick: () => {
+          closeClipPipPreview();
           ctx.activeItemId = it.id;
           ctx.render();
           document.querySelector(`[data-panel-id="${it.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -4442,7 +4262,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     stack.append(renderPanelCard(it, idx));
     if (filterMode === 'all') stack.append(renderInsertBar(idx + 1));
   });
+  // Filter-safe bottom "+ Insert Segment Here" pill so Dad can still add segments even while filtered to Needs Build / Ready!
+  if (filterMode !== 'all') {
+    stack.append(renderInsertBar(project.items.length));
+  }
 
   root.append(el('div', { class: 'av-grid' }, rail, stack));
-  return { toolbar: avToolbar, content: root };
+  return { content: root };
 }

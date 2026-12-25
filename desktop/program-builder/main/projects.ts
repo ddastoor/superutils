@@ -693,6 +693,7 @@ export function reuseItemFromPastShow(
   sourceDir: string,
   sourceItemId: string,
   probeDuration?: (absPath: string) => number,
+  insertAtIndex?: number,
 ): LoadedProjectState {
   ensureProgramScaffold(targetDir);
   const { project: srcProj } = parseProject(readFileSync(projectJsonPath(sourceDir), 'utf8'));
@@ -802,7 +803,10 @@ export function reuseItemFromPastShow(
     cloned.diskFile = tmpName;
   }
 
-  targetProject.items.push(cloned);
+  const insIdx = typeof insertAtIndex === 'number' && Number.isFinite(insertAtIndex)
+    ? Math.max(0, Math.min(targetProject.items.length, Math.floor(insertAtIndex)))
+    : targetProject.items.length;
+  targetProject.items.splice(insIdx, 0, cloned);
   reconcileSerialFilesOnDisk(targetDir, targetProject);
   atomicWriteFile(projectJsonPath(targetDir), serializeProject(targetProject));
   writeCheckpoint(targetDir, targetProject, `Reused "${cloned.title}"`);

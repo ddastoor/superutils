@@ -77,7 +77,7 @@ export interface AppCtx {
     bucket: 'card_images' | 'notes_images';
     onInsert: (res: { title: string; extract: string; relFile?: string; url?: string }) => void;
   }): void;
-  openReuseModal(): void;
+  openReuseModal(opts?: { insertAtIndex?: number }): void;
   openUsbExportModal(mode?: 'usb' | 'folder'): void;
   exportConcertZipNow(): Promise<void>;
   openConcertHandoffModal(): void;
@@ -93,7 +93,7 @@ export interface AppCtx {
 }
 
 /** Crisp cross-platform inline SVG icons (zero missing-emoji boxes on Windows or Linux). */
-export function svgIcon(kind: 'save' | 'mic' | 'speaker' | 'clock' | 'music' | 'play' | 'pause' | 'restart'): HTMLElement {
+export function svgIcon(kind: 'save' | 'mic' | 'speaker' | 'clock' | 'music' | 'play' | 'pause' | 'restart' | 'calendar'): HTMLElement {
   const paths: Record<typeof kind, string> = {
     save: '<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v5h8V3"/><rect x="7" y="13" width="10" height="8" rx="1"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/><path d="M8 22h8"/>',
@@ -103,6 +103,7 @@ export function svgIcon(kind: 'save' | 'mic' | 'speaker' | 'clock' | 'music' | '
     play: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
     pause: '<rect x="6" y="4" width="4.5" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="4" width="4.5" height="16" rx="1" fill="currentColor" stroke="none"/>',
     restart: '<rect x="5" y="5" width="2.8" height="14" rx="1" fill="currentColor" stroke="none"/><polygon points="19 5 9 12 19 19 19 5" fill="currentColor" stroke="none"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
   };
   return el('span', {
     'aria-hidden': 'true',

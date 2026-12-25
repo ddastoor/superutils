@@ -2006,8 +2006,8 @@ function registerIpcHandlers(): void {
     return buildRepertoireArchive(settings);
   });
 
-  ipcMain.handle('pb:reuseItemFromPastShow', (_e, targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string) => {
-    return seedLegacyHashesOnLoad(reuseItemFromPastShow(targetDir, targetProject, sourceDir, sourceItemId, probeSec));
+  ipcMain.handle('pb:reuseItemFromPastShow', (_e, targetDir: string, targetProject: ProgramProject, sourceDir: string, sourceItemId: string, insertAtIndex?: number) => {
+    return seedLegacyHashesOnLoad(reuseItemFromPastShow(targetDir, targetProject, sourceDir, sourceItemId, probeSec, insertAtIndex));
   });
 
   ipcMain.handle('pb:importRegularGuestsFromPastShow', (_e, _targetDir: string, sourceDir: string) => {

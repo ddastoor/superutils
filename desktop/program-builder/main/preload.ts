@@ -113,8 +113,8 @@ const bridge: DesktopBridge = {
   findAlreadyPlayed: (currentDir, query) => ipcRenderer.invoke('pb:findAlreadyPlayed', currentDir, query),
   searchPastShows: (currentDir, query) => ipcRenderer.invoke('pb:searchPastShows', currentDir, query),
   getRepertoireArchive: () => ipcRenderer.invoke('pb:getRepertoireArchive'),
-  reuseItemFromPastShow: (targetDir, targetProject, sourceDir, sourceItemId) =>
-    ipcRenderer.invoke('pb:reuseItemFromPastShow', targetDir, targetProject, sourceDir, sourceItemId),
+  reuseItemFromPastShow: (targetDir, targetProject, sourceDir, sourceItemId, insertAtIndex) =>
+    ipcRenderer.invoke('pb:reuseItemFromPastShow', targetDir, targetProject, sourceDir, sourceItemId, insertAtIndex),
   importRegularGuestsFromPastShow: (targetDir, sourceDir) =>
     ipcRenderer.invoke('pb:importRegularGuestsFromPastShow', targetDir, sourceDir),
 
