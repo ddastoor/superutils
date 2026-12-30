@@ -1,15 +1,39 @@
-// Auto-downloads, verifies, and updates yt-dlp, ffmpeg, ffprobe, and the bundled Node JS runtime shim
-// inside <userData>/bin/ so the user never touches a terminal.
+// Auto-downloads, verifies, and updates yt-dlp, official yt-dlp/FFmpeg-Builds (Linux + Windows),
+// and the bundled Node JS runtime shim inside <userData>/bin/ so the user never touches a terminal.
+//
+// Why official yt-dlp/FFmpeg-Builds instead of static-glibc ffmpeg-static b6.1.1:
+// - Static-glibc Linux builds crash with SIGSEGV (exit code -11) inside getaddrinfo()/libnss when
+//   FFmpeg fetches HTTPS HLS streams on modern Linux distros (Ubuntu 22/24/26, Debian, Fedora, Arch).
+// - yt-dlp/FFmpeg-Builds links dynamically against base system libc/libresolv on Linux (zero NSS
+//   segfaults) and includes yt-dlp's own HLS/DASH/AAC patches on both Linux and Windows!
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 import { downloadFile, fetchJson, fetchText } from './downloader';
 import type { ProgressEvent, ToolingStatus } from '../../../src/lib/program-desktop';
 
 const isWin = () => process.platform === 'win32';
 
-const FFMPEG_STATIC_TAG = 'b6.1.1';
-const FFMPEG_STATIC_BASE = `https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_STATIC_TAG}`;
+export const FFMPEG_BUNDLE_ID = 'yt-dlp-ffmpeg-gpl-v1';
+export const FFMPEG_LINUX_URL = 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz';
+export const FFMPEG_WIN_URL = 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip';
 
 export interface ToolPaths {
   binDir: string;
@@ -29,6 +53,201 @@ export function getToolPaths(userDataDir: string): ToolPaths {
     ffprobe: join(binDir, `ffprobe${ext}`),
     nodeShim: join(binDir, isWin() ? 'node-runtime.cmd' : 'node-runtime.sh'),
   };
+}
+
+export function ffmpegBundleMarkerPath(userDataDir: string): string {
+  return join(getToolPaths(userDataDir).binDir, 'ffmpeg-bundle.json');
+}
+
+/**
+ * Returns true ONLY when the modern official yt-dlp/FFmpeg-Builds bundle (`FFMPEG_BUNDLE_ID`)
+ * is cleanly installed — automatically triggering a seamless self-healing upgrade on existing
+ * Linux & Windows machines that still have the older static-glibc `b6.1.1` binary!
+ */
+export function isFfmpegBundleCurrent(userDataDir: string, platform: NodeJS.Platform = process.platform): boolean {
+  const binDir = join(userDataDir, 'bin');
+  const ext = platform === 'win32' ? '.exe' : '';
+  const ffmpegPath = join(binDir, `ffmpeg${ext}`);
+  const ffprobePath = join(binDir, `ffprobe${ext}`);
+  const markerPath = join(binDir, 'ffmpeg-bundle.json');
+  if (!existsSync(ffmpegPath) || !existsSync(ffprobePath) || !existsSync(markerPath)) return false;
+  try {
+    const parsed = JSON.parse(readFileSync(markerPath, 'utf8'));
+    if (parsed?.id !== FFMPEG_BUNDLE_ID) return false;
+    if (platform === 'win32') {
+      const files = readdirSync(binDir);
+      if (!files.some((f) => /^avcodec-\d+\.dll$/i.test(f))) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function replaceFileSafe(srcPath: string, destPath: string, executable = false): void {
+  try {
+    if (existsSync(destPath)) rmSync(destPath, { force: true });
+    renameSync(srcPath, destPath);
+  } catch {
+    // Cross-device rename (EXDEV when tmpdir is on a different mount than ~/.config) -> copy + delete
+    copyFileSync(srcPath, destPath);
+    rmSync(srcPath, { force: true });
+  }
+  if (executable && process.platform !== 'win32') {
+    chmodSync(destPath, 0o755);
+  }
+}
+
+/**
+ * Streams a Windows `yt-dlp/FFmpeg-Builds` shared `.zip` archive via `fflate` and extracts ONLY
+ * `bin/ffmpeg.exe`, `bin/ffprobe.exe`, and `bin/*.dll` (skipping `ffplay.exe` & docs) atomically
+ * into `destBinDir` — zero PowerShell/external unzip dependency and tiny memory footprint!
+ */
+export async function extractWindowsFfmpegZip(zipPath: string, destBinDir: string): Promise<string[]> {
+  mkdirSync(destBinDir, { recursive: true });
+  const stageDir = mkdtempSync(join(tmpdir(), 'pb-ffwin-'));
+  const extractedNames: string[] = [];
+  try {
+    await new Promise<void>((resolveP, rejectP) => {
+      let failed: Error | null = null;
+      const fail = (err: unknown) => {
+        if (failed) return;
+        failed = err instanceof Error ? err : new Error(String(err));
+        rejectP(failed);
+      };
+      const uz = new Unzip((file) => {
+        const norm = String(file.name || '').replace(/\\/g, '/');
+        if (!/\/bin\/(ffmpeg\.exe|ffprobe\.exe|[^/]+\.dll)$/i.test(norm)) return;
+        const base = basename(norm);
+        if (!base || base.includes('..') || base.includes('/') || base.includes('\\')) return;
+        const outPath = join(stageDir, base);
+        let fd: number | null = null;
+        try {
+          fd = openSync(outPath, 'w');
+        } catch (e) {
+          fail(e);
+          return;
+        }
+        file.ondata = (err, data, final) => {
+          if (err) {
+            if (fd !== null) { try { closeSync(fd); } catch { /* ignore */ } fd = null; }
+            fail(err);
+            return;
+          }
+          if (fd !== null && data.length > 0) {
+            try {
+              writeSync(fd, data);
+            } catch (e) {
+              try { closeSync(fd); } catch { /* ignore */ }
+              fd = null;
+              fail(e);
+              return;
+            }
+          }
+          if (final) {
+            if (fd !== null) { try { closeSync(fd); } catch { /* ignore */ } fd = null; }
+            extractedNames.push(base);
+          }
+        };
+        file.start();
+      });
+      uz.register(UnzipInflate);
+      uz.register(UnzipPassThrough);
+
+      const rs = createReadStream(zipPath, { highWaterMark: 256 * 1024 });
+      rs.on('data', (chunk) => {
+        if (failed) { rs.destroy(); return; }
+        try {
+          uz.push(chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk as any), false);
+        } catch (e) {
+          rs.destroy();
+          fail(e);
+        }
+      });
+      rs.on('end', () => {
+        if (failed) return;
+        try {
+          uz.push(new Uint8Array(0), true);
+          if (!failed) resolveP();
+        } catch (e) {
+          fail(e);
+        }
+      });
+      rs.on('error', fail);
+    });
+
+    const lowerSet = new Set(extractedNames.map((n) => n.toLowerCase()));
+    if (!lowerSet.has('ffmpeg.exe') || !lowerSet.has('ffprobe.exe')) {
+      throw new Error('FFmpeg Windows archive did not contain ffmpeg.exe and ffprobe.exe.');
+    }
+
+    // Remove any stale old DLLs from a prior version before moving the matched set in
+    try {
+      for (const f of readdirSync(destBinDir)) {
+        if (/^(avcodec|avdevice|avfilter|avformat|avutil|postproc|swresample|swscale)-\d+\.dll$/i.test(f)) {
+          rmSync(join(destBinDir, f), { force: true });
+        }
+      }
+    } catch { /* ignore */ }
+
+    for (const name of extractedNames) {
+      replaceFileSafe(join(stageDir, name), join(destBinDir, name), false);
+    }
+    return extractedNames;
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true });
+  }
+}
+
+function findExtractedBinary(rootDir: string, targetName: string): string | null {
+  const stack = [rootDir];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) stack.push(full);
+      else if (ent.isFile() && ent.name === targetName) return full;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts `bin/ffmpeg` and `bin/ffprobe` from a Linux `yt-dlp/FFmpeg-Builds` `.tar.xz` archive
+ * cleanly into `destBinDir` (works on GNU tar, BSD tar, and BusyBox tar).
+ */
+export function extractLinuxFfmpegTarXz(tarXzPath: string, destBinDir: string): string[] {
+  mkdirSync(destBinDir, { recursive: true });
+  const stageDir = mkdtempSync(join(tmpdir(), 'pb-fflin-'));
+  try {
+    // Fast selective GNU tar extraction first
+    let res = spawnSync(
+      'tar',
+      ['-xJf', tarXzPath, '-C', stageDir, '--wildcards', '--strip-components=2', '*/bin/ffmpeg', '*/bin/ffprobe'],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    if (res.status !== 0 || !existsSync(join(stageDir, 'ffmpeg')) || !existsSync(join(stageDir, 'ffprobe'))) {
+      // Fallback for non-GNU tar implementations without --wildcards
+      res = spawnSync('tar', ['-xJf', tarXzPath, '-C', stageDir], { encoding: 'utf8', timeout: 120_000 });
+      if (res.status !== 0) {
+        throw new Error(`Could not extract FFmpeg archive: ${(res.stderr || `tar exited with code ${res.status}`).trim().slice(-200)}`);
+      }
+    }
+    const foundFfmpeg = existsSync(join(stageDir, 'ffmpeg'))
+      ? join(stageDir, 'ffmpeg')
+      : findExtractedBinary(stageDir, 'ffmpeg');
+    const foundFfprobe = existsSync(join(stageDir, 'ffprobe'))
+      ? join(stageDir, 'ffprobe')
+      : findExtractedBinary(stageDir, 'ffprobe');
+    if (!foundFfmpeg || !foundFfprobe) {
+      throw new Error('FFmpeg Linux archive did not contain ffmpeg and ffprobe.');
+    }
+    replaceFileSafe(foundFfmpeg, join(destBinDir, 'ffmpeg'), true);
+    replaceFileSafe(foundFfprobe, join(destBinDir, 'ffprobe'), true);
+    return ['ffmpeg', 'ffprobe'];
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -63,8 +282,9 @@ export function getToolingStatus(userDataDir: string): ToolingStatus {
   const p = getToolPaths(userDataDir);
   const modelsDir = join(userDataDir, 'models');
   const ytDlpInstalled = existsSync(p.ytDlp);
-  const ffmpegInstalled = existsSync(p.ffmpeg);
-  const ffprobeInstalled = existsSync(p.ffprobe);
+  const bundleCurrent = isFfmpegBundleCurrent(userDataDir);
+  const ffmpegInstalled = bundleCurrent && existsSync(p.ffmpeg);
+  const ffprobeInstalled = bundleCurrent && existsSync(p.ffprobe);
   const kokoroInstalled = existsSync(join(modelsDir, 'kokoro', 'model_quantized.onnx'))
     && existsSync(join(modelsDir, 'kokoro', 'voices', 'bf_emma.bin'))
     && existsSync(join(modelsDir, 'kokoro', 'voices', 'hf_alpha.bin'));
@@ -154,34 +374,37 @@ export async function installFfmpegPair(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (isFfmpegBundleCurrent(userDataDir)) return;
   const p = getToolPaths(userDataDir);
   mkdirSync(p.binDir, { recursive: true });
-  const plat = isWin() ? 'win32-x64' : 'linux-x64';
 
-  const targets: Array<{ name: string; url: string; dest: string }> = [];
-  if (!existsSync(p.ffmpeg)) {
-    targets.push({ name: 'audio & video studio (part 1 of 2)', url: `${FFMPEG_STATIC_BASE}/ffmpeg-${plat}.gz`, dest: p.ffmpeg });
-  }
-  if (!existsSync(p.ffprobe)) {
-    targets.push({ name: 'audio & video studio (part 2 of 2)', url: `${FFMPEG_STATIC_BASE}/ffprobe-${plat}.gz`, dest: p.ffprobe });
-  }
+  const win = isWin();
+  const url = win ? FFMPEG_WIN_URL : FFMPEG_LINUX_URL;
+  const archiveTmp = join(tmpdir(), `pb-ffmpeg-${process.pid}-${Date.now()}.${win ? 'zip' : 'tar.xz'}`);
 
-  for (const t of targets) {
+  try {
+    emit({
+      jobId,
+      kind: 'setup',
+      title: 'Downloading audio & video studio',
+      detail: 'Connecting to official FFmpeg release…',
+      pct: 2,
+      cancellable: true,
+    });
     await downloadFile({
-      url: t.url,
-      destPath: t.dest,
-      gunzip: true,
-      executable: true,
+      url,
+      destPath: archiveTmp,
       signal,
       onProgress: (pr) => {
+        const dlPct = pr.pct >= 0 ? Math.min(88, Math.round(pr.pct * 0.88)) : -1;
         emit({
           jobId,
           kind: 'setup',
-          title: `Downloading ${t.name}`,
+          title: 'Downloading audio & video studio',
           detail: pr.totalBytes > 0
             ? `${(pr.loadedBytes / 1048576).toFixed(1)} MB of ${(pr.totalBytes / 1048576).toFixed(1)} MB`
             : `${(pr.loadedBytes / 1048576).toFixed(1)} MB downloaded`,
-          pct: pr.pct,
+          pct: dlPct,
           loadedBytes: pr.loadedBytes,
           totalBytes: pr.totalBytes,
           speedBps: pr.speedBps,
@@ -189,6 +412,44 @@ export async function installFfmpegPair(
         });
       },
     });
+
+    if (signal?.aborted) throw new Error('Download cancelled.');
+    emit({
+      jobId,
+      kind: 'setup',
+      title: 'Installing audio & video studio',
+      detail: 'Extracting FFmpeg tools…',
+      pct: 92,
+      cancellable: false,
+    });
+
+    if (win) {
+      await extractWindowsFfmpegZip(archiveTmp, p.binDir);
+    } else {
+      extractLinuxFfmpegTarXz(archiveTmp, p.binDir);
+    }
+
+    // Smoke-verify both binaries run cleanly on this host OS before stamping the bundle marker!
+    const chkFf = spawnSync(p.ffmpeg, ['-version'], { encoding: 'utf8', timeout: 12_000, windowsHide: true });
+    const chkFp = spawnSync(p.ffprobe, ['-version'], { encoding: 'utf8', timeout: 12_000, windowsHide: true });
+    if (chkFf.status !== 0 || chkFp.status !== 0) {
+      throw new Error('Installed FFmpeg binaries failed startup verification on this computer.');
+    }
+
+    writeFileSync(
+      ffmpegBundleMarkerPath(userDataDir),
+      JSON.stringify({ id: FFMPEG_BUNDLE_ID, platform: process.platform, installedAt: new Date().toISOString() }, null, 2) + '\n',
+      'utf8',
+    );
+    emit({
+      jobId,
+      kind: 'setup',
+      title: 'Audio & video studio installed ✓',
+      detail: 'Ready for fast YouTube clips and HD concert videos',
+      pct: 100,
+    });
+  } finally {
+    rmSync(archiveTmp, { force: true });
   }
 }
 

@@ -118,6 +118,7 @@ import {
   getToolPaths,
   installFfmpegPair,
   installYtDlp,
+  isFfmpegBundleCurrent,
   updateYtDlpNow,
 } from './tooling';
 import { deleteDesktopVoice, downloadDesktopVoice, ensureCoreKokoro, listVoicesWithStatus } from './voice-store';
@@ -232,6 +233,18 @@ function getEffectiveTools() {
   if (process.env.PROGRAM_BUILDER_FFMPEG && !existsSync(tools.ffmpeg)) tools.ffmpeg = process.env.PROGRAM_BUILDER_FFMPEG;
   if (process.env.PROGRAM_BUILDER_FFPROBE && !existsSync(tools.ffprobe)) tools.ffprobe = process.env.PROGRAM_BUILDER_FFPROBE;
   return tools;
+}
+
+/**
+ * Self-healing runtime guard: if an existing Linux/Windows install still has the older static-glibc
+ * FFmpeg 6.1.1 binary (or missing FFmpeg) when a user starts building, seamlessly upgrades to official
+ * yt-dlp/FFmpeg-Builds right before running yt-dlp/FFmpeg so Linux never hits SIGSEGV (code -11)!
+ */
+async function ensureFfmpegReadyForBuild(jobId: string, signal?: AbortSignal): Promise<void> {
+  if (process.env.PROGRAM_BUILDER_E2E === '1' || process.env.PROGRAM_BUILDER_FFMPEG) return;
+  if (!isFfmpegBundleCurrent(userDataDir())) {
+    await installFfmpegPair(userDataDir(), emitProgress, jobId, signal);
+  }
 }
 
 function probeSec(absPath: string): number {
@@ -913,6 +926,9 @@ function registerIpcHandlers(): void {
       ensureNodeRuntimeShim(userDataDir());
       emitProgress({ jobId, kind: 'setup', title: 'Studio is ready!', detail: 'All tools and starter voices are installed on your computer.', pct: 100, done: true });
       return getToolingStatus(userDataDir());
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'setup', title: 'Studio setup stopped', detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1642,6 +1658,7 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       const raw = await buildYouTubeRawOutput(getEffectiveTools(), dir, it, settings.ytCookiesBrowser, emitProgress, jobId, controller.signal);
       if (it.kind === 'mp4' && it.mp4Source === 'yt-visual') {
         const vis = await buildVisualEnhanceRawOutput(getEffectiveTools(), dir, project, it, raw.rawPath, renderHtmlToPng, emitProgress, jobId, controller.signal);
@@ -1668,6 +1685,7 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       if (it.kind === 'mp3' && it.mp3Source === 'record-music' && it.uploadedMediaFile) {
         const capAbs = join(dir, DATA_DIR, 'uploads', it.uploadedMediaFile);
         if (!existsSync(capAbs)) throw new Error('Recorded voice capture could not be found.');
@@ -1705,6 +1723,7 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       const raw = await buildMultiUploadRawOutput(getEffectiveTools(), dir, it, emitProgress, jobId, controller.signal);
       await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
@@ -1851,6 +1870,7 @@ function registerIpcHandlers(): void {
     updateSleepBlocker();
     let tmpAudioMp3 = '';
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       const lClips = getEffectiveLocalClips(it).filter((c) => Boolean(c.file));
       if (!lClips.length) {
         throw new Error('Please choose an audio file from your computer first before building.');
@@ -1905,6 +1925,7 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       const raw = await buildCombinedSegmentsRawOutput(getEffectiveTools(), dir, project, it, renderHtmlToPng, emitProgress, jobId, controller.signal);
       await finalizeBuiltRawItem(dir, project, itemId, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
@@ -1952,6 +1973,7 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       await compositeDisplayCardsForItem(dir, project, itemId, emitProgress, jobId, controller.signal);
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       const it = project.items.find((x) => x.id === itemId);
@@ -1970,6 +1992,7 @@ function registerIpcHandlers(): void {
     const { jobId, controller } = newJob();
     updateSleepBlocker();
     try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
       await balanceVolumeWholeShow(getEffectiveTools(), dir, project, emitProgress, jobId, controller.signal);
       return buildLoadedState(dir, project, probeSec);
     } catch (err: any) {

@@ -371,6 +371,9 @@ export function friendlyYtError(stderr: string): string {
   if (/Private video|Video unavailable|been removed/i.test(s)) {
     return 'This YouTube video is private or unavailable. Please check the link.';
   }
+  if (/ffmpeg exited with code/i.test(s)) {
+    return 'The audio/video helper stopped unexpectedly while processing this clip. Please try Build Segment again (or restart the app to refresh studio tools).';
+  }
   const errLine = s.split(/\r?\n/).find((l) => /ERROR:/i.test(l));
   return errLine ? errLine.replace(/^.*ERROR:\s*/i, '').trim() : (s.trim().slice(-240) || 'Download failed.');
 }

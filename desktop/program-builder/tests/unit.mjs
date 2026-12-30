@@ -32,6 +32,7 @@ await build({
       export * from './main/remote-server.ts';
       export * from './main/updater.ts';
       export * from './main/gdrive-sync.ts';
+      export * from './main/tooling.ts';
       export * from './main/youtube-ffmpeg.ts';
       export * from './main/voice-store.ts';
       export * from './main/wikipedia.ts';
@@ -2008,6 +2009,75 @@ try {
       assert.ok(loadedC.builtClipFiles && loadedC.builtClipFiles[fn2], 'buildLoadedState detects built clip file in _program_data/clips/');
       assert.ok(loadedC.builtClipFiles[fn2].durationSec >= 2.2 && loadedC.builtClipFiles[fn2].durationSec <= 2.8, `exact built clip duration probed (${loadedC.builtClipFiles[fn2].durationSec}s)`);
     }
+  });
+
+  // ------------------------------------------------------------------ 27. v1.0.22: Official yt-dlp/FFmpeg-Builds Extraction (Linux .tar.xz + Windows .zip) & Legacy b6.1.1 Auto-Upgrade Detection
+  await test('v1.0.22: FFmpeg bundle marker detects legacy b6.1.1 upgrade, extracts Windows shared .zip & Linux .tar.xz cleanly, and formats friendly crash errors', async () => {
+    // 1. Legacy Linux install (ffmpeg + ffprobe WITHOUT ffmpeg-bundle.json) -> MUST report NOT current so app auto-upgrades!
+    const udLin = join(sandbox, 'ud-lin');
+    mkdirSync(join(udLin, 'bin'), { recursive: true });
+    writeFileSync(join(udLin, 'bin/ffmpeg'), 'OLD_STATIC_GLIBC_611');
+    writeFileSync(join(udLin, 'bin/ffprobe'), 'OLD_STATIC_GLIBC_611');
+    assert.equal(SUT.isFfmpegBundleCurrent(udLin, 'linux'), false, 'legacy Linux b6.1.1 without bundle marker triggers automatic upgrade');
+    const stLegacy = SUT.getToolingStatus(udLin);
+    assert.equal(stLegacy.ffmpegInstalled, false, 'getToolingStatus flags legacy ffmpeg for seamless upgrade');
+    assert.ok(stLegacy.missing.includes('ffmpeg') && stLegacy.missing.includes('ffprobe'));
+
+    // Stamping current bundle marker marks Linux current
+    writeFileSync(join(udLin, 'bin/ffmpeg-bundle.json'), JSON.stringify({ id: SUT.FFMPEG_BUNDLE_ID }));
+    assert.equal(SUT.isFfmpegBundleCurrent(udLin, 'linux'), true, 'Linux bundle with matching marker is current');
+
+    // 2. Windows shared zip streaming extraction + stale DLL cleanup + DLL presence check
+    const udWin = join(sandbox, 'ud-win');
+    const winBin = join(udWin, 'bin');
+    mkdirSync(winBin, { recursive: true });
+    writeFileSync(join(winBin, 'avcodec-60.dll'), 'STALE_OLD_DLL');
+    const mockWinZip = join(sandbox, 'mock-win-ffmpeg.zip');
+    writeFileSync(mockWinZip, zipSync({
+      'ffmpeg-master-latest-win64-gpl-shared/README.txt': Buffer.from('docs'),
+      'ffmpeg-master-latest-win64-gpl-shared/bin/ffmpeg.exe': Buffer.from('MZ_FFMPEG_EXE'),
+      'ffmpeg-master-latest-win64-gpl-shared/bin/ffprobe.exe': Buffer.from('MZ_FFPROBE_EXE'),
+      'ffmpeg-master-latest-win64-gpl-shared/bin/ffplay.exe': Buffer.from('MZ_FFPLAY_SKIP'),
+      'ffmpeg-master-latest-win64-gpl-shared/bin/avcodec-63.dll': Buffer.from('MZ_AVCODEC_63'),
+      'ffmpeg-master-latest-win64-gpl-shared/bin/avutil-61.dll': Buffer.from('MZ_AVUTIL_61'),
+    }));
+    const winExtracted = await SUT.extractWindowsFfmpegZip(mockWinZip, winBin);
+    assert.ok(winExtracted.includes('ffmpeg.exe') && winExtracted.includes('ffprobe.exe') && winExtracted.includes('avcodec-63.dll'));
+    assert.ok(!existsSync(join(winBin, 'ffplay.exe')), 'skips ffplay.exe to save disk space');
+    assert.ok(!existsSync(join(winBin, 'README.txt')), 'skips non-bin docs');
+    assert.ok(!existsSync(join(winBin, 'avcodec-60.dll')), 'cleans stale older DLL version');
+    assert.equal(readFileSync(join(winBin, 'ffmpeg.exe'), 'utf8'), 'MZ_FFMPEG_EXE');
+    // Without marker still false; with marker + avcodec DLL -> true!
+    assert.equal(SUT.isFfmpegBundleCurrent(udWin, 'win32'), false);
+    writeFileSync(join(winBin, 'ffmpeg-bundle.json'), JSON.stringify({ id: SUT.FFMPEG_BUNDLE_ID }));
+    assert.equal(SUT.isFfmpegBundleCurrent(udWin, 'win32'), true, 'Windows shared bundle with marker + DLLs is current');
+    // Removing avcodec DLL invalidates Windows shared bundle check!
+    rmSync(join(winBin, 'avcodec-63.dll'));
+    assert.equal(SUT.isFfmpegBundleCurrent(udWin, 'win32'), false, 'Windows check catches missing avcodec DLL');
+
+    // Reject Windows archive missing ffmpeg.exe
+    const badZip = join(sandbox, 'bad-win.zip');
+    writeFileSync(badZip, zipSync({ 'other/readme.txt': Buffer.from('nope') }));
+    await assert.rejects(() => SUT.extractWindowsFfmpegZip(badZip, join(sandbox, 'bad-out')), /did not contain ffmpeg\.exe/i);
+
+    // 3. Linux .tar.xz extraction (extracts ONLY bin/ffmpeg & bin/ffprobe with executable permissions!)
+    const mockTarSrc = join(sandbox, 'mock-tar-src');
+    mkdirSync(join(mockTarSrc, 'ffmpeg-master-latest-linux64-gpl/bin'), { recursive: true });
+    writeFileSync(join(mockTarSrc, 'ffmpeg-master-latest-linux64-gpl/bin/ffmpeg'), '#!/bin/sh\necho ffmpeg\n');
+    writeFileSync(join(mockTarSrc, 'ffmpeg-master-latest-linux64-gpl/bin/ffprobe'), '#!/bin/sh\necho ffprobe\n');
+    writeFileSync(join(mockTarSrc, 'ffmpeg-master-latest-linux64-gpl/bin/ffplay'), '#!/bin/sh\necho ffplay\n');
+    const mockTarXz = join(sandbox, 'mock-linux-ffmpeg.tar.xz');
+    execFileSync('tar', ['-cJf', mockTarXz, '-C', mockTarSrc, 'ffmpeg-master-latest-linux64-gpl'], { stdio: 'ignore' });
+    const linOutBin = join(sandbox, 'lin-extracted-bin');
+    const linExtracted = SUT.extractLinuxFfmpegTarXz(mockTarXz, linOutBin);
+    assert.deepEqual(linExtracted, ['ffmpeg', 'ffprobe']);
+    assert.ok(existsSync(join(linOutBin, 'ffmpeg')) && existsSync(join(linOutBin, 'ffprobe')));
+    assert.ok(!existsSync(join(linOutBin, 'ffplay')), 'skips ffplay on Linux');
+    assert.ok((statSync(join(linOutBin, 'ffmpeg')).mode & 0o111) !== 0, 'extracted Linux ffmpeg has +x permission');
+
+    // 4. Friendly error text for any raw ffmpeg crash code
+    const errMsg = SUT.friendlyYtError('ERROR: ffmpeg exited with code -11');
+    assert.ok(!errMsg.includes('-11') && /helper stopped unexpectedly/i.test(errMsg), `friendly crash message: ${errMsg}`);
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
