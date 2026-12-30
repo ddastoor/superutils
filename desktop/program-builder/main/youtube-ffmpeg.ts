@@ -447,12 +447,15 @@ export async function buildYouTubeRawOutput(
   const clipsDir = join(dir, DATA_DIR, 'clips');
   const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
   const downloadedPaths: string[] = [];
-  const totalClips = Math.max(1, item.clips.length);
+  if (!Array.isArray(item.clips) || item.clips.length === 0) {
+    throw new Error('Your Clip List is empty — click "+ Add Clip", "+ Use Whole Video", or load Chapters before building.');
+  }
+  const totalClips = item.clips.length;
 
   for (let idx = 0; idx < item.clips.length; idx++) {
     if (signal?.aborted) throw new Error('Cancelled.');
     const row = item.clips[idx];
-    const rawUrl = effectiveClipUrl(item.clips, idx);
+    const rawUrl = effectiveClipUrl(item.clips, idx) || (item.youtubeUrl || '').trim();
     const link = parseLink(rawUrl);
     if (!link || link.kind !== 'video') {
       throw new Error(`Clip ${idx + 1}: Please paste a valid YouTube link first.`);
@@ -764,7 +767,11 @@ export async function buildLocalClipsRawOutput(
   ensureProgramScaffold(dir);
   const clips = getEffectiveLocalClips(item).filter((c) => Boolean(c.file));
   if (!clips.length) {
-    throw new Error('Please choose an audio or video file from your computer first.');
+    throw new Error(
+      item.uploadedMediaFile
+        ? 'Your Clip List is empty — click "+ Add Clip" or "+ Use Whole File" before building.'
+        : 'Please choose an audio or video file from your computer first.',
+    );
   }
 
   // Validate every clip's Start/End range & verify every file exists on disk before running FFmpeg!

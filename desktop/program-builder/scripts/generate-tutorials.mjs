@@ -393,7 +393,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Recording")',
   },
   'mp3:youtube': {
-    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically! Click anywhere on a clip card below to make it Active without moving the video, pause to mark Start and End, cut with Split Here, or click the single Add Another Clip button below the list to add more passages. Click Build Segment to download your clips fast, then click Review on any clip to play that exact built clip at its true length inside a floating bottom-right preview player. All clips join smoothly into one numbered MP3 — or check specific clips below to extract them into separate numbered segments!',
+    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically with a clean blank Clip List — whether the video has chapters or not! Click Add Clip to mark Start and End times, click Use Whole Video for the full piece, or load built-in Chapters into this segment’s Clip List. Click Build Segment to download your clips fast, then click Review on any clip to play that exact built clip at its true length in a floating bottom-right preview player. All clips join smoothly into one numbered MP3 — or check specific clips below to extract separate numbered segments!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -412,7 +412,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:youtube': {
-    how: 'Paste a YouTube video or playlist link and the built-in embedded video player opens automatically! Click anywhere on a clip card below to make it Active while your video stays parked, pause to mark Start and End, cut with Split Here, or click Add Another Clip below the list to add more passages. Click Build Segment to download your clips fast into one crisp HD MP4, then click Review on any clip to play that exact built clip at its true length inside a floating bottom-right mini video player — or check clips below to extract separate numbered MP4 segments!',
+    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically with a clean blank Clip List — zero surprise default clips! Click Add Clip to mark Start and End times, click Use Whole Video, or load built-in Chapters into this segment’s Clip List. Click Build Segment to download your clips fast into one crisp HD MP4, then click Review on any clip to play that exact built clip at its true length in a floating bottom-right mini video player — or check clips below to extract separate numbered MP4 segments!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -463,7 +463,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active .rte-bar',
   },
   'mp4:yt-visual': {
-    how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically so you can click any clip card below to make it Active, mark Start and End, or click Add Another Clip below the list, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait. Click Build Segment to pair clean audio with serene 1080p visuals, and click Review on any built clip to preview it at its exact clip length!',
+    how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically with a clean blank Clip List! Click Add Clip to mark Start and End, click Use Whole Video, or load Chapters, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait. Click Build Segment to pair clean audio with serene 1080p visuals, and click Review on any built clip to preview it at its exact clip length!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -474,7 +474,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:youtube-stitch': {
-    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player and the Add Another Clip or Add Clip from Another YouTube Video buttons below the list. Click any clip card to make it Active, reorder clips up or down, pick a smooth crossfade or gap, and click Build Segment to join all clips fast into one seamless MP3 — then click Review or Review All Clips to audition each exact built clip at its true length!',
+    how: 'Build an ordered Clip List from multiple YouTube videos starting from a clean blank list! Paste your first link, then click Add Clip, Use Whole Video, load Chapters, or click Add Clip from Another YouTube Video below the list. Click any clip card to make it Active, reorder clips up or down, pick a smooth crossfade or gap, and click Build Segment to join all clips fast into one seamless MP3 — then click Review or Review All Clips to audition each exact built clip at its true length!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -485,7 +485,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:youtube-stitch': {
-    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player and the Add Another Clip or Add Clip from Another YouTube Video buttons below the list. Click any clip card to make it Active, reorder clips freely, click Build Segment to join all clips fast into one smooth highlight reel MP4, and click Review or Review All Clips to play each exact built clip at its true length in the floating mini video player!',
+    how: 'Build an ordered Clip List from multiple YouTube videos starting from a clean blank list! Paste your first link, then click Add Clip, Use Whole Video, load Chapters, or click Add Clip from Another YouTube Video below the list. Click any clip card to make it Active, reorder clips freely, click Build Segment to join all clips fast into one smooth highlight reel MP4, and click Review or Review All Clips to play each exact built clip at its true length in the floating mini video player!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -1012,25 +1012,25 @@ try {
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Core Guide 6 of 6 · Delivery, Sync & Updates',
-      title: 'USB Delivery, Mom’s Laptop, Sync & Updates',
-      subtitle: 'Copy numbered files to USB, transfer complete shows to another PC, back up to Google Drive, and update in 1 click.',
-      footer: 'USB Dated Folder / Safe Erase · Single .zip Handoff · Cloud Sync · About',
+      kicker: 'Core Guide 6 of 6 · Deliver / Export, Sync & Updates',
+      title: 'Deliver / Export, Mom’s Laptop, One Movie & Updates',
+      subtitle: 'Pack a One-File Concert Package (.zip) for another laptop, export one long .mp4 movie or USB files for any laptop/TV, sync to Drive & update in 1 click.',
+      footer: 'One-File .zip · One Long .mp4 · USB Disk · Cloud Sync · About',
     });
-    beats.push({ png: p0, narration: 'Core Guide 6: Delivering your finished show to USB, transferring to another laptop, syncing with Google Drive, and staying effortlessly updated.' });
+    beats.push({ png: p0, narration: 'Core Guide 6: Delivering and exporting your finished show to another laptop, to one long MP4 movie or USB disk, syncing with Google Drive, and staying effortlessly updated.' });
 
-    await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
+    await win.getByRole('button', { name: 'Deliver / Export ▾' }).click();
     await win.waitForTimeout(220);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 1 of 4: Build Project & Deliver',
-      caption: 'The top bar shows Project Ready ✓ or Project Needs Build! Deliver / USB always offers 1-click Build Project First so files are never outdated.',
-      spotlightSelector: '[data-project-dag-group="1"]',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 1 of 4: Build Project & Deliver / Export',
+      caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (One-File .zip), Any Laptop or TV (One Long .mp4 Movie or USB Disk), and Your Audience!',
+      spotlightSelector: '[data-deliver-menu-pop="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p1, narration: 'Look at the top right: Project Ready or Project Needs Build tracks your whole concert. You can leave a show unfinished and switch freely in My Programs, and Deliver for USB always reminds you to build pending pieces first.' });
+    beats.push({ png: p1, narration: 'Once your project is built and ready, open Deliver and Export at the top right. Everything is neatly grouped: export a One-File Concert Package zip for another laptop running Program Builder, export one long MP4 movie or numbered USB files for any laptop or TV without the app installed, or save an Audience Take-Home Pack.' });
 
-    await win.locator('.menu-item:has-text("Send Program to USB Disk")').click();
+    await win.locator('.menu-item:has-text("Send Numbered Files to USB Disk")').click();
     await win.waitForTimeout(220);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-guard-continue-anyway="1"]').click();
@@ -1044,22 +1044,22 @@ try {
       spotlightSelector: '[data-usb-folder-choice="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'When copying to USB, choose a neat dated folder or copy directly to the USB root, decide whether to safely clear old files on the stick first, and optionally include your Program Notes and Attendance PDFs.' });
+    beats.push({ png: p2, narration: 'When copying numbered files to a USB stick, choose a neat dated folder or copy directly to the USB root, decide whether to safely clear old files on the stick first, and optionally include your Program Notes and Attendance PDFs.' });
     await win.locator('.modal button:has-text("Close")').click();
     await win.waitForTimeout(180);
 
-    await win.getByRole('button', { name: 'Deliver / USB ▾' }).click();
+    await win.getByRole('button', { name: 'Deliver / Export ▾' }).click();
     await win.locator('.menu-item:has-text("Receive / Import Ready Show")').click();
     await win.waitForSelector('.modal', { timeout: 5000 });
     await win.waitForTimeout(250);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
       lessonLabel: 'Core Guide 6', stepLabel: 'Step 3 of 4: Second Laptop Handoff',
-      caption: 'On Mom’s concert laptop, click Receive Ready Show to import from USB, Folder, single .zip package, or Google Drive — 100% offline ready!',
-      spotlightSelector: '.modal button:has-text("Import Single Concert File")',
+      caption: 'On Mom’s concert laptop, click Receive / Import Ready Show to load your One-File Concert Package (.zip), USB stick, folder, or Google Drive — 100% offline!',
+      spotlightSelector: '.modal button:has-text("Import One-File Concert Package")',
       scrollIntoView: false,
     });
-    beats.push({ png: p3, narration: 'On a second laptop for the hall, open Receive Ready Show, select the USB drive or single zip package, and everything copies locally so Concert Mode works reliably with zero Wi-Fi.' });
+    beats.push({ png: p3, narration: 'On a second laptop running Program Builder, open Receive and Import Ready Show, pick your One-File Concert Package zip or USB drive, and everything copies locally so Concert Mode runs smoothly with zero Wi-Fi.' });
     await win.locator('.modal button:has-text("Close")').click();
     await win.waitForTimeout(180);
 
@@ -1085,7 +1085,7 @@ try {
     });
     beats.push({ png: pEnd, narration: 'You are all set with the core workflow! Whenever you add any of the thirty-one segment types, click the Watch Guide button right inside that card for a thirty-second tour. Wishing you many wonderful concerts!' });
 
-    manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 6, 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & Auto-Updates', true, beats));
+    manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 6, 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates', true, beats));
   }
 
   // =========================================================================

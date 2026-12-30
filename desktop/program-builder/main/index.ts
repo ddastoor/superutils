@@ -1532,7 +1532,7 @@ function registerIpcHandlers(): void {
       it.mp4Source = 'upload';
     }
     if (isLocalClipSegment(it)) {
-      it.localClips = [makeLocalClipRow(`${itemId}_lc1`, { file: copiedFile, mode: 'whole' })];
+      it.localClips = [];
       syncLegacyLocalFieldsFromClips(it);
     }
     delete it.builtRawHash;

@@ -951,6 +951,53 @@ export default async ({ ok, eq }, { load }) => {
     eq(evaluateSegmentBuildStatus(pTts, pBuilt[pTts.id], pRaw[pTts.id]).status, 'ready', 'TTS with 0.5s pause starts Ready ✓');
     pTts.ttsHtml = '<p>Welcome. <span class="pb-inline-pause" data-pause="0.2" contenteditable="false">0.2s pause</span> Hello.</p>';
     eq(evaluateSegmentBuildStatus(pTts, pBuilt[pTts.id], pRaw[pTts.id]).status, 'needs-build', 'changing inline pause 0.5s -> 0.2s flips Ready -> Needs Rebuild');
+
+    // ---- 15. v1.0.26: Blank-by-Default Clip Lists (YouTube & Local PC), youtubeUrl & Empty-List Persistence, Remove-Last & Super DAG ----
+    const { getPrimaryYouTubeUrl, isYouTubeClipSegment } = await load('/src/lib/program.ts');
+
+    // All 5 YouTube segment types start with 0 clips (whether single-source or stitch!)
+    for (const ytType of ['mp3:youtube', 'mp4:youtube', 'mp4:yt-visual', 'mp3:youtube-stitch', 'mp4:youtube-stitch']) {
+      const fresh = createItemOfSegmentType(ytType, 40);
+      ok(isYouTubeClipSegment(fresh), `${ytType} recognized by isYouTubeClipSegment`);
+      eq(fresh.clips.length, 0, `${ytType} starts with 0 default clips (genuinely blank Clip List!)`);
+      const evBlank = evaluateSegmentBuildStatus(fresh, undefined, undefined);
+      eq(evBlank.status, 'needs-build', `${ytType} with 0 clips reports needs-build in Super DAG`);
+      ok(/empty|Add Clip/i.test(evBlank.reason), `${ytType} empty DAG reason guides user (${evBlank.reason})`);
+    }
+
+    // youtubeUrl & explicit empty clips: [] survive serializeProject -> parseProject cleanly!
+    const blankYtProj = createEmptyProject('linux');
+    const blankYt = createItemOfSegmentType('mp3:youtube', 1);
+    blankYt.title = 'Chapters Video Blank Test';
+    blankYt.youtubeUrl = 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg';
+    blankYt.clips = [];
+    const blankLoc = createItemOfSegmentType('mp3:upload', 2);
+    blankLoc.title = 'Local Blank Clip List';
+    blankLoc.uploadedMediaFile = '01_raga_yaman.mp3';
+    blankLoc.localClips = [];
+    blankYtProj.items = [blankYt, blankLoc];
+
+    const rtBlank = parseProject(serializeProject(blankYtProj)).project;
+    eq(rtBlank.items[0].clips.length, 0, 'parseProject preserves explicit empty clips: [] (never fabricates dummy Clip #1!)');
+    eq(rtBlank.items[0].youtubeUrl, 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg', 'parseProject preserves youtubeUrl');
+    eq(getPrimaryYouTubeUrl(rtBlank.items[0]), 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg', 'getPrimaryYouTubeUrl reads item.youtubeUrl when clips is empty');
+    eq(rtBlank.items[1].localClips.length, 0, 'parseProject preserves explicit empty localClips: []');
+    eq(rtBlank.items[1].uploadedMediaFile, '01_raga_yaman.mp3', 'parseProject keeps uploadedMediaFile open when localClips is []');
+    eq(getEffectiveLocalClips(rtBlank.items[1]).length, 0, 'getEffectiveLocalClips returns [] (does NOT fabricate Whole file!) when localClips is explicitly []');
+
+    // syncLegacyLocalFieldsFromClips preserves uploadedMediaFile even when localClips becomes []!
+    syncLegacyLocalFieldsFromClips(rtBlank.items[1]);
+    eq(rtBlank.items[1].uploadedMediaFile, '01_raga_yaman.mp3', 'syncLegacyLocalFieldsFromClips preserves uploadedMediaFile at 0 clips');
+
+    // Empty local Clip List reports needs-build in Super DAG even if an older disk file exists
+    const locEmptyEv = evaluateSegmentBuildStatus(rtBlank.items[1], { diskFile: '02_Local_Blank.mp3' }, { rawFile: 'p2.mp3' });
+    eq(locEmptyEv.status, 'needs-build', 'Local PC segment with explicit 0 clips reports needs-build');
+
+    // removeYouTubeClip & removeLocalClip allow removing the last clip cleanly back to [] when allowLast=true!
+    const remYtLast = removeYouTubeClip([makeClipRow('only1', { url: urlA, mode: 'whole' })], 0, true);
+    ok(Boolean(remYtLast && remYtLast.nextClips.length === 0 && remYtLast.removed.id === 'only1'), 'removeYouTubeClip(allowLast=true) empties back to 0 clips with Undo snapshot');
+    const remLocLast = removeLocalClip([makeLocalClipRow('onlyL', { file: 'a.mp3', mode: 'whole' })], 0, true);
+    ok(Boolean(remLocLast && remLocLast.nextClips.length === 0 && remLocLast.removed.id === 'onlyL'), 'removeLocalClip(allowLast=true) empties back to 0 clips with Undo snapshot');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

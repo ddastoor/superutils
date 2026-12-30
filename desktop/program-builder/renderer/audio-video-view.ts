@@ -14,6 +14,7 @@ import {
   estimateNarrationSeconds,
   getBuildingBlockSourceIds,
   getEffectiveLocalClips,
+  getPrimaryYouTubeUrl,
   isCombineSegment,
   isLocalClipSegment,
   isPlayableKind,
@@ -829,8 +830,12 @@ export async function buildSegmentForCtx(
     || (liveItem.kind === 'mp4' && (liveItem.mp4Source === 'youtube' || liveItem.mp4Source === 'youtube-stitch' || liveItem.mp4Source === 'yt-visual'));
 
   if (isYtBased) {
-    if (!effectiveClipUrl(liveItem.clips, 0)) {
+    if (!getPrimaryYouTubeUrl(liveItem)) {
       ctx.toast(`Please paste a YouTube link for "${liveItem.title}" before building.`, 'err');
+      return false;
+    }
+    if (!Array.isArray(liveItem.clips) || liveItem.clips.length === 0) {
+      ctx.toast(`Your Clip List is empty for "${liveItem.title}" — click "+ Add Clip", "+ Use Whole Video", or load Chapters before building.`, 'err');
       return false;
     }
     const invalidClip = validateItemYouTubeClips(liveItem);
@@ -875,8 +880,18 @@ export async function buildSegmentForCtx(
     }
   }
 
-  // ---- Local PC-File Invalid-Range Pre-Build Guard (ALL 10 Local Audio & Video Segment Types) ----
+  // ---- Local PC-File Empty & Invalid-Range Pre-Build Guard (ALL 10 Local Audio & Video Segment Types) ----
   if (isLocalClipSegment(liveItem)) {
+    const lClipsNow = getEffectiveLocalClips(liveItem).filter((c) => Boolean(c.file));
+    if (lClipsNow.length === 0) {
+      ctx.toast(
+        liveItem.uploadedMediaFile
+          ? `Your Clip List is empty for "${liveItem.title}" — click "+ Add Clip" or "+ Use Whole File" before building.`
+          : `Please choose an audio or video file for "${liveItem.title}" first.`,
+        'err',
+      );
+      return false;
+    }
     const invalidLocal = validateItemLocalClips(liveItem);
     if (invalidLocal) {
       ctx.toast(
@@ -1283,6 +1298,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           seg.title = ch.title.slice(0, 80);
           seg.artist = meta.channel || item.artist || '';
           if (kind === 'mp3') seg.mp3Source = 'youtube'; else seg.mp4Source = 'youtube';
+          seg.youtubeUrl = meta.url;
           seg.clips = [
             makeClipRow(`${seg.id}_c1`, {
               url: meta.url,
@@ -1297,6 +1313,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           seg.title = pl.title.slice(0, 80);
           seg.artist = pl.channel || '';
           if (kind === 'mp3') seg.mp3Source = 'youtube'; else seg.mp4Source = 'youtube';
+          seg.youtubeUrl = pl.url;
           seg.clips = [makeClipRow(`${seg.id}_c1`, { url: pl.url, mode: 'whole', label: pl.title })];
         }
         builtNewItems.push(seg);
@@ -1337,6 +1354,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         return;
       }
       if (chapters) {
+        liveItem.youtubeUrl = meta.url;
         liveItem.clips = indices.map((ci, idx) => {
           const ch = chapters[ci];
           return makeClipRow(`${liveItem.id}_c${idx + 1}`, {
@@ -1351,6 +1369,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           liveItem.title = (indices.length === 1 ? chapters[indices[0]].title : meta.title).slice(0, 72);
         }
       } else if (entries) {
+        liveItem.youtubeUrl = entries[indices[0]]?.url || meta.url;
         liveItem.clips = indices.map((ci, idx) => {
           const pl = entries[ci];
           return makeClipRow(`${liveItem.id}_c${idx + 1}`, {
@@ -1492,21 +1511,23 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     );
   }
 
-  // ---- Unified YouTube Source Workspace (Single Shared Player + Reorderable Clip List + 5 Studio Upgrades + Mistake-Proof Unmarking!) ----
+  // ---- Unified YouTube Source Workspace (Blank-by-Default Clip List + Auto-Open Shared Player + Mistake-Proof Unmarking!) ----
   function renderYouTubeSection(item: ProgramItem, outputFileLabel: string): HTMLElement {
     const getCurItem = (): ProgramItem => getLiveItem(item.id) || item;
     const box = el('div', { class: 'col', 'data-yt-section': item.id });
     const ensureClips = (): YtClipRow[] => {
       const live = getCurItem();
-      if (!Array.isArray(live.clips) || !live.clips.length) {
-        live.clips = [makeClipRow(`${item.id}_c1`)];
-      }
+      if (!Array.isArray(live.clips)) live.clips = [];
       return live.clips;
     };
-    ensureClips();
+    const getPrimaryUrl = (): string => getPrimaryYouTubeUrl(getCurItem());
 
     const getActiveClipIdx = (): number => {
       const clips = ensureClips();
+      if (clips.length === 0) {
+        ytActiveClipId.delete(item.id);
+        return -1;
+      }
       const wantedId = ytActiveClipId.get(item.id);
       const found = wantedId ? clips.findIndex((c) => c.id === wantedId) : -1;
       const idx = found >= 0 ? found : 0;
@@ -1515,7 +1536,9 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     };
 
     const getVideoIdForClip = (idx: number): string => {
-      const link = parseLink(effectiveClipUrl(ensureClips(), idx));
+      const clips = ensureClips();
+      const raw = (idx >= 0 && idx < clips.length ? effectiveClipUrl(clips, idx) : '') || getPrimaryUrl();
+      const link = parseLink(raw);
       return link && link.kind === 'video' ? link.id : '';
     };
 
@@ -1548,7 +1571,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       ytMarkUndoStack.set(item.id, stack);
     };
 
-    const firstUrl = effectiveClipUrl(ensureClips(), 0);
+    const firstUrl = getPrimaryUrl();
     const firstMeta = firstUrl ? ytMetaCache.get(firstUrl) : undefined;
     if (firstMeta && firstMeta.durationSec > 0) {
       const flk = parseLink(firstUrl);
@@ -1592,7 +1615,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     const isPlayerExpanded = () => !ytWorkspaceCollapsed.has(item.id);
     const syncTogglePickerBtn = () => {
       const clips = ensureClips();
-      const activeLk = parseLink(effectiveClipUrl(clips, getActiveClipIdx()) || effectiveClipUrl(clips, 0));
+      const aIdx = getActiveClipIdx();
+      const activeLk = parseLink((aIdx >= 0 ? effectiveClipUrl(clips, aIdx) : '') || getPrimaryUrl());
       const validVid = Boolean(activeLk && activeLk.kind === 'video');
       const openNow = validVid && isPlayerExpanded();
       togglePickerBtn.disabled = !validVid;
@@ -1609,7 +1633,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       onclick: () => {
         const activeIdx = getActiveClipIdx();
         const clips = ensureClips();
-        const liveLink = parseLink(effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0));
+        const liveLink = parseLink((activeIdx >= 0 ? effectiveClipUrl(clips, activeIdx) : '') || getPrimaryUrl());
         if (!liveLink || liveLink.kind !== 'video') return;
         if (ytWorkspaceCollapsed.has(item.id)) ytWorkspaceCollapsed.delete(item.id);
         else ytWorkspaceCollapsed.add(item.id);
@@ -1618,17 +1642,26 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       },
     }, hasPrimaryVideo && isPlayerExpanded() ? '▾ Hide Video Player' : '▸ Show Video Player') as HTMLButtonElement;
 
+    const syncPrimaryUrlToItem = (val: string) => {
+      const live = getCurItem();
+      const prevPrimary = getPrimaryYouTubeUrl(live);
+      live.youtubeUrl = val;
+      const clips = ensureClips();
+      if (clips[0] && (!clips[0].url || clips[0].url === prevPrimary)) {
+        clips[0].url = val;
+      }
+    };
+
     const primaryUrlIn = el('input', {
       class: 'input',
       style: 'flex:1;min-width:240px',
       placeholder: 'Paste YouTube video or playlist link here (e.g. https://www.youtube.com/watch?v=...)',
       'data-yt-primary-url': item.id,
-      'data-tip': 'Paste any YouTube video or playlist link here — the built-in video player opens automatically so you can pause and mark Start & End right away!',
-      value: ensureClips()[0]?.url || '',
+      'data-tip': 'Paste any YouTube video or playlist link here — the built-in video player opens automatically so you can watch and click + Add Clip when ready!',
+      value: getPrimaryUrl(),
       oninput: (e: Event) => {
         const val = (e.target as HTMLInputElement).value.trim();
-        const clips = ensureClips();
-        if (clips[0]) clips[0].url = val;
+        syncPrimaryUrlToItem(val);
         const p = parseLink(val);
         if (p && p.kind === 'video') {
           ytWorkspaceCollapsed.delete(item.id);
@@ -1642,8 +1675,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       },
       onchange: async (e: Event) => {
         const val = (e.target as HTMLInputElement).value.trim();
-        const clips = ensureClips();
-        if (clips[0]) clips[0].url = val;
+        syncPrimaryUrlToItem(val);
         syncTogglePickerBtn();
         mountOrUpdateMainPlayer(false);
         scheduleSave(false, item.id);
@@ -1660,7 +1692,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           type: 'button',
           class: 'btn sm',
           'data-tip': 'Read this YouTube video’s title, length, and any built-in Chapters or Playlist sections right now.',
-          onclick: () => void inspectYouTubeLink(primaryUrlIn.value || effectiveClipUrl(ensureClips(), 0)),
+          onclick: () => void inspectYouTubeLink(primaryUrlIn.value || getPrimaryUrl()),
         }, 'Check Link & Chapters'),
         togglePickerBtn,
       ),
@@ -1725,7 +1757,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const live = getCurItem();
       live.clips = snap.clips.map((c) => ({ ...c }));
       ytActiveClipId.set(item.id, snap.activeId || live.clips[0]?.id || '');
-      primaryUrlIn.value = live.clips[0]?.url || '';
+      primaryUrlIn.value = getPrimaryUrl();
       ctx.toast(`Undid "${snap.desc}" cleanly`, 'info');
       refreshAllInPlace(true);
     };
@@ -1843,20 +1875,25 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       });
     };
 
-    const addClipFromSameVideo = () => {
+    const addClipFromSameVideo = (mode: 'range' | 'whole' = 'range') => {
       const clips = ensureClips();
       const activeIdx = getActiveClipIdx();
-      const baseUrl = effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0);
-      pushMarkUndo(`Add Clip #${clips.length + 1}`);
+      const baseUrl = (activeIdx >= 0 ? effectiveClipUrl(clips, activeIdx) : '') || getPrimaryUrl();
+      pushMarkUndo(mode === 'whole' ? `Use Whole Video as Clip #${clips.length + 1}` : `Add Clip #${clips.length + 1}`);
       const newRow = makeClipRow(`${item.id}_c${Date.now().toString(36).slice(-4)}`, {
         url: baseUrl,
-        mode: 'range',
+        mode,
         startText: '',
         endText: '',
       });
       clips.push(newRow);
       ytActiveClipId.set(item.id, newRow.id);
-      ctx.toast(`Added Clip #${clips.length} (Active) — pause the video above and click Mark Start Here / Mark End Here!`, 'ok');
+      ctx.toast(
+        mode === 'whole'
+          ? `Added Whole Video as Clip #${clips.length} — click Build Segment whenever ready!`
+          : `Added Clip #${clips.length} (Active) — pause the video above and click Mark Start Here / Mark End Here!`,
+        'ok',
+      );
       refreshAllInPlace(true);
     };
 
@@ -1909,7 +1946,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       if (ytWorkspaceCollapsed.has(item.id)) return null;
       const clips = ensureClips();
       const activeIdx = getActiveClipIdx();
-      const effUrl = effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0);
+      const effUrl = (activeIdx >= 0 ? effectiveClipUrl(clips, activeIdx) : '') || getPrimaryUrl();
       const link = parseLink(effUrl);
       if (!link || link.kind !== 'video') {
         return null;
@@ -1960,7 +1997,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const refreshTimeline = () => {
         const liveClips = ensureClips();
         const curIdx = getActiveClipIdx();
-        const curUrl = effectiveClipUrl(liveClips, curIdx) || effectiveClipUrl(liveClips, 0);
+        const curUrl = (curIdx >= 0 ? effectiveClipUrl(liveClips, curIdx) : '') || getPrimaryUrl();
         const curVid = getVideoIdForClip(curIdx) || mountedVidId;
         const dur = getKnownDurForUrl(curUrl) || (curVid ? ytVideoDurCache.get(curVid) || 0 : 0);
         if (!dur || dur <= 0 || !curVid) {
@@ -1995,12 +2032,41 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const renderActiveSummary = () => {
         const liveClips = ensureClips();
         const idx = getActiveClipIdx();
-        const row = liveClips[idx];
-        if (!row) return;
-        const chk = validateYouTubeClip(row);
+        const row = idx >= 0 ? liveClips[idx] : undefined;
         const undoLen = ytMarkUndoStack.get(item.id)?.length || 0;
         undoMarkBtn.disabled = undoLen === 0;
         const lbl = fmtSecClock(liveTimeSec);
+
+        if (!row) {
+          setStartBtn.disabled = true;
+          setEndBtn.disabled = true;
+          splitHereBtn.disabled = true;
+          setStartBtn.textContent = `Mark Start Here (${lbl})`;
+          setEndBtn.textContent = `Mark End Here (${lbl})`;
+          splitHereBtn.textContent = `✂ Split Here (${lbl})`;
+          setStartBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first to create a clip, then mark its Start time here.');
+          setEndBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first to create a clip, then mark its End time here.');
+          splitHereBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first before splitting a clip.');
+          activeBadgeEl.textContent = 'Clip List is empty — click "+ Add Clip" below to start marking';
+          refreshTimeline();
+          activeSummaryHost.replaceChildren(
+            el('div', { class: 'yt-picker-summary', 'data-clip-summary': '1', 'data-clip-empty-notice': '1' },
+              el('div', { class: 'yt-mark-chips' },
+                el('span', { class: 'yt-clip-unmarked-pill' }, '0 clips'),
+                el('span', { class: 'muted' }, 'Click "+ Add Clip" below to mark Start & End, click "+ Use Whole Video", or load Chapters above.'),
+              ),
+            ),
+          );
+          return;
+        }
+
+        setStartBtn.disabled = false;
+        setEndBtn.disabled = false;
+        splitHereBtn.disabled = false;
+        setStartBtn.setAttribute('data-tip', 'Mark the video’s current time as Start for the active clip (click again at the exact same second to toggle/unmark Start!).');
+        setEndBtn.setAttribute('data-tip', 'Mark the video’s current time as End for the active clip (click again at the exact same second to toggle/unmark End!).');
+        splitHereBtn.setAttribute('data-tip', 'Cut the active clip cleanly into two back-to-back clips right at the current video time (with 1-click Undo!).');
+        const chk = validateYouTubeClip(row);
         const startMatchesNow = row.mode === 'range' && (row.startText || '').trim() === lbl;
         const endMatchesNow = row.mode === 'range' && (row.endText || '').trim() === lbl;
         setStartBtn.textContent = startMatchesNow ? `✓ Unmark Start (${lbl})` : `Mark Start Here (${lbl})`;
@@ -2107,7 +2173,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         const lbl = fmtSecClock(liveTimeSec);
         timeReadout.textContent = `Current time: ${lbl}`;
         const liveClips = ensureClips();
-        const row = liveClips[getActiveClipIdx()];
+        const aIdx = getActiveClipIdx();
+        const row = aIdx >= 0 ? liveClips[aIdx] : undefined;
         const startMatchesNow = Boolean(row && row.mode === 'range' && (row.startText || '').trim() === lbl);
         const endMatchesNow = Boolean(row && row.mode === 'range' && (row.endText || '').trim() === lbl);
         setStartBtn.textContent = startMatchesNow ? `✓ Unmark Start (${lbl})` : `Mark Start Here (${lbl})`;
@@ -2115,7 +2182,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         splitHereBtn.textContent = `✂ Split Here (${lbl})`;
 
         const head = timelineHost.querySelector('[data-clip-timeline-playhead]') as HTMLElement | null;
-        const curDur = getKnownDurForUrl(effectiveClipUrl(liveClips, getActiveClipIdx())) || ytVideoDurCache.get(mountedVidId) || 0;
+        const curDur = getKnownDurForUrl((aIdx >= 0 ? effectiveClipUrl(liveClips, aIdx) : '') || getPrimaryUrl()) || ytVideoDurCache.get(mountedVidId) || 0;
         if (head && curDur > 0) {
           head.style.left = `${Math.max(0, Math.min(100, (liveTimeSec / curDur) * 100)).toFixed(2)}%`;
         }
@@ -2297,9 +2364,9 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const guideCard = el('aside', { class: 'yt-picker-guide', 'aria-label': 'How to pick clip times' },
         el('h4', null, 'How to Pick & Review Clips'),
         el('ol', { class: 'yt-picker-steps' },
-          el('li', null, el('strong', null, 'Click any clip card below'), ' to make it ', el('strong', null, '● Active'), ', pause the video here, and click ', el('strong', null, 'Mark Start Here'), ' / ', el('strong', null, 'Mark End Here'), ' (or ', el('strong', null, '✂ Split Here'), ').'),
-          el('li', null, el('strong', null, 'Add & Review: '), 'Click ', el('strong', null, '+ Add Another Clip'), ' below the Clip List to add more clips, and click ', el('strong', null, '▶ Review'), ' on any built clip to preview its exact length.'),
-          el('li', null, el('strong', null, 'One File or Separate Files: '), 'All clips here join into ', el('strong', null, `1 file (${outputFileLabel})`), ' — or check clips below to extract them into separate segments.'),
+          el('li', null, el('strong', null, 'Add a clip first: '), 'Click ', el('strong', null, '+ Add Clip'), ' (or ', el('strong', null, '+ Use Whole Video'), ') below the Clip List — or load Chapters above.'),
+          el('li', null, el('strong', null, 'Click any clip card below'), ' to make it ', el('strong', null, '● Active'), ', pause here, and click ', el('strong', null, 'Mark Start Here'), ' / ', el('strong', null, 'Mark End Here'), ' (or ', el('strong', null, '✂ Split Here'), ').'),
+          el('li', null, el('strong', null, 'Review & Build: '), 'Click ', el('strong', null, 'Build Segment'), ' to join all clips into ', el('strong', null, `1 file (${outputFileLabel})`), ' — then click ', el('strong', null, '▶ Review'), ' on any clip!'),
         ),
       );
 
@@ -2310,7 +2377,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
     const mountOrUpdateMainPlayer = (forceRemount = false) => {
       const clips = ensureClips();
       const activeIdx = getActiveClipIdx();
-      const activeLk = parseLink(effectiveClipUrl(clips, activeIdx) || effectiveClipUrl(clips, 0));
+      const activeLk = parseLink((activeIdx >= 0 ? effectiveClipUrl(clips, activeIdx) : '') || getPrimaryUrl());
       const nextVidId = activeLk && activeLk.kind === 'video' ? activeLk.id : '';
       if (ytWorkspaceCollapsed.has(item.id) || !nextVidId) {
         if (playerSlot.childElementCount > 0) playerSlot.replaceChildren();
@@ -2340,9 +2407,11 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       const totalLbl = stats.totalDurationSec > 0
         ? `${stats.hasUnknownDuration ? '~' : ''}${fmtMinSec(stats.totalDurationSec)}${stats.hasUnknownDuration ? '+' : ''}`
         : (stats.hasUnknownDuration ? 'Full video' : '0:00');
-      const countLabel = liveClips.length >= 2
-        ? `Clip List (${liveClips.length} clips → Joins into 1 file: ${outputFileLabel})`
-        : `Clip List (1 clip → Output: ${outputFileLabel})`;
+      const countLabel = liveClips.length === 0
+        ? `Clip List (0 clips → Output: ${outputFileLabel})`
+        : liveClips.length >= 2
+          ? `Clip List (${liveClips.length} clips → Joins into 1 file: ${outputFileLabel})`
+          : `Clip List (1 clip → Output: ${outputFileLabel})`;
       const nodes: HTMLElement[] = [
         el('div', { class: 'clip-list-header', 'data-yt-clip-stats': '1' },
           el('div', { class: 'row', style: 'gap:8px' },
@@ -2409,7 +2478,7 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
                 const insIdx = Math.max(0, Math.min(cur.length, delUndo.index));
                 cur.splice(insIdx, 0, delUndo.clip);
                 ytActiveClipId.set(item.id, delUndo.clip.id);
-                primaryUrlIn.value = cur[0]?.url || '';
+                primaryUrlIn.value = getPrimaryUrl();
                 ctx.toast(`Restored Clip #${insIdx + 1} cleanly!`, 'ok');
                 refreshAllInPlace(true);
               },
@@ -2701,7 +2770,8 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
                   const next = reorderYouTubeClips(cur, cIdx, cIdx - 1);
                   cur.splice(0, cur.length, ...next);
                   if (activeBefore) ytActiveClipId.set(item.id, activeBefore);
-                  primaryUrlIn.value = cur[0]?.url || '';
+                  if (cur[0]?.url) getCurItem().youtubeUrl = cur[0].url;
+                  primaryUrlIn.value = getPrimaryUrl();
                   ctx.toast(`Moved Clip #${cIdx + 1} up to #${cIdx}`, 'info');
                   refreshAllInPlace(true);
                 },
@@ -2718,29 +2788,33 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
                   const next = reorderYouTubeClips(cur, cIdx, cIdx + 1);
                   cur.splice(0, cur.length, ...next);
                   if (activeBefore) ytActiveClipId.set(item.id, activeBefore);
-                  primaryUrlIn.value = cur[0]?.url || '';
+                  if (cur[0]?.url) getCurItem().youtubeUrl = cur[0].url;
+                  primaryUrlIn.value = getPrimaryUrl();
                   ctx.toast(`Moved Clip #${cIdx + 1} down to #${cIdx + 2}`, 'info');
                   refreshAllInPlace(true);
                 },
               }, '↓'),
-              liveClips.length > 1 && el('button', {
+              el('button', {
                 type: 'button',
                 class: 'btn sm danger',
                 'data-yt-clip-remove': String(cIdx),
-                'data-tip': `Remove Clip #${cIdx + 1} from this segment (preserves all remaining clips’ YouTube links, with 1-click Undo!).`,
+                'data-tip': `Remove Clip #${cIdx + 1} from this segment (preserves your YouTube link & remaining clips, with 1-click Undo!).`,
                 onclick: () => {
                   const cur = ensureClips();
-                  const res = removeYouTubeClip(cur, cIdx);
+                  const res = removeYouTubeClip(cur, cIdx, true);
                   if (!res) return;
                   const prevUndo = ytDeletedClipUndo.get(item.id);
                   if (prevUndo?.timer) window.clearTimeout(prevUndo.timer);
                   cur.splice(0, cur.length, ...res.nextClips);
                   checkedSet!.delete(res.removed.id);
-                  primaryUrlIn.value = cur[0]?.url || '';
+                  if (cur[0]?.url) getCurItem().youtubeUrl = cur[0].url;
+                  primaryUrlIn.value = getPrimaryUrl();
                   const timer = window.setTimeout(() => { ytDeletedClipUndo.delete(item.id); refreshClipListDom(); }, 15_000);
                   ytDeletedClipUndo.set(item.id, { clip: res.removed, index: res.removedIndex, timer });
                   if (ytActiveClipId.get(item.id) === res.removed.id) {
-                    ytActiveClipId.set(item.id, cur[Math.min(cIdx, cur.length - 1)]?.id || '');
+                    const nextId = cur[Math.min(cIdx, cur.length - 1)]?.id || '';
+                    if (nextId) ytActiveClipId.set(item.id, nextId);
+                    else ytActiveClipId.delete(item.id);
                   }
                   ctx.toast(`Removed Clip #${cIdx + 1} — click Undo Remove Clip anytime to restore`, 'info');
                   const nextActiveVid = getVideoIdForClip(getActiveClipIdx());
@@ -2836,11 +2910,22 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         listWrap.append(rowEl);
       });
 
-      nodes.push(listWrap);
+      if (liveClips.length === 0) {
+        nodes.push(
+          el('div', { class: 'yt-clip-empty', 'data-yt-clip-empty': '1' },
+            getPrimaryUrl()
+              ? 'No clips added yet. Click "+ Add Clip" below to mark Start & End times, click "+ Use Whole Video", or load Chapters above.'
+              : 'Paste a YouTube video link above, then click "+ Add Clip" below (or load Chapters) to build your Clip List.',
+          ),
+        );
+      } else {
+        nodes.push(listWrap);
+      }
 
-      // Single "+ Add Another Clip" button directly below the Clip List (+ multi-source button on Stitch types only)
+      // Single "+ Add Clip" / "+ Add Another Clip" button directly below the Clip List (+ Use Whole Video when empty)
       const curLive = getCurItem();
       const showAudioJoin = (curLive.kind === 'mp3' || curLive.mp4Source === 'yt-visual') && liveClips.length >= 2;
+      const hasPrimary = Boolean(getPrimaryUrl());
       nodes.push(
         el('div', { class: 'row-between', style: 'gap:8px' },
           el('div', { class: 'row', style: 'gap:8px' },
@@ -2848,9 +2933,18 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
               type: 'button',
               class: 'btn sm primary',
               'data-yt-add-another': '1',
-              'data-tip': 'Add a new blank clip from this YouTube video into the Clip List above — then pause the video and click Mark Start Here / Mark End Here!',
-              onclick: () => addClipFromSameVideo(),
-            }, '+ Add Another Clip'),
+              'data-tip': liveClips.length === 0
+                ? 'Create Clip #1 (Active) so you can pause the video above and click Mark Start Here / Mark End Here!'
+                : 'Add a new blank clip from this YouTube video into the Clip List above — then pause the video and click Mark Start Here / Mark End Here!',
+              onclick: () => addClipFromSameVideo('range'),
+            }, liveClips.length === 0 ? '+ Add Clip' : '+ Add Another Clip'),
+            liveClips.length === 0 && hasPrimary && el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'data-yt-use-whole': '1',
+              'data-tip': 'Add the entire YouTube video as Clip #1 in one click (no trimming needed).',
+              onclick: () => addClipFromSameVideo('whole'),
+            }, '+ Use Whole Video'),
             isMultiSourceYt && el('button', {
               type: 'button',
               class: 'btn sm',

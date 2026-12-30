@@ -182,6 +182,8 @@ export interface ProgramItem {
   videoPolish: VideoPolish;
   videoPolishEnabled: boolean; // for ready-made uploads (default false = instant pass-through)
   // Shared YouTube fields (used by mp3+youtube and mp4+youtube)
+  /** Primary YouTube video or playlist link for this segment (decoupled from `clips[]` so Clip List starts blank!). */
+  youtubeUrl?: string;
   clips: YtClipRow[];
   stitchOnPc: boolean;
   // Pause fields
@@ -420,7 +422,8 @@ export function createItem(
     mp4Source: 'youtube',
     videoPolish: defaultVideoPolish(),
     videoPolishEnabled: false,
-    clips: [makeClipRow(`${id}_c1`)],
+    youtubeUrl: '',
+    clips: [],
     stitchOnPc: false,
     pauseSeconds: defaults.pauseSeconds ?? 5,
   };
@@ -743,14 +746,24 @@ export function validateYouTubeClip(row: Pick<YtClipRow, 'mode' | 'startText' | 
   return { valid: true, startSec: s, endSec: e, durationSec };
 }
 
+/** True for all 5 YouTube segment types supporting the unified Clip List. */
+export function isYouTubeClipSegment(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
+  return (item.kind === 'mp3' && (item.mp3Source === 'youtube' || item.mp3Source === 'youtube-stitch'))
+    || (item.kind === 'mp4' && (item.mp4Source === 'youtube' || item.mp4Source === 'youtube-stitch' || item.mp4Source === 'yt-visual'));
+}
+
+/** Returns the segment's primary YouTube link, falling back to `clips[0].url` for legacy saved projects. */
+export function getPrimaryYouTubeUrl(item: Pick<ProgramItem, 'youtubeUrl' | 'clips'>): string {
+  const direct = (item.youtubeUrl || '').trim();
+  if (direct) return direct;
+  return effectiveClipUrl(item.clips || [], 0);
+}
+
 /** Checks all clip rows on a YouTube segment; returns the first invalid clip's index + validation result, or null when valid. */
 export function validateItemYouTubeClips(
   item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source' | 'clips'>,
 ): { clipIndex: number; check: ClipValidationResult } | null {
-  const isYt =
-    (item.kind === 'mp3' && (item.mp3Source === 'youtube' || item.mp3Source === 'youtube-stitch'))
-    || (item.kind === 'mp4' && (item.mp4Source === 'youtube' || item.mp4Source === 'youtube-stitch' || item.mp4Source === 'yt-visual'));
-  if (!isYt) return null;
+  if (!isYouTubeClipSegment(item)) return null;
   const clips = item.clips || [];
   for (let i = 0; i < clips.length; i++) {
     const check = validateYouTubeClip(clips[i]);
@@ -778,12 +791,13 @@ export function reorderYouTubeClips(clips: readonly YtClipRow[], fromIdx: number
   return next;
 }
 
-/** Safely removes one YouTube clip from a multi-clip segment (preserving resolved URLs on remaining clips & returning an exact Undo snapshot). */
+/** Safely removes one YouTube clip from a segment (preserving resolved URLs on remaining clips & returning an exact Undo snapshot). */
 export function removeYouTubeClip(
   clips: readonly YtClipRow[],
   removeIdx: number,
+  allowLast = false,
 ): { nextClips: YtClipRow[]; removed: YtClipRow; removedIndex: number } | null {
-  if (clips.length <= 1 || removeIdx < 0 || removeIdx >= clips.length) return null;
+  if ((!allowLast && clips.length <= 1) || removeIdx < 0 || removeIdx >= clips.length) return null;
   const materialized = materializeClipUrls(clips);
   const [removed] = materialized.splice(removeIdx, 1);
   return { nextClips: materialized, removed, removedIndex: removeIdx };
@@ -817,7 +831,8 @@ export function swapClipEndpoints(row: MediaClipBase): void {
 export function getEffectiveLocalClips(
   item: Pick<ProgramItem, 'id' | 'kind' | 'mp3Source' | 'mp4Source' | 'localClips' | 'uploadedMediaFile' | 'uploadedMediaFiles' | 'audioPolish' | 'videoPolish'>,
 ): LocalClipRow[] {
-  if (Array.isArray(item.localClips) && item.localClips.length > 0) {
+  if (Array.isArray(item.localClips)) {
+    if (item.localClips.length === 0) return [];
     let lastFile = (item.uploadedMediaFile || '').trim();
     return item.localClips.map((c, idx) => {
       const own = (c.file || '').trim();
@@ -856,16 +871,15 @@ export function getEffectiveLocalClips(
   return [];
 }
 
-/** Keeps legacy `uploadedMediaFile` / `uploadedMediaFiles` mirrored cleanly from `item.localClips`. */
+/** Keeps legacy `uploadedMediaFile` / `uploadedMediaFiles` mirrored cleanly from `item.localClips` without erasing a loaded primary file when `localClips` is blank (`[]`). */
 export function syncLegacyLocalFieldsFromClips(item: ProgramItem): void {
   if (!Array.isArray(item.localClips)) return;
   const files = item.localClips.map((c) => (c.file || '').trim()).filter(Boolean);
   if (files.length > 0) {
     item.uploadedMediaFile = files[0];
     item.uploadedMediaFiles = files;
-  } else {
-    delete item.uploadedMediaFile;
-    if (Array.isArray(item.uploadedMediaFiles)) item.uploadedMediaFiles = [];
+  } else if (Array.isArray(item.uploadedMediaFiles)) {
+    item.uploadedMediaFiles = [];
   }
   // Clear legacy single-trim fields once explicit localClips take over so nothing double-trims!
   if (item.localClips.length > 0) {
@@ -1399,18 +1413,21 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
     const num = numMatch ? Number(numMatch[1]) : i + 1;
     if (num > maxNum) maxNum = num;
     const base = createItem(kind, num);
-    const clips: YtClipRow[] = Array.isArray(it.clips) && it.clips.length
+    const clips: YtClipRow[] = Array.isArray(it.clips)
       ? it.clips.map((c: any, ci: number) =>
           makeClipRow(typeof c?.id === 'string' ? c.id : `${base.id}_c${ci + 1}`, {
             url: typeof c?.url === 'string' ? c.url : '',
             mode: c?.mode === 'whole' || c?.mode === 'from-start' ? c.mode : 'range',
-            startText: typeof c?.startText === 'string' ? c.startText : '0:00',
-            endText: typeof c?.endText === 'string' ? c.endText : '1:00',
+            startText: typeof c?.startText === 'string' ? c.startText : '',
+            endText: typeof c?.endText === 'string' ? c.endText : '',
             firstSeconds: Number.isFinite(Number(c?.firstSeconds)) ? Math.max(1, Number(c.firstSeconds)) : 60,
             label: typeof c?.label === 'string' ? c.label : '',
           }),
         )
-      : base.clips;
+      : [];
+    const parsedYoutubeUrl = typeof it.youtubeUrl === 'string' && it.youtubeUrl.trim()
+      ? it.youtubeUrl.trim()
+      : (clips[0]?.url || '');
     const validMp3Sources = new Set<Mp3Source>([
       'tts', 'docx-tts', 'tts-music', 'record', 'record-music',
       'youtube', 'youtube-stitch', 'upload', 'multi-upload',
@@ -1451,6 +1468,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
         },
       },
       videoPolishEnabled: Boolean(it.videoPolishEnabled),
+      ...(parsedYoutubeUrl ? { youtubeUrl: parsedYoutubeUrl } : { youtubeUrl: '' }),
       clips,
       stitchOnPc: Boolean(it.stitchOnPc),
       pauseSeconds: Number.isFinite(Number(it.pauseSeconds)) ? Math.max(0.5, Math.min(600, Number(it.pauseSeconds))) : 5,

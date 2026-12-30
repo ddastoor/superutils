@@ -249,19 +249,16 @@ export function renderLocalMediaClipWorkspace(
 
   const ensureLocalClips = (): LocalClipRow[] => {
     const live = getLiveItem();
-    if (!Array.isArray(live.localClips) || live.localClips.length === 0) {
+    if (!Array.isArray(live.localClips)) {
       const derived = getEffectiveLocalClips(live);
-      if (derived.length > 0) {
-        live.localClips = derived;
-        syncLegacyLocalFieldsFromClips(live);
-      } else {
-        live.localClips = [];
-      }
+      live.localClips = derived;
+      if (derived.length > 0) syncLegacyLocalFieldsFromClips(live);
     }
     return live.localClips;
   };
 
   const clips0 = ensureLocalClips();
+  const primaryLoadedFile = (getLiveItem().uploadedMediaFile || clips0[0]?.file || '').trim();
   const isAudioPick = mediaKind === 'audio';
   const pickLabel = isAudioPick ? 'Audio' : 'Video';
   const uploadKindForSingle =
@@ -283,8 +280,8 @@ export function renderLocalMediaClipWorkspace(
 
   const box = el('div', { class: 'col', 'data-local-clip-workspace': item.id, style: 'gap:10px' });
 
-  // Empty state: single unmistakable file picker button!
-  if (clips0.length === 0) {
+  // Empty source state: single unmistakable file picker button when NO file is loaded yet!
+  if (clips0.length === 0 && !primaryLoadedFile) {
     box.append(
       el('div', { class: 'card col', style: 'padding:14px 16px;background:var(--surface-2);gap:10px' },
         el('div', { class: 'row' },
@@ -330,8 +327,17 @@ export function renderLocalMediaClipWorkspace(
   }
 
   // ---- Active Player & Clip List State ----
+  const getPrimaryLocalFile = (): string => {
+    const live = getLiveItem();
+    return (live.uploadedMediaFile || ensureLocalClips()[0]?.file || '').trim();
+  };
+
   const getActiveIdx = (): number => {
     const liveClips = ensureLocalClips();
+    if (liveClips.length === 0) {
+      localActiveClipId.delete(item.id);
+      return -1;
+    }
     const wanted = localActiveClipId.get(item.id);
     const idx = wanted ? liveClips.findIndex((c) => c.id === wanted) : -1;
     const safeIdx = idx >= 0 ? idx : 0;
@@ -356,7 +362,8 @@ export function renderLocalMediaClipWorkspace(
     // Intentionally preserves `item.mp3Source` / `item.mp4Source`; clip count shows cleanly as "N clips → 1 MP3/MP4" in the Clip List header!
   };
 
-  let activeFile = ensureLocalClips()[getActiveIdx()]?.file || '';
+  const initIdx = getActiveIdx();
+  let activeFile = (initIdx >= 0 ? ensureLocalClips()[initIdx]?.file : '') || getPrimaryLocalFile();
   let liveTimeSec = 0;
   let seqPlayingIdx: number | null = null;
 
@@ -718,7 +725,8 @@ export function renderLocalMediaClipWorkspace(
     const lbl = formatClipClock(liveTimeSec);
     timeReadout.textContent = `Current time: ${lbl}`;
     const liveClips = ensureLocalClips();
-    const row = liveClips[getActiveIdx()];
+    const aIdx = getActiveIdx();
+    const row = aIdx >= 0 ? liveClips[aIdx] : undefined;
     const startMatchesNow = Boolean(row && row.mode === 'range' && (row.startText || '').trim() === lbl);
     const endMatchesNow = Boolean(row && row.mode === 'range' && (row.endText || '').trim() === lbl);
     setStartBtn.textContent = startMatchesNow ? `✓ Unmark Start (${lbl})` : `Mark Start Here (${lbl})`;
@@ -760,11 +768,38 @@ export function renderLocalMediaClipWorkspace(
   const refreshPlayerUi = () => {
     const liveClips = ensureLocalClips();
     const idx = getActiveIdx();
-    const row = liveClips[idx];
-    if (!row) return;
-    const chk = validateYouTubeClip(row);
+    const row = idx >= 0 ? liveClips[idx] : undefined;
     const undoLen = localUndoStack.get(item.id)?.length || 0;
     undoMarkBtn.disabled = undoLen === 0;
+
+    if (!row) {
+      setStartBtn.disabled = true;
+      setEndBtn.disabled = true;
+      splitHereBtn.disabled = true;
+      setStartBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first to create a clip, then mark its Start time here.');
+      setEndBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first to create a clip, then mark its End time here.');
+      splitHereBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first before splitting a clip.');
+      activeBadgeEl.textContent = `Clip List is empty · ${activeFile || getPrimaryLocalFile()}`;
+      updatePlayheadUi();
+      timelineHost.replaceChildren();
+      activeSummaryHost.replaceChildren(
+        el('div', { class: 'yt-picker-summary', 'data-local-clip-summary': '1', 'data-clip-empty-notice': '1' },
+          el('div', { class: 'yt-mark-chips' },
+            el('span', { class: 'yt-clip-unmarked-pill' }, '0 clips'),
+            el('span', { class: 'muted' }, 'Play above, then click "+ Add Clip" below to mark Start & End — or click "+ Use Whole File".'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    setStartBtn.disabled = false;
+    setEndBtn.disabled = false;
+    splitHereBtn.disabled = false;
+    setStartBtn.setAttribute('data-tip', 'Mark the current playback time as Start for the active clip (click again at the exact same second to toggle/unmark Start!).');
+    setEndBtn.setAttribute('data-tip', 'Mark the current playback time as End for the active clip (click again at the exact same second to toggle/unmark End!).');
+    splitHereBtn.setAttribute('data-tip', 'Cut the active clip cleanly into two back-to-back clips right at the current playback time (with 1-click Undo!).');
+    const chk = validateYouTubeClip(row);
 
     const firstFile = liveClips[0]?.file || '';
     const srcNote = idx === 0
@@ -892,9 +927,11 @@ export function renderLocalMediaClipWorkspace(
       ? `${stats.hasUnknownDuration ? '~' : ''}${fmtMinSec(stats.totalDurationSec)}${stats.hasUnknownDuration ? '+' : ''}`
       : (stats.hasUnknownDuration ? 'Full file' : '0:00');
     const outLabel = opts.outputFileLabel || (item.kind === 'mp4' ? '1 MP4' : '1 MP3');
-    const countLabel = liveClips.length >= 2
-      ? `Clip List (${liveClips.length} clips → Joins into 1 file: ${outLabel})`
-      : `Clip List (1 clip → Output: ${outLabel})`;
+    const countLabel = liveClips.length === 0
+      ? `Clip List (0 clips → Output: ${outLabel})`
+      : liveClips.length >= 2
+        ? `Clip List (${liveClips.length} clips → Joins into 1 file: ${outLabel})`
+        : `Clip List (1 clip → Output: ${outLabel})`;
 
     miniSeqRefs = null;
     let seqReviewControl: HTMLElement | null = null;
@@ -992,7 +1029,7 @@ export function renderLocalMediaClipWorkspace(
         ),
         el('div', { class: 'row', style: 'gap:6px' },
           seqReviewControl,
-          liveClips.length === 1 && el('button', {
+          liveClips.length <= 1 && el('button', {
             type: 'button',
             class: 'btn sm',
             'data-local-replace-file': item.id,
@@ -1053,16 +1090,17 @@ export function renderLocalMediaClipWorkspace(
     }
   };
 
-  const addClipFromSameFile = () => {
+  const addClipFromSameFile = (mode: 'range' | 'whole' = 'range') => {
     const live = getLiveItem();
     const liveClips = ensureLocalClips();
     const activeIdx = getActiveIdx();
-    const activeRow = liveClips[activeIdx] || liveClips[0];
-    if (!activeRow) return;
-    pushUndoSnapshot('Add Another Clip');
+    const activeRow = activeIdx >= 0 ? liveClips[activeIdx] : liveClips[0];
+    const targetFile = activeRow?.file || activeFile || getPrimaryLocalFile();
+    if (!targetFile) return;
+    pushUndoSnapshot(mode === 'whole' ? 'Use Whole File' : 'Add Another Clip');
     const newRow = makeLocalClipRow(`${live.id}_lc${Date.now().toString(36).slice(-4)}`, {
-      file: activeRow.file,
-      mode: 'range',
+      file: targetFile,
+      mode,
       startText: '',
       endText: '',
     });
@@ -1070,7 +1108,12 @@ export function renderLocalMediaClipWorkspace(
     syncLegacyLocalFieldsFromClips(live);
     localActiveClipId.set(item.id, newRow.id);
     syncBannerIfUpgraded();
-    ctx.toast(`Added Clip #${liveClips.length} (Active) — pause above and click Mark Start Here / Mark End Here!`, 'ok');
+    ctx.toast(
+      mode === 'whole'
+        ? `Added Whole File ("${targetFile}") as Clip #${liveClips.length}!`
+        : `Added Clip #${liveClips.length} (Active) — pause above and click Mark Start Here / Mark End Here!`,
+      'ok',
+    );
     refreshAllInPlace(true);
   };
 
@@ -1520,13 +1563,13 @@ export function renderLocalMediaClipWorkspace(
                 refreshAllInPlace(true);
               },
             }, '↓'),
-            liveClips.length > 1 && el('button', {
+            el('button', {
               type: 'button',
               class: 'btn sm danger',
               'data-local-clip-remove': String(cIdx),
-              'data-tip': `Remove Clip #${cIdx + 1} from this segment (with 1-click Undo Remove Clip!).`,
+              'data-tip': `Remove Clip #${cIdx + 1} from this segment (keeps your loaded file open, with 1-click Undo Remove Clip!).`,
               onclick: () => {
-                const res = removeLocalClip(liveClips, cIdx);
+                const res = removeLocalClip(liveClips, cIdx, true);
                 if (!res) return;
                 if (miniClipId === res.removed.id) pauseMiniAudio(true);
                 const prevUndo = localDeletedClipUndo.get(item.id);
@@ -1540,6 +1583,8 @@ export function renderLocalMediaClipWorkspace(
                   if (nextActive) {
                     localActiveClipId.set(item.id, nextActive.id);
                     loadFileIntoPlayer(nextActive.file, null, false);
+                  } else {
+                    localActiveClipId.delete(item.id);
                   }
                 }
                 ctx.toast(`Removed Clip #${cIdx + 1} — click Undo Remove Clip anytime to restore`, 'info');
@@ -1558,7 +1603,15 @@ export function renderLocalMediaClipWorkspace(
       listWrap.append(rowEl);
     });
 
-    nodes.push(listWrap);
+    if (liveClips.length === 0) {
+      nodes.push(
+        el('div', { class: 'yt-clip-empty', 'data-local-clip-empty': '1' },
+          `No clips added yet for "${activeFile || getPrimaryLocalFile()}". Click "+ Add Clip" below to mark Start & End times, or "+ Use Whole File" to keep the entire track.`,
+        ),
+      );
+    } else {
+      nodes.push(listWrap);
+    }
 
     nodes.push(
       el('div', { class: 'row-between', style: 'gap:8px' },
@@ -1567,9 +1620,18 @@ export function renderLocalMediaClipWorkspace(
             type: 'button',
             class: 'btn sm primary',
             'data-local-add-same-clip': '1',
-            'data-tip': `Add a new blank clip from THIS same ${pickLabel.toLowerCase()} file right into the Clip List — then pause above and click Mark Start Here / Mark End Here!`,
-            onclick: () => addClipFromSameFile(),
-          }, '+ Add Another Clip'),
+            'data-tip': liveClips.length === 0
+              ? `Create Clip #1 (Active) from this ${pickLabel.toLowerCase()} file so you can pause above and click Mark Start Here / Mark End Here!`
+              : `Add a new blank clip from THIS same ${pickLabel.toLowerCase()} file right into the Clip List — then pause above and click Mark Start Here / Mark End Here!`,
+            onclick: () => addClipFromSameFile('range'),
+          }, liveClips.length === 0 ? '+ Add Clip' : '+ Add Another Clip'),
+          liveClips.length === 0 && el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-local-use-whole': '1',
+            'data-tip': `Add the entire ${pickLabel.toLowerCase()} file as Clip #1 in one click (no trimming needed).`,
+            onclick: () => addClipFromSameFile('whole'),
+          }, '+ Use Whole File'),
           isMultiSourceType && el('button', {
             type: 'button',
             class: 'btn sm',

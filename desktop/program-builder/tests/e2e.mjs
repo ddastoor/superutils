@@ -245,16 +245,18 @@ try {
   }
   ok(scaledFonts[4] > scaledFonts[0], `UI typography auto-scales smoothly across desktop sizes (${scaledFonts[0].toFixed(1)}px @ 960w -> ${scaledFonts[4].toFixed(1)}px @ 1920w)`);
 
-  // ------------------------------------------------------------------ 2. Dropdown Menu Viewport Clamping + Escape & Click-Outside Dismissal + Live Yellow Tooltip Hover!
+  // ------------------------------------------------------------------ 2. Reorganized Deliver / Export Menu Viewport Clamping + Escape & Click-Outside Dismissal + Live Yellow Tooltip Hover!
   await win.setViewportSize({ width: 1024, height: 660 });
   await win.waitForTimeout(150);
+  ok((await win.locator('[data-deliver-btn="1"]').innerText()).trim() === 'Deliver / Export ▾', 'top button renamed cleanly to "Deliver / Export ▾"');
   await win.locator('[data-deliver-btn="1"]').click();
   await win.waitForSelector('[data-deliver-menu-pop="1"]', { timeout: 5000 });
-  await assertAllVisibleButtonsHaveTooltips(win, 'Deliver / USB Dropdown Menu (all 6 options)');
+  await assertAllVisibleButtonsHaveTooltips(win, 'Deliver / Export Dropdown Menu (all 6 options)');
 
   const deliverBox = await win.evaluate(() => {
     const p = document.querySelector('[data-deliver-menu-pop="1"]');
     const r = p.getBoundingClientRect();
+    const groups = Array.from(p.querySelectorAll('[data-deliver-group]')).map((g) => g.getAttribute('data-deliver-group'));
     return {
       left: Math.round(r.left),
       right: Math.round(r.right),
@@ -263,17 +265,24 @@ try {
       vw: window.innerWidth,
       vh: window.innerHeight,
       items: p.querySelectorAll('.menu-item').length,
+      groups,
       scrollable: p.scrollHeight > p.clientHeight || r.bottom <= window.innerHeight - 6,
     };
   });
   ok(
-    deliverBox.items === 6 && deliverBox.width <= 440 && deliverBox.left >= 8 && deliverBox.right <= deliverBox.vw - 8 && deliverBox.bottom <= deliverBox.vh - 8 && deliverBox.scrollable,
-    `Deliver / USB menu stays sleek (width=${deliverBox.width}px <= 440px) & 100% inside compact 1024x660 viewport (${deliverBox.left}..${deliverBox.right}x, bottom=${deliverBox.bottom}/${deliverBox.vh})`,
+    deliverBox.items === 6
+      && deliverBox.groups.join(',') === 'app,any-laptop,audience'
+      && deliverBox.width <= 440
+      && deliverBox.left >= 8
+      && deliverBox.right <= deliverBox.vw - 8
+      && deliverBox.bottom <= deliverBox.vh - 8
+      && deliverBox.scrollable,
+    `Deliver / Export menu renders 3 clear groups (${deliverBox.groups.join(', ')}) + 6 items sleekly (width=${deliverBox.width}px <= 440px) & 100% inside compact 1024x660 viewport (${deliverBox.left}..${deliverBox.right}x, bottom=${deliverBox.bottom}/${deliverBox.vh})`,
   );
 
-  // Hover over Deliver menu item #3 -> verify LARGE PALE YELLOW (#FFFBE6) BLACK-BORDERED custom tooltip appears after 300ms & stays visible!
-  const menuItem3 = win.locator('[data-deliver-menu-pop="1"] .menu-item').nth(2);
-  await menuItem3.hover();
+  // Hover over Deliver menu .zip Concert Package item -> verify LARGE PALE YELLOW (#FFFBE6) BLACK-BORDERED custom tooltip appears after 300ms & stays visible!
+  const menuItemZip = win.locator('[data-deliver-menu-pop="1"] [data-deliver-item="zip"]');
+  await menuItemZip.hover();
   await win.waitForTimeout(420);
   const tipInfo = await win.evaluate(() => {
     const t = document.getElementById('pb-tooltip');
@@ -1502,18 +1511,66 @@ try {
     );
   }
 
-  // ------------------------------------------------------------------ 14. v1.0.20: Auto-Open Embedded YouTube Player + Floating Bottom-Right PiP Mini Video Review + Strict Purity + Multi-Source Stitch Clip List!
+  // ------------------------------------------------------------------ 14. v1.0.26: Blank-by-Default Clip Lists + Auto-Open Embedded YouTube Player + Floating Bottom-Right PiP Mini Video Review + Strict Purity + Multi-Source Stitch Clip List!
   await addSegmentFromMenu(win, 'audio', 'mp3:youtube');
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 0, 'fresh mp3:youtube starts with 0 default clip rows');
   await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
   // Main embedded YouTube iframe MUST AUTO-OPEN IMMEDIATELY on paste without clicking any Show/Watch button!
   await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
   ok((await win.locator('article.panel-card.active .yt-picker-box iframe').count()) === 1, 'pasting a YouTube URL auto-opened the main embedded YouTube player immediately (zero extra click!)');
   ok((await win.locator('article.panel-card.active [data-yt-add-other-clip="1"]').count()) === 0, 'strict purity: single-source mp3:youtube guide card hides "+ Add Clip from Another Video"');
-  // Fetch mocked chapter/duration metadata so sleek 1-line .yt-meta-oneline strip & Slim Visual Timeline Strip appear!
+  // Fetch mocked chapter/duration metadata (video WITH built-in chapters!) -> Clip List MUST STILL BE 100% BLANK (0 clips)!
   await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
   await win.waitForTimeout(350);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-chapters-card="1"]').count()) === 1
+      && (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 0
+      && (await win.locator('article.panel-card.active [data-yt-clip-empty="1"]').isVisible()),
+    'video WITH built-in chapters starts with a genuinely BLANK Clip List (0 clips — zero auto-created Clip #1!)',
+  );
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-mark-start="1"]').isDisabled())
+      && (await win.locator('article.panel-card.active [data-yt-mark-end="1"]').isDisabled())
+      && (await win.locator('article.panel-card.active [data-yt-split-here="1"]').isDisabled()),
+    'Mark Start, Mark End & Split Here stay calmly disabled while Clip List has 0 clips',
+  );
   ok((await win.locator('article.panel-card.active [data-yt-meta-strip="1"]').count()) === 1 && (await win.locator('article.panel-card.active .yt-preview-box').count()) === 0, 'YouTube metadata renders as sleek 1-line strip (zero bulky thumbnail card)');
-  ok((await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 1, 'YouTube workspace renders Slim Visual Timeline Strip once duration is known');
+  ok((await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 0, 'Slim Visual Timeline Strip stays cleanly hidden while 0 clips exist');
+  await win.evaluate(() => { const f = document.querySelector('article.panel-card.active .yt-picker-box iframe'); if (f) f.setAttribute('data-v18-alive', 'yes'); });
+
+  // Build Segment guard on 0 clips -> calm reminder toast (never downloads whole video unexpectedly!)
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await win.waitForTimeout(220);
+  ok(await win.locator('.toast:has-text("Clip List is empty")').isVisible(), 'Build Segment calmly guards against 0-clip YouTube segment');
+
+  // Verify "+ Use Whole Video" adds Whole Clip #1 cleanly & lights up Slim Visual Timeline Strip -> Remove Clip returns back to 0 clips while keeping live iframe & URL!
+  await win.locator('article.panel-card.active [data-yt-use-whole="1"]').click();
+  await win.waitForTimeout(180);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 1
+      && (await win.locator('article.panel-card.active [data-yt-clip-mode="0"]').inputValue()) === 'whole'
+      && (await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 1
+      && !(await win.locator('article.panel-card.active [data-yt-mark-start="1"]').isDisabled()),
+    '+ Use Whole Video created Clip #1 in Whole mode, rendered Slim Visual Timeline Strip & enabled Mark Start/End immediately',
+  );
+  await win.locator('article.panel-card.active [data-yt-clip-remove="0"]').click();
+  await win.waitForTimeout(180);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 0
+      && (await win.locator('article.panel-card.active [data-yt-primary-url]').inputValue()).includes('PB_E2E_CH01')
+      && (await win.locator('article.panel-card.active [data-yt-undo-remove-clip="1"]').isVisible()),
+    'Remove Clip on last YouTube clip returns cleanly to 0 clips while keeping URL loaded & offering 1-click Undo',
+  );
+  // Click "+ Add Clip" -> creates blank Clip #1 (● Active, Not marked yet) & immediately enables Mark Start / End!
+  ok((await win.locator('article.panel-card.active [data-yt-add-another="1"]').innerText()).trim() === '+ Add Clip', 'empty YouTube Clip List shows "+ Add Clip"');
+  await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
+  await win.waitForTimeout(180);
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 1
+      && !(await win.locator('article.panel-card.active [data-yt-mark-start="1"]').isDisabled())
+      && (await win.locator('article.panel-card.active [data-yt-add-another="1"]').innerText()).trim() === '+ Add Another Clip',
+    'clicking "+ Add Clip" created Clip #1, enabled Mark Start/End & updated button to "+ Add Another Clip"',
+  );
   await win.evaluate(() => { const f = document.querySelector('article.panel-card.active .yt-picker-box iframe'); if (f) f.setAttribute('data-v18-alive', 'yes'); });
 
   // Reproduce exact user-reported bug: mark Start 0:18 and End 0:15 -> MUST show RED invalid warning (NEVER green!), block Build Segment, offer Swap & Clear End!
@@ -1718,10 +1775,16 @@ try {
   await win.keyboard.press('Escape');
   await win.waitForTimeout(180);
 
-  // Now open a MULTI-SOURCE YouTube Stitch type (mp3:youtube-stitch, starts with 2 clip rows!) -> verify "+ Add Clip from Another YouTube Video" IS shown + multi-video reorder + selective extraction + Undo Split!
+  // Now open a MULTI-SOURCE YouTube Stitch type (mp3:youtube-stitch) -> ALSO starts blank (0 clips!), clearly shows "+ Add Clip from Another YouTube Video", plus multi-video reorder + selective extraction + Undo Split!
   await addSegmentFromMenu(win, 'stitch', 'mp3:youtube-stitch');
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 0, 'multi-source mp3:youtube-stitch ALSO starts blank with 0 clip rows');
   await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
   await win.waitForSelector('article.panel-card.active .yt-picker-box iframe', { timeout: 6000 });
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 0, 'pasting URL into mp3:youtube-stitch keeps Clip List blank (0 clips) until user adds clips');
+  await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
+  await win.waitForTimeout(160);
+  await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
+  await win.waitForTimeout(160);
   await win.locator('article.panel-card.active [data-yt-clip-start="0"]').fill('0:10');
   await win.locator('article.panel-card.active [data-yt-clip-end="0"]').fill('0:15');
   await win.locator('article.panel-card.active [data-yt-clip-start="1"]').fill('0:15');
@@ -1782,11 +1845,15 @@ try {
   await win.waitForTimeout(200);
   ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 3, 'Undo Remove Clip restored exact 3rd clip cleanly');
 
-  // Verify mp4:yt-visual (YouTube Audio + Concert Visuals) ALSO has the full unified Clip List + reorder controls!
+  // Verify mp4:yt-visual (YouTube Audio + Concert Visuals) ALSO starts blank (0 clips) & supports full unified Clip List + reorder controls!
   await addSegmentFromMenu(win, 'audio-visual', 'mp4:yt-visual');
   await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+  await win.waitForTimeout(180);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 0, 'mp4:yt-visual starts blank (0 clips) after pasting link');
   await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
-  await win.waitForTimeout(200);
+  await win.waitForTimeout(160);
+  await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
+  await win.waitForTimeout(180);
   ok(
     (await win.locator('article.panel-card.active [data-seg-io-banner="mp4:yt-visual"]').count()) === 1
       && (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2
@@ -1802,12 +1869,50 @@ try {
     execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-c:a', 'libmp3lame', join(upDir, '01_Raga_Yaman_Solo.mp3')], { stdio: 'ignore' });
     execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=587:duration=4', '-c:a', 'libmp3lame', join(upDir, '02_Bhairavi_Encore.mp3')], { stdio: 'ignore' });
 
-    // Add a Ready-Made Audio File (mp3:upload) segment and attach our real local MP3 cleanly via disk save + reopen
+    // Add a Ready-Made Audio File (mp3:upload) segment -> first test v1.0.26 blank-by-default Local Clip List (file loaded, localClips: []!)
     await addSegmentFromMenu(win, 'audio', 'mp3:upload');
     await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Evening Raga Live');
     await win.waitForTimeout(550);
 
-    // Seed localClips, a Concert Card, and a Printable Note Card onto that segment via program.json & reload cleanly!
+    await win.evaluate(async (pDir) => {
+      const st = await window.programDesktop.openProject(pDir);
+      const it = st.project.items.find((x) => x.title === 'Evening Raga Live');
+      if (!it) return;
+      it.uploadedMediaFile = '01_Raga_Yaman_Solo.mp3';
+      it.localClips = [];
+      await window.programDesktop.saveProject(pDir, st.project, 'Seeded blank local file state');
+    }, granDir);
+    await win.reload({ waitUntil: 'domcontentloaded' });
+    await win.waitForSelector('.rail .rail-item', { timeout: 10000 });
+    await win.locator('.rail .rail-item', { hasText: 'Evening_Raga_Live' }).click();
+    await win.waitForSelector('article.panel-card.active [data-local-shared-player]', { timeout: 6000 });
+    ok(
+      (await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 0
+        && (await win.locator('article.panel-card.active [data-local-clip-empty="1"]').isVisible())
+        && (await win.locator('article.panel-card.active [data-local-mark-start="1"]').isDisabled())
+        && (await win.locator('article.panel-card.active [data-local-mark-end="1"]').isDisabled())
+        && (await win.locator('article.panel-card.active [data-local-split-here="1"]').isDisabled()),
+      'Local PC Audio segment with loaded file starts genuinely BLANK (0 clips, player open, Mark Start/End/Split disabled!)',
+    );
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await win.waitForTimeout(220);
+    ok(await win.locator('.toast:has-text("Clip List is empty")').isVisible(), 'Local Build Segment calmly guards against 0-clip list');
+    await win.locator('article.panel-card.active [data-local-use-whole="1"]').click();
+    await win.waitForTimeout(180);
+    ok(
+      (await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 1
+        && !(await win.locator('article.panel-card.active [data-local-mark-start="1"]').isDisabled()),
+      'Local "+ Use Whole File" added Clip #1 & enabled Mark Start/End immediately',
+    );
+    await win.locator('article.panel-card.active [data-local-clip-remove="0"]').click();
+    await win.waitForTimeout(180);
+    ok(
+      (await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 0
+        && (await win.locator('article.panel-card.active [data-local-shared-player]').count()) === 1,
+      'Remove Clip on last Local clip returns cleanly to 0 clips while keeping loaded PC file & <audio> player open',
+    );
+
+    // Now seed 3 localClips, a Concert Card, and a Printable Note Card onto that segment via program.json & reload cleanly!
     const seedLocInfo = await win.evaluate(async (pDir) => {
       const st = await window.programDesktop.openProject(pDir);
       const it = st.project.items.find((x) => x.title === 'Evening Raga Live');

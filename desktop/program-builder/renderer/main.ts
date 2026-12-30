@@ -417,10 +417,10 @@ const ctx: AppCtx = {
 
       ctx.toast(
         forceAll
-          ? `Rebuilt all ${builtCount} segment${builtCount === 1 ? '' : 's'} & finalized project ✓`
+          ? `Rebuilt all ${builtCount} segment${builtCount === 1 ? '' : 's'} — ready for Concert Mode or Deliver / Export ✓`
           : builtCount > 0
-            ? `Project built & ready ✓ (built ${builtCount} pending segment${builtCount === 1 ? '' : 's'} & synced Program Notes!)`
-            : 'Project finalized & ready ✓ (all segments were already up to date!)',
+            ? `Project ready ✓ (built ${builtCount} segment${builtCount === 1 ? '' : 's'}) — press Concert Mode or open Deliver / Export!`
+            : 'Project ready ✓ — press Concert Mode or open Deliver / Export!',
         'ok',
       );
       ctx.scheduleIdleGDriveSync('project-build');
@@ -606,13 +606,13 @@ const ctx: AppCtx = {
   openReuseModal: (opts) => showReuseModal(ctx, opts),
   openUsbExportModal: (mode = 'usb') => {
     void ctx.ensureProjectReadyOrConfirm(
-      mode === 'folder' ? 'Export to Self-Contained Folder' : 'Send Program to USB Disk',
+      mode === 'folder' ? 'Export to Self-Contained Folder' : 'Send Numbered Files to USB Disk',
       () => showUsbExportModal(ctx, mode),
     );
   },
   async exportConcertZipNow() {
     if (!ctx.loaded) return;
-    await ctx.ensureProjectReadyOrConfirm('Export Single Concert File (.zip)', async () => {
+    await ctx.ensureProjectReadyOrConfirm('Export One-File Concert Package (.zip)', async () => {
       if (!ctx.loaded) return;
       try {
         await ctx.saveProjectNow();
@@ -1057,59 +1057,50 @@ function renderInner(): void {
     class: 'oak-btn sm gold',
     'data-deliver-btn': '1',
     'aria-expanded': String(deliverMenuOpen),
-    'data-tip': 'Open all 6 delivery & transfer options: send to a USB stick, export a self-contained folder, pack one .zip file for Mom’s laptop, receive a show, make one continuous movie, or create a guest Take-Home Pack.',
+    'data-tip': 'Open all delivery & export options: pack a one-file .zip Concert Package for another laptop running Program Builder, export one long .mp4 movie or numbered USB files for any laptop/TV, or save a guest Take-Home Pack.',
     onclick: () => { openTopMenu = deliverMenuOpen ? null : 'deliver'; render(); },
-  }, 'Deliver / USB ▾');
+  }, 'Deliver / Export ▾');
 
   const deliverMenuPop = deliverMenuOpen
     ? el('div', { class: 'menu-pop', 'data-deliver-menu-pop': '1', 'data-top-menu-pop': 'deliver', role: 'menu' },
         projEval && projEval.status === 'needs-build' && el('div', {
           class: 'whisper-banner',
-          style: 'margin-bottom:4px;font-size:0.88em;padding:7px 10px',
+          style: 'margin-bottom:2px;font-size:0.86em;padding:6px 9px',
           'data-deliver-stale-hint': '1',
         }, `Project Needs Build (${projEval.pendingSegmentCount > 0 ? `${projEval.pendingSegmentCount} pending` : 'finalize needed'}) — Delivery options will offer 1-click Build Project first!`),
         projEval && projEval.status === 'ready' && projEval.changedSinceLastDelivery && el('div', {
           class: 'whisper-banner',
-          style: 'margin-bottom:4px;font-size:0.88em;padding:7px 10px',
+          style: 'margin-bottom:2px;font-size:0.86em;padding:6px 9px',
           'data-deliver-outdated-hint': '1',
         }, 'Project updated since your last export — re-export below to keep USB or Mom’s laptop in sync.'),
+        el('div', { class: 'seg-menu-subhead', 'data-deliver-group': 'app' }, 'For Another Laptop (Running Program Builder)'),
         el('button', {
           type: 'button',
           class: 'menu-item',
           role: 'menuitem',
-          'data-tip': 'Copy all numbered 01_, 02_, 03_ tracks onto a plugged-in USB stick (choose a dated folder or USB root, optionally clear old USB files first, and optionally include Program Notes & Attendance PDFs).',
-          onclick: () => { openTopMenu = null; ctx.openUsbExportModal('usb'); render(); },
-        }, el('strong', null, '1. Send Program to USB Disk'), el('span', null, 'Copies 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) to USB')),
-        el('button', {
-          type: 'button',
-          class: 'menu-item',
-          role: 'menuitem',
-          'data-tip': 'Save all numbered 01_, 02_, 03_ tracks and optional Program Notes & Attendance PDFs into a brand-new clean folder anywhere on your computer.',
-          onclick: () => { openTopMenu = null; ctx.openUsbExportModal('folder'); render(); },
-        }, el('strong', null, '2. Export to Self-Contained Folder'), el('span', null, 'Saves all 01_, 02_, 03_ files + Concert Mode package (+ optional Notes & Attendance) into a new folder')),
-        el('button', {
-          type: 'button',
-          class: 'menu-item',
-          role: 'menuitem',
-          'data-tip': 'Bundle your entire concert (every audio/video track, Concert Cards, Program Notes, Attendance, and Lobby Music) into ONE single .zip file you can easily send by USB, WhatsApp, or email to Mom’s concert laptop.',
+          'data-deliver-item': 'zip',
+          'data-tip': 'Bundle your entire concert (every audio/video track, Concert Cards, Program Notes, Attendance, and Lobby Music) into ONE single .zip package to send by USB, WhatsApp, or email to another laptop running Program Builder.',
           onclick: () => { openTopMenu = null; render(); void ctx.exportConcertZipNow(); },
-        }, el('strong', null, '3. Export Single Concert File (.zip)'), el('span', null, 'One complete .zip file to send via WhatsApp, email, or USB — opens ready to play & edit on another laptop')),
+        }, el('strong', null, 'Export One-File Concert Package (.zip)'), el('span', null, 'One portable .zip with every track, Card, Note & Lobby Music — opens ready to play or edit')),
         el('button', {
           type: 'button',
           class: 'menu-item',
           role: 'menuitem',
-          'data-tip': 'Use this on the concert hall laptop to load a finished concert from a USB drive, exported folder, single .zip file, or Google Drive and verify 100% offline readiness.',
+          'data-deliver-item': 'import',
+          'data-tip': 'Use this on the concert hall laptop to load a finished concert from a .zip Concert Package, USB stick, exported folder, or Google Drive and verify 100% offline readiness.',
           onclick: () => { openTopMenu = null; ctx.openConcertHandoffModal(); render(); },
-        }, el('strong', null, '4. Receive / Import Ready Show (USB, Folder, .zip, or Drive)…'), el('span', null, 'Import a ready show onto this concert laptop and verify 100% offline readiness')),
+        }, el('strong', null, 'Receive / Import Ready Show…'), el('span', null, 'Load from .zip, USB stick, folder, or Google Drive & verify 100% offline')),
+        el('div', { class: 'seg-menu-subhead', 'data-deliver-group': 'any-laptop' }, 'For Any Laptop or TV (No App Needed)'),
         el('button', {
           type: 'button',
           class: 'menu-item',
           role: 'menuitem',
-          'data-tip': 'Join your entire concert end-to-end into ONE single continuous .mp4 movie file with chapter skips so you only have to press Play once.',
+          'data-deliver-item': 'mp4',
+          'data-tip': 'Join your entire built concert end-to-end into ONE single continuous .mp4 movie file with chapter skips — plays on any laptop or TV (VLC, Windows Media Player) even without Program Builder installed.',
           onclick: async () => {
             openTopMenu = null; render();
             if (!loaded) return;
-            await ctx.ensureProjectReadyOrConfirm('Export Whole Show Movie (.mp4)', async () => {
+            await ctx.ensureProjectReadyOrConfirm('Export Whole Show as One Long Movie (.mp4)', async () => {
               if (!ctx.loaded) return;
               try {
                 const res = await bridge.exportWholeShowMovie(ctx.loaded.dir, ctx.loaded.project);
@@ -1122,11 +1113,29 @@ function renderInner(): void {
               } catch (e: any) { ctx.toast(e?.message || 'Movie export failed.', 'err'); }
             });
           },
-        }, el('strong', null, '5. Export Whole Show as One Movie (.mp4)'), el('span', null, 'Single continuous file with chapter skips — press Play once')),
+        }, el('strong', null, 'Export Whole Show as One Long Movie (.mp4)'), el('span', null, 'Single video with chapter skips — just press Play / Pause on any laptop or TV')),
         el('button', {
           type: 'button',
           class: 'menu-item',
           role: 'menuitem',
+          'data-deliver-item': 'usb',
+          'data-tip': 'Copy all numbered 01_, 02_, 03_ tracks onto a plugged-in USB stick (choose a dated folder or USB root, optionally clear old USB files first, and optionally include Program Notes & Attendance PDFs).',
+          onclick: () => { openTopMenu = null; ctx.openUsbExportModal('usb'); render(); },
+        }, el('strong', null, 'Send Numbered Files to USB Disk'), el('span', null, 'Copies 01_, 02_, 03_ files (+ optional Program Notes & Attendance) onto a USB stick')),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-deliver-item': 'folder',
+          'data-tip': 'Save all numbered 01_, 02_, 03_ tracks and optional Program Notes & Attendance PDFs into a brand-new clean folder anywhere on your computer.',
+          onclick: () => { openTopMenu = null; ctx.openUsbExportModal('folder'); render(); },
+        }, el('strong', null, 'Export to Self-Contained Folder'), el('span', null, 'Saves all 01_, 02_, 03_ files (+ optional Notes & Attendance) into a clean PC folder')),
+        el('div', { class: 'seg-menu-subhead', 'data-deliver-group': 'audience' }, 'For Your Audience'),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-deliver-item': 'take-home',
           'data-tip': 'Create a tidy folder containing your Program_Notes.pdf and clickable YouTube listening links to share with guests after the concert.',
           onclick: async () => {
             openTopMenu = null; render();
@@ -1142,15 +1151,15 @@ function renderInner(): void {
               } catch (e: any) { ctx.toast(e?.message || 'Take-Home export failed.', 'err'); }
             });
           },
-        }, el('strong', null, '6. Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
-        el('div', { style: 'border-top:1px solid var(--border);padding-top:6px;margin-top:2px;display:flex;justify-content:flex-end' },
+        }, el('strong', null, 'Save Audience Take-Home Pack'), el('span', null, 'Program_Notes.pdf + clickable listening list for guests')),
+        el('div', { style: 'border-top:1px solid var(--border);padding-top:5px;margin-top:2px;display:flex;justify-content:flex-end' },
           el('button', {
             type: 'button',
             class: 'howto-link',
             'data-howto-lesson': '08_usb_transfer_sync_updates',
-            'data-tip': 'Watch Core Guide 6: USB delivery options, Mom’s concert laptop handoff (.zip), and Cloud Sync.',
+            'data-tip': 'Watch Core Guide 6: One-File Concert Packages (.zip), Whole-Show Movies (.mp4), USB delivery, and Cloud Sync.',
             onclick: () => { openTopMenu = null; render(); ctx.openQuickGuideModal('08_usb_transfer_sync_updates'); },
-          }, '▶ Watch 1-min USB & Handoff Guide'),
+          }, '▶ Watch 1-min Deliver & Export Guide'),
         ),
       )
     : null;

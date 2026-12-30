@@ -168,7 +168,8 @@ try {
     const item = SUT.createItem('mp4', p1.project.nextPanelNum++);
     item.title = 'Beethoven Moonlight Sonata';
     item.artist = 'Ludwig van Beethoven';
-    item.clips[0].url = 'https://www.youtube.com/watch?v=4Tr0otuiQuU';
+    item.youtubeUrl = 'https://www.youtube.com/watch?v=4Tr0otuiQuU';
+    item.clips = [SUT.makeClipRow('c1', { url: 'https://www.youtube.com/watch?v=4Tr0otuiQuU' })];
     item.displayCards = [{ id: 'c1', theme: 'navy', layout: 'story-only', headline: 'Beethoven', bodyHtml: '<p>Masterpiece</p>' }];
     p1.project.items.push(item);
     SUT.saveBuiltItemBytes(p1.dir, p1.project, item.id, new Uint8Array(Buffer.from('FAKE_MP4_DATA')), 'mp4', true);
@@ -450,6 +451,7 @@ try {
       // Item 3: MP4 + Right-Side Card 70/30 composite!
       const p3 = SUT.createItem('mp4', proj.nextPanelNum++);
       p3.title = 'Moonlight Video';
+      p3.clips = [SUT.makeClipRow('p3c1', { url: 'https://www.youtube.com/watch?v=4Tr0otuiQuU' })];
       p3.showVideoSideCard = true;
       p3.displayCards = [{ id: 'cs', theme: 'cream', layout: 'story-only', headline: 'Side Card', bodyHtml: '<p>Info</p>' }];
       proj.items.push(p3);
@@ -1281,10 +1283,8 @@ try {
 
     // 3. YouTube Video: clip change vs Polish vs Side Card
     const vid = SUT.createItem('mp4', 3);
-    vid.clips[0].url = 'https://www.youtube.com/watch?v=ZPdk5GaIDjo';
-    vid.clips[0].mode = 'range';
-    vid.clips[0].startText = '0:10';
-    vid.clips[0].endText = '1:00';
+    vid.youtubeUrl = 'https://www.youtube.com/watch?v=ZPdk5GaIDjo';
+    vid.clips = [SUT.makeClipRow('v3c1', { url: 'https://www.youtube.com/watch?v=ZPdk5GaIDjo', mode: 'range', startText: '0:10', endText: '1:00' })];
     const vEv0 = SUT.evaluateSegmentBuildStatus(vid, undefined, undefined);
     vid.diskFile = '03_Video.mp4';
     vid.builtRawHash = vEv0.rawHash;
@@ -2348,6 +2348,42 @@ try {
         }
       }
     }
+  });
+  // ------------------------------------------------------------------ 31. v1.0.26: Blank-by-Default Clip Lists & Main-Process Empty-List Build Guards
+  await test('31. v1.0.26 blank-by-default Clip Lists (YouTube & Local PC), youtubeUrl & localClips:[] round-trip, and empty-list build guards', async () => {
+    const pRoot = join(sandbox, 'blank-cliplist-projs');
+    const stSettings = SUT.defaultDesktopSettings(pRoot);
+    const created = SUT.createNewProject(stSettings, { title: 'Blank Clip List Check', eventDate: '2026-12-30' });
+
+    const yt = SUT.createItemOfSegmentType('mp3:youtube', created.project.nextPanelNum++);
+    yt.youtubeUrl = 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg';
+    assert.equal(yt.clips.length, 0, 'fresh mp3:youtube starts with 0 clips');
+
+    const ytSt = SUT.createItemOfSegmentType('mp4:youtube-stitch', created.project.nextPanelNum++);
+    assert.equal(ytSt.clips.length, 0, 'fresh mp4:youtube-stitch starts with 0 clips');
+
+    const loc = SUT.createItemOfSegmentType('mp3:upload', created.project.nextPanelNum++);
+    loc.uploadedMediaFile = '01_solo.mp3';
+    loc.localClips = [];
+
+    created.project.items.push(yt, ytSt, loc);
+    SUT.saveExistingProject(created.dir, created.project, 'Saved blank clip lists');
+    const reopened = SUT.openExistingProject(created.dir);
+    assert.equal(reopened.project.items[0].clips.length, 0, 'reopened YouTube segment preserves 0 clips');
+    assert.equal(reopened.project.items[0].youtubeUrl, yt.youtubeUrl, 'reopened YouTube segment preserves youtubeUrl');
+    assert.equal(reopened.project.items[2].localClips.length, 0, 'reopened Local PC segment preserves 0 clips');
+    assert.equal(reopened.project.items[2].uploadedMediaFile, '01_solo.mp3', 'reopened Local PC segment preserves uploadedMediaFile');
+
+    // Main-process build guards refuse empty Clip Lists cleanly without spawning yt-dlp or ffmpeg!
+    const fakeTools = { binDir: sandbox, ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+    await assert.rejects(
+      () => SUT.buildYouTubeRawOutput(fakeTools, created.dir, reopened.project.items[0], () => {}, 'j_yt_empty'),
+      /Clip List is empty/i,
+    );
+    await assert.rejects(
+      () => SUT.buildLocalClipsRawOutput(fakeTools, created.dir, reopened.project.items[2], () => {}, 'j_loc_empty'),
+      /Clip List is empty/i,
+    );
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

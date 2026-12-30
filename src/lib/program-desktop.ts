@@ -13,6 +13,7 @@ import {
   isCombineSegment,
   isLocalClipSegment,
   isPlayableKind,
+  isYouTubeClipSegment,
   itemFilename,
   makeClipRow,
   makeLocalClipRow,
@@ -1171,14 +1172,10 @@ export function applySegmentTypeToItem(
   if (spec.mp3Source) item.mp3Source = spec.mp3Source;
   if (spec.mp4Source) item.mp4Source = spec.mp4Source;
 
-  // Ensure type-specific defaults exist cleanly
-  if (typeId === 'mp3:youtube-stitch' || typeId === 'mp4:youtube-stitch') {
-    if (!item.clips.length) item.clips = [makeClipRow(`${item.id}_c1`)];
-    if (item.clips.length < 2) {
-      item.clips.push(makeClipRow(`${item.id}_c2`, { url: '', mode: 'range', startText: '1:00', endText: '2:00' }));
-    }
-  } else if (typeId === 'mp3:youtube' || typeId === 'mp4:youtube' || typeId === 'mp4:yt-visual') {
-    if (!item.clips.length) item.clips = [makeClipRow(`${item.id}_c1`)];
+  // Ensure type-specific defaults exist cleanly — Clip Lists ALWAYS start blank (`[]`)!
+  if (typeId === 'mp3:youtube' || typeId === 'mp4:youtube' || typeId === 'mp4:yt-visual' || typeId === 'mp3:youtube-stitch' || typeId === 'mp4:youtube-stitch') {
+    if (!Array.isArray(item.clips)) item.clips = [];
+    if (typeof item.youtubeUrl !== 'string') item.youtubeUrl = '';
   }
   if (typeId === 'mp3:tts-music' || typeId === 'mp3:record-music') {
     if (item.bgMusicVolume === undefined) item.bgMusicVolume = 0.16;
@@ -1309,10 +1306,10 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '08_usb_transfer_sync_updates',
     number: 6,
-    rev: 5,
+    rev: 6,
     category: 'core',
-    title: 'USB Delivery, Mom’s Laptop, Cloud Sync, Settings & Auto-Updates',
-    summary: 'Whole-Project Build DAG & My Programs status badges, Deliver / USB Smart Guard, dated folders & safe erase, Single Concert File (.zip) for Mom’s laptop, Tooltips toggle, Cloud Sync, About releases & 1-click Updates.',
+    title: 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates',
+    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu (For Another Laptop .zip vs For Any Laptop/TV One Long .mp4 & USB), Single Concert Package (.zip) handoff, Cloud Sync, Tooltips, About & 1-click Updates.',
     durationLabel: '1:27',
     fileName: '08_usb_transfer_sync_updates.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
@@ -1323,21 +1320,21 @@ const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
   seg_01_spoken_announcement: 3,
   seg_02_read_word_aloud: 3,
   seg_03_voice_over_music: 3,
-  seg_06_youtube_audio_clip: 5,
+  seg_06_youtube_audio_clip: 6,
   seg_07_audio_file_pc: 3,
   seg_08_extract_audio_pc_video: 3,
-  seg_09_youtube_video_clip: 5,
+  seg_09_youtube_video_clip: 6,
   seg_10_video_file_pc: 3,
   seg_15_audio_calm_scenery: 3,
   seg_16_audio_music_visualizer: 3,
   seg_17_audio_lyrics_guide: 3,
   seg_18_song_portrait_cover: 3,
   seg_19_narrated_story_card: 3,
-  seg_20_youtube_audio_visuals: 5,
-  seg_21_stitch_youtube_mp3: 5,
+  seg_20_youtube_audio_visuals: 6,
+  seg_21_stitch_youtube_mp3: 6,
   seg_22_join_local_audio: 3,
   seg_23_extract_join_videos_mp3: 3,
-  seg_25_stitch_youtube_mp4: 5,
+  seg_25_stitch_youtube_mp4: 6,
   seg_26_join_local_video: 3,
 };
 
@@ -2981,6 +2978,30 @@ export function evaluateSegmentBuildStatus(
   const { rawHash, finalHash } = computeSegmentFingerprints(item, opts, allItems);
   if (!isPlayableKind(item.kind)) {
     return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'No file needed', rawHash, finalHash };
+  }
+
+  // Catch empty Clip Lists (0 clips) cleanly in the Super Makefile DAG!
+  if (isYouTubeClipSegment(item) && (!item.clips || item.clips.length === 0)) {
+    return {
+      status: 'needs-build',
+      needsRawBuild: true,
+      needsCardBakeOnly: false,
+      reason: 'Add at least 1 clip to the Clip List (click + Add Clip, + Use Whole Video, or load Chapters) before building',
+      rawHash,
+      finalHash,
+    };
+  }
+  if (isLocalClipSegment(item) && getEffectiveLocalClips(item).filter((c) => Boolean(c.file)).length === 0) {
+    return {
+      status: 'needs-build',
+      needsRawBuild: true,
+      needsCardBakeOnly: false,
+      reason: item.uploadedMediaFile
+        ? 'Add at least 1 clip to the Clip List (click + Add Clip or + Use Whole File) before building'
+        : 'Choose an audio or video file and add at least 1 clip before building',
+      rawHash,
+      finalHash,
+    };
   }
 
   // Catch invalid YouTube OR local PC-file clip ranges (e.g. Start 0:18 >= End 0:15) immediately in the Super Makefile DAG!

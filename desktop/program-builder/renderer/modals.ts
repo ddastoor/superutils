@@ -488,12 +488,12 @@ export function showMyProgramsModal(ctx: AppCtx): void {
         ctx.loaded && el('button', {
           type: 'button',
           class: 'btn sm primary',
-          'data-tip': 'Pack this entire concert (all audio, video, Display Cards, Program Notes, and Attendance) into one single .zip file to share or move to another laptop.',
+          'data-tip': 'Pack this entire concert (all audio, video, Display Cards, Program Notes, and Attendance) into one single .zip Concert Package to share or move to another laptop running Program Builder.',
           onclick: () => {
             close();
             void ctx.exportConcertZipNow();
           },
-        }, 'Export Complete Show (.zip)…'),
+        }, 'Export One-File Concert Package (.zip)…'),
       ),
     ),
     el('div', { class: 'row', style: 'font-size:0.9em' },
@@ -1343,7 +1343,7 @@ export function showConcertHandoffModal(ctx: AppCtx): void {
             ctx.toast(`Found "${info.title}" — choose Update Existing Show or Import as New Copy above.`, 'info');
           }
         },
-      }, 'Import Single Concert File (.zip)…'),
+      }, 'Import One-File Concert Package (.zip)…'),
       el('button', {
         type: 'button',
         class: 'btn primary',
