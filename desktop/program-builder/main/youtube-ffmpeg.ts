@@ -5,7 +5,7 @@
 // - 1-click Balance Volume Across Whole Show (EBU R128) & Pre-Show Readiness Check
 // - Delivery Option 3: Export Whole Show as One Single Movie (.mp4 with FFMETADATA1 chapters)
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseLink, parseTime, hms } from '../../../src/lib/ytclip';
@@ -27,6 +27,7 @@ import {
 import { buildAudioStitchArgs, buildVideoStitchArgs } from '../../../src/lib/program-scripts';
 import { computeCardSlideSchedule, computeContiguousSerialPlan } from '../../../src/lib/program-notes';
 import {
+  computeYouTubeClipFilename,
   evaluateProjectBuildStatus,
   evaluateSegmentBuildStatus,
   extractYouTubeChapters,
@@ -91,16 +92,40 @@ export function probeMediaFile(ffprobePath: string, absPath: string): MediaProbe
   }
 }
 
+function killProcessTree(child: ChildProcess, force = false): void {
+  const pid = child.pid;
+  if (!pid) {
+    try { child.kill(force ? 'SIGKILL' : 'SIGTERM'); } catch { /* ignore */ }
+    return;
+  }
+  if (process.platform === 'win32') {
+    // Kill BOTH yt-dlp.exe AND its child ffmpeg.exe cleanly on Windows (prevents stuck file locks!)
+    try {
+      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' });
+    } catch { /* ignore */ }
+    try { child.kill(); } catch { /* ignore */ }
+    return;
+  }
+  // On Linux/macOS, children spawned with `detached: true` lead their own process group (-pid)
+  try { process.kill(-pid, force ? 'SIGKILL' : 'SIGTERM'); } catch {
+    try { child.kill(force ? 'SIGKILL' : 'SIGTERM'); } catch { /* ignore */ }
+  }
+}
+
 function attachAbort(child: ChildProcess, signal?: AbortSignal): () => void {
   if (!signal) return () => {};
   const onAbort = () => {
-    try { child.kill('SIGTERM'); } catch { /* ignore */ }
-    setTimeout(() => { try { if (!child.killed) child.kill('SIGKILL'); } catch { /* ignore */ } }, 1500);
+    killProcessTree(child, false);
+    setTimeout(() => {
+      try { if (child.exitCode === null) killProcessTree(child, true); } catch { /* ignore */ }
+    }, 1500);
   };
   if (signal.aborted) onAbort();
   else signal.addEventListener('abort', onAbort, { once: true });
   return () => signal.removeEventListener('abort', onAbort);
 }
+
+const POSIX_DETACHED = process.platform !== 'win32';
 
 function ytDlpEnv(): NodeJS.ProcessEnv {
   // Lets yt-dlp invoke Electron's own executable (`process.execPath`) directly as Node 22
@@ -133,6 +158,77 @@ export function parseYtDlpProgressLine(line: string): { pct: number; loadedBytes
   return { pct, loadedBytes: loaded || undefined, totalBytes: total || undefined, speedBps: speedBps || undefined };
 }
 
+/**
+ * Parses FFmpeg's stderr progress lines emitted while `yt-dlp --download-sections` runs FFmpeg:
+ * e.g. `size= 15872kB time=00:17:10.99 bitrate= 126.1kbits/s speed= 291x`
+ */
+export function parseFfmpegStderrProgress(line: string): { timeSec: number; speedText?: string; sizeText?: string } | null {
+  const tm = line.match(/\btime=(\d{1,3}):(\d{2}):(\d{2}(?:\.\d+)?)/);
+  if (!tm) return null;
+  const timeSec = Number(tm[1]) * 3600 + Number(tm[2]) * 60 + Number(tm[3]);
+  if (!Number.isFinite(timeSec) || timeSec < 0) return null;
+  const sp = line.match(/\bspeed=\s*([0-9]+(?:\.[0-9]+)?x)/i);
+  const sz = line.match(/\bsize=\s*([0-9]+(?:\.[0-9]+)?\s*[kMG]?i?B)/i);
+  return {
+    timeSec,
+    ...(sp ? { speedText: sp[1] } : {}),
+    ...(sz ? { sizeText: sz[1].replace(/\s+/g, '') } : {}),
+  };
+}
+
+export interface BuildYtClipArgsOpts {
+  tools: ToolPaths;
+  cookiesBrowser: YtBrowserCookies;
+  isAudio: boolean;
+  resolution: string;
+  sectionSpec: string | null; // e.g. "*252-2069" or null for whole video
+  outTemplate: string;
+  watchUrl: string;
+}
+
+/**
+ * Builds fast, un-throttled `yt-dlp` arguments for a single clip:
+ * - For sectioned downloads (`--download-sections`), prefers HLS `m3u8` (AAC audio `bestaudio[protocol^=m3u8]`
+ *   at 150x–300x realtime and H.264 `avc1` HLS video at 25x+ realtime) instead of DASH HTTPS which YouTube
+ *   throttles to ~1.3x realtime when downloaded via FFmpeg!
+ * - Never passes `--force-keyframes-at-cuts` (eliminates double lossy audio re-encoding and multi-minute H.264
+ *   CPU re-encodes on long clips).
+ * - Adds FFmpeg network reconnect + 30s read timeout (`-rw_timeout 30000000`) so drops never hang forever.
+ */
+export function buildYouTubeClipYtDlpArgs(opts: BuildYtClipArgsOpts): string[] {
+  const args: string[] = [
+    ...buildYtDlpBaseArgs(opts.tools, opts.cookiesBrowser),
+    '--newline',
+    '--progress-template',
+    'PROG:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress._percent_str)s|%(progress.speed)s',
+  ];
+
+  const hasSection = Boolean(opts.sectionSpec);
+  if (hasSection) {
+    args.push(
+      '--download-sections', opts.sectionSpec!,
+      '--downloader-args', 'ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -rw_timeout 30000000',
+    );
+  }
+
+  if (opts.isAudio) {
+    args.push(
+      '-f', hasSection ? 'bestaudio[protocol^=m3u8]/bestaudio' : 'bestaudio[ext=m4a]/bestaudio',
+      '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
+    );
+  } else {
+    const resNum = Number(opts.resolution);
+    const resFilter = Number.isFinite(resNum) && resNum > 0 ? `[height<=${resNum}]` : '';
+    const videoFmt = hasSection
+      ? `bestvideo${resFilter}[vcodec^=avc1][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo${resFilter}[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo${resFilter}+bestaudio/best${resFilter}/best`
+      : `bestvideo${resFilter}[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo${resFilter}+bestaudio/best${resFilter}/best`;
+    args.push('-f', videoFmt, '--merge-output-format', 'mp4');
+  }
+
+  args.push('--force-overwrites', '-o', opts.outTemplate, opts.watchUrl);
+  return args;
+}
+
 export async function fetchYouTubeMeta(
   tools: ToolPaths,
   rawUrl: string,
@@ -150,7 +246,7 @@ export async function fetchYouTubeMeta(
     const baseNoPl = buildYtDlpBaseArgs(tools, cookiesBrowser).filter((a) => a !== '--no-playlist');
     const args = [...baseNoPl, '--flat-playlist', '--dump-single-json', '--playlist-end', '50', plUrl];
     const stdout = await new Promise<string>((resolveP, rejectP) => {
-      const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, env: ytDlpEnv() });
+      const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, detached: POSIX_DETACHED, env: ytDlpEnv() });
       const detach = attachAbort(child, signal);
       let out = '', err = '';
       child.stdout.on('data', (d) => { out += d.toString(); });
@@ -289,7 +385,7 @@ export async function runFfmpegWithProgress(
 ): Promise<void> {
   const fullArgs = ['-y', '-nostdin', '-progress', 'pipe:1', '-nostats', ...args];
   await new Promise<void>((resolveP, rejectP) => {
-    const child = spawn(ffmpegPath, fullArgs, { shell: false, windowsHide: true });
+    const child = spawn(ffmpegPath, fullArgs, { shell: false, windowsHide: true, detached: POSIX_DETACHED });
     const detach = attachAbort(child, signal);
     let stderrTail = '';
     let buf = '';
@@ -359,24 +455,13 @@ export async function buildYouTubeRawOutput(
       throw new Error(`Clip ${idx + 1}: Please paste a valid YouTube link first.`);
     }
     const watchUrl = `https://www.youtube.com/watch?v=${link.id}`;
-    const baseClipName = isAudio
-      ? stableClipFilename(item, idx).replace(/\.mp4$/i, '.mp3')
-      : stableClipFilename(item, idx);
-    const clipFile = join(clipsDir, baseClipName);
-    // CRITICAL FIX: Use `.%(ext)s` template instead of literal `.mp3`/`.mp4` so yt-dlp's
-    // FFmpegExtractAudioPP / FFmpegMergerPP writes exact `<stem>.mp3` / `<stem>.mp4` (NEVER `.mp3.mp3`!)
-    const clipStem = clipFile.replace(/\.(mp3|mp4)$/i, '');
-    const outTemplate = `${clipStem}.%(ext)s`;
-    const args: string[] = [
-      ...buildYtDlpBaseArgs(tools, cookiesBrowser),
-      '--newline',
-      '--progress-template',
-      'PROG:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress._percent_str)s|%(progress.speed)s',
-    ];
 
+    let sectionSpec: string | null = null;
+    let expectedClipDurSec: number | null = null;
     if (row.mode === 'from-start') {
       const dur = Math.max(1, Number(row.firstSeconds) || 60);
-      args.push('--download-sections', `*0-${dur}`, '--force-keyframes-at-cuts');
+      sectionSpec = `*0-${dur}`;
+      expectedClipDurSec = dur;
     } else if (row.mode === 'range') {
       const chk = validateYouTubeClip(row);
       if (!chk.valid) {
@@ -385,64 +470,228 @@ export async function buildYouTubeRawOutput(
       if (chk.startSec !== null || chk.endSec !== null) {
         const sVal = chk.startSec ?? 0;
         const eVal = chk.endSec !== null ? String(chk.endSec) : 'inf';
-        args.push('--download-sections', `*${sVal}-${eVal}`, '--force-keyframes-at-cuts');
+        sectionSpec = `*${sVal}-${eVal}`;
+        if (chk.endSec !== null && chk.endSec > sVal) expectedClipDurSec = chk.endSec - sVal;
       }
     }
 
-    if (isAudio) {
-      args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
-    } else {
-      const resCap = item.videoPolish.resolution === 'keep' ? '' : `:${item.videoPolish.resolution}`;
-      args.push('-S', `vcodec:h264,res${resCap},acodec:aac`, '--merge-output-format', 'mp4');
-    }
-    args.push('--force-overwrites', '-o', outTemplate, watchUrl);
+    const baseClipName = computeYouTubeClipFilename(item, idx)
+      || (isAudio ? stableClipFilename(item, idx).replace(/\.mp4$/i, '.mp3') : stableClipFilename(item, idx));
+    const clipFile = join(clipsDir, baseClipName);
+    const clipStem = clipFile.replace(/\.(mp3|mp4)$/i, '');
 
+    // Instant 0-second per-clip Merkle cache hit: if this exact clip (videoId + Start/End + ext/res)
+    // is already built cleanly on disk, skip re-downloading completely!
+    if (existsSync(clipFile) && statSync(clipFile).size > 256) {
+      const cachedProbe = probeMediaFile(tools.ffprobe, clipFile);
+      if (cachedProbe.durationSec > 0.1 && (isAudio ? cachedProbe.hasAudio : cachedProbe.hasVideo)) {
+        emit({
+          jobId,
+          kind: 'youtube',
+          title: `Building "${item.title}"`,
+          detail: `Clip ${idx + 1}/${totalClips} · Already cached (${hms(Math.round(cachedProbe.durationSec))}) ✓`,
+          pct: Math.round(((idx + 1) / totalClips) * 70),
+          cancellable: true,
+        });
+        downloadedPaths.push(clipFile);
+        continue;
+      }
+    }
+
+    // Deterministic offline fixture ONLY when running automated Playwright E2E tests (`PB_E2E_*`)
+    if (process.env.PROGRAM_BUILDER_E2E === '1' && link.id.startsWith('PB_E2E_')) {
+      const synthDur = Math.max(1, Math.min(8, expectedClipDurSec ?? 4));
+      if (isAudio) {
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          ['-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=44100:duration=${synthDur}`, '-ar', '44100', '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', clipFile],
+          synthDur,
+          () => {},
+          signal,
+        );
+      } else {
+        await runFfmpegWithProgress(
+          tools.ffmpeg,
+          [
+            '-f', 'lavfi', '-i', `color=c=0x2a1810:s=640x360:r=25:d=${synthDur}`,
+            '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=44100:duration=${synthDur}`,
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', clipFile,
+          ],
+          synthDur,
+          () => {},
+          signal,
+        );
+      }
+      downloadedPaths.push(clipFile);
+      continue;
+    }
+
+    // Clean any stale leftover `.part` / intermediate files for this clip stem before starting
+    try {
+      const stemBase = `${baseClipName.replace(/\.(mp3|mp4)$/i, '')}.`;
+      for (const f of readdirSync(clipsDir)) {
+        if (f.startsWith(stemBase) && (f.endsWith('.part') || f.endsWith('.ytdl') || f.endsWith('.temp'))) {
+          rmSync(join(clipsDir, f), { force: true });
+        }
+      }
+    } catch { /* ignore */ }
+
+    // CRITICAL: Use `.%(ext)s` template instead of literal `.mp3`/`.mp4` so yt-dlp's
+    // FFmpegExtractAudioPP / FFmpegMergerPP writes exact `<stem>.mp3` / `<stem>.mp4` (NEVER `.mp3.mp3`!)
+    const outTemplate = `${clipStem}.%(ext)s`;
+    const args = buildYouTubeClipYtDlpArgs({
+      tools,
+      cookiesBrowser,
+      isAudio,
+      resolution: item.videoPolish.resolution || '720',
+      sectionSpec,
+      outTemplate,
+      watchUrl,
+    });
+
+    const basePct = (idx / totalClips) * 70;
+    const spanPct = 70 / totalClips;
+    const durLabel = expectedClipDurSec ? ` (${hms(Math.round(expectedClipDurSec))})` : '';
     emit({
       jobId,
       kind: 'youtube',
       title: `Downloading "${item.title}"`,
-      detail: `Clip ${idx + 1} of ${totalClips}…`,
-      pct: Math.round((idx / totalClips) * 70),
+      detail: `Clip ${idx + 1}/${totalClips}${durLabel} · Connecting…`,
+      pct: Math.round(basePct),
       cancellable: true,
     });
 
     await new Promise<void>((resolveP, rejectP) => {
-      const child = spawn(tools.ytDlp, args, { shell: false, windowsHide: true, env: ytDlpEnv() });
+      const child = spawn(tools.ytDlp, args, {
+        shell: false,
+        windowsHide: true,
+        detached: POSIX_DETACHED,
+        env: ytDlpEnv(),
+      });
       const detach = attachAbort(child, signal);
       let stderr = '';
-      let buf = '';
-      const feed = (chunk: Buffer) => {
-        buf += chunk.toString();
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() || '';
-        for (const l of lines) {
-          const p = parseYtDlpProgressLine(l.trim());
-          if (p) {
-            const base = (idx / totalClips) * 70;
-            const span = 70 / totalClips;
-            const overall = p.pct >= 0 ? Math.round(base + (p.pct / 100) * span) : Math.round(base + span * 0.3);
-            const mbDetail = p.loadedBytes && p.totalBytes
-              ? `Clip ${idx + 1}/${totalClips} — ${(p.loadedBytes / 1048576).toFixed(1)} of ${(p.totalBytes / 1048576).toFixed(1)} MB`
-              : `Clip ${idx + 1}/${totalClips} — ${p.pct >= 0 ? `${p.pct}%` : 'downloading…'}`;
-            emit({
-              jobId,
-              kind: 'youtube',
-              title: `Downloading "${item.title}"`,
-              detail: mbDetail,
-              pct: overall,
-              loadedBytes: p.loadedBytes,
-              totalBytes: p.totalBytes,
-              speedBps: p.speedBps,
-              cancellable: true,
-            });
+      let outBuf = '';
+      let errBuf = '';
+      let lastEmitAt = 0;
+      let lastActivityAt = Date.now();
+      let lastDiskBytes = 0;
+      let inPostProcess = false;
+      let stalledError: Error | null = null;
+      const STALL_TIMEOUT_MS = 120_000;
+
+      const emitClipProgress = (detail: string, clipFraction: number, extra?: Partial<ProgressEvent>, force = false) => {
+        const now = Date.now();
+        if (!force && now - lastEmitAt < 320) return;
+        lastEmitAt = now;
+        const clampedFrac = Math.max(0, Math.min(1, clipFraction));
+        emit({
+          jobId,
+          kind: 'youtube',
+          title: `Downloading "${item.title}"`,
+          detail,
+          pct: Math.round(basePct + clampedFrac * spanPct),
+          cancellable: true,
+          ...extra,
+        });
+      };
+
+      const scanLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line) return;
+
+        // 1. yt-dlp native PROG: template (whole video or post-section summary)
+        const p = parseYtDlpProgressLine(line);
+        if (p) {
+          const frac = p.pct >= 0 ? Math.min(0.92, (p.pct / 100) * 0.92) : 0.25;
+          const mbDetail = p.loadedBytes && p.totalBytes
+            ? `Clip ${idx + 1}/${totalClips} · ${(p.loadedBytes / 1048576).toFixed(1)} / ${(p.totalBytes / 1048576).toFixed(1)} MB${p.pct >= 0 ? ` (${p.pct}%)` : ''}`
+            : `Clip ${idx + 1}/${totalClips} · ${p.pct >= 0 ? `${p.pct}%` : 'downloading…'}`;
+          emitClipProgress(mbDetail, frac, { loadedBytes: p.loadedBytes, totalBytes: p.totalBytes, speedBps: p.speedBps });
+          return;
+        }
+
+        // 2. FFmpeg stderr live progress during `--download-sections` (HLS/DASH)
+        const ff = parseFfmpegStderrProgress(line);
+        if (ff) {
+          const speedSuffix = ff.speedText ? ` · ${ff.speedText}` : '';
+          if (expectedClipDurSec && expectedClipDurSec > 0) {
+            const pct = Math.min(99, Math.round((ff.timeSec / expectedClipDurSec) * 100));
+            const frac = Math.min(0.90, (ff.timeSec / expectedClipDurSec) * 0.90);
+            emitClipProgress(
+              `Clip ${idx + 1}/${totalClips} · ${hms(Math.round(ff.timeSec))} / ${hms(Math.round(expectedClipDurSec))} (${pct}%${speedSuffix})`,
+              frac,
+            );
+          } else {
+            const sizePart = ff.sizeText ? ` · ${ff.sizeText}` : '';
+            emitClipProgress(
+              `Clip ${idx + 1}/${totalClips} · ${hms(Math.round(ff.timeSec))}${sizePart}${speedSuffix}`,
+              0.45,
+            );
           }
+          return;
+        }
+
+        // 3. Stage transitions so user sees conversion immediately (e.g. 15s MP3 encode on a 30m clip!)
+        if (/^\[ExtractAudio\]/i.test(line)) {
+          inPostProcess = true;
+          emitClipProgress(`Clip ${idx + 1}/${totalClips} · Converting to MP3…`, 0.93, undefined, true);
+        } else if (/^\[Merger\]/i.test(line)) {
+          inPostProcess = true;
+          emitClipProgress(`Clip ${idx + 1}/${totalClips} · Merging video & audio…`, 0.94, undefined, true);
         }
       };
-      child.stdout.on('data', feed);
-      child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-1600); });
-      child.on('error', (e) => { detach(); rejectP(e); });
+
+      const feed = (chunk: Buffer, isErr: boolean) => {
+        lastActivityAt = Date.now();
+        const txt = chunk.toString();
+        if (isErr) stderr = (stderr + txt).slice(-2400);
+        const combined = (isErr ? errBuf : outBuf) + txt;
+        const lines = combined.split(/[\r\n]+/);
+        const tail = lines.pop() || '';
+        if (isErr) errBuf = tail; else outBuf = tail;
+        for (const l of lines) scanLine(l);
+      };
+
+      // Stall watchdog: also polls disk growth in clipsDir during silent FFmpeg MP3 conversion
+      const watchdog = setInterval(() => {
+        try {
+          const stemBase = `${baseClipName.replace(/\.(mp3|mp4)$/i, '')}.`;
+          let totalBytes = 0;
+          for (const f of readdirSync(clipsDir)) {
+            if (f.startsWith(stemBase)) {
+              try { totalBytes += statSync(join(clipsDir, f)).size; } catch { /* ignore */ }
+            }
+          }
+          if (totalBytes !== lastDiskBytes) {
+            lastDiskBytes = totalBytes;
+            lastActivityAt = Date.now();
+            if (inPostProcess) {
+              emitClipProgress(
+                `Clip ${idx + 1}/${totalClips} · Converting to ${ext.toUpperCase()} (${(totalBytes / 1048576).toFixed(1)} MB)…`,
+                0.96,
+              );
+            }
+          }
+        } catch { /* ignore */ }
+        if (Date.now() - lastActivityAt > STALL_TIMEOUT_MS) {
+          stalledError = new Error(
+            `Clip ${idx + 1} stalled for 2 minutes with no data from YouTube. Check your internet connection and click Build Segment to try again.`,
+          );
+          clearInterval(watchdog);
+          killProcessTree(child, true);
+        }
+      }, 5000);
+
+      child.stdout.on('data', (d) => feed(d, false));
+      child.stderr.on('data', (d) => feed(d, true));
+      child.on('error', (e) => { clearInterval(watchdog); detach(); rejectP(e); });
       child.on('close', (code) => {
+        clearInterval(watchdog);
         detach();
+        if (outBuf) scanLine(outBuf);
+        if (errBuf) scanLine(errBuf);
+        if (stalledError) return rejectP(stalledError);
         if (signal?.aborted) return rejectP(new Error('Download cancelled.'));
         if (code !== 0) return rejectP(new Error(friendlyYtError(stderr || `Download stopped (code ${code}).`)));
         resolveP();

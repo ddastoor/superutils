@@ -429,6 +429,7 @@ const ctx: AppCtx = {
       ctx.toast(e?.message || 'Project build did not finish.', 'err');
       return false;
     } finally {
+      if (ctx.activeJob && !ctx.activeJob.done) ctx.setLocalProgress(null);
       ctx.projectBuilding = false;
       projectBuildCancelled = false;
       ctx.activeItemProgressId = null;
@@ -489,7 +490,8 @@ const ctx: AppCtx = {
       const fn = localCancelFn;
       localCancelFn = null;
       fn();
-    } else if (ctx.activeJob?.jobId) {
+    }
+    if (ctx.activeJob?.jobId) {
       void bridge.cancelJob(ctx.activeJob.jobId);
     }
   },
@@ -530,6 +532,7 @@ const ctx: AppCtx = {
           ctx.loaded.built = saved.built;
           ctx.loaded.rawBuilt = saved.rawBuilt;
           ctx.loaded.clipsOnDisk = saved.clipsOnDisk;
+          ctx.loaded.builtClipFiles = saved.builtClipFiles;
           ctx.loaded.history = saved.history;
           const byId = new Map(saved.project.items.map((it) => [it.id, it.diskFile]));
           for (const it of ctx.loaded.project.items) {

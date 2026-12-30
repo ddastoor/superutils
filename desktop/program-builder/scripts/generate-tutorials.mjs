@@ -392,7 +392,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Recording")',
   },
   'mp3:youtube': {
-    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically! Pause to mark Start and End, cut with Split Here, load YouTube chapters, duplicate, reorder up or down, and click Review on any clip to open an independent floating mini video player without ever moving your main video. All clips join smoothly into one numbered MP3 — or check specific clips below to extract them into separate numbered segments!',
+    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically! Pause to mark Start and End, cut with Split Here, load YouTube chapters, duplicate, and reorder up or down. Click Build Segment to download your clips fast, then click Review on any clip to play that exact built clip at its true length inside a floating bottom-right preview player without ever moving your main video. All clips join smoothly into one numbered MP3 — or check specific clips below to extract them into separate numbered segments!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -411,7 +411,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:youtube': {
-    how: 'Paste a YouTube video or playlist link and the built-in embedded video player opens automatically! Pause to mark Start and End, cut with Split Here, load chapters, duplicate, unmark or swap mistakes without reloading, and click Review on any clip to check it inside a floating bottom-right mini video player while your main video stays parked. Build Segment joins every clip here into one crisp HD MP4 — or check clips below to extract separate numbered MP4 segments!',
+    how: 'Paste a YouTube video or playlist link and the built-in embedded video player opens automatically! Pause to mark Start and End, cut with Split Here, load chapters, duplicate, and unmark or swap mistakes without reloading. Click Build Segment to download your clips fast into one crisp HD MP4, then click Review on any clip to play that exact built clip at its true length inside a floating bottom-right mini video player while your main video stays parked — or check clips below to extract separate numbered MP4 segments!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -462,7 +462,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active .rte-area',
   },
   'mp4:yt-visual': {
-    how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically so you can mark clips or load chapters, click Review on any clip in a floating mini preview player, and choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Build Segment pairs clean audio with serene 1080p visuals!',
+    how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically so you can mark clips or load chapters, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait below. Click Build Segment to pair clean audio with serene 1080p visuals, and click Review on any built clip to preview it at its exact clip length!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -473,7 +473,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:youtube-stitch': {
-    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player, YouTube Chapters, and Add Clip from Another YouTube Video. Reorder clips up or down, click Review or Review All Clips to check them in a separate floating mini video player, pick a smooth crossfade or gap, and click Build Segment to join all clips into one seamless MP3!',
+    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player, YouTube Chapters, and Add Clip from Another YouTube Video. Reorder clips up or down, pick a smooth crossfade or gap, and click Build Segment to download and join all clips fast into one seamless MP3 — then click Review or Review All Clips to audition each exact built clip at its true length!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
@@ -484,7 +484,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:youtube-stitch': {
-    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player, YouTube Chapters, and Add Clip from Another YouTube Video. Reorder clips freely, check individual clips or the whole sequence in the floating mini video player, and click Build Segment to join all clips into one smooth highlight reel MP4!',
+    how: 'Build an ordered Clip List from multiple YouTube videos using the auto-open embedded player, YouTube Chapters, and Add Clip from Another YouTube Video. Reorder clips freely, click Build Segment to join all clips fast into one smooth highlight reel MP4, and click Review or Review All Clips to play each exact built clip at its true length in the floating mini video player!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
       await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();

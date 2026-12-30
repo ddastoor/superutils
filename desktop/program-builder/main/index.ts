@@ -1626,6 +1626,9 @@ function registerIpcHandlers(): void {
       const out = await resolveYouTubeStreamUrl(getEffectiveTools(), url, settings.ytCookiesBrowser);
       emitProgress({ jobId, kind: 'youtube', title: 'Video stream ready!', detail: '', pct: 100, done: true });
       return out;
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'youtube', title: 'Could not open video stream', detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
     }
@@ -1649,6 +1652,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'youtube', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'youtube', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1683,6 +1689,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1701,6 +1710,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1730,6 +1742,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1756,6 +1771,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1774,6 +1792,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1792,6 +1813,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1810,6 +1834,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1840,6 +1867,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       if (tmpAudioMp3) rmSync(tmpAudioMp3, { force: true });
       finishJob(jobId);
@@ -1859,6 +1889,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1877,6 +1910,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `"${it.title}" is ready!`, detail: it.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1903,6 +1939,9 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       emitProgress({ jobId, kind: 'ffmpeg', title: `Pause ready (${basename(out.relPath)})`, detail: `${seconds}s silence`, pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
     }
@@ -1918,6 +1957,9 @@ function registerIpcHandlers(): void {
       const it = project.items.find((x) => x.id === itemId);
       emitProgress({ jobId, kind: 'ffmpeg', title: `Display cards updated for "${it?.title || 'item'}"`, detail: it?.diskFile || '', pct: 100, done: true });
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: 'Display card update stopped', detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1930,6 +1972,9 @@ function registerIpcHandlers(): void {
     try {
       await balanceVolumeWholeShow(getEffectiveTools(), dir, project, emitProgress, jobId, controller.signal);
       return buildLoadedState(dir, project, probeSec);
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'balance', title: 'Volume balancing stopped', detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();
@@ -1985,6 +2030,9 @@ function registerIpcHandlers(): void {
         done: true,
       });
       return { state, report };
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped finalizing "${project.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
     } finally {
       finishJob(jobId);
     }

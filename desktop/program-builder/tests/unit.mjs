@@ -1887,6 +1887,128 @@ try {
       assert.ok(scPr.durationSec >= 1.7 && scPr.durationSec <= 2.6, `multi-slice Audio->Visual MP4 duration ${scPr.durationSec}s`);
     }
   });
+
+  // ------------------------------------------------------------------ 26. v1.0.21: Fast Un-Throttled HLS YouTube Clip Builder, Live FFmpeg Progress Parser & Exact-Clip Merkle Cache
+  await test('v1.0.21: HLS YouTube clip args, live FFmpeg stderr progress parser, pure-ASCII per-clip Merkle cache & builtClipFiles scanning', async () => {
+    const fakeTools = { binDir: '/opt/bin', ytDlp: '/opt/bin/yt-dlp', ffmpeg: '/opt/bin/ffmpeg', ffprobe: '/opt/bin/ffprobe', nodeShim: '' };
+
+    // 1. Live FFmpeg stderr progress parser
+    const p1 = SUT.parseFfmpegStderrProgress('size=   15872kB time=00:17:10.99 bitrate= 126.1kbits/s speed= 291x');
+    assert.ok(p1, 'parses FFmpeg HLS progress line');
+    assert.ok(Math.abs(p1.timeSec - (17 * 60 + 10.99)) < 0.05, `parsed timeSec=${p1.timeSec}`);
+    assert.equal(p1.speedText, '291x');
+    assert.equal(p1.sizeText, '15872kB');
+
+    const p2 = SUT.parseFfmpegStderrProgress('size=     318kB time=01:02:03.50 bitrate= 130.1kbits/s speed=26.3x');
+    assert.ok(p2 && Math.abs(p2.timeSec - 3723.5) < 0.05 && p2.speedText === '26.3x');
+    assert.equal(SUT.parseFfmpegStderrProgress('Opening https://googlevideo.com/...'), null, 'ignores non-progress stderr lines');
+    assert.equal(SUT.parseFfmpegStderrProgress('time=N/A bitrate=N/A speed=N/A'), null, 'ignores N/A time');
+
+    // 2. Sectioned Audio args: HLS m3u8 preferred, NO --force-keyframes-at-cuts, reconnect + rw_timeout present!
+    const secAudioArgs = SUT.buildYouTubeClipYtDlpArgs({
+      tools: fakeTools,
+      cookiesBrowser: 'none',
+      isAudio: true,
+      resolution: '720',
+      sectionSpec: '*252-2069',
+      outTemplate: '/tmp/ytc_abc.%(ext)s',
+      watchUrl: 'https://www.youtube.com/watch?v=yaIqQvKTdRA',
+    });
+    assert.ok(secAudioArgs.includes('--download-sections') && secAudioArgs.includes('*252-2069'), 'includes exact section range');
+    assert.ok(!secAudioArgs.includes('--force-keyframes-at-cuts'), 'NEVER passes --force-keyframes-at-cuts on audio (avoids double re-encode)');
+    const afIdx = secAudioArgs.indexOf('-f');
+    assert.equal(secAudioArgs[afIdx + 1], 'bestaudio[protocol^=m3u8]/bestaudio', 'prefers fast un-throttled HLS m3u8 audio for sections');
+    const daIdx = secAudioArgs.indexOf('--downloader-args');
+    assert.ok(daIdx >= 0 && secAudioArgs[daIdx + 1].includes('-reconnect 1') && secAudioArgs[daIdx + 1].includes('-rw_timeout 30000000'), 'includes FFmpeg network reconnect & socket timeout');
+    assert.ok(secAudioArgs.includes('--audio-quality') && secAudioArgs.includes('192K'), 'encodes clean 192K MP3');
+
+    // 3. Whole-video Audio args: native chunked m4a download, no --download-sections
+    const wholeAudioArgs = SUT.buildYouTubeClipYtDlpArgs({
+      tools: fakeTools,
+      cookiesBrowser: 'edge',
+      isAudio: true,
+      resolution: '720',
+      sectionSpec: null,
+      outTemplate: '/tmp/ytc_whole.%(ext)s',
+      watchUrl: 'https://www.youtube.com/watch?v=yaIqQvKTdRA',
+    });
+    assert.ok(!wholeAudioArgs.includes('--download-sections'));
+    assert.equal(wholeAudioArgs[wholeAudioArgs.indexOf('-f') + 1], 'bestaudio[ext=m4a]/bestaudio');
+    assert.ok(wholeAudioArgs.includes('--cookies-from-browser') && wholeAudioArgs.includes('edge'));
+
+    // 4. Sectioned Video args: H.264 avc1 HLS m3u8 preferred + height cap, NO --force-keyframes-at-cuts
+    const secVidArgs = SUT.buildYouTubeClipYtDlpArgs({
+      tools: fakeTools,
+      cookiesBrowser: 'none',
+      isAudio: false,
+      resolution: '720',
+      sectionSpec: '*2345-2375',
+      outTemplate: '/tmp/ytc_v.%(ext)s',
+      watchUrl: 'https://www.youtube.com/watch?v=yaIqQvKTdRA',
+    });
+    assert.ok(!secVidArgs.includes('--force-keyframes-at-cuts'), 'NEVER forces slow CPU H.264 re-encode on sectioned video');
+    const vf = secVidArgs[secVidArgs.indexOf('-f') + 1];
+    assert.ok(vf.startsWith('bestvideo[height<=720][vcodec^=avc1][protocol^=m3u8]+bestaudio[protocol^=m3u8]/'), `prefers fast H.264 HLS m3u8 video: ${vf}`);
+
+    // 5. Whole Video with resolution='keep': no height cap
+    const keepVidArgs = SUT.buildYouTubeClipYtDlpArgs({
+      tools: fakeTools,
+      cookiesBrowser: 'none',
+      isAudio: false,
+      resolution: 'keep',
+      sectionSpec: null,
+      outTemplate: '/tmp/ytc_vk.%(ext)s',
+      watchUrl: 'https://www.youtube.com/watch?v=yaIqQvKTdRA',
+    });
+    assert.ok(!keepVidArgs[keepVidArgs.indexOf('-f') + 1].includes('height<='), 'keep resolution omits height cap');
+
+    // 6. Pure-ASCII Content-Addressed Per-Clip Merkle Cache Filename + Sensitivity + builtClipFiles Scan
+    const ytItem = SUT.createItemOfSegmentType('mp3:youtube', 1);
+    ytItem.title = 'Beautiful Christmas Choir 2027 🎄 Best Carols';
+    ytItem.clips = [
+      SUT.makeClipRow('c1', { url: 'https://www.youtube.com/watch?v=yaIqQvKTdRA', mode: 'range', startText: '4:12', endText: '34:29' }),
+      SUT.makeClipRow('c2', { url: '', mode: 'range', startText: '39:05', endText: '54:38' }),
+    ];
+    const fn1 = SUT.computeYouTubeClipFilename(ytItem, 0);
+    const fn2 = SUT.computeYouTubeClipFilename(ytItem, 1);
+    assert.ok(fn1 && fn2 && fn1 !== fn2, 'distinct ranges on same video produce distinct clip cache filenames');
+    assert.match(fn1, /^ytc_yaIqQvKTdRA_[0-9a-f]{12}\.mp3$/, `pure ASCII filename (zero emoji 🎄!): ${fn1}`);
+    assert.match(fn2, /^ytc_yaIqQvKTdRA_[0-9a-f]{12}\.mp3$/, `Clip #2 inherits Clip #1 videoId cleanly: ${fn2}`);
+
+    // Title rename MUST NOT invalidate clip cache!
+    ytItem.title = 'Renamed Segment Title';
+    assert.equal(SUT.computeYouTubeClipFilename(ytItem, 0), fn1, 'renaming segment preserves exact clip cache filename');
+
+    // Editing End time by 1 second MUST IMMEDIATELY change clip cache filename (strict Merkle DAG!)
+    ytItem.clips[0].endText = '34:30';
+    const fn1Edited = SUT.computeYouTubeClipFilename(ytItem, 0);
+    assert.notEqual(fn1Edited, fn1, 'editing clip End by 1s immediately changes clip cache filename so Review demands rebuild!');
+
+    // Invalid range returns null
+    ytItem.clips[0].endText = '2:00';
+    assert.equal(SUT.computeYouTubeClipFilename(ytItem, 0), null, 'invalid clip range returns null');
+
+    // Video output changes extension (.mp4) and reflects resolution change
+    const ytVid = SUT.createItemOfSegmentType('mp4:youtube', 2);
+    ytVid.clips = [SUT.makeClipRow('v1', { url: 'https://www.youtube.com/watch?v=yaIqQvKTdRA', mode: 'range', startText: '4:12', endText: '34:29' })];
+    ytVid.videoPolish.resolution = '720';
+    const fv720 = SUT.computeYouTubeClipFilename(ytVid, 0);
+    ytVid.videoPolish.resolution = '1080';
+    const fv1080 = SUT.computeYouTubeClipFilename(ytVid, 0);
+    assert.ok(fv720?.endsWith('.mp4') && fv1080?.endsWith('.mp4') && fv720 !== fv1080, 'video clip cache includes resolution & .mp4 ext');
+
+    // buildLoadedState() exposes builtClipFiles with exact probed duration!
+    const clipsProjRoot = join(sandbox, 'clipcache-projs');
+    const clipsSettings = SUT.defaultDesktopSettings(clipsProjRoot);
+    const createdC = SUT.createNewProject(clipsSettings, { title: 'Built Clip Scan Test', eventDate: '2026-12-30' });
+    const fakeClipPath = join(createdC.dir, '_program_data/clips', fn2);
+    if (hasFfmpeg) {
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2.5', '-c:a', 'libmp3lame', fakeClipPath], { stdio: 'ignore' });
+      const loadedC = SUT.buildLoadedState(createdC.dir, createdC.project, (p) => SUT.probeMediaFile('ffprobe', p).durationSec);
+      assert.ok(loadedC.builtClipFiles && loadedC.builtClipFiles[fn2], 'buildLoadedState detects built clip file in _program_data/clips/');
+      assert.ok(loadedC.builtClipFiles[fn2].durationSec >= 2.2 && loadedC.builtClipFiles[fn2].durationSec <= 2.8, `exact built clip duration probed (${loadedC.builtClipFiles[fn2].durationSec}s)`);
+    }
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

@@ -1537,18 +1537,44 @@ try {
   await win.waitForTimeout(180);
   ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2, '1-click ↺ Undo Last Action undid Duplicate cleanly');
 
-  // Test Independent Floating Bottom-Right PiP Mini Video Review ("▶ Review") on Clip #1 -> NEVER disturbs main big working iframe!
+  // Test v1.0.21 Exact-Length Built-Clip PiP Review + "Build First to Preview" Prompt!
+  // 1. BEFORE building: clicking "▶ Review" on unbuilt Clip #1 MUST show "Build First to Preview" notice (NEVER a full 30-min YouTube iframe!)
+  await win.locator('article.panel-card.active [data-yt-review-clip="0"]').click();
+  await win.waitForSelector('#pb-clip-pip[data-pip-mode="needs-build"]', { timeout: 5000 });
+  ok(
+    (await win.locator('#pb-clip-pip [data-pip-title="1"]').innerText()).includes('Build First to Preview')
+      && (await win.locator('#pb-clip-pip [data-pip-build-now="1"]').isVisible())
+      && (await win.locator('#pb-clip-pip iframe').count()) === 0,
+    'clicking ▶ Review on unbuilt YouTube clip clearly tells user to build first with 1-click Build Segment Now button (zero misleading full-video iframe!)',
+  );
+  ok(await win.evaluate(() => document.querySelector('article.panel-card.active .yt-picker-box iframe')?.getAttribute('data-v18-alive') === 'yes'), 'showing Build-First preview notice left the main big YouTube working iframe 100% untouched & alive');
+  await assertAllVisibleButtonsHaveTooltips(win, 'YouTube Build-First Preview Notice');
+
+  // 2. Click "Build Segment Now" right inside the notice -> builds real exact-length MP3 clips on disk!
+  await win.locator('#pb-clip-pip [data-pip-build-now="1"]').click();
+  await win.waitForFunction(() => {
+    const b = document.querySelector('article.panel-card.active [data-panel-status]');
+    return b && /Ready ✓/i.test(b.textContent || '');
+  }, null, { timeout: 25000 });
+  ok(true, 'clicking Build Segment Now built both YouTube clips & segment cleanly to Ready ✓');
+
+  // 3. AFTER building: clicking "▶ Review" on Clip #1 opens Floating PiP playing the EXACT built local clip file (exact duration, ZERO YouTube iframe!)
   await win.locator('article.panel-card.active [data-yt-review-clip="0"]').click();
   await win.waitForSelector('#pb-clip-pip[data-pip-mode="single"]', { timeout: 5000 });
+  await win.waitForTimeout(350);
+  const pipMax = Number(await win.locator('#pb-clip-pip [data-pip-slider="1"]').getAttribute('max'));
+  const pipClock = await win.locator('#pb-clip-pip [data-pip-clock="1"]').innerText();
   ok(
-    (await win.locator('#pb-clip-pip [data-pip-yt-iframe]').count()) === 1
+    (await win.locator('#pb-clip-pip [data-pip-audio="1"]').count()) === 1
+      && (await win.locator('#pb-clip-pip iframe').count()) === 0
       && (await win.locator('#pb-clip-pip [data-pip-play-pause="1"]').isVisible())
       && (await win.locator('#pb-clip-pip [data-pip-restart="1"]').isVisible())
-      && (await win.locator('#pb-clip-pip [data-pip-slider="1"]').isVisible()),
-    'clicking ▶ Review opened independent Floating Bottom-Right PiP Mini Video Player with its own iframe, Play/Pause, ⏮ Start & clip-relative slider',
+      && (await win.locator('#pb-clip-pip [data-pip-mute="1"]').isVisible())
+      && (await win.locator('#pb-clip-pip [data-pip-slider="1"]').isVisible())
+      && pipMax > 0 && pipMax <= 10,
+    `clicking ▶ Review on built Clip #1 opened exact-length Floating PiP (${pipClock}, max=${pipMax}s, ZERO full-video YouTube iframe!)`,
   );
-  ok(await win.evaluate(() => document.querySelector('article.panel-card.active .yt-picker-box iframe')?.getAttribute('data-v18-alive') === 'yes'), 'opening PiP Mini Player left the main big YouTube working iframe 100% untouched & alive');
-  await assertAllVisibleButtonsHaveTooltips(win, 'YouTube Workspace + Floating PiP Mini Video Player');
+  await assertAllVisibleButtonsHaveTooltips(win, 'YouTube Workspace + Built Exact-Length Floating PiP Player');
   await assertCleanGeometry(win, 'YouTube Workspace + Floating PiP 1400x900');
   await win.mouse.move(10, 10);
   await win.waitForTimeout(180);
@@ -1557,12 +1583,24 @@ try {
   ok(existsSync(join(shotsDir, 'desktop-youtube-pip.png')), 'captured desktop-youtube-pip.png');
   await win.keyboard.press('Escape');
   await win.waitForTimeout(180);
-  ok((await win.locator('#pb-clip-pip').count()) === 0, 'pressing Escape cleanly closed Floating PiP Mini Video Player');
+  ok((await win.locator('#pb-clip-pip').count()) === 0, 'pressing Escape cleanly closed Floating PiP Mini Clip Player');
 
-  // Test Whole-List Sequence Review ("▶ Review All 2 Clips") inside Floating PiP -> Escape closes cleanly!
+  // 4. Whole-List Sequence Review ("▶ Review All 2 Clips") plays built Clip #1 -> #2 at exact clip lengths!
   await win.locator('article.panel-card.active [data-yt-preview-sequence="1"]').click();
   await win.waitForSelector('#pb-clip-pip[data-pip-mode="sequence"]', { timeout: 5000 });
-  ok((await win.locator('#pb-clip-pip [data-pip-title="1"]').innerText()).includes('Sequence'), '▶ Review All 2 Clips launched independent Sequence Mode inside Floating PiP Mini Player');
+  ok((await win.locator('#pb-clip-pip [data-pip-title="1"]').innerText()).includes('Sequence'), '▶ Review All 2 Clips launched exact-length Sequence Mode inside Floating PiP Mini Player');
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(180);
+
+  // 5. Editing Clip #1 End time after building IMMEDIATELY invalidates clip cache -> ▶ Review asks to build again (strict Merkle DAG!)
+  await win.locator('article.panel-card.active [data-yt-clip-end="0"]').fill('0:16');
+  await win.waitForTimeout(180);
+  await win.locator('article.panel-card.active [data-yt-review-clip="0"]').click();
+  await win.waitForSelector('#pb-clip-pip[data-pip-mode="needs-build"]', { timeout: 5000 });
+  ok(
+    (await win.locator('#pb-clip-pip [data-pip-title="1"]').innerText()).includes('Build First to Preview'),
+    'editing Clip #1 End time immediately caused ▶ Review to prompt "Build First to Preview" for the new unbuilt times',
+  );
   await win.keyboard.press('Escape');
   await win.waitForTimeout(180);
 

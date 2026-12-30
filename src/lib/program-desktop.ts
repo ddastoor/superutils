@@ -21,6 +21,7 @@ import {
   syncLegacyLocalFieldsFromClips,
   validateItemLocalClips,
   validateItemYouTubeClips,
+  validateYouTubeClip,
   type ConcertVisualTheme,
   type ItemKind,
   type LocalClipRow,
@@ -31,6 +32,7 @@ import {
   type SceneryPresetId,
   type VisualizerStyleId,
 } from './program';
+import { parseLink } from './ytclip';
 
 export type CardThemeId = 'navy' | 'burgundy' | 'cream' | 'emerald' | 'amber' | 'plum';
 export type CardLayout = 'photo-left' | 'photo-right' | 'top-banner' | 'story-only';
@@ -174,6 +176,8 @@ export interface LoadedProjectState {
   rawBuilt?: Record<string, { rawFile: string; durationSec: number; sizeBytes: number }>;
   /** Map of itemId -> array of downloaded raw clip filenames inside `_program_data/clips/`. */
   clipsOnDisk: Record<string, string[]>;
+  /** Exact built clip files inside `_program_data/clips/` keyed by exact filename (e.g. `ytc_<id>_<hash>.mp3`) -> probed duration & size. */
+  builtClipFiles?: Record<string, { durationSec: number; sizeBytes: number }>;
   history: Array<{ id: string; savedAt: string; label: string }>;
 }
 
@@ -1316,20 +1320,20 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
 ];
 
 const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
-  seg_06_youtube_audio_clip: 3,
+  seg_06_youtube_audio_clip: 4,
   seg_07_audio_file_pc: 3,
   seg_08_extract_audio_pc_video: 3,
-  seg_09_youtube_video_clip: 3,
+  seg_09_youtube_video_clip: 4,
   seg_10_video_file_pc: 3,
   seg_15_audio_calm_scenery: 3,
   seg_16_audio_music_visualizer: 3,
   seg_17_audio_lyrics_guide: 3,
   seg_18_song_portrait_cover: 3,
-  seg_20_youtube_audio_visuals: 3,
-  seg_21_stitch_youtube_mp3: 3,
+  seg_20_youtube_audio_visuals: 4,
+  seg_21_stitch_youtube_mp3: 4,
   seg_22_join_local_audio: 3,
   seg_23_extract_join_videos_mp3: 3,
-  seg_25_stitch_youtube_mp4: 3,
+  seg_25_stitch_youtube_mp4: 4,
   seg_26_join_local_video: 3,
 };
 
@@ -2181,6 +2185,44 @@ function fnv1aDualHex(str: string): string {
     h2 = Math.imul(h2, 0x85ebca6b);
   }
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Deterministic content-addressed filename inside `_program_data/clips/` for a single YouTube clip row.
+ * Changes immediately whenever the YouTube video ID, mode, Start/End times, output format (mp3/mp4),
+ * or video resolution changes — enabling BOTH:
+ * 1) 0-second cache reuse when other clips are edited or reordered, AND
+ * 2) Exact-length built-clip preview detection (if the file isn't on disk, those exact times haven't been built yet!).
+ */
+export function computeYouTubeClipFilename(
+  item: Pick<ProgramItem, 'kind' | 'mp4Source' | 'clips' | 'videoPolish'>,
+  clipIndex: number,
+): string | null {
+  const row = item.clips?.[clipIndex];
+  if (!row) return null;
+  const rawUrl = effectiveClipUrl(item.clips, clipIndex);
+  const link = parseLink(rawUrl);
+  if (!link || link.kind !== 'video') return null;
+  const chk = validateYouTubeClip(row);
+  if (!chk.valid) return null;
+  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && item.mp4Source === 'yt-visual');
+  const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
+  const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
+  const endSec = row.mode === 'range'
+    ? chk.endSec
+    : (row.mode === 'from-start' ? Math.max(1, Number(row.firstSeconds) || 60) : null);
+  const spec: Record<string, unknown> = {
+    v: 1,
+    videoId: link.id,
+    ext,
+    mode: row.mode,
+    startSec: Math.round(startSec * 100) / 100,
+    endSec: endSec !== null ? Math.round(endSec * 100) / 100 : null,
+    ...(ext === 'mp4' ? { res: item.videoPolish?.resolution || '720' } : {}),
+  };
+  const safeId = link.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'yt';
+  const hash = fnv1aDualHex(JSON.stringify(spec)).slice(0, 12);
+  return `ytc_${safeId}_${hash}.${ext}`;
 }
 
 export interface SegmentDagOpts {

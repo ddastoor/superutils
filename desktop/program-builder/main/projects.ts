@@ -317,12 +317,24 @@ export function buildLoadedState(
   }
 
   const cDir = join(dir, DATA_DIR, 'clips');
+  const builtClipFiles: NonNullable<LoadedProjectState['builtClipFiles']> = {};
   if (existsSync(cDir)) {
     for (const f of readdirSync(cDir)) {
       const m = f.match(/^(p\d+)_/i);
-      if (!m) continue;
-      const id = m[1].toLowerCase();
-      (clipsOnDisk[id] ||= []).push(f);
+      if (m) {
+        const id = m[1].toLowerCase();
+        (clipsOnDisk[id] ||= []).push(f);
+      }
+      if (/\.(mp3|mp4)$/i.test(f) && !f.endsWith('.part')) {
+        try {
+          const full = join(cDir, f);
+          const sizeBytes = statSync(full).size;
+          if (sizeBytes > 256) {
+            const durationSec = probeDuration ? probeDuration(full) : 0;
+            builtClipFiles[f] = { durationSec, sizeBytes };
+          }
+        } catch { /* ignore unreadable temp file */ }
+      }
     }
   }
 
@@ -333,6 +345,7 @@ export function buildLoadedState(
     built,
     rawBuilt,
     clipsOnDisk,
+    builtClipFiles,
     history: listCheckpoints(dir),
   };
 }

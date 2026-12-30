@@ -42,6 +42,7 @@ import {
 import { parseLink, parseTime } from '../../../src/lib/ytclip';
 import {
   applyPronunciationRules,
+  computeYouTubeClipFilename,
   createItemOfSegmentType,
   DESKTOP_ACCENT_WARMTHS,
   desktopVoiceById,
@@ -64,7 +65,7 @@ import {
 } from '../../../src/lib/program-desktop';
 import { computeContiguousSerialPlan, fmtMinSec, stripHtmlToPlain } from '../../../src/lib/program-notes';
 import { renderDisplayCardsSection } from './card-editor';
-import { closeClipPipPreview, openClipPipPreview, type PipClipEntry } from './clip-pip';
+import { closeClipPipPreview, openClipPipNeedsBuildNotice, openClipPipPreview, type ClipPipNeedsBuildItem, type PipClipEntry } from './clip-pip';
 import { createSyncedPaceControl, el, svgIcon, type AppCtx, type TabViewParts } from './app-ctx';
 import { hasOpenModal, positionPopoverMenu } from './modals';
 import { hideTooltipNow } from './tooltips';
@@ -510,6 +511,10 @@ export async function buildSegmentForCtx(
   opts: { quiet?: boolean; skipRender?: boolean; force?: boolean } = {},
 ): Promise<boolean> {
   if (!ctx.loaded) return false;
+  if (busyItemId && busyItemId !== itemId && !opts.quiet) {
+    ctx.toast('Another segment is currently building — wait for it to finish or click Cancel in the top bar.', 'info');
+    return false;
+  }
   const dir = ctx.loaded.dir;
   const getLive = (id: string) => ctx.loaded?.project.items.find((x) => x.id === id);
   const initialItem = getLive(itemId);
@@ -820,6 +825,7 @@ export async function buildSegmentForCtx(
       if (!opts.quiet) ctx.toast(`Built "${liveItem.title}" successfully!`, 'ok');
       return true;
     } catch (e: any) {
+      ctx.setLocalProgress(null);
       const msg = String(e?.message || e);
       if (msg.includes('YOUTUBE_LOGIN_NEEDED')) {
         ytLoginNeededItems.add(liveItem.id);
@@ -829,6 +835,7 @@ export async function buildSegmentForCtx(
       }
       return false;
     } finally {
+      if (ctx.activeJob?.jobId?.startsWith('yt_pre_')) ctx.setLocalProgress(null);
       busyItemId = null;
       ctx.activeItemProgressId = null;
       if (!opts.skipRender) ctx.render(); else syncBuildStatusDomForCtx(ctx, liveItem.id);
@@ -1684,11 +1691,39 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
       refreshAllInPlace(true);
     };
 
-    // ---- Independent Floating Bottom-Right PiP Mini Video Review (NEVER disturbs main working iframe!) ----
+    // ---- Independent Floating Bottom-Right PiP Mini Clip Review (EXACT built clip length, NEVER full video!) ----
+    const getBuiltClipInfoForRow = (liveItem: ProgramItem, clipIdx: number): { fileName: string; durationSec: number } | null => {
+      const fileName = computeYouTubeClipFilename(liveItem, clipIdx);
+      if (!fileName) return null;
+      const hit = ctx.loaded?.builtClipFiles?.[fileName];
+      if (!hit) return null;
+      return { fileName, durationSec: hit.durationSec };
+    };
+
+    const describeClipRange = (row: YtClipRow, chk: ReturnType<typeof validateYouTubeClip>): { rangeLabel: string; durationLabel?: string } => {
+      if (row.mode === 'from-start') {
+        const dur = Math.max(1, Number(row.firstSeconds) || 60);
+        return { rangeLabel: `0:00 → ${fmtMinSec(dur)}`, durationLabel: fmtMinSec(dur) };
+      }
+      if (row.mode === 'range') {
+        const sLbl = chk.startSec !== null ? fmtMinSec(chk.startSec) : '0:00';
+        const eLbl = chk.endSec !== null ? fmtMinSec(chk.endSec) : 'End';
+        return {
+          rangeLabel: `${sLbl} → ${eLbl}`,
+          durationLabel: chk.durationSec !== null ? fmtMinSec(chk.durationSec) : undefined,
+        };
+      }
+      return { rangeLabel: 'Whole video' };
+    };
+
     const openYtPipReview = (mode: 'single' | 'sequence', startClipIdx: number) => {
+      const liveItem = getCurItem();
       const clips = ensureClips();
       const targets = mode === 'single' ? [clips[startClipIdx]].filter(Boolean) : clips;
+      const isAudioOutput = liveItem.kind === 'mp3' || (liveItem.kind === 'mp4' && liveItem.mp4Source === 'yt-visual');
+      const missingClips: ClipPipNeedsBuildItem[] = [];
       const entries: PipClipEntry[] = [];
+
       for (let i = 0; i < targets.length; i++) {
         const row = targets[i];
         const realIdx = mode === 'single' ? startClipIdx : i;
@@ -1703,24 +1738,44 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           ctx.toast(`Paste a valid YouTube link for Clip #${realIdx + 1} first.`, 'err');
           return;
         }
-        const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
-        const endSec = row.mode === 'range'
-          ? chk.endSec
-          : (row.mode === 'from-start' ? chk.endSec : getKnownDurForUrl(effUrl));
+        const desc = describeClipRange(row, chk);
+        const builtHit = getBuiltClipInfoForRow(liveItem, realIdx);
+        if (!builtHit) {
+          missingClips.push({
+            clipIndex: realIdx,
+            label: row.label || undefined,
+            rangeLabel: desc.rangeLabel,
+            durationLabel: desc.durationLabel,
+          });
+          continue;
+        }
+        const clipUrl = ctx.bridge.getProjectMediaUrl(ctx.loaded!.dir, `_program_data/clips/${builtHit.fileName}`);
+        const posterUrl = ytMetaCache.get(effUrl)?.thumbnailUrl || '';
         entries.push({
           clipIndex: realIdx,
           label: row.label || '',
-          sourceKind: 'youtube',
-          videoId: lk.id,
-          directStreamUrl: ytFallbackStream.get(lk.id),
-          startSec,
-          endSec: endSec !== null && endSec > startSec ? endSec : null,
-          sourceDurationSec: getKnownDurForUrl(effUrl) || ytVideoDurCache.get(lk.id) || null,
+          sourceKind: isAudioOutput ? 'built-audio' : 'local-video',
+          localUrl: clipUrl,
+          startSec: 0,
+          endSec: null,
+          sourceDurationSec: builtHit.durationSec > 0 ? builtHit.durationSec : (chk.durationSec ?? null),
+          sourceRangeLabel: desc.rangeLabel,
+          posterUrl,
         });
       }
+
+      if (missingClips.length > 0) {
+        openClipPipNeedsBuildNotice({
+          segmentTitle: liveItem.title || 'YouTube Segment',
+          missingClips,
+          onBuildNow: () => { void buildSegment(getCurItem()); },
+        });
+        return;
+      }
+
       if (!entries.length) return;
       openClipPipPreview({
-        title: getCurItem().title || 'YouTube Clip',
+        title: liveItem.title || 'YouTube Clip',
         entries,
         startEntryIdx: 0,
         mode,
@@ -2245,13 +2300,18 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             el('span', { class: `badge ${stats.hasInvalid ? 'warn' : 'ok'}`, 'data-yt-total-dur': '1' }, `Total: ${totalLbl}`),
           ),
           el('div', { class: 'row', style: 'gap:6px' },
-            liveClips.length >= 2 && el('button', {
-              type: 'button',
-              class: 'btn sm ok',
-              'data-yt-preview-sequence': '1',
-              'data-tip': `Open the independent floating bottom-right mini video player to watch Clip #1 → #${liveClips.length} back-to-back (your main big player stays parked!).`,
-              onclick: () => openYtPipReview('sequence', 0),
-            }, `▶ Review All ${liveClips.length} Clips`),
+            liveClips.length >= 2 && (() => {
+              const allBuilt = liveClips.every((_c, ci) => Boolean(getBuiltClipInfoForRow(getCurItem(), ci)));
+              return el('button', {
+                type: 'button',
+                class: `btn sm${allBuilt ? ' ok' : ''}`,
+                'data-yt-preview-sequence': '1',
+                'data-tip': allBuilt
+                  ? `Play all ${liveClips.length} built clips back-to-back at their exact lengths in the floating mini preview player (your main big player stays parked!).`
+                  : `Build this segment first to preview all ${liveClips.length} clips at their exact lengths (clicking now shows which clips need building).`,
+                onclick: () => openYtPipReview('sequence', 0),
+              }, `▶ Review All ${liveClips.length} Clips`);
+            })(),
           ),
         ),
       ];
@@ -2522,14 +2582,20 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
               }, 'Change Video…'),
             ),
             el('div', { class: 'row', style: 'gap:5px' },
-              el('button', {
-                type: 'button',
-                class: 'btn sm ok',
-                disabled: !clipVidId,
-                'data-yt-review-clip': String(cIdx),
-                'data-tip': `Open Clip #${cIdx + 1} in an independent floating bottom-right mini video player (Start → End) — your main big working video stays untouched!`,
-                onclick: () => openYtPipReview('single', cIdx),
-              }, '▶ Review'),
+              (() => {
+                const clipBuilt = Boolean(getBuiltClipInfoForRow(getCurItem(), cIdx));
+                return el('button', {
+                  type: 'button',
+                  class: `btn sm${clipBuilt ? ' ok' : ''}`,
+                  disabled: !clipVidId,
+                  'data-yt-review-clip': String(cIdx),
+                  'data-yt-clip-built': clipBuilt ? '1' : '0',
+                  'data-tip': clipBuilt
+                    ? `Play built Clip #${cIdx + 1} at its exact clip length inside the floating bottom-right mini preview player — your main big working video stays untouched!`
+                    : `Build this segment first so you can preview Clip #${cIdx + 1} at its exact clip length (clicking now reminds you and offers 1-click Build Segment).`,
+                  onclick: () => openYtPipReview('single', cIdx),
+                }, '▶ Review');
+              })(),
               el('button', {
                 type: 'button',
                 class: 'btn sm',
