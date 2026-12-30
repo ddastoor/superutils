@@ -8,7 +8,10 @@ The owner adds items here in chat ("add … to to do"). Newest instructions win.
 > ones to do** — and do only those. Tick an item off here with the date and the commit.
 
 ## Open
-_None open — `#42` closed 21 Dec 2026 at the owner's word ("Forget todo #42")._
+- **45. Program Builder Desktop — Smart Lobby Music Picker (Local MP3s + 10–12 Curated Presets + YouTube Search & Auto-MP3 Conversion)** *(owner, 30 Dec 2026)*: Upgrade the `Choose Lobby Music (.mp3)…` control in Concert Mode / Settings so the user can:
+  1. Choose a local MP3 file from their computer (existing path),
+  2. Pick from **10–12 curated presets** of different styles of soft, calm lobby music tunes, OR
+  3. Search for appropriate soft lobby music YouTube videos right inside the app (or paste a link) and automatically convert the chosen video into a clean lobby MP3.
 
 1. _(moved to `docs/potentials.md` #74 by the owner, 21 Nov 2026: "for now move 'JS/TS → WebAssembly sweep' from
    to-do to potentials.md" — the JS/TS → WebAssembly sweep waits there for the owner's pick.)_

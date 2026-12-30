@@ -430,8 +430,69 @@ try {
   await nameIn.fill('Welcome Intro');
   const rte = win.locator('article.panel-card.active .rte-area').first();
   await rte.click();
+  await rte.fill('Welcome everyone to tonight’s music program. I hope you are well.');
+
+  // v1.0.25 Exact Breath Pause Toolbar: 6 fine presets (0.2s–3s), inline Custom box w/ saved caret restoration & Click-to-Edit Chip Popover!
+  for (const s of ['0.2', '0.3', '0.5', '1', '2', '3']) {
+    ok(await win.locator(`article.panel-card.active [data-pause-preset="${s}"]`).isVisible(), `breath pause preset "+ ${s}s" is visible`);
+  }
+  ok(
+    (await win.locator('article.panel-card.active [data-pause-custom-input="1"]').isVisible())
+      && (await win.locator('article.panel-card.active [data-pause-custom-add="1"]').isVisible()),
+    'inline Custom breath pause input & + Add button are visible on script toolbar',
+  );
+  await assertAllVisibleButtonsHaveTooltips(win, 'Spoken Script Breath Pause Toolbar');
+
+  // Place caret right between the two sentences -> click Custom input (which moves focus!) -> type 0.4 -> click + Add -> verify chip inserted AT saved caret (mid-sentence, NOT at start!)
+  await win.evaluate(() => {
+    const el = document.querySelector('article.panel-card.active .rte-area');
+    if (!el || !el.firstChild) return;
+    const txt = el.firstChild;
+    const pos = (txt.textContent || '').indexOf(' I hope');
+    if (pos < 0) return;
+    const r = document.createRange();
+    r.setStart(txt, pos);
+    r.collapse(true);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(r);
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await win.locator('article.panel-card.active [data-pause-custom-input="1"]').fill('0.4');
+  await win.locator('article.panel-card.active [data-pause-custom-add="1"]').click();
+  await win.waitForTimeout(160);
+  const midInsertHtml = await rte.innerHTML();
+  ok(
+    midInsertHtml.includes('program.') && midInsertHtml.indexOf('data-pause="0.4"') > midInsertHtml.indexOf('program.') && midInsertHtml.indexOf('data-pause="0.4"') < midInsertHtml.indexOf('I hope'),
+    `custom 0.4s breath pause inserted at exact saved mid-sentence caret (${midInsertHtml})`,
+  );
+
+  // Click the existing 0.4s pause chip -> opens anchored popover -> switch to 0.2s -> custom 1.25s -> Remove -> insert + 1s for preview test!
+  await win.locator('article.panel-card.active .pb-inline-pause[data-pause="0.4"]').click();
+  await win.waitForSelector('#pb-pause-popover[data-pause-popover="1"]', { timeout: 4000 });
+  await assertAllVisibleButtonsHaveTooltips(win, 'Click-to-Edit Breath Pause Popover');
+  await win.locator('#pb-pause-popover [data-pause-pop-preset="0.2"]').click();
+  await win.waitForTimeout(150);
+  ok(
+    (await win.locator('article.panel-card.active .pb-inline-pause[data-pause="0.2"]').count()) === 1
+      && (await win.locator('#pb-pause-popover').count()) === 0,
+    'clicking 0.2s in pause chip popover updated chip to 0.2s pause cleanly',
+  );
+  await win.locator('article.panel-card.active .pb-inline-pause[data-pause="0.2"]').click();
+  await win.waitForSelector('#pb-pause-popover', { timeout: 4000 });
+  await win.locator('#pb-pause-popover [data-pause-pop-input="1"]').fill('1.25');
+  await win.locator('#pb-pause-popover [data-pause-pop-apply="1"]').click();
+  await win.waitForTimeout(150);
+  ok((await win.locator('article.panel-card.active .pb-inline-pause[data-pause="1.25"]').count()) === 1, 'applying custom 1.25s in popover updated chip cleanly');
+  await win.locator('article.panel-card.active .pb-inline-pause[data-pause="1.25"]').click();
+  await win.waitForSelector('#pb-pause-popover', { timeout: 4000 });
+  await win.locator('#pb-pause-popover [data-pause-pop-remove="1"]').click();
+  await win.waitForTimeout(150);
+  ok((await win.locator('article.panel-card.active .pb-inline-pause').count()) === 0, 'Remove button in pause chip popover deleted chip cleanly');
+
+  await rte.click();
   await rte.fill('Welcome everyone to tonight’s music program.');
-  await win.locator('article.panel-card.active button:has-text("+ 1s")').click();
+  await win.locator('article.panel-card.active [data-pause-preset="0.5"]').click();
   await win.waitForTimeout(700);
   ok((await win.locator('article.panel-card.active [data-panel-filename]').innerText()) === '01_Welcome_Intro.mp3', 'live segment header updated to 01_Welcome_Intro.mp3');
   ok((await win.locator('article.panel-card.active [data-build-segment-btn]').innerText()) === 'Build Segment', 'unified header Build Segment button ready on unbuilt audio segment');

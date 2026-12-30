@@ -40,6 +40,7 @@ await build({
       export * from '../../src/lib/program.ts';
       export * from '../../src/lib/program-desktop.ts';
       export * from '../../src/lib/program-notes.ts';
+      export * from '../../src/lib/voices.ts';
     `,
     resolveDir: desktopRoot,
     loader: 'ts',
@@ -2269,6 +2270,84 @@ try {
     item.clips[1].endText = '12:30';
     const fn1Marked = SUT.computeYouTubeClipFilename(item, 1);
     assert.ok(fn1Marked && fn1Marked !== fn0 && fn1Marked.endsWith('.mp3'), `once marked, clip #2 produces unique Merkle filename: ${fn1Marked}`);
+  });
+
+  // ------------------------------------------------------------------ 30. v1.0.25: Tempo-Independent Exact Absolute-Second Breath Pause DSP Verification
+  await test('30. v1.0.25 exact absolute-second breath pause DSP stays within ±15ms across synthetic & real multi-speed Kokoro waveforms', async () => {
+    const sr = 24000;
+    const makeTone = (leadMs, toneMs, trailMs) => {
+      const a = Math.round((sr * leadMs) / 1000);
+      const b = Math.round((sr * toneMs) / 1000);
+      const c = Math.round((sr * trailMs) / 1000);
+      const w = new Float32Array(a + b + c);
+      for (let i = 0; i < b; i++) w[a + i] = 0.22 * Math.sin((2 * Math.PI * 280 * i) / sr);
+      return w;
+    };
+
+    // Synthetic stress across slow-pace padding (900ms tail) vs fast-pace padding (400ms tail)
+    for (const [tailMs, leadMs] of [[900, 320], [400, 180]]) {
+      for (const reqSec of [0.2, 0.3, 0.5, 0.75, 2.0]) {
+        const s1 = SUT.shapeSpeechStepAudio(makeTone(300, 500, tailMs), sr, { engine: 'kokoro', isFirstStep: true, isLastStep: false, prevPauseSec: null, nextPauseSec: reqSec, nextIsPiece: false });
+        const gap = SUT.makeExactPauseSilence(sr, reqSec, s1.tailPadForNextPauseSec, true);
+        const s2 = SUT.shapeSpeechStepAudio(makeTone(leadMs, 500, 600), sr, { engine: 'kokoro', isFirstStep: false, isLastStep: true, prevPauseSec: reqSec, nextPauseSec: null, nextIsPiece: false });
+        const b1 = SUT.findSpeechBounds(s1.audio, sr);
+        const b2 = SUT.findSpeechBounds(s2.audio, sr);
+        const actualMs = (((s1.audio.length - b1.end) + gap.length + b2.start) / sr) * 1000;
+        assert.ok(Math.abs(actualMs - reqSec * 1000) <= 15, `expected ${reqSec * 1000}ms, measured ${actualMs.toFixed(1)}ms (tail=${tailMs}, lead=${leadMs})`);
+      }
+    }
+
+    // Real Kokoro ONNX multi-speed (0.75x, 0.96x, 1.20x) waveform verification when local model is present!
+    const repoRoot = resolve(desktopRoot, '../..');
+    const kokoroOnnx = join(repoRoot, 'public/models/kokoro/model_quantized.onnx');
+    const espeakWasm = join(repoRoot, 'src/wasm/bin/espeak.wasm');
+    if (existsSync(kokoroOnnx) && existsSync(espeakWasm)) {
+      const ort = await import('onnxruntime-web/wasm');
+      const { WASI } = await import('node:wasi');
+      const { bindEspeak } = await import(pathToFileURL(join(repoRoot, 'src/wasm/espeak.ts')).href);
+      const { chunks, tokenize } = await import(pathToFileURL(join(repoRoot, 'src/lib/kokoro.ts')).href);
+      const wasi = new WASI({ version: 'preview1', args: ['espeak'] });
+      const mod = await WebAssembly.compile(readFileSync(espeakWasm));
+      const inst = await WebAssembly.instantiate(mod, { wasi_snapshot_preview1: wasi.wasiImport });
+      wasi.initialize(inst);
+      const es = bindEspeak(inst.exports);
+      const baseB = readFileSync(join(repoRoot, 'public/models/kokoro/voices/bf_emma.bin'));
+      const accB = readFileSync(join(repoRoot, 'public/models/kokoro/voices/hf_alpha.bin'));
+      const style = SUT.blendStyle(
+        new Float32Array(baseB.buffer, baseB.byteOffset, baseB.byteLength / 4),
+        new Float32Array(accB.buffer, accB.byteOffset, accB.byteLength / 4),
+        0.16,
+      );
+      ort.env.wasm.numThreads = 1;
+      const sess = await ort.InferenceSession.create(readFileSync(kokoroOnnx), { executionProviders: ['wasm'] });
+      const c1 = chunks(es, "Welcome to today's music program.", 'b')[0];
+      const c2 = chunks(es, 'I hope you all are doing ok.', 'b')[0];
+      const sayAt = async (ph, spd) => {
+        const ids = tokenize(ph), n = Math.min(Math.max(ids.length - 2, 0), 509);
+        const out = await sess.run({
+          input_ids: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
+          style: new ort.Tensor('float32', style.slice(n * 256, n * 256 + 256), [1, 256]),
+          speed: new ort.Tensor('float32', new Float32Array([spd]), [1]),
+        });
+        return new Float32Array(out.waveform.data);
+      };
+      for (const spd of [0.75, 0.96, 1.20]) {
+        const w1 = await sayAt(c1.phonemes, spd);
+        const w2 = await sayAt(c2.phonemes, spd);
+        for (const reqSec of [0.2, 0.3, 0.5, 1.25]) {
+          const s1 = SUT.shapeSpeechStepAudio(w1, sr, { engine: 'kokoro', isFirstStep: true, isLastStep: false, prevPauseSec: null, nextPauseSec: reqSec, nextIsPiece: false });
+          const gap = SUT.makeExactPauseSilence(sr, reqSec, s1.tailPadForNextPauseSec, true);
+          const s2 = SUT.shapeSpeechStepAudio(w2, sr, { engine: 'kokoro', isFirstStep: false, isLastStep: true, prevPauseSec: reqSec, nextPauseSec: null, nextIsPiece: false });
+          const b1 = SUT.findSpeechBounds(s1.audio, sr);
+          const b2 = SUT.findSpeechBounds(s2.audio, sr);
+          const actualMs = (((s1.audio.length - b1.end) + gap.length + b2.start) / sr) * 1000;
+          assert.ok(
+            Math.abs(actualMs - reqSec * 1000) <= 20,
+            `REAL Kokoro speed=${spd}x pause=${reqSec}s -> measured ${actualMs.toFixed(1)}ms (expected ${reqSec * 1000}ms ±20ms)`,
+          );
+        }
+      }
+    }
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

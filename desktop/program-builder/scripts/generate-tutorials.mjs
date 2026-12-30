@@ -367,20 +367,21 @@ async function buildLessonMp4(lessonId, lessonNum, title, isCore, beats) {
 // Tailored plain-English step instructions & card tips for every one of the 31 Input -> Output segment types
 const SEGMENT_GUIDE_SPECS = {
   'mp3:tts': {
-    how: 'Type or paste your spoken introduction, pick a warm studio voice like Ananya, adjust accent warmth and speaking pace with the slider, and click Play to hear your whole box before clicking Build Segment.',
+    how: 'Type or paste your spoken introduction, pick a warm studio voice like Ananya, and adjust accent warmth or pace with the slider. Add exact absolute-second breath pauses using the 0.2s to 3s buttons or the Custom seconds box — click any pause chip anytime to adjust or remove it — then click Play to preview before clicking Build Segment.',
     demoSetup: async () => {
       await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Welcome Introduction');
       await win.locator('article.panel-card.active .rte-area').first().fill('Good evening dear friends, and welcome to our Beethoven music program.');
+      await win.locator('article.panel-card.active [data-pause-preset="0.5"]').click();
       await win.waitForTimeout(200);
     },
-    focusSel: 'article.panel-card.active [data-tts-preview-bar]',
+    focusSel: 'article.panel-card.active .rte-bar',
   },
   'mp3:docx-tts': {
-    how: 'Click Load Word Document or Text File to import a speech you already wrote in Microsoft Word. It fills the script box cleanly so you can tweak pauses, preview aloud, and build your spoken MP3.',
+    how: 'Click Load Word Document or Text File to import a speech you already wrote in Microsoft Word. It fills the script box cleanly so you can drop exact absolute-second breath pauses (0.2s to 3s or custom), click any pause chip to tweak it, preview aloud, and build your spoken MP3.',
     focusSel: 'article.panel-card.active button:has-text("Load Word")',
   },
   'mp3:tts-music': {
-    how: 'First pick a gentle instrumental MP3 as your soft music bed and set its volume slider, then type your script below. When you click Build Segment, the app fades the music in, lowers it gently beneath your narration, and fades out smoothly.',
+    how: 'First pick a gentle instrumental MP3 as your soft music bed and set its volume slider, then type your script with exact absolute-second breath pauses below. When you click Build Segment, the app fades the music in, lowers it gently beneath your narration, and fades out smoothly.',
     focusSel: 'article.panel-card.active button:has-text("Choose Background Music")',
   },
   'mp3:record': {
@@ -458,8 +459,8 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:tts-portrait': {
-    how: 'Pick a composer portrait or photo, choose a classy theme, and type your spoken biography in the script box below. Click Build Segment to combine warm Ananya narration with a framed 1080p story card video.',
-    focusSel: 'article.panel-card.active .rte-area',
+    how: 'Pick a composer portrait or photo, choose a classy theme, and type your spoken biography with exact absolute-second breath pauses (0.2s to 3s or custom) in the script box below. Click Build Segment to combine warm Ananya narration with a framed 1080p story card video.',
+    focusSel: 'article.panel-card.active .rte-bar',
   },
   'mp4:yt-visual': {
     how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically so you can click any clip card below to make it Active, mark Start and End, or click Add Another Clip below the list, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait. Click Build Segment to pair clean audio with serene 1080p visuals, and click Review on any built clip to preview it at its exact clip length!',

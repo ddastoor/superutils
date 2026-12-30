@@ -870,6 +870,87 @@ export default async ({ ok, eq }, { load }) => {
     eq(detectVisitorPlatform({ userAgentDataPlatform: 'Android', platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)' }).os, 'unknown', 'Android is NOT misclassified as desktop Linux');
     eq(detectVisitorPlatform({ userAgentDataPlatform: 'Chrome OS', platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; CrOS x86_64)' }).os, 'unknown', 'ChromeOS is NOT misclassified as desktop Linux');
     eq(detectVisitorPlatform({ userAgentDataPlatform: '', platform: '', userAgent: '' }).os, 'unknown', 'empty environment falls back cleanly to unknown');
+
+    // ---- 14. v1.0.25: Exact Absolute-Second Breath Pause DSP Trimming, Consecutive Pause Merge & Super DAG Parity ----
+    const {
+      normalizePauseSeconds,
+      formatPauseSeconds,
+      findSpeechBounds,
+      trimSpeechSilence,
+      shapeSpeechStepAudio,
+      makeExactPauseSilence,
+    } = await load('/src/lib/voices.ts');
+
+    eq(normalizePauseSeconds(0.2), 0.2, 'normalizePauseSeconds preserves 0.2s');
+    eq(normalizePauseSeconds(0.3), 0.3, 'normalizePauseSeconds preserves 0.3s');
+    eq(normalizePauseSeconds(0.01), 0.1, 'normalizePauseSeconds clamps below 0.1s -> 0.1s');
+    eq(normalizePauseSeconds(99), 30, 'normalizePauseSeconds clamps above 30s -> 30s');
+    eq(formatPauseSeconds(0.5), '0.5', 'formatPauseSeconds formats 0.5 cleanly');
+    eq(formatPauseSeconds(2.0), '2', 'formatPauseSeconds strips trailing .0');
+    eq(formatPauseSeconds(1.25), '1.25', 'formatPauseSeconds keeps 2 decimals');
+
+    // Consecutive pause chips merge into exact summed duration
+    const mergedP = splitSpeechPauses('Hello. [[pause:0.2]] [[pause:0.3]] World.');
+    eq(mergedP.length, 3, 'adjacent 0.2s + 0.3s pauses merge cleanly into 1 pause step');
+    eq(mergedP[1].seconds, 0.5, 'merged adjacent pauses equal exact 0.5s');
+
+    // Synthetic neural waveforms with heavy leading/trailing silence (310ms lead, 830ms tail)
+    const sr = 24000;
+    const makeSynthSpeech = (leadMs, bodyMs, trailMs, amp = 0.25) => {
+      const lead = Math.round((sr * leadMs) / 1000);
+      const body = Math.round((sr * bodyMs) / 1000);
+      const trail = Math.round((sr * trailMs) / 1000);
+      const arr = new Float32Array(lead + body + trail);
+      for (let i = 0; i < body; i++) arr[lead + i] = amp * Math.sin((2 * Math.PI * 320 * i) / sr);
+      return arr;
+    };
+
+    // Edge cases: empty & all-silence waveforms never throw
+    eq(findSpeechBounds(new Float32Array(0), sr).hasSpeech, false, 'empty waveform reports hasSpeech=false');
+    eq(findSpeechBounds(new Float32Array(2400), sr).hasSpeech, false, 'all-zero waveform reports hasSpeech=false');
+    eq(trimSpeechSilence(new Float32Array(2400), sr, { trimStart: true, trimEnd: true }).audio.length, 2400, 'all-silence waveform passed through safely');
+
+    // Verify exact absolute-second silence gap for 0.2s, 0.3s, 0.5s, 1.25s on BOTH Kokoro & Piper despite 830ms+310ms neural padding!
+    for (const engine of ['kokoro', 'piper']) {
+      for (const reqPause of [0.2, 0.3, 0.5, 1.25]) {
+        const raw1 = makeSynthSpeech(310, 600, 830);
+        const raw2 = makeSynthSpeech(310, 600, 760);
+        const s1 = shapeSpeechStepAudio(raw1, sr, { engine, isFirstStep: true, isLastStep: false, prevPauseSec: null, nextPauseSec: reqPause, nextIsPiece: false });
+        const gap = makeExactPauseSilence(sr, reqPause, s1.tailPadForNextPauseSec, true);
+        const s2 = shapeSpeechStepAudio(raw2, sr, { engine, isFirstStep: false, isLastStep: true, prevPauseSec: reqPause, nextPauseSec: null, nextIsPiece: false });
+        const joined = new Float32Array(s1.audio.length + gap.length + s2.audio.length);
+        joined.set(s1.audio, 0);
+        joined.set(gap, s1.audio.length);
+        joined.set(s2.audio, s1.audio.length + gap.length);
+
+        // Measure exact silent sample span between end of tone 1 and start of tone 2!
+        const b1 = findSpeechBounds(s1.audio, sr);
+        const b2 = findSpeechBounds(s2.audio, sr);
+        const measuredGapMs = (((s1.audio.length - b1.end) + gap.length + b2.start) / sr) * 1000;
+        const errMs = Math.abs(measuredGapMs - reqPause * 1000);
+        ok(errMs <= 12, `${engine} ${reqPause}s pause measured ${measuredGapMs.toFixed(1)}ms (error ${errMs.toFixed(1)}ms <= 12ms)`);
+
+        // Verify outer dead air tightened cleanly (~40ms lead, ~80ms tail)
+        const leadOuterMs = (b1.start / sr) * 1000;
+        const trailOuterMs = ((s2.audio.length - b2.end) / sr) * 1000;
+        ok(leadOuterMs >= 30 && leadOuterMs <= 55, `${engine} outer lead tightened to ~40ms (${leadOuterMs.toFixed(1)}ms)`);
+        ok(trailOuterMs >= 65 && trailOuterMs <= 95, `${engine} outer tail tightened to ~80ms (${trailOuterMs.toFixed(1)}ms)`);
+      }
+    }
+
+    // Super Makefile DAG: editing an inline pause duration flips Ready -> Needs Rebuild immediately!
+    const pDagProj = createEmptyProject('linux');
+    const pTts = createItemOfSegmentType('mp3:tts', 1);
+    pTts.ttsHtml = '<p>Welcome. <span class="pb-inline-pause" data-pause="0.5" contenteditable="false">0.5s pause</span> Hello.</p>';
+    pDagProj.items = [pTts];
+    const pf0 = computeSegmentFingerprintsMap(pDagProj.items).get(pTts.id);
+    pTts.builtRawHash = pf0.rawHash;
+    pTts.builtFinalHash = pf0.finalHash;
+    const pBuilt = { [pTts.id]: { diskFile: '01_Spoken.mp3' } };
+    const pRaw = { [pTts.id]: { rawFile: 'p1.mp3' } };
+    eq(evaluateSegmentBuildStatus(pTts, pBuilt[pTts.id], pRaw[pTts.id]).status, 'ready', 'TTS with 0.5s pause starts Ready ✓');
+    pTts.ttsHtml = '<p>Welcome. <span class="pb-inline-pause" data-pause="0.2" contenteditable="false">0.2s pause</span> Hello.</p>';
+    eq(evaluateSegmentBuildStatus(pTts, pBuilt[pTts.id], pRaw[pTts.id]).status, 'needs-build', 'changing inline pause 0.5s -> 0.2s flips Ready -> Needs Rebuild');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

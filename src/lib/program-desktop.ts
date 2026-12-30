@@ -1320,6 +1320,9 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
 ];
 
 const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
+  seg_01_spoken_announcement: 3,
+  seg_02_read_word_aloud: 3,
+  seg_03_voice_over_music: 3,
   seg_06_youtube_audio_clip: 5,
   seg_07_audio_file_pc: 3,
   seg_08_extract_audio_pc_video: 3,
@@ -1329,6 +1332,7 @@ const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
   seg_16_audio_music_visualizer: 3,
   seg_17_audio_lyrics_guide: 3,
   seg_18_song_portrait_cover: 3,
+  seg_19_narrated_story_card: 3,
   seg_20_youtube_audio_visuals: 5,
   seg_21_stitch_youtube_mp3: 5,
   seg_22_join_local_audio: 3,
@@ -2376,6 +2380,7 @@ function computeSingleSegmentFingerprints(
         speed: clampPaceSpeed(item.speed || 0.96),
         warmth: Number((item.accentWarmth ?? 0.16).toFixed(3)),
         polish: item.audioPolishEnabled ? fullPolish : null,
+        ...(rawNarration.includes('[[pause:') ? { pauseAcc: 2 } : {}),
       };
     } else if (src === 'tts-music') {
       const rawNarration = richHtmlToNarration(item.ttsHtml || '');
@@ -2394,6 +2399,7 @@ function computeSingleSegmentFingerprints(
         bg: item.bgMusicFile || '',
         bgVol: Number((item.bgMusicVolume ?? 0.16).toFixed(3)),
         polish: fullPolish,
+        ...(rawNarration.includes('[[pause:') ? { pauseAcc: 2 } : {}),
       };
     } else if (src === 'record' || src === 'record-music') {
       rawSpec = {
@@ -2579,6 +2585,7 @@ function computeSingleSegmentFingerprints(
         img: ve.portraitImageFile || '',
         cap: (ve.portraitCaption || '').trim(),
         polish: fullVPolish,
+        ...(rawNarration.includes('[[pause:') ? { pauseAcc: 2 } : {}),
       };
     } else if (src === 'yt-visual') {
       const ve = item.visualEnhance || defaultVisualEnhance();

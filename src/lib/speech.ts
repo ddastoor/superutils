@@ -10,8 +10,49 @@ import { bindEspeak, type Espeak } from '../wasm/espeak';
 import espeakUrl from '../wasm/bin/espeak.wasm?url';
 import { chunks, tokenize, sentences } from './kokoro';
 import { sentencePhonemes, phonemeIds, type PiperConfig } from './piper';
-import { voiceById, blendStyle, splitSpeechPauses, type RemotePiperModel, type SpeechSegment, type VoiceBlend } from './voices';
-export { blendStyle, splitSpeechPauses, type SpeechSegment };
+import {
+  voiceById,
+  blendStyle,
+  splitSpeechPauses,
+  formatPauseSeconds,
+  normalizePauseSeconds,
+  PIECE_GAP,
+  findSpeechBounds,
+  trimSpeechSilence,
+  shapeSpeechStepAudio,
+  makeExactPauseSilence,
+  pauseBoundaryHeadPad,
+  pauseBoundaryTailPad,
+  OUTER_HEAD_PAD_SEC,
+  OUTER_TAIL_PAD_SEC,
+  PAUSE_HEAD_PAD_MAX_SEC,
+  PAUSE_TAIL_PAD_MAX_SEC,
+  type RemotePiperModel,
+  type SpeechBounds,
+  type SpeechSegment,
+  type TrimSilenceOpts,
+  type VoiceBlend,
+} from './voices';
+export {
+  blendStyle,
+  splitSpeechPauses,
+  formatPauseSeconds,
+  normalizePauseSeconds,
+  PIECE_GAP,
+  findSpeechBounds,
+  trimSpeechSilence,
+  shapeSpeechStepAudio,
+  makeExactPauseSilence,
+  pauseBoundaryHeadPad,
+  pauseBoundaryTailPad,
+  OUTER_HEAD_PAD_SEC,
+  OUTER_TAIL_PAD_SEC,
+  PAUSE_HEAD_PAD_MAX_SEC,
+  PAUSE_TAIL_PAD_MAX_SEC,
+  type SpeechBounds,
+  type SpeechSegment,
+  type TrimSilenceOpts,
+};
 
 export interface SpeechVoice {
   engine: 'kokoro' | 'piper';
@@ -28,8 +69,6 @@ export interface SpeechVoice {
 
 /** What is said in one run of the network: a sentence (Piper) or sentences merged up to the model's length (Kokoro). */
 export interface Piece { text: string; phonemes: string }
-/** The silence after a piece inside a paragraph, as the Text-to-Speech tab has always put it (seconds). */
-export const PIECE_GAP = { kokoro: 0.12, piper: 0.2 } as const;
 
 const HF_CACHE_NAME = 'su-tts-hf-v1';
 

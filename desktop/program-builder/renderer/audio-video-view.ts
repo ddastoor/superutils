@@ -40,6 +40,7 @@ import {
   type YtClipRow,
 } from '../../../src/lib/program';
 import { parseLink, parseTime } from '../../../src/lib/ytclip';
+import { formatPauseSeconds, normalizePauseSeconds } from '../../../src/lib/voices';
 import {
   applyPronunciationRules,
   computeYouTubeClipFilename,
@@ -165,9 +166,20 @@ let camStream: MediaStream | null = null;
 let camTimer: number | null = null;
 let camErrorMsg = '';
 
-// Single global dismissal binding for + Insert Segment Here bar & its 5 segment-group menus
+// Single global dismissal binding for + Insert Segment Here bar, its 5 segment-group menus & click-to-edit breath pause popover
 let avDismissBound = false;
 let latestAvCtx: AppCtx | null = null;
+let activePausePopover: HTMLElement | null = null;
+
+const BREATH_PAUSE_PRESETS = [0.2, 0.3, 0.5, 1, 2, 3] as const;
+
+function closePauseChipPopover(): void {
+  if (activePausePopover) {
+    activePausePopover.remove();
+    activePausePopover = null;
+    hideTooltipNow();
+  }
+}
 
 function ensureAvDismissHandlers(): void {
   if (avDismissBound) return;
@@ -175,6 +187,11 @@ function ensureAvDismissHandlers(): void {
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || hasOpenModal()) return;
+    if (activePausePopover) {
+      e.preventDefault();
+      closePauseChipPopover();
+      return;
+    }
     let changed = false;
     if (openInsertMenuGroup !== null) { openInsertMenuGroup = null; changed = true; }
     if (insertSlotOpen !== null) { insertSlotOpen = null; changed = true; }
@@ -187,6 +204,9 @@ function ensureAvDismissHandlers(): void {
 
   document.addEventListener('pointerdown', (e: PointerEvent) => {
     const target = e.target as HTMLElement | null;
+    if (activePausePopover && !target?.closest('[data-pause-popover]') && !target?.closest('.pb-inline-pause')) {
+      closePauseChipPopover();
+    }
     let changed = false;
     if (openInsertMenuGroup !== null && !target?.closest('[data-insert-group-wrap]')) { openInsertMenuGroup = null; changed = true; }
     if (insertSlotOpen !== null && !target?.closest('[data-insert-slot-open]')) { insertSlotOpen = null; openInsertMenuGroup = null; changed = true; }
@@ -197,6 +217,7 @@ function ensureAvDismissHandlers(): void {
   }, true);
 
   window.addEventListener('resize', () => {
+    closePauseChipPopover();
     if (openInsertMenuGroup) {
       positionPopoverMenu(
         document.querySelector(`[data-insert-group-pop="${openInsertMenuGroup}"]`) as HTMLElement | null,
@@ -274,8 +295,15 @@ function fmtSecClock(s: number): string {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
-function makePauseChipHtml(seconds: number): string {
-  return ` <span class="pb-inline-pause" data-pause="${seconds}" contenteditable="false">${seconds}s pause</span> `;
+function createPauseChipElement(seconds: number): HTMLSpanElement {
+  const lbl = formatPauseSeconds(seconds);
+  const sp = document.createElement('span');
+  sp.className = 'pb-inline-pause';
+  sp.setAttribute('data-pause', lbl);
+  sp.setAttribute('contenteditable', 'false');
+  sp.setAttribute('data-tip', `Exact ${lbl}s absolute breath pause (independent of speaking pace) — click to change duration or remove.`);
+  sp.textContent = `${lbl}s pause`;
+  return sp;
 }
 
 function getEffectiveTtsInput(item: ProgramItem, ctx: AppCtx) {
@@ -949,6 +977,7 @@ export async function buildSegmentForCtx(
 
 export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
   ensureAvDismissHandlers();
+  closePauseChipPopover();
   latestAvCtx = ctx;
   const loaded = ctx.loaded;
   if (!loaded) return { content: el('div', { class: 'card' }, 'Loading program…') };
@@ -3403,34 +3432,262 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         class: 'rte-area',
         contenteditable: 'true',
         html: targetItem.ttsHtml || '',
-        oninput: () => {
-          targetItem.ttsHtml = rte.innerHTML;
-          const n = richHtmlToNarration(targetItem.ttsHtml);
-          paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, targetItem.speed))} (${countNarrationWords(n)} words)`;
-          invalidatePreviewAndStatus();
-          scheduleSave(false, targetItem.id);
-        },
       });
-      const execRte = (c: string) => { rte.focus(); document.execCommand(c); targetItem.ttsHtml = rte.innerHTML; scheduleSave(false, targetItem.id); };
-      const insertPause = (sec: number) => {
-        rte.focus();
-        document.execCommand('insertHTML', false, makePauseChipHtml(sec));
+
+      const syncScriptChanges = () => {
         targetItem.ttsHtml = rte.innerHTML;
         const n = richHtmlToNarration(targetItem.ttsHtml);
         paceInfo.textContent = `Estimated speech time: ~${fmtMinSec(estimateNarrationSeconds(n, targetItem.speed))} (${countNarrationWords(n)} words)`;
         invalidatePreviewAndStatus();
         scheduleSave(false, targetItem.id);
       };
+
+      // Preserve exact caret range inside `rte` even when clicking the Custom pause input on the toolbar!
+      let savedRange: Range | null = null;
+      const captureCaret = () => {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          if (rte.contains(r.commonAncestorContainer)) {
+            savedRange = r.cloneRange();
+          }
+        }
+      };
+      rte.addEventListener('input', () => { captureCaret(); syncScriptChanges(); });
+      rte.addEventListener('keyup', captureCaret);
+      rte.addEventListener('mouseup', captureCaret);
+      rte.addEventListener('blur', captureCaret);
+
+      // Ensure any pre-existing pause chips in loaded HTML carry a helpful click-to-edit tooltip
+      rte.querySelectorAll<HTMLElement>('.pb-inline-pause').forEach((chip) => {
+        const lbl = formatPauseSeconds(Number(chip.getAttribute('data-pause')) || 0.5);
+        chip.setAttribute('data-pause', lbl);
+        chip.setAttribute('contenteditable', 'false');
+        if (!chip.getAttribute('data-tip')) {
+          chip.setAttribute('data-tip', `Exact ${lbl}s absolute breath pause (independent of speaking pace) — click to change duration or remove.`);
+        }
+      });
+
+      const openPauseChipPopover = (chipEl: HTMLElement) => {
+        closePauseChipPopover();
+        const curSec = normalizePauseSeconds(Number(chipEl.getAttribute('data-pause')) || 0.5);
+        const curLbl = formatPauseSeconds(curSec);
+
+        const applyDuration = (raw: number) => {
+          const next = normalizePauseSeconds(raw);
+          const nextLbl = formatPauseSeconds(next);
+          chipEl.setAttribute('data-pause', nextLbl);
+          chipEl.setAttribute('data-tip', `Exact ${nextLbl}s absolute breath pause (independent of speaking pace) — click to change duration or remove.`);
+          chipEl.textContent = `${nextLbl}s pause`;
+          syncScriptChanges();
+          closePauseChipPopover();
+          ctx.toast(`Updated breath pause to ${nextLbl}s`, 'info');
+        };
+
+        const popInput = el('input', {
+          type: 'number',
+          class: 'input rte-pause-input',
+          min: '0.1',
+          max: '30',
+          step: '0.1',
+          value: curLbl,
+          'aria-label': 'Edit breath pause seconds',
+          'data-pause-pop-input': '1',
+          'data-tip': 'Type any exact silence duration in absolute seconds (0.1 to 30s) and press Enter or click Apply.',
+          onkeydown: (ev: KeyboardEvent) => {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              const v = Number(popInput.value);
+              if (!Number.isFinite(v) || v < 0.1 || v > 30) {
+                ctx.toast('Please enter a pause between 0.1 and 30 seconds.', 'err');
+                return;
+              }
+              applyDuration(v);
+            }
+          },
+        }) as HTMLInputElement;
+
+        const pop = el('div', {
+          id: 'pb-pause-popover',
+          class: 'pb-pause-popover',
+          role: 'dialog',
+          'aria-label': 'Adjust breath pause',
+          'data-pause-popover': '1',
+        },
+          el('div', { class: 'row-between', style: 'gap:8px' },
+            el('strong', { style: 'font-size:0.9em' }, 'Breath Pause (exact seconds)'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'aria-label': 'Close pause editor',
+              'data-tip': 'Close this pause adjuster.',
+              onclick: () => closePauseChipPopover(),
+            }, '✕'),
+          ),
+          el('div', { class: 'row', style: 'gap:5px;flex-wrap:wrap' },
+            ...BREATH_PAUSE_PRESETS.map((s) =>
+              el('button', {
+                type: 'button',
+                class: `btn sm ${Math.abs(curSec - s) < 0.005 ? 'primary' : ''}`,
+                'data-pause-pop-preset': String(s),
+                'data-tip': `Change this breath pause to an exact ${s}-second silence.`,
+                onclick: () => applyDuration(s),
+              }, `${s}s`),
+            ),
+          ),
+          el('div', { class: 'row', style: 'gap:6px' },
+            el('span', { class: 'muted', style: 'font-size:0.86em' }, 'Custom:'),
+            popInput,
+            el('span', { class: 'muted', style: 'font-size:0.86em' }, 's'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm primary',
+              'data-pause-pop-apply': '1',
+              'data-tip': 'Apply your custom exact-second duration to this breath pause chip.',
+              onclick: () => {
+                const v = Number(popInput.value);
+                if (!Number.isFinite(v) || v < 0.1 || v > 30) {
+                  ctx.toast('Please enter a pause between 0.1 and 30 seconds.', 'err');
+                  return;
+                }
+                applyDuration(v);
+              },
+            }, 'Apply'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm danger',
+              'data-pause-pop-remove': '1',
+              'data-tip': 'Remove this breath pause chip from your script.',
+              onclick: () => {
+                chipEl.remove();
+                syncScriptChanges();
+                closePauseChipPopover();
+                ctx.toast('Removed breath pause', 'info');
+              },
+            }, 'Remove'),
+          ),
+        );
+
+        document.body.append(pop);
+        activePausePopover = pop;
+
+        // Clamp popover neatly above or below the clicked chip inside the live viewport
+        const ar = chipEl.getBoundingClientRect();
+        const pr = pop.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const left = Math.max(pad, Math.min(vw - pr.width - pad, ar.left));
+        const spaceBelow = vh - ar.bottom - pad;
+        const top = spaceBelow >= pr.height + 6 || spaceBelow >= ar.top - pad
+          ? Math.min(vh - pr.height - pad, ar.bottom + 6)
+          : Math.max(pad, ar.top - pr.height - 6);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+      };
+
+      rte.addEventListener('click', (e: MouseEvent) => {
+        const chip = (e.target as HTMLElement | null)?.closest('.pb-inline-pause') as HTMLElement | null;
+        if (chip && rte.contains(chip)) {
+          e.preventDefault();
+          e.stopPropagation();
+          openPauseChipPopover(chip);
+        }
+      });
+
+      const execRte = (c: string) => {
+        rte.focus();
+        document.execCommand(c);
+        targetItem.ttsHtml = rte.innerHTML;
+        scheduleSave(false, targetItem.id);
+      };
+
+      const insertPause = (rawSec: number) => {
+        const sec = normalizePauseSeconds(rawSec);
+        closePauseChipPopover();
+        rte.focus();
+        const sel = window.getSelection();
+        let range: Range;
+        if (savedRange && rte.contains(savedRange.commonAncestorContainer)) {
+          range = savedRange.cloneRange();
+        } else if (sel && sel.rangeCount > 0 && rte.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+          range = sel.getRangeAt(0).cloneRange();
+        } else {
+          range = document.createRange();
+          range.selectNodeContents(rte);
+          range.collapse(false);
+        }
+        range.deleteContents();
+        const beforeSp = document.createTextNode(' ');
+        const chip = createPauseChipElement(sec);
+        const afterSp = document.createTextNode(' ');
+        const frag = document.createDocumentFragment();
+        frag.append(beforeSp, chip, afterSp);
+        range.insertNode(frag);
+
+        const nextRange = document.createRange();
+        nextRange.setStartAfter(afterSp);
+        nextRange.collapse(true);
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(nextRange);
+        }
+        savedRange = nextRange.cloneRange();
+        syncScriptChanges();
+      };
+
+      const customPauseInput = el('input', {
+        type: 'number',
+        class: 'input rte-pause-input',
+        min: '0.1',
+        max: '30',
+        step: '0.1',
+        value: '0.4',
+        'aria-label': 'Custom breath pause seconds',
+        'data-pause-custom-input': '1',
+        'data-tip': 'Type any exact breath pause in absolute seconds (0.1 to 30s — completely independent of speaking speed), then press Enter or click + Add.',
+        onkeydown: (ev: KeyboardEvent) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            submitCustomPause();
+          }
+        },
+      }) as HTMLInputElement;
+
+      const submitCustomPause = () => {
+        const val = Number(customPauseInput.value);
+        if (!Number.isFinite(val) || val < 0.1 || val > 30) {
+          ctx.toast('Please enter a custom pause between 0.1 and 30 seconds.', 'err');
+          customPauseInput.focus();
+          return;
+        }
+        insertPause(val);
+      };
+
       const rteBar = el('div', { class: 'rte-bar' },
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected words Bold in your reading script.', onclick: () => execRte('bold') }, el('strong', null, 'B')),
-        el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Make selected words Italic in your reading script.', onclick: () => execRte('italic') }, el('em', null, 'I')),
+        el('button', { type: 'button', class: 'btn sm', onmousedown: (e: MouseEvent) => e.preventDefault(), 'data-tip': 'Make selected words Bold in your reading script.', onclick: () => execRte('bold') }, el('strong', null, 'B')),
+        el('button', { type: 'button', class: 'btn sm', onmousedown: (e: MouseEvent) => e.preventDefault(), 'data-tip': 'Make selected words Italic in your reading script.', onclick: () => execRte('italic') }, el('em', null, 'I')),
         el('span', { class: 'muted', style: 'margin-left:6px' }, 'Add breath pause:'),
-        ...([0.5, 1, 2, 3] as const).map((s) =>
+        ...BREATH_PAUSE_PRESETS.map((s) =>
           el('button', {
-            type: 'button', class: 'btn sm',
-            'data-tip': `Insert a natural ${s}-second silent breath pause right at your cursor.`,
+            type: 'button',
+            class: 'btn sm',
+            'data-pause-preset': String(s),
+            onmousedown: (e: MouseEvent) => e.preventDefault(),
+            'data-tip': `Insert an exact ${s}-second silent breath pause at your cursor (absolute seconds, unaffected by speaking pace).`,
             onclick: () => insertPause(s),
           }, `+ ${s}s`),
+        ),
+        el('span', { class: 'rte-custom-pause' },
+          customPauseInput,
+          el('span', { class: 'muted', style: 'font-size:0.88em' }, 's'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-pause-custom-add': '1',
+            'data-tip': 'Insert your custom exact-second breath pause right at your cursor position in the script.',
+            onclick: () => submitCustomPause(),
+          }, '+ Add'),
         ),
       );
       box.append(el('div', null, rteBar, rte));
