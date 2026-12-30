@@ -12,6 +12,10 @@ The owner adds items here in chat ("add … to to do"). Newest instructions win.
   1. Choose a local MP3 file from their computer (existing path),
   2. Pick from **10–12 curated presets** of different styles of soft, calm lobby music tunes, OR
   3. Search for appropriate soft lobby music YouTube videos right inside the app (or paste a link) and automatically convert the chosen video into a clean lobby MP3.
+- **46. Concert Mode Bug — Seamless Fullscreen ↔ Normal Toggle Without Stopping Audio** *(owner, 30 Dec 2026)*: When a segment is playing and the user toggles into/out of Fullscreen, audio stops and clicking Play does not resume. Toggling between Fullscreen and normal mode must keep audio/video playing seamlessly without interruption.
+- **47. Concert Mode Bug — Eliminate Flashing Tooltips on Next / Previous Segment Buttons** *(owner, 30 Dec 2026)*: Tooltips repeatedly flash on the Next and Previous segment buttons in Concert Mode; fix so tooltips never flicker/flash during Concert Mode.
+- **48. Concert Mode Bug — Display Card Photo & Wikipedia Write-Up Missing (Blank Dark Blue Slide)** *(owner, 30 Dec 2026)*: Adding a display card slide with a composer photo (e.g., Beethoven) and Wikipedia write-up (e.g., dark blue theme on segment #2) rendered only a blank dark blue screen in Concert Mode without the photo or write-up; fix so image and text always display reliably.
+- **49. Concert Mode Bug — Fluid Continuous Big Play/Pause & Exact Resume After Black Screen** *(owner, 30 Dec 2026)*: Clicking Black Screen and later clicking Play must resume from the exact timestamp where playback paused when Black Screen was clicked. In general, the big concert Play and Pause buttons must act as a continuous, fluid play/pause across all segments for the entire show.
 
 1. _(moved to `docs/potentials.md` #74 by the owner, 21 Nov 2026: "for now move 'JS/TS → WebAssembly sweep' from
    to-do to potentials.md" — the JS/TS → WebAssembly sweep waits there for the owner's pick.)_
