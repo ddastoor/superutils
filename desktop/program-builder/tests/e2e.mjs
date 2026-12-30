@@ -1527,6 +1527,59 @@ try {
   ok((await win.locator('article.panel-card.active [data-yt-clip-count="2"]').innerText()).includes('Joins into 1 file:'), 'Clip List header clearly states "2 clips → Joins into 1 file:" (Golden Invariant)');
   ok((await win.locator('article.panel-card.active [data-yt-total-dur="1"]').innerText()).includes('0:10'), 'Live Total Combined Length displays 0:10 cleanly');
 
+  // v1.0.24 UX Clarity Checks (YouTube):
+  // A. Right-hand guide box has ZERO duplicate buttons & exactly ONE "+ Add Another Clip" button exists below the Clip List!
+  ok((await win.locator('article.panel-card.active .yt-picker-guide button').count()) === 0, 'right-hand YouTube guide card is pure read-only instructions with ZERO duplicate buttons');
+  ok((await win.locator('article.panel-card.active [data-yt-add-another="1"]').count()) === 1, 'exactly ONE "+ Add Another Clip" button exists below the YouTube Clip List');
+
+  // B. Clicking "+ Add Another Clip" adds a calm blank Clip #3 ("Not marked yet", ZERO scary red .is-invalid border, ZERO bogus overlap!)
+  await win.locator('article.panel-card.active [data-yt-add-another="1"]').click();
+  await win.waitForTimeout(180);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 3, '+ Add Another Clip created Clip #3 cleanly');
+  ok(
+    (await win.locator('article.panel-card.active [data-yt-clip-row="2"]').evaluate((el) => el.classList.contains('is-active') && !el.classList.contains('is-invalid')))
+      && (await win.locator('article.panel-card.active [data-yt-row-unmarked="2"]').isVisible())
+      && (await win.locator('article.panel-card.active [data-yt-overlap-whisper="1"]').count()) === 0
+      && (await win.locator('article.panel-card.active [data-yt-total-dur="1"]').innerText()).includes('0:10'),
+    'newly added blank Clip #3 is Active + calm "Not marked yet" (zero red error, zero giant timeline bar, zero bogus overlap or duration jump!)',
+  );
+
+  // C. Safety Guard: clicking Build Segment while Clip #3 is unmarked blocks cleanly with friendly reminder!
+  await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+  await win.waitForTimeout(220);
+  ok(
+    await win.locator('.toast:has-text("has no Start or End marked yet")').isVisible(),
+    'Build Segment calmly guards against unmarked blank Clip #3 with a plain-English reminder',
+  );
+
+  // D. Click-anywhere clip activation WITHOUT playhead jolt or input focus loss!
+  const readoutBeforeClick = await win.locator('article.panel-card.active [data-yt-time-readout="1"]').innerText();
+  await win.locator('article.panel-card.active [data-yt-clip-start="0"]').click();
+  await win.waitForTimeout(120);
+  const clip0ActiveAndFocused = await win.evaluate(() => {
+    const r0 = document.querySelector('article.panel-card.active [data-yt-clip-row="0"]');
+    const s0 = document.querySelector('article.panel-card.active [data-yt-clip-start="0"]');
+    const pill0 = r0?.querySelector('[data-clip-active-pill="0"]');
+    const badge = document.querySelector('article.panel-card.active [data-yt-active-badge="1"]')?.textContent || '';
+    return {
+      isActive: Boolean(r0?.classList.contains('is-active')),
+      focused: document.activeElement === s0,
+      pillVisible: Boolean(pill0 && getComputedStyle(pill0).display !== 'none'),
+      badgeHasClip1: badge.includes('Clip #1 of 3'),
+    };
+  });
+  const readoutAfterClick = await win.locator('article.panel-card.active [data-yt-time-readout="1"]').innerText();
+  ok(
+    clip0ActiveAndFocused.isActive && clip0ActiveAndFocused.focused && clip0ActiveAndFocused.pillVisible && clip0ActiveAndFocused.badgeHasClip1,
+    `clicking inside Clip #1 made it ● Active without losing input focus (${JSON.stringify(clip0ActiveAndFocused)})`,
+  );
+  ok(readoutBeforeClick === readoutAfterClick, `clicking Clip #1 kept main player playhead parked (${readoutBeforeClick} === ${readoutAfterClick})`);
+
+  // Undo adding blank Clip #3 so the 2-clip build/PiP suite continues cleanly!
+  await win.locator('article.panel-card.active [data-yt-undo-mark="1"]').click();
+  await win.waitForTimeout(180);
+  ok((await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 2, 'Undo cleanly removed blank Clip #3 back to 2 clips');
+
   // Test ⧉ Duplicate -> immediately creates overlapping duplicate on same video -> Gentle Overlap Whisper appears!
   await win.locator('article.panel-card.active [data-yt-clip-duplicate="0"]').click();
   await win.waitForTimeout(200);
@@ -1734,6 +1787,48 @@ try {
     );
     ok((await win.locator('article.panel-card.active [data-local-clip-count="3"]').innerText()).includes('Joins into 1 file:'), 'Local Clip List header displays "3 clips → Joins into 1 file:"');
     ok((await win.locator('article.panel-card.active [data-local-total-dur="1"]').innerText()).includes('0:06'), 'Local Live Total Combined Length accurately sums 2s + 2s + 2s = 0:06');
+
+    // v1.0.24 Local Clip List UX Parity Checks:
+    // 1. Single "+ Add Another Clip" button label below list
+    ok((await win.locator('article.panel-card.active [data-local-add-same-clip="1"]').innerText()).trim() === '+ Add Another Clip', 'Local Clip List uses unified "+ Add Another Clip" label');
+    // 2. Click "+ Add Another Clip" -> calm "Not marked yet" Clip #4 (zero red .is-invalid, zero bogus overlap!), Build Segment guards cleanly!
+    await win.locator('article.panel-card.active [data-local-add-same-clip="1"]').click();
+    await win.waitForTimeout(180);
+    ok(
+      (await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 4
+        && (await win.locator('article.panel-card.active [data-local-clip-row="3"]').evaluate((el) => el.classList.contains('is-active') && !el.classList.contains('is-invalid')))
+        && (await win.locator('article.panel-card.active [data-local-row-unmarked="3"]').isVisible())
+        && (await win.locator('article.panel-card.active [data-local-overlap-whisper="1"]').count()) === 0,
+      'Local "+ Add Another Clip" adds calm "Not marked yet" Clip #4 with zero red error & zero bogus overlap',
+    );
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await win.waitForTimeout(200);
+    ok(await win.locator('.toast:has-text("has no Start or End marked yet")').isVisible(), 'Local Build Segment calmly guards against unmarked blank Clip #4');
+    // 3. Click anywhere on Clip #2 card (same file as Clip #1/#4) while parked at 2.1s -> activates Clip #2 WITHOUT moving playhead!
+    await win.evaluate(() => {
+      const a = document.querySelector('article.panel-card.active [data-local-shared-player]');
+      if (a) a.currentTime = 2.1;
+    });
+    await win.locator('article.panel-card.active [data-local-clip-start="1"]').click();
+    await win.waitForTimeout(120);
+    const locClickState = await win.evaluate(() => {
+      const r1 = document.querySelector('article.panel-card.active [data-local-clip-row="1"]');
+      const s1 = document.querySelector('article.panel-card.active [data-local-clip-start="1"]');
+      const a = document.querySelector('article.panel-card.active [data-local-shared-player]');
+      return {
+        isActive: Boolean(r1?.classList.contains('is-active')),
+        focused: document.activeElement === s1,
+        curTime: a ? a.currentTime : -1,
+      };
+    });
+    ok(
+      locClickState.isActive && locClickState.focused && Math.abs(locClickState.curTime - 2.1) < 0.25,
+      `Local click-anywhere activated Clip #2 without losing focus or moving playhead (${JSON.stringify(locClickState)})`,
+    );
+    // Undo adding Clip #4 -> back to 3 clips cleanly!
+    await win.locator('article.panel-card.active [data-local-undo-mark="1"]').click();
+    await win.waitForTimeout(180);
+    ok((await win.locator('article.panel-card.active [data-local-clip-row]').count()) === 3, 'Local Undo restored 3 clips cleanly');
 
     // Audit 100% plain-English tooltips, geometry & capture screenshots desktop-local-miniplayers.png + desktop-local-cliplist.png!
     await assertAllVisibleButtonsHaveTooltips(win, 'Universal Local PC-File Clip List + Per-Clip Mini Audio Players');

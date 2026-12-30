@@ -818,6 +818,58 @@ export default async ({ ok, eq }, { load }) => {
     // 3. Duplicate local clip -> flips Ready -> Needs Build!
     lSeg.localClips = duplicateMediaClip(lSeg.localClips, 0).nextClips;
     eq(evaluateSegmentBuildStatus(lSeg, lBuilt[lSeg.id], lRaw[lSeg.id], undefined, lDagProj.items, lBuilt, lRaw).status, 'needs-build', 'duplicating local clip flips Ready -> Needs Build');
+
+    // ---- 13. v1.0.24: Blank Unmarked Clip Guard, Clean Stats Exclusion & OS-Auto-Detecting Platform Helper ----
+    const { isUnmarkedRangeClip } = await load('/src/lib/program.ts');
+    const { detectVisitorPlatform, computeYouTubeClipFilename } = await load('/src/lib/program-desktop.ts');
+
+    const blankRange = makeClipRow('unm1', { url: urlA, mode: 'range', startText: '', endText: '' });
+    eq(isUnmarkedRangeClip(blankRange), true, 'blank Start & End in range mode is detected as unmarked');
+    eq(isUnmarkedRangeClip(makeClipRow('unm2', { url: urlA, mode: 'whole', startText: '', endText: '' })), false, 'Whole video mode is NOT unmarked');
+    eq(isUnmarkedRangeClip(makeClipRow('unm3', { url: urlA, mode: 'range', startText: '0:15', endText: '' })), false, 'marked Start with open End is NOT unmarked');
+
+    const vUnmarked = validateYouTubeClip(blankRange);
+    eq(vUnmarked.valid, false, 'blank unmarked range clip blocks Build Segment cleanly');
+    eq(vUnmarked.unmarked, true, 'blank unmarked range clip carries unmarked=true (calm UI, not scary error)');
+    ok(Boolean(vUnmarked.error && /No Start or End marked yet/i.test(vUnmarked.error)), 'unmarked range clip returns plain-English reminder');
+
+    // computeClipListStats excludes unmarked clip from duration, hasInvalid & overlaps (zero bogus overlap whisper!)
+    const unmarkedStats = computeClipListStats(
+      [
+        makeClipRow('us1', { url: urlA, mode: 'range', startText: '0:01', endText: '6:14' }),
+        blankRange,
+      ],
+      () => 'vidA',
+      () => 6740,
+    );
+    eq(unmarkedStats.totalDurationSec, 373, 'unmarked Clip #2 adds 0s (does NOT jump by +1:52:20!)');
+    eq(unmarkedStats.hasInvalid, false, 'unmarked Clip #2 does NOT set hard hasInvalid=true');
+    eq(unmarkedStats.unmarkedCount, 1, 'computeClipListStats counts unmarkedCount=1');
+    eq(unmarkedStats.overlaps.length, 0, 'unmarked Clip #2 causes ZERO bogus overlap warnings');
+
+    // computeYouTubeClipFilename returns null for an unmarked clip so Merkle cache never hashes a blank clip
+    const ytUnmItem = createItemOfSegmentType('mp3:youtube', 9);
+    ytUnmItem.clips = [
+      makeClipRow('uc1', { url: urlA, mode: 'range', startText: '0:01', endText: '0:30' }),
+      blankRange,
+    ];
+    ok(Boolean(computeYouTubeClipFilename(ytUnmItem, 0)), 'marked Clip #1 produces deterministic Merkle clip filename');
+    eq(computeYouTubeClipFilename(ytUnmItem, 1), null, 'unmarked Clip #2 returns null Merkle clip filename');
+    ok(Boolean(validateItemYouTubeClips(ytUnmItem)?.check.unmarked), 'validateItemYouTubeClips catches unmarked Clip #2');
+
+    // detectVisitorPlatform exhaustive OS matrix (Windows, Ubuntu/Debian Linux, generic Linux, macOS, Android, ChromeOS, empty)
+    eq(detectVisitorPlatform({ userAgentDataPlatform: 'Windows', platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }).os, 'windows', 'detects Windows via UA-CH & Win32');
+    const ubPlat = detectVisitorPlatform({ userAgentDataPlatform: 'Linux', platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:132.0)' });
+    eq(ubPlat.os, 'linux', 'detects Ubuntu Linux');
+    eq(ubPlat.isDebianHint, true, 'detects Ubuntu/Debian distro hint when present in UA');
+    ok(ubPlat.badgeLabel.includes('Ubuntu / Debian'), `Ubuntu badge names Ubuntu/Debian (${ubPlat.badgeLabel})`);
+    const genLin = detectVisitorPlatform({ userAgentDataPlatform: 'Linux', platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0' });
+    eq(genLin.os, 'linux', 'detects generic Linux Chrome');
+    eq(genLin.isDebianHint, false, 'generic Linux Chrome does not fake a distro hint');
+    eq(detectVisitorPlatform({ userAgentDataPlatform: 'macOS', platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }).os, 'macos', 'detects macOS');
+    eq(detectVisitorPlatform({ userAgentDataPlatform: 'Android', platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)' }).os, 'unknown', 'Android is NOT misclassified as desktop Linux');
+    eq(detectVisitorPlatform({ userAgentDataPlatform: 'Chrome OS', platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; CrOS x86_64)' }).os, 'unknown', 'ChromeOS is NOT misclassified as desktop Linux');
+    eq(detectVisitorPlatform({ userAgentDataPlatform: '', platform: '', userAgent: '' }).os, 'unknown', 'empty environment falls back cleanly to unknown');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

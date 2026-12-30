@@ -134,17 +134,23 @@ export function showModal(title: string, body: HTMLElement, footerButtons: HTMLE
 // ------------------------------------------------------------------ 1. First-Run Automatic Setup Wizard
 
 export function showSetupModal(ctx: AppCtx, status: ToolingStatus, onReady: () => void): void {
-  const body = el('div', { class: 'col' },
-    el('p', { style: 'margin:0' },
-      'Welcome to Program Builder! Before you begin, let’s automatically download and set up the free studio tools on your computer (one-time setup, ~175 MB):',
-    ),
+  const hasFfmpeg = status.ffmpegInstalled && status.ffprobeInstalled;
+  const isPartialUpgrade = status.ytDlpInstalled || hasFfmpeg || status.kokoroInstalled;
+  const remainingMb = (status.ytDlpInstalled ? 0 : 35) + (hasFfmpeg ? 0 : 65) + (status.kokoroInstalled ? 0 : 100);
+  const modalTitle = isPartialUpgrade ? 'Updating Studio Engine' : 'One-Time Automatic Studio Setup';
+  const introText = isPartialUpgrade
+    ? `Your saved programs, voices, and settings are completely untouched. This release includes an updated studio engine (~${remainingMb} MB) — downloading only what changed:`
+    : 'Welcome to Program Builder! Before you begin, let’s automatically download and set up the free studio tools on your computer (one-time setup, ~175 MB):';
+
+  const body = el('div', { class: 'col', 'data-setup-mode': isPartialUpgrade ? 'upgrade' : 'fresh' },
+    el('p', { style: 'margin:0' }, introText),
     el('ul', { style: 'margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px' },
       el('li', null, status.ytDlpInstalled ? '✓ YouTube helper — installed' : '• YouTube helper (~22–39 MB)'),
-      el('li', null, (status.ffmpegInstalled && status.ffprobeInstalled) ? '✓ Audio & video studio — installed' : '• Audio & video studio (~55 MB)'),
+      el('li', null, hasFfmpeg ? '✓ Audio & video studio — installed' : `• Audio & video studio (~65 MB)${isPartialUpgrade ? ' — updating engine' : ''}`),
       el('li', null, status.kokoroInstalled ? '✓ Natural English studio voices — installed' : '• Natural studio English voices — Ananya, Meera, Vikram, Emma, Heart & more (~100 MB)'),
     ),
   );
-  const progLine = el('div', { class: 'muted' }, 'Click the button below to start the automatic setup.');
+  const progLine = el('div', { class: 'muted' }, isPartialUpgrade ? 'Click below to finish updating the studio engine.' : 'Click the button below to start the automatic setup.');
   const fill = el('div', { class: 'progress-fill', style: 'width:0%' });
   const track = el('div', { class: 'progress-track', style: 'width:100%' }, fill);
   body.append(progLine, track);
@@ -159,35 +165,39 @@ export function showSetupModal(ctx: AppCtx, status: ToolingStatus, onReady: () =
   const startBtn = el('button', {
     type: 'button',
     class: 'btn ok',
-    'data-tip': 'Automatically download and set up the YouTube helper, audio/video studio, and natural English voices on your PC (one-time setup).',
+    'data-tip': isPartialUpgrade
+      ? 'Download only the updated studio engine component while keeping all your saved programs, voices, and settings untouched.'
+      : 'Automatically download and set up the YouTube helper, audio/video studio, and natural English voices on your PC (one-time setup).',
     onclick: async () => {
       startBtn.disabled = true;
-      startBtn.textContent = 'Setting up your studio…';
+      startBtn.textContent = isPartialUpgrade ? 'Updating studio engine…' : 'Setting up your studio…';
       try {
         const res = await ctx.bridge.runFirstRunSetup();
         if (res.ready) {
           off();
           close();
           await ctx.refreshVoices();
-          ctx.toast('Your Program Builder studio is ready!', 'ok');
+          ctx.toast(isPartialUpgrade ? 'Studio engine updated cleanly!' : 'Your Program Builder studio is ready!', 'ok');
           onReady();
         }
       } catch (e: any) {
         progLine.textContent = e?.message || 'Setup paused — check internet and try again.';
         startBtn.disabled = false;
-        startBtn.textContent = 'Retry Setup';
+        startBtn.textContent = isPartialUpgrade ? 'Retry Update' : 'Retry Setup';
       }
     },
-  }, 'Download & Set Up Automatically') as HTMLButtonElement;
+  }, isPartialUpgrade ? 'Update Studio Engine' : 'Download & Set Up Automatically') as HTMLButtonElement;
 
   const skipBtn = el('button', {
     type: 'button',
     class: 'btn',
-    'data-tip': 'Close this setup box for now — you can run the studio setup anytime later.',
+    'data-tip': isPartialUpgrade
+      ? 'Close this update notice for now — it will finish automatically the next time you build a segment.'
+      : 'Close this setup box for now — you can run the studio setup anytime later.',
     onclick: () => { off(); close(); },
   }, 'Later');
 
-  const close = showModal('One-Time Automatic Studio Setup', body, [skipBtn, startBtn], () => off());
+  const close = showModal(modalTitle, body, [skipBtn, startBtn], () => off());
 }
 
 // ------------------------------------------------------------------ 2. My Programs Named Registry Drawer

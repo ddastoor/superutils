@@ -1320,20 +1320,20 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
 ];
 
 const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
-  seg_06_youtube_audio_clip: 4,
+  seg_06_youtube_audio_clip: 5,
   seg_07_audio_file_pc: 3,
   seg_08_extract_audio_pc_video: 3,
-  seg_09_youtube_video_clip: 4,
+  seg_09_youtube_video_clip: 5,
   seg_10_video_file_pc: 3,
   seg_15_audio_calm_scenery: 3,
   seg_16_audio_music_visualizer: 3,
   seg_17_audio_lyrics_guide: 3,
   seg_18_song_portrait_cover: 3,
-  seg_20_youtube_audio_visuals: 4,
-  seg_21_stitch_youtube_mp3: 4,
+  seg_20_youtube_audio_visuals: 5,
+  seg_21_stitch_youtube_mp3: 5,
   seg_22_join_local_audio: 3,
   seg_23_extract_join_videos_mp3: 3,
-  seg_25_stitch_youtube_mp4: 4,
+  seg_25_stitch_youtube_mp4: 5,
   seg_26_join_local_video: 3,
 };
 
@@ -3626,4 +3626,50 @@ export function undoExpandedMultiClipSegment(
   }
   if (!restored) out.push(JSON.parse(JSON.stringify(undo.originalItem)));
   return out;
+}
+
+export type VisitorOs = 'windows' | 'linux' | 'macos' | 'unknown';
+
+export interface VisitorPlatformInfo {
+  os: VisitorOs;
+  /** True when the browser's user agent explicitly hints Ubuntu / Debian / Mint / Kubuntu. */
+  isDebianHint: boolean;
+  /** Plain-English badge label shown at the top of the Program Builder download page. */
+  badgeLabel: string;
+}
+
+/**
+ * Pure, zero-DOM OS detector for the Program Builder web download landing page (`#/program`).
+ * Uses User-Agent Client Hints first when available, then `navigator.platform` and `navigator.userAgent`.
+ */
+export function detectVisitorPlatform(env?: {
+  userAgentDataPlatform?: string;
+  platform?: string;
+  userAgent?: string;
+}): VisitorPlatformInfo {
+  const nav = typeof navigator !== 'undefined' ? (navigator as any) : undefined;
+  const uadPlat = String(env?.userAgentDataPlatform ?? nav?.userAgentData?.platform ?? '').trim();
+  const plat = String(env?.platform ?? nav?.platform ?? '').trim();
+  const ua = String(env?.userAgent ?? nav?.userAgent ?? '').trim();
+  const combined = `${uadPlat} ${plat} ${ua}`;
+
+  // Exclude mobile OSes & ChromeOS before desktop Linux checks (Android UAs contain "Linux")
+  if (/android|iphone|ipad|ipod|cros|chrome\s*os/i.test(combined)) {
+    return { os: 'unknown', isDebianHint: false, badgeLabel: 'Desktop App for Windows & Linux' };
+  }
+  if (/win/i.test(uadPlat) || /win/i.test(plat) || /windows/i.test(ua)) {
+    return { os: 'windows', isDebianHint: false, badgeLabel: 'Detected: Windows · Desktop App' };
+  }
+  if (/linux/i.test(uadPlat) || /linux|x11/i.test(plat) || /linux/i.test(ua)) {
+    const isDebianHint = /ubuntu|debian|kubuntu|xubuntu|lubuntu|linux\s*mint|pop!_os|elementary/i.test(ua);
+    return {
+      os: 'linux',
+      isDebianHint,
+      badgeLabel: isDebianHint ? 'Detected: Ubuntu / Debian Linux' : 'Detected: Linux',
+    };
+  }
+  if (/mac/i.test(uadPlat) || /mac/i.test(plat) || /macintosh|mac os x/i.test(ua)) {
+    return { os: 'macos', isDebianHint: false, badgeLabel: 'Detected: macOS · Windows & Linux Downloads' };
+  }
+  return { os: 'unknown', isDebianHint: false, badgeLabel: 'Desktop App for Windows & Linux' };
 }

@@ -1,14 +1,21 @@
-/* Program Builder (#/program) — Clean Download-Only Landing Page (Light & Dark WCAG AA) */
+/* Program Builder (#/program) — OS-Auto-Detecting Download Landing Page (Light & Dark WCAG AA) */
 .pbd-landing {
+  width: 100%;
   max-width: 920px;
+  min-width: 0;
   margin: 0 auto;
   padding: 12px 0 36px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+  box-sizing: border-box;
 }
 
 .pbd-hero {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   background: var(--surface, #fff);
   border: 1.5px solid var(--border, #d8d0c5);
   border-radius: 16px;
@@ -27,9 +34,9 @@
   border-radius: 999px;
   font-size: 0.85rem;
   font-weight: 700;
-  background: color-mix(in srgb, var(--accent, #5b4ee6) 14%, transparent);
-  color: var(--accent, #4338ca);
-  border: 1px solid color-mix(in srgb, var(--accent, #5b4ee6) 35%, transparent);
+  background: var(--accent-soft, #eef0ff);
+  color: var(--accent, #4f46e5);
+  border: 1px solid color-mix(in srgb, var(--accent, #4f46e5) 35%, transparent);
 }
 
 .pbd-title {
@@ -63,6 +70,7 @@
   padding: 18px 28px;
   min-width: 260px;
   max-width: 100%;
+  box-sizing: border-box;
   border-radius: 14px;
   text-decoration: none;
   text-align: left;
@@ -81,16 +89,16 @@
   outline-offset: 3px;
 }
 
-.pbd-dl-win {
+.pbd-dl-btn.pbd-dl-win {
   background: #6d2230;
   color: #fffaf2;
   border: 2px solid #963447;
 }
 
-.pbd-dl-linux {
-  background: #2d4c3e;
+.pbd-dl-btn.pbd-dl-linux {
+  background: #234739;
   color: #fffaf2;
-  border: 2px solid #416d59;
+  border: 2px solid #356754;
 }
 
 .pbd-dl-icon {
@@ -113,24 +121,114 @@
 
 .pbd-dl-text span {
   font-size: 0.88rem;
-  color: rgba(255, 250, 242, 0.88);
+  color: rgba(255, 250, 242, 0.9);
+}
+
+.pbd-cmd-box {
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: left;
+  background: var(--surface-2, #f0f2f7);
+  border: 1px solid var(--border, #e2e5ee);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pbd-cmd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pbd-cmd-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text, #141824);
+}
+
+.pbd-copy-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--accent, #4f46e5);
+  color: var(--accent-ink, #fff);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pbd-copy-btn:hover {
+  background: var(--accent-2, #5f60ef);
+}
+
+.pbd-copy-btn:focus-visible {
+  outline: 3px solid var(--accent, #4f46e5);
+  outline-offset: 2px;
+}
+
+.pbd-cmd-pre {
+  margin: 0;
+  padding: 10px 12px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--code-bg, #0f172a);
+  color: #f1f5f9;
+  font-family: var(--mono, monospace);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.pbd-cmd-pre:focus-visible {
+  outline: 3px solid var(--accent, #4f46e5);
+  outline-offset: 2px;
 }
 
 .pbd-alt-row {
   margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
 }
 
-.pbd-deb-link {
-  font-size: 0.94rem;
+.pbd-alt-label {
+  font-size: 0.9rem;
+  color: var(--muted, #5d6676);
   font-weight: 600;
-  color: var(--accent, #4338ca);
+}
+
+.pbd-alt-sep {
+  color: var(--muted, #5d6676);
+}
+
+.pbd-alt-link {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--accent, #4f46e5);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
+.pbd-alt-link:focus-visible {
+  outline: 3px solid var(--accent, #4f46e5);
+  outline-offset: 2px;
+}
+
 .pbd-note {
-  margin: 6px 0 0;
-  max-width: 640px;
+  margin: 4px 0 0;
+  max-width: 660px;
   font-size: 0.9rem;
   line-height: 1.5;
   color: var(--muted, #57534e);

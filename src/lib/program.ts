@@ -677,6 +677,8 @@ export function effectiveClipUrl(clips: readonly YtClipRow[], clipIndex: number)
 
 export interface ClipValidationResult {
   valid: boolean;
+  /** True when a newly added `range` clip has both Start and End blank ("Not marked yet"). */
+  unmarked?: boolean;
   startSec: number | null;
   endSec: number | null;
   durationSec: number | null;
@@ -684,7 +686,14 @@ export interface ClipValidationResult {
   canSwap?: boolean;
 }
 
-/** Validates a YouTube clip row's mode & Start/End timestamps (catching Start >= End & malformed times cleanly!). */
+/** True when a `Start → End range` clip has neither Start nor End marked yet (brand-new blank clip). */
+export function isUnmarkedRangeClip(
+  row: Pick<MediaClipBase, 'mode' | 'startText' | 'endText'>,
+): boolean {
+  return row.mode === 'range' && !(row.startText || '').trim() && !(row.endText || '').trim();
+}
+
+/** Validates a YouTube or local clip row's mode & Start/End timestamps (catching blank unmarked ranges, Start >= End & malformed times cleanly!). */
 export function validateYouTubeClip(row: Pick<YtClipRow, 'mode' | 'startText' | 'endText' | 'firstSeconds'>): ClipValidationResult {
   if (row.mode === 'whole') {
     return { valid: true, startSec: null, endSec: null, durationSec: null };
@@ -698,6 +707,16 @@ export function validateYouTubeClip(row: Pick<YtClipRow, 'mode' | 'startText' | 
   }
   const sRaw = (row.startText || '').trim();
   const eRaw = (row.endText || '').trim();
+  if (!sRaw && !eRaw) {
+    return {
+      valid: false,
+      unmarked: true,
+      startSec: null,
+      endSec: null,
+      durationSec: null,
+      error: 'No Start or End marked yet — mark its times, switch to Whole video/file, or remove it.',
+    };
+  }
   const sNum = sRaw ? parseTime(sRaw) : NaN;
   const eNum = eRaw ? parseTime(eRaw) : NaN;
   const s = sRaw && Number.isFinite(sNum) && sNum >= 0 ? sNum : null;
@@ -1006,6 +1025,8 @@ export interface ClipListStats {
   totalDurationSec: number;
   hasUnknownDuration: boolean;
   hasInvalid: boolean;
+  /** Number of newly added blank range clips awaiting Start/End marking (excluded from duration & overlap warnings). */
+  unmarkedCount: number;
   overlaps: ClipOverlapWarning[];
 }
 
@@ -1021,13 +1042,15 @@ export function computeClipListStats<T extends MediaClipBase>(
   let totalDurationSec = 0;
   let hasUnknownDuration = false;
   let hasInvalid = false;
+  let unmarkedCount = 0;
 
   const intervals: Array<{ idx: number; key: string; startSec: number; endSec: number | null }> = [];
   for (let i = 0; i < clips.length; i++) {
     const c = clips[i];
     const chk = validateYouTubeClip(c);
     if (!chk.valid) {
-      hasInvalid = true;
+      if (chk.unmarked) unmarkedCount++;
+      else hasInvalid = true;
       continue;
     }
     const key = (getSourceKey(c, i) || '').trim();
@@ -1082,6 +1105,7 @@ export function computeClipListStats<T extends MediaClipBase>(
     totalDurationSec: Math.round(totalDurationSec),
     hasUnknownDuration,
     hasInvalid,
+    unmarkedCount,
     overlaps,
   };
 }

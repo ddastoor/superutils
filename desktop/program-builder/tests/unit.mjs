@@ -2248,6 +2248,28 @@ try {
       debSrv.close();
     }
   });
+
+  // ------------------------------------------------------------------ 29. v1.0.24: Blank Unmarked Clip Guard & Main-Process Reject + Merkle Cache Parity
+  await test('29. v1.0.24 unmarked blank range clip returns null Merkle cache name & friendly validation guard', () => {
+    const item = {
+      kind: 'mp3',
+      mp4Source: 'youtube',
+      videoPolish: { resolution: '720' },
+      clips: [
+        { id: 'c1', url: 'https://www.youtube.com/watch?v=yaIqQvKTdRA', mode: 'range', startText: '0:01', endText: '6:14', firstSeconds: 60, label: 'Part 1' },
+        { id: 'c2', url: 'https://www.youtube.com/watch?v=yaIqQvKTdRA', mode: 'range', startText: '', endText: '', firstSeconds: 60, label: '' },
+      ],
+    };
+    const fn0 = SUT.computeYouTubeClipFilename(item, 0);
+    const fn1 = SUT.computeYouTubeClipFilename(item, 1);
+    assert.ok(fn0 && fn0.startsWith('ytc_yaIqQvKTdRA_') && fn0.endsWith('.mp3'), `marked clip #1 hashes cleanly: ${fn0}`);
+    assert.equal(fn1, null, 'blank unmarked clip #2 returns null (never hashed as whole video)');
+
+    item.clips[1].startText = '10:00';
+    item.clips[1].endText = '12:30';
+    const fn1Marked = SUT.computeYouTubeClipFilename(item, 1);
+    assert.ok(fn1Marked && fn1Marked !== fn0 && fn1Marked.endsWith('.mp3'), `once marked, clip #2 produces unique Merkle filename: ${fn1Marked}`);
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });
