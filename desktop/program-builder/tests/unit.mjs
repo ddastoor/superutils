@@ -2073,7 +2073,9 @@ try {
     assert.deepEqual(linExtracted, ['ffmpeg', 'ffprobe']);
     assert.ok(existsSync(join(linOutBin, 'ffmpeg')) && existsSync(join(linOutBin, 'ffprobe')));
     assert.ok(!existsSync(join(linOutBin, 'ffplay')), 'skips ffplay on Linux');
-    assert.ok((statSync(join(linOutBin, 'ffmpeg')).mode & 0o111) !== 0, 'extracted Linux ffmpeg has +x permission');
+    if (process.platform !== 'win32') {
+      assert.ok((statSync(join(linOutBin, 'ffmpeg')).mode & 0o111) !== 0, 'extracted Linux ffmpeg has +x permission');
+    }
 
     // 4. Friendly error text for any raw ffmpeg crash code
     const errMsg = SUT.friendlyYtError('ERROR: ffmpeg exited with code -11');
