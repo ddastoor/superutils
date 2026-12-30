@@ -110,6 +110,12 @@ import {
   searchPastShows,
   stashDeletedItem,
 } from './projects';
+import {
+  detectLinuxDisplaySession,
+  LINUX_DESKTOP_FILENAME,
+  LINUX_DESKTOP_ID,
+  syncLinuxDesktopIntegration,
+} from './linux-desktop';
 import { PhoneRemoteServer } from './remote-server';
 import { ALLOWED_UPDATE_PREFIX, downloadAndStageAppUpdate } from './updater';
 import {
@@ -155,7 +161,17 @@ app.setName('Program Builder');
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
 } else if (process.platform === 'linux') {
-  try { (app as any).setDesktopName?.('program-builder-desktop.desktop'); } catch { /* ignore */ }
+  try { (app as any).setDesktopName?.(LINUX_DESKTOP_FILENAME); } catch { /* ignore */ }
+  app.commandLine.appendSwitch('class', LINUX_DESKTOP_ID);
+  // Auto-detect Wayland vs X11 unless already explicitly supplied by the launcher wrapper or user
+  const hasOzoneArg = process.argv.some((a) => a.startsWith('--ozone-platform'));
+  if (!hasOzoneArg && !process.env.PROGRAM_BUILDER_E2E) {
+    const disp = detectLinuxDisplaySession(process.env);
+    for (const [sw, val] of disp.switches) {
+      if (val !== undefined) app.commandLine.appendSwitch(sw, val);
+      else app.commandLine.appendSwitch(sw);
+    }
+  }
 }
 
 // Allow isolated test userData override for automated headless Electron E2E tests
@@ -806,8 +822,9 @@ function createMainWindow(): void {
 }
 
 app.on('second-instance', () => {
-  if (mainWin) {
+  if (mainWin && !mainWin.isDestroyed()) {
     if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
     mainWin.focus();
   }
 });
@@ -872,6 +889,18 @@ app.whenReady().then(() => {
 
   registerIpcHandlers();
   createMainWindow();
+
+  // Keep Linux taskbar pinning reliable across both .AppImage (persistent real path) and .deb (cleans stale overrides)
+  if (process.platform === 'linux' && !process.env.PROGRAM_BUILDER_E2E) {
+    try {
+      const iconSrc = [
+        join(app.getAppPath(), 'build', 'icon.png'),
+        join(process.resourcesPath || '', 'build', 'icon.png'),
+        join(resolve(__dirname, '..'), 'build', 'icon.png'),
+      ].find((p) => existsSync(p));
+      syncLinuxDesktopIntegration({ iconSourcePath: iconSrc });
+    } catch { /* non-fatal */ }
+  }
 
   // Optional quiet background yt-dlp check on startup (skipped in E2E)
   const settings = loadSettings(userDataDir(), defaultProjectsRoot());

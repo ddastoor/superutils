@@ -41,6 +41,11 @@ linux:
   desktop:
     entry:
       Name: Program Builder
+      GenericName: Concert & Music Program Studio
       StartupWMClass: program-builder-desktop
+      StartupNotify: "true"
       Comment: Music & Concert Program Studio with Program Notes and Attendance Tracker
       Categories: AudioVideo;Audio;Music;
+  executableArgs:
+    - --class=program-builder-desktop
+    - --ozone-platform-hint=auto

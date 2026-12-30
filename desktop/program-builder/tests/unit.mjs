@@ -32,6 +32,7 @@ await build({
       export * from './main/remote-server.ts';
       export * from './main/updater.ts';
       export * from './main/gdrive-sync.ts';
+      export * from './main/linux-desktop.ts';
       export * from './main/tooling.ts';
       export * from './main/youtube-ffmpeg.ts';
       export * from './main/voice-store.ts';
@@ -1812,9 +1813,9 @@ try {
     const mainTs = readFileSync(join(desktopRoot, 'main', 'index.ts'), 'utf8');
     assert.ok(ebYml.includes('build/icon.ico') && ebYml.includes('build/icon.png'), 'electron-builder.yml bundles build/icon.ico & build/icon.png inside app package');
     assert.ok(ebYml.includes('StartupWMClass: program-builder-desktop'), 'electron-builder.yml sets Linux StartupWMClass');
-    assert.ok(packDeb.includes('StartupWMClass=program-builder-desktop'), 'pack-deb.mjs sets Linux StartupWMClass');
+    assert.ok(packDeb.includes('StartupWMClass=${APP_ID}') || packDeb.includes('StartupWMClass=program-builder-desktop'), 'pack-deb.mjs sets Linux StartupWMClass');
     assert.ok(mainTs.includes('app.setAppUserModelId(APP_USER_MODEL_ID)') && mainTs.includes('setAppDetails({'), 'main/index.ts sets Windows AUMID + setAppDetails relaunchCommand');
-    assert.ok(mainTs.includes("setDesktopName?.('program-builder-desktop.desktop')"), 'main/index.ts sets Linux desktop name for taskbar pinning');
+    assert.ok(mainTs.includes('setDesktopName?.(LINUX_DESKTOP_FILENAME)') && mainTs.includes("appendSwitch('class', LINUX_DESKTOP_ID)"), 'main/index.ts sets Linux desktop name & consistent WM_CLASS/Wayland app_id for taskbar pinning');
 
     // 3. v1.0.18: Pre-Show Readiness Check catches invalid YouTube AND Local PC-file clip ranges cleanly!
     const badYtProj = SUT.createNewProject(settings, { title: 'Invalid Clip Range Check', eventDate: '2026-12-31' });
@@ -2080,6 +2081,115 @@ try {
     // 4. Friendly error text for any raw ffmpeg crash code
     const errMsg = SUT.friendlyYtError('ERROR: ffmpeg exited with code -11');
     assert.ok(!errMsg.includes('-11') && /helper stopped unexpectedly/i.test(errMsg), `friendly crash message: ${errMsg}`);
+  });
+
+  // ------------------------------------------------------------------ 28. v1.0.23: Linux Taskbar Pinning, Wayland/X11 Auto-Detect & Smart /usr/bin Wrapper
+  await test('v1.0.23: Linux Wayland/X11 auto-detection, AppImage persistent desktop registration, stale override cleanup & real shell wrapper execution', async () => {
+    // 1. Wayland vs X11 auto-detection
+    const wlLive = SUT.detectLinuxDisplaySession(
+      { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000', DISPLAY: ':0' },
+      (p) => p === '/run/user/1000/wayland-0',
+    );
+    assert.equal(wlLive.session, 'wayland', 'selects Wayland when live socket exists');
+    assert.ok(wlLive.switches.some(([k, v]) => k === 'ozone-platform-hint' && v === 'auto'));
+    assert.ok(wlLive.switches.some(([k]) => k === 'enable-wayland-ime'));
+
+    // Stale WAYLAND_DISPLAY (socket missing) with live DISPLAY -> falls back cleanly to X11!
+    const wlStale = SUT.detectLinuxDisplaySession(
+      { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000', DISPLAY: ':0' },
+      () => false,
+    );
+    assert.equal(wlStale.session, 'x11', 'stale Wayland socket with DISPLAY falls back cleanly to X11');
+
+    // Pure X11 session -> X11
+    const x11Res = SUT.detectLinuxDisplaySession({ XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' }, () => false);
+    assert.equal(x11Res.session, 'x11');
+    assert.deepEqual(x11Res.switches, [['ozone-platform', 'x11']]);
+
+    // 2. AppImage persistent desktop entry registration (never points at /tmp/.mount_*)
+    const fakeHome = join(sandbox, 'linux-home');
+    mkdirSync(fakeHome, { recursive: true });
+    const fakeAppImage = join(fakeHome, 'Downloads', 'Program Builder.AppImage');
+    mkdirSync(join(fakeHome, 'Downloads'), { recursive: true });
+    writeFileSync(fakeAppImage, 'APPIMAGE_BIN');
+    const fakeIcon = join(sandbox, 'app-icon.png');
+    writeFileSync(fakeIcon, 'PNG_DATA');
+
+    const reg = SUT.syncLinuxDesktopIntegration({
+      env: { APPIMAGE: fakeAppImage },
+      homeDir: fakeHome,
+      iconSourcePath: fakeIcon,
+    });
+    assert.equal(reg.action, 'appimage-registered');
+    const deskText = readFileSync(reg.desktopPath, 'utf8');
+    assert.ok(deskText.includes(`Exec="${fakeAppImage}" --class=program-builder-desktop --ozone-platform-hint=auto --no-sandbox %U`), `AppImage desktop Exec points to persistent path: ${deskText}`);
+    assert.ok(deskText.includes('StartupWMClass=program-builder-desktop'));
+    assert.ok(!deskText.includes('/tmp/.mount_'));
+
+    // 3. Installed .deb removes stale user-local override pointing to deleted /tmp/.mount_* or old /opt/Program Builder/
+    writeFileSync(reg.desktopPath, '[Desktop Entry]\nName=Program Builder\nExec="/tmp/.mount_Progra123/program-builder-desktop" %U\n');
+    const cleaned = SUT.syncLinuxDesktopIntegration({
+      env: {},
+      homeDir: fakeHome,
+      systemDesktopExists: true,
+    });
+    assert.equal(cleaned.action, 'stale-override-removed');
+    assert.ok(!existsSync(reg.desktopPath), 'stale /tmp/.mount_* override removed cleanly');
+
+    // 4. Real POSIX shell verification of pack-deb.mjs launcher wrapper (POSIX hosts only)
+    if (process.platform !== 'win32') {
+      const { buildLinuxLauncherScript } = await import(pathToFileURL(join(desktopRoot, 'scripts', 'pack-deb.mjs')).href);
+      const wrapPath = join(sandbox, 'pb-wrapper.sh');
+      const fakeBin = join(sandbox, 'fake-electron-echo.sh');
+      writeFileSync(wrapPath, buildLinuxLauncherScript(), 'utf8');
+      writeFileSync(fakeBin, '#!/bin/sh\nprintf "%s|" "$@"\n', 'utf8');
+      execFileSync('chmod', ['+x', wrapPath, fakeBin]);
+
+      // Syntax check with sh -n
+      execFileSync('sh', ['-n', wrapPath]);
+
+      // Simulate Ubuntu 24/26 restricted userns WITHOUT AppArmor profile + X11 -> must add --class, --ozone-platform=x11, --no-sandbox!
+      const fakeSysctl1 = join(sandbox, 'userns_1');
+      const fakeStatus0 = join(sandbox, 'proc_status_0');
+      writeFileSync(fakeSysctl1, '1\n');
+      writeFileSync(fakeStatus0, 'NoNewPrivs:\t0\n');
+      const outX11 = execFileSync(wrapPath, ['--foo'], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          XDG_SESSION_TYPE: 'x11',
+          DISPLAY: ':0',
+          PB_APP_BIN: fakeBin,
+          PB_SANDBOX_BIN: join(sandbox, 'nonexistent-sandbox'),
+          PB_APPARMOR_PROFILE: join(sandbox, 'nonexistent-aa'),
+          PB_USERNS_SYSCTL: fakeSysctl1,
+          PB_PROC_STATUS: fakeStatus0,
+        },
+      });
+      assert.ok(outX11.includes('--class=program-builder-desktop|'), `wrapper sets class: ${outX11}`);
+      assert.ok(outX11.includes('--ozone-platform=x11|'), `wrapper selects x11: ${outX11}`);
+      assert.ok(outX11.includes('--no-sandbox|'), `wrapper auto-enables --no-sandbox when restricted without profile: ${outX11}`);
+      assert.ok(outX11.includes('--foo|'), `wrapper preserves user args: ${outX11}`);
+
+      // Simulate Ubuntu 24/26 WITH AppArmor profile present + Wayland (no DISPLAY) -> Wayland auto-detect & sandbox KEPT ON!
+      const fakeAA = join(sandbox, 'fake-aa-profile');
+      writeFileSync(fakeAA, 'profile program-builder-desktop {}');
+      const outWl = execFileSync(wrapPath, [], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          XDG_SESSION_TYPE: 'wayland',
+          WAYLAND_DISPLAY: 'wayland-0',
+          PB_APP_BIN: fakeBin,
+          PB_SANDBOX_BIN: join(sandbox, 'nonexistent-sandbox'),
+          PB_APPARMOR_PROFILE: fakeAA,
+          PB_USERNS_SYSCTL: fakeSysctl1,
+          PB_PROC_STATUS: fakeStatus0,
+        },
+      });
+      assert.ok(outWl.includes('--ozone-platform-hint=auto|') && outWl.includes('--enable-wayland-ime|'), `wrapper auto-detects Wayland: ${outWl}`);
+      assert.ok(!outWl.includes('--no-sandbox'), `keeps sandbox enabled when AppArmor profile is present: ${outWl}`);
+    }
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
