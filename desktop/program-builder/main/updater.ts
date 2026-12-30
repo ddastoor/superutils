@@ -11,12 +11,35 @@ import { downloadFile, type FetchLike } from './downloader';
 export const ALLOWED_UPDATE_PREFIX = 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/';
 
 export interface UpdateInstallPlan {
-  platform: 'windows' | 'linux-appimage' | 'linux-download';
+  platform: 'windows' | 'linux-appimage' | 'linux-deb' | 'linux-download';
   url: string;
   destPath: string;
   versionLabel: string;
   shouldQuitAndLaunch: boolean;
   relaunchSelfPath?: string;
+}
+
+/** Detects whether the currently running Linux app was installed via our system `.deb` package (vs portable `.AppImage`). */
+export function isLinuxDebInstall(
+  platform: NodeJS.Platform = process.platform,
+  execPath: string = process.execPath,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (platform !== 'linux') return false;
+  if (String(env.APPIMAGE || '').trim()) return false;
+  const norm = String(execPath || '').replace(/\\/g, '/');
+  return norm.startsWith('/opt/program-builder-desktop/') || norm.startsWith('/opt/Program Builder/');
+}
+
+/** Selects the right official download URL for the running OS & Linux packaging format (.exe / .deb / .AppImage). */
+export function selectUpdateDownloadUrl(
+  platform: NodeJS.Platform = process.platform,
+  execPath: string = process.execPath,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (platform === 'win32') return `${ALLOWED_UPDATE_PREFIX}Program-Builder-Windows-Setup.exe`;
+  if (isLinuxDebInstall(platform, execPath, env)) return `${ALLOWED_UPDATE_PREFIX}Program-Builder-Linux.deb`;
+  return `${ALLOWED_UPDATE_PREFIX}Program-Builder-Linux.AppImage`;
 }
 
 export interface PerformUpdateOpts {
@@ -45,11 +68,15 @@ function safeVersionTag(v?: string): string {
   return clean || 'latest';
 }
 
-function hasValidExecutableHeader(filePath: string, expected: 'pe' | 'elf', minBytes: number): boolean {
+function hasValidExecutableHeader(filePath: string, expected: 'pe' | 'elf' | 'deb', minBytes: number): boolean {
   if (!existsSync(filePath)) return false;
   const st = statSync(filePath);
   if (st.size < minBytes) return false;
-  const head = readFileSync(filePath).subarray(0, 4);
+  const head = readFileSync(filePath).subarray(0, 8);
+  if (expected === 'deb') {
+    // Debian .deb files are standard `ar` archives beginning with ASCII "!<arch>\n"
+    return head.length >= 8 && head.toString('ascii', 0, 8) === '!<arch>\n';
+  }
   if (head.length < 4) return false;
   if (expected === 'pe') return head[0] === 0x4d && head[1] === 0x5a; // 'M','Z'
   return head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46; // 0x7F,'E','L','F'
@@ -170,11 +197,42 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
     }
   }
 
-  // ---- Linux fallback (read-only AppImage location or .deb / dev install): save cleanly to Downloads ----
+  // ---- Linux Debian Package (.deb) — validate archive header & hand off to pkexec apt-get / Software Center ----
+  if (url.toLowerCase().endsWith('.deb')) {
+    mkdirSync(opts.downloadsDir, { recursive: true });
+    const destPath = join(opts.downloadsDir, `Program-Builder-Linux-${ver}.deb`);
+    await downloadFile({
+      url,
+      destPath,
+      signal: opts.signal,
+      fetchImpl: opts.fetchImpl,
+      onProgress: (p) => emitProgress(p.loadedBytes, p.totalBytes, p.pct),
+    });
+    if (!hasValidExecutableHeader(destPath, 'deb', minBytes)) {
+      rmSync(destPath, { force: true });
+      throw new Error('Downloaded Linux .deb package was incomplete or corrupted. Please try again.');
+    }
+    opts.emit({
+      jobId: opts.jobId,
+      kind: 'setup',
+      title: `Program Builder ${ver} ready to install!`,
+      detail: 'Enter your Ubuntu password in the system prompt to finish updating…',
+      pct: 96,
+      cancellable: false,
+    });
+    return {
+      platform: 'linux-deb',
+      url,
+      destPath,
+      versionLabel: ver,
+      shouldQuitAndLaunch: true,
+      relaunchSelfPath: '/usr/bin/program-builder-desktop',
+    };
+  }
+
+  // ---- Linux fallback (read-only AppImage location or dev install): save cleanly to Downloads ----
   mkdirSync(opts.downloadsDir, { recursive: true });
-  const fileName = url.toLowerCase().endsWith('.deb')
-    ? `Program-Builder-Linux-${ver}.deb`
-    : `Program-Builder-Linux-${ver}.AppImage`;
+  const fileName = `Program-Builder-Linux-${ver}.AppImage`;
   const destPath = join(opts.downloadsDir, fileName);
   await downloadFile({
     url,
@@ -183,13 +241,11 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
     fetchImpl: opts.fetchImpl,
     onProgress: (p) => emitProgress(p.loadedBytes, p.totalBytes, p.pct),
   });
-  if (fileName.endsWith('.AppImage')) {
-    if (!hasValidExecutableHeader(destPath, 'elf', minBytes)) {
-      rmSync(destPath, { force: true });
-      throw new Error('Downloaded Linux AppImage was incomplete or corrupted. Please try again.');
-    }
-    chmodSync(destPath, 0o755);
+  if (!hasValidExecutableHeader(destPath, 'elf', minBytes)) {
+    rmSync(destPath, { force: true });
+    throw new Error('Downloaded Linux AppImage was incomplete or corrupted. Please try again.');
   }
+  chmodSync(destPath, 0o755);
   opts.emit({
     jobId: opts.jobId,
     kind: 'setup',

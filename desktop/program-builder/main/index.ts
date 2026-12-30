@@ -117,7 +117,7 @@ import {
   syncLinuxDesktopIntegration,
 } from './linux-desktop';
 import { PhoneRemoteServer } from './remote-server';
-import { ALLOWED_UPDATE_PREFIX, downloadAndStageAppUpdate } from './updater';
+import { ALLOWED_UPDATE_PREFIX, downloadAndStageAppUpdate, selectUpdateDownloadUrl } from './updater';
 import {
   ensureNodeRuntimeShim,
   getToolingStatus,
@@ -990,9 +990,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('pb:checkAppUpdate', async (): Promise<AppUpdateInfo> => {
     const cur = app.getVersion();
-    const downloadUrl = process.platform === 'win32'
-      ? 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Windows-Setup.exe'
-      : 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/Program-Builder-Linux.AppImage';
+    const downloadUrl = selectUpdateDownloadUrl(process.platform, process.execPath, process.env);
     const isNewerSemver = (a: string, b: string): boolean => {
       const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
       const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -1093,9 +1091,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('pb:downloadAndInstallAppUpdate', async (_e, requestedUrl?: string, latestVersion?: string) => {
-    const defaultUrl = process.platform === 'win32'
-      ? `${ALLOWED_UPDATE_PREFIX}Program-Builder-Windows-Setup.exe`
-      : `${ALLOWED_UPDATE_PREFIX}Program-Builder-Linux.AppImage`;
+    const defaultUrl = selectUpdateDownloadUrl(process.platform, process.execPath, process.env);
     const url = (requestedUrl || defaultUrl).trim();
     const { jobId, controller } = newJob();
     updateSleepBlocker();
@@ -1142,12 +1138,76 @@ function registerIpcHandlers(): void {
         };
       }
 
+      if (plan.platform === 'linux-deb') {
+        const hasPkexec = existsSync('/usr/bin/pkexec') && existsSync('/usr/bin/apt-get');
+        if (hasPkexec) {
+          const installCode = await new Promise<number>((resolveP) => {
+            const p = spawn('/usr/bin/pkexec', ['/usr/bin/apt-get', 'install', '-y', '--reinstall', plan.destPath], {
+              stdio: 'ignore',
+              env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' },
+            });
+            p.on('error', () => resolveP(-1));
+            p.on('close', (code) => resolveP(code ?? -1));
+          });
+          if (installCode === 0) {
+            emitProgress({
+              jobId,
+              kind: 'setup',
+              title: `Updated to Program Builder ${plan.versionLabel}!`,
+              detail: 'Restarting straight into the new version…',
+              pct: 100,
+              done: true,
+            });
+            const launcher = existsSync('/usr/bin/program-builder-desktop')
+              ? '/usr/bin/program-builder-desktop'
+              : (plan.relaunchSelfPath || process.execPath);
+            const child = spawn(launcher, [], { detached: true, stdio: 'ignore', env: { ...process.env } });
+            child.unref();
+            setTimeout(() => app.quit(), 550);
+            return {
+              launched: true,
+              destPath: plan.destPath,
+              message: `Updated to Program Builder ${plan.versionLabel} — restarting now!`,
+            };
+          }
+          // If user dismissed password dialog (126/127) or apt failed, fall back to GUI Software Center / Downloads folder
+        }
+        const openErr = await shell.openPath(plan.destPath);
+        if (openErr) shell.showItemInFolder(plan.destPath);
+        emitProgress({
+          jobId,
+          kind: 'setup',
+          title: `Downloaded Program Builder ${plan.versionLabel}!`,
+          detail: openErr ? `Saved to ${plan.destPath}` : 'Opened package installer — click Install to finish updating.',
+          pct: 100,
+          done: true,
+        });
+        return {
+          launched: !openErr,
+          destPath: plan.destPath,
+          message: openErr
+            ? `Downloaded ${basename(plan.destPath)} to your Downloads folder — install with: sudo apt install ./${basename(plan.destPath)}`
+            : `Opened ${basename(plan.destPath)} in your package installer to finish updating!`,
+        };
+      }
+
       shell.showItemInFolder(plan.destPath);
       return {
         launched: false,
         destPath: plan.destPath,
         message: `Downloaded Program Builder ${plan.versionLabel} to your Downloads folder!`,
       };
+    } catch (err: any) {
+      emitProgress({
+        jobId,
+        kind: 'setup',
+        title: 'Update did not finish',
+        detail: err?.message || '',
+        pct: 100,
+        done: true,
+        error: err?.message || 'Stopped',
+      });
+      throw err;
     } finally {
       finishJob(jobId);
       updateSleepBlocker();

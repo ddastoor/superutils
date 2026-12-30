@@ -5,7 +5,7 @@
 // 4) Automatic cleanup of stale user-local .desktop overrides when running the system .deb install
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
 export const LINUX_DESKTOP_ID = 'program-builder-desktop';
 export const LINUX_DESKTOP_FILENAME = `${LINUX_DESKTOP_ID}.desktop`;
@@ -32,7 +32,7 @@ export function detectLinuxDisplaySession(
     if (waylandDisplay.startsWith('/')) {
       hasLiveWaylandSocket = socketExists(waylandDisplay);
     } else if (runtimeDir) {
-      hasLiveWaylandSocket = socketExists(join(runtimeDir, waylandDisplay));
+      hasLiveWaylandSocket = socketExists(posix.join(runtimeDir, waylandDisplay));
     } else {
       // No XDG_RUNTIME_DIR set (rare container/custom session): trust explicit sessionType === 'wayland'
       hasLiveWaylandSocket = sessionType === 'wayland';

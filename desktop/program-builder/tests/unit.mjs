@@ -2122,7 +2122,8 @@ try {
     });
     assert.equal(reg.action, 'appimage-registered');
     const deskText = readFileSync(reg.desktopPath, 'utf8');
-    assert.ok(deskText.includes(`Exec="${fakeAppImage}" --class=program-builder-desktop --ozone-platform-hint=auto --no-sandbox %U`), `AppImage desktop Exec points to persistent path: ${deskText}`);
+    const expectedExec = SUT.formatDesktopExecPath(fakeAppImage);
+    assert.ok(deskText.includes(`Exec=${expectedExec} --class=program-builder-desktop --ozone-platform-hint=auto --no-sandbox %U`), `AppImage desktop Exec points to persistent path: ${deskText}`);
     assert.ok(deskText.includes('StartupWMClass=program-builder-desktop'));
     assert.ok(!deskText.includes('/tmp/.mount_'));
 
@@ -2189,6 +2190,62 @@ try {
       });
       assert.ok(outWl.includes('--ozone-platform-hint=auto|') && outWl.includes('--enable-wayland-ime|'), `wrapper auto-detects Wayland: ${outWl}`);
       assert.ok(!outWl.includes('--no-sandbox'), `keeps sandbox enabled when AppArmor profile is present: ${outWl}`);
+    }
+
+    // 5. Linux .deb vs .AppImage 1-click auto-updater detection + .deb `!<arch>\n` magic-byte verification
+    assert.equal(SUT.isLinuxDebInstall('linux', '/opt/program-builder-desktop/program-builder-desktop', {}), true);
+    assert.equal(SUT.isLinuxDebInstall('linux', '/opt/Program Builder/program-builder-desktop', {}), true);
+    assert.equal(SUT.isLinuxDebInstall('linux', '/tmp/.mount_PB/program-builder-desktop', { APPIMAGE: '/home/u/PB.AppImage' }), false);
+    assert.equal(SUT.isLinuxDebInstall('win32', 'C:\\Program Files\\Program Builder\\Program Builder.exe', {}), false);
+
+    assert.ok(SUT.selectUpdateDownloadUrl('linux', '/opt/program-builder-desktop/program-builder-desktop', {}).endsWith('/Program-Builder-Linux.deb'));
+    assert.ok(SUT.selectUpdateDownloadUrl('linux', '/tmp/.mount_PB/pb', { APPIMAGE: '/home/u/PB.AppImage' }).endsWith('/Program-Builder-Linux.AppImage'));
+    assert.ok(SUT.selectUpdateDownloadUrl('win32', 'C:\\PB\\PB.exe', {}).endsWith('/Program-Builder-Windows-Setup.exe'));
+
+    // Spin up a local loopback HTTP server serving a valid `.deb` (`!<arch>\n`) & a corrupt `.deb`
+    const validDebBytes = Buffer.concat([Buffer.from('!<arch>\ndebian-binary   '), Buffer.alloc(128, 0x41)]);
+    const corruptDebBytes = Buffer.from('NOT_A_DEB_HTML_ERROR_PAGE_'.repeat(8));
+    const debSrv = http.createServer((req, res) => {
+      if (req.url === '/Program-Builder-Linux.deb') {
+        res.writeHead(200, { 'Content-Type': 'application/vnd.debian.binary-package', 'Content-Length': String(validDebBytes.length) });
+        res.end(validDebBytes);
+      } else {
+        res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': String(corruptDebBytes.length) });
+        res.end(corruptDebBytes);
+      }
+    });
+    await new Promise((r) => debSrv.listen(0, '127.0.0.1', r));
+    try {
+      const port = debSrv.address().port;
+      const dlDir = join(sandbox, 'deb-dl');
+      const debPlan = await SUT.downloadAndStageAppUpdate({
+        url: `http://127.0.0.1:${port}/Program-Builder-Linux.deb`,
+        latestVersion: '1.0.23',
+        platform: 'linux',
+        downloadsDir: dlDir,
+        emit: () => {},
+        jobId: 'deb_ok',
+        _testAllowLocalUrl: true,
+      });
+      assert.equal(debPlan.platform, 'linux-deb');
+      assert.equal(debPlan.shouldQuitAndLaunch, true);
+      assert.equal(debPlan.relaunchSelfPath, '/usr/bin/program-builder-desktop');
+      assert.ok(existsSync(debPlan.destPath) && debPlan.destPath.endsWith('Program-Builder-Linux-1.0.23.deb'));
+
+      await assert.rejects(
+        () => SUT.downloadAndStageAppUpdate({
+          url: `http://127.0.0.1:${port}/bad.deb`,
+          latestVersion: '1.0.23',
+          platform: 'linux',
+          downloadsDir: dlDir,
+          emit: () => {},
+          jobId: 'deb_bad',
+          _testAllowLocalUrl: true,
+        }),
+        /incomplete or corrupted/i,
+      );
+    } finally {
+      debSrv.close();
     }
   });
 } finally {
