@@ -157,14 +157,27 @@ const bridge: DesktopBridge = {
   openAudienceStageWindow: () => ipcRenderer.invoke('pb:openAudienceStageWindow'),
   sendStageState: (payload) => ipcRenderer.invoke('pb:sendStageState', payload),
   closeAudienceStageWindow: () => ipcRenderer.invoke('pb:closeAudienceStageWindow'),
-  startPhoneRemote: () => ipcRenderer.invoke('pb:startPhoneRemote'),
-  stopPhoneRemote: () => ipcRenderer.invoke('pb:stopPhoneRemote'),
-  updatePhoneRemoteState: (payload) => ipcRenderer.invoke('pb:updatePhoneRemoteState', payload),
-  onPhoneRemoteCommand(cb) {
-    const listener = (_e: unknown, cmd: { action: string; index?: number }) => cb(cmd);
-    ipcRenderer.on('pb:remoteCmd', listener);
-    return () => ipcRenderer.removeListener('pb:remoteCmd', listener);
+  getRelayConfig: () => ipcRenderer.invoke('pb:getRelayConfig'),
+  saveRelayConfig: (patch) => ipcRenderer.invoke('pb:saveRelayConfig', patch),
+  testRelayConnection: (override) => ipcRenderer.invoke('pb:testRelayConnection', override),
+  prepareRelayRoom: (dir, project, opts) => ipcRenderer.invoke('pb:prepareRelayRoom', dir, project, opts),
+  endRelayRoom: (dir, project) => ipcRenderer.invoke('pb:endRelayRoom', dir, project),
+  connectRelayHost: (dir, project) => ipcRenderer.invoke('pb:connectRelayHost', dir, project),
+  disconnectRelayHost: () => ipcRenderer.invoke('pb:disconnectRelayHost'),
+  pushRelayLiveState: (payload) => ipcRenderer.invoke('pb:pushRelayLiveState', payload),
+  onRelayStatus(cb) {
+    const listener = (_e: unknown, status: any) => cb(status);
+    ipcRenderer.on('pb:relayStatus', listener);
+    return () => ipcRenderer.removeListener('pb:relayStatus', listener);
   },
+  onRelayCommand(cb) {
+    const listener = (_e: unknown, cmd: any) => cb(cmd);
+    ipcRenderer.on('pb:relayCmd', listener);
+    return () => ipcRenderer.removeListener('pb:relayCmd', listener);
+  },
+  ackRelayCommand: (cmdId, ok, error) => ipcRenderer.invoke('pb:ackRelayCommand', cmdId, ok, error),
+  saveQrSvgImage: (svgMarkup, suggestedName) => ipcRenderer.invoke('pb:saveQrSvgImage', svgMarkup, suggestedName),
+  printAudienceRelayFlyer: (dir, project, prepared) => ipcRenderer.invoke('pb:printAudienceRelayFlyer', dir, project, prepared),
 
   listTutorials: () => ipcRenderer.invoke('pb:listTutorials'),
   downloadTutorialVideo: (tutorialId, forceRefresh) => ipcRenderer.invoke('pb:downloadTutorialVideo', tutorialId, forceRefresh),

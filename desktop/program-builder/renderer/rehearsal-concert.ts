@@ -6,9 +6,9 @@
 // 100% user-controlled seamless Full Screen toggle, pure pitch-black visual Black Screen curtain that
 // NEVER pauses audio/video, Quiet Pause previous-screen hold, independent Concert Auto-Pause segments,
 // 1-tap Rewind 5s & Resume, Wait-for-Spacebar toggle, live Video Side-Card & Title Bar toggles,
-// USB slide clicker keys, prevent-display-sleep, and Phone Wi-Fi Remote!).
+// USB slide clicker keys, prevent-display-sleep, and Internet Cloud Concert Relay (Dad's Operator Remote + Audience Live Cards)!
 import { getBuildingBlockSourceIds, supportsOnScreenDisplayCards, type ProgramItem } from '../../../src/lib/program';
-import { formatFriendlyDate, type RemoteStatus } from '../../../src/lib/program-desktop';
+import { formatFriendlyDate, type RelayLiveStatus } from '../../../src/lib/program-desktop';
 import {
   computeCardSlideSchedule,
   computeContiguousSerialPlan,
@@ -62,10 +62,21 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let playbackGen = 0;
   let fadingToPause = false;
 
-  let remoteStatus: RemoteStatus | null = null;
-  let showRemoteQr = false;
+  let relayStatus: RelayLiveStatus = { state: 'disconnected', audienceCount: 0, maxAudience: project.relayRoom?.maxAudience || 50, operatorCount: 0 };
+  let relayStateSeq = 0;
+  let lastPublicRelayStage: {
+    stageMode: 'waiting' | 'lobby' | 'card' | 'title' | 'slide' | 'curtain' | 'blackout';
+    kicker: string;
+    serialLabel: string;
+    itemTitle: string;
+    artist: string;
+    slideSubtitle: string;
+    coverAssetHash?: string;
+    card: any;
+  } | null = null;
   let pauseCueBanner = '';
-  let offRemoteCmd: (() => void) | null = null;
+  let offRelayStatus: (() => void) | null = null;
+  let offRelayCmd: (() => void) | null = null;
   let offFullScreenChange: (() => void) | null = null;
   let tickTimer: number | null = null;
   let cleanedUp = false;
@@ -537,7 +548,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     stopSoundCheck(false);
     stopLobbyMusicImmediate();
     window.removeEventListener('keydown', onKeyDown);
-    offRemoteCmd?.();
+    offRelayStatus?.();
+    offRelayCmd?.();
     offFullScreenChange?.();
     clearVideoSideCardRefs();
     detachCurrentMedia(false);
@@ -548,7 +560,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     void ctx.bridge.setKeepAwake(false, opts.mode);
     void ctx.bridge.closeAudienceStageWindow();
-    void ctx.bridge.stopPhoneRemote();
+    void ctx.bridge.disconnectRelayHost();
   };
 
   // =========================================================================
@@ -1152,16 +1164,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     el('div', { class: 'row', style: 'gap:6px' }, ...jumpButtons),
   );
 
-  const sideQrSvgHost = el('div', { style: 'width:180px;height:180px;margin:8px auto' });
-  const sideQrUrlEl = el('div', { style: 'font-size:0.8em;word-break:break-all' });
-  const sideQrWrap = el(
-    'div',
-    { style: 'background:#fff;color:#231a14;padding:12px;border-radius:12px;text-align:center', hidden: true },
-    el('strong', null, 'Scan with Phone on Same Wi-Fi'),
-    sideQrSvgHost,
-    sideQrUrlEl,
-  );
-
   const sideNotesEl = el(
     'div',
     { class: 'card col stage-side-notes', style: 'background:#241913;color:#f7efe2;border-color:#c99d52;overflow-y:auto' },
@@ -1176,10 +1178,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     sideItemWrap,
     sideNextEl,
     sideJumpWrap,
-    sideQrWrap,
   );
-
-  let renderedQrUrl = '';
 
   function updateSideNotesClocksOnly(): void {
     const elapsed = curIndex < 0 ? 0 : elapsedBefore(curIndex) + (mediaEl?.currentTime || 0);
@@ -1227,14 +1226,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     for (let xi = 0; xi < jumpButtons.length; xi++) {
       jumpButtons[xi].classList.toggle('gold', xi === curIndex);
       jumpButtons[xi].setAttribute('aria-current', xi === curIndex ? 'step' : 'false');
-    }
-
-    const showQr = Boolean(showRemoteQr && remoteStatus?.running);
-    sideQrWrap.hidden = !showQr;
-    if (showQr && remoteStatus && renderedQrUrl !== remoteStatus.url) {
-      renderedQrUrl = remoteStatus.url;
-      sideQrSvgHost.innerHTML = remoteStatus.qrSvg;
-      sideQrUrlEl.textContent = remoteStatus.url;
     }
 
     updateSideNotesClocksOnly();
@@ -1404,21 +1395,23 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       type: 'button',
       class: 'concert-btn',
       hidden: opts.mode !== 'concert',
-      'data-concert-remote-btn': '1',
-      'data-tip': 'Show a QR code so you can control Play, Pause, Black Screen, and Next wirelessly from your phone on the same Wi-Fi.',
-      onclick: async () => {
-        if (!remoteStatus?.running) {
-          remoteStatus = await ctx.bridge.startPhoneRemote();
-          showRemoteQr = true;
-        } else {
-          showRemoteQr = !showRemoteQr;
-        }
-        updateSideNotesContent();
-        updateControlsInPlace();
-        syncExternalDisplays();
-      },
+      'data-concert-relay-btn': '1',
+      'data-tip': 'Open the Cloud Relay QR Codes for Dad’s private Operator Phone Remote (6-digit PIN) and Audience Live Concert Cards (no hall Wi-Fi needed).',
+      onclick: () => ctx.openRelayQrModal({
+        onPrepared: () => {
+          if (!cleanedUp && ctx.loaded && relayStatus.state !== 'connected') {
+            void ctx.bridge.connectRelayHost(dir, ctx.loaded.project).then((st) => {
+              if (cleanedUp) return;
+              relayStatus = st;
+              updateRelayHeaderPill();
+              updateControlsInPlace();
+              syncExternalDisplays();
+            }).catch(() => {});
+          }
+        },
+      }),
     },
-    'Phone Remote (QR)',
+    'Relay QRs',
   ) as HTMLButtonElement;
 
   const btnEditSeg = el(
@@ -1551,15 +1544,20 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         : 'Enter full screen and hide the Operator Notes sidebar without interrupting playback (key F).',
     );
 
-    // Phone Remote QR button
+    // Cloud Relay QRs button
     btnRemote.hidden = !(opts.mode === 'concert' && !fullScreenMode);
     if (!btnRemote.hidden) {
-      const remLabel = remoteStatus?.running ? (showRemoteQr ? 'Hide Phone QR' : 'Show Phone QR') : 'Phone Remote (QR)';
-      btnRemote.classList.toggle('is-active', Boolean(showRemoteQr && remoteStatus?.running));
+      const connected = relayStatus.state === 'connected';
+      const remLabel = connected
+        ? `Relay QRs (${relayStatus.audienceCount}/${relayStatus.maxAudience})`
+        : relayStatus.state === 'reconnecting'
+          ? 'Relay: Reconnecting…'
+          : 'Relay QRs';
+      btnRemote.classList.toggle('is-active', connected);
       setButtonTipAndText(
         btnRemote,
         remLabel,
-        'Show a QR code so you can control Play, Pause, Black Screen, and Next wirelessly from your phone on the same Wi-Fi.',
+        'Open the Live Concert Cloud Relay QR Codes for Dad’s private Operator Phone Remote and Audience Live Concert Cards (works over SIM mobile data).',
       );
     }
 
@@ -1584,29 +1582,174 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       (mediaEl && Number.isFinite(mediaEl.duration) && mediaEl.duration > 0 ? mediaEl.duration : 0) ||
       (it ? loaded.built[it.id]?.durationSec || 0 : 0);
 
-    // Sync Phone Remote
+    // Sync Cloud Concert Relay (Dad's Operator Remote + Audience Live Concert Cards — ZERO video/audio!)
     const remSec = computeRemainingSec();
     const estFinish = formatEstimatedFinish(remSec);
-    if (remoteStatus?.running) {
-      void ctx.bridge.updatePhoneRemoteState({
-        programTitle: project.title,
+    if (opts.mode === 'concert' && (relayStatus.state === 'connected' || relayStatus.state === 'connecting' || relayStatus.state === 'reconnecting')) {
+      const assetMap = project.relayRoom?.uploadedAssets || {};
+      const coverHash = project.notes?.coverImageFile ? assetMap[`notes_images/${project.notes.coverImageFile}`] : undefined;
+      const sideCards = getRenderableSideCards(it);
+      const hasManualCards = Boolean(it?.kind === 'mp3' && (it.displayCards?.length || 0) > 1 && it.cardAdvanceMode === 'manual');
+      const audioCards = it?.kind === 'mp3' && supportsOnScreenDisplayCards(it)
+        ? (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile))
+        : [];
+      let activeAudioCardIdx = cardIndex;
+      if (it?.kind === 'mp3' && audioCards.length > 1 && it.cardAdvanceMode !== 'manual' && dur > 0) {
+        const sched = computeCardSlideSchedule(audioCards, dur, it.cardAdvanceMode === 'timed' ? 'timed' : 'auto');
+        const found = sched.findIndex((s, i) => elapsed >= s.startSec && (i === sched.length - 1 || elapsed < sched[i + 1].startSec));
+        if (found >= 0) activeAudioCardIdx = found;
+      }
+
+      let pub: NonNullable<typeof lastPublicRelayStage>;
+      if (curIndex === -1) {
+        pub = {
+          stageMode: 'lobby',
+          kicker: 'Welcome to Tonight’s Program',
+          serialLabel: 'LOBBY',
+          itemTitle: project.title,
+          artist: '',
+          slideSubtitle: project.notes?.subtitle || 'Program begins shortly — please take your seats',
+          coverAssetHash: coverHash,
+          card: null,
+        };
+      } else if (curIndex >= items.length) {
+        pub = {
+          stageMode: 'curtain',
+          kicker: 'Thank You for Attending',
+          serialLabel: 'END',
+          itemTitle: project.title,
+          artist: '',
+          slideSubtitle: ctx.settings.nextProgramTeaser || 'We hope you enjoyed this evening of music.',
+          card: null,
+        };
+      } else if (it?.kind === 'pause') {
+        // Quiet Pause: retain the exact previous Concert Card / visual cleanly for the audience!
+        pub = lastPublicRelayStage || {
+          stageMode: 'lobby',
+          kicker: project.title,
+          serialLabel: '',
+          itemTitle: project.title,
+          artist: '',
+          slideSubtitle: project.notes?.subtitle || '',
+          coverAssetHash: coverHash,
+          card: null,
+        };
+      } else if (it?.kind === 'stop') {
+        pub = {
+          stageMode: 'slide',
+          kicker: 'Brief Pause',
+          serialLabel: 'PAUSE',
+          itemTitle: it.slideSubtitle?.trim() || project.title,
+          artist: '',
+          slideSubtitle: 'Program will resume shortly',
+          card: null,
+        };
+      } else if (it?.kind === 'slide') {
+        pub = {
+          stageMode: 'slide',
+          kicker: 'Intermission / Live Talk',
+          serialLabel: 'SLIDE',
+          itemTitle: it.title,
+          artist: '',
+          slideSubtitle: it.slideSubtitle || '',
+          card: null,
+        };
+      } else if (it && it.kind === 'mp3' && audioCards.length > 0) {
+        const c = audioCards[Math.max(0, Math.min(audioCards.length - 1, activeAudioCardIdx))];
+        pub = {
+          stageMode: 'card',
+          kicker: `${spec?.serialLabel || ''} · ${project.title}`,
+          serialLabel: spec?.serialLabel || '',
+          itemTitle: it.title,
+          artist: it.artist || '',
+          slideSubtitle: '',
+          card: {
+            theme: c.theme,
+            layout: c.layout,
+            headline: c.headline || it.title,
+            bodyHtml: c.bodyHtml || '',
+            ...(c.imageFile && assetMap[`card_images/${c.imageFile}`] ? { imageAssetHash: assetMap[`card_images/${c.imageFile}`] } : {}),
+            ...(c.imageCaption ? { imageCaption: c.imageCaption } : {}),
+            slideIndex: Math.max(0, Math.min(audioCards.length - 1, activeAudioCardIdx)),
+            slideTotal: audioCards.length,
+          },
+        };
+      } else if (it && it.kind === 'mp4' && sideCards.length > 0 && showSideCardLive) {
+        const c = sideCards[Math.max(0, Math.min(sideCards.length - 1, videoSideCardIdx))];
+        pub = {
+          stageMode: 'card',
+          kicker: `${spec?.serialLabel || ''} · ${project.title}`,
+          serialLabel: spec?.serialLabel || '',
+          itemTitle: it.title,
+          artist: it.artist || '',
+          slideSubtitle: '',
+          card: {
+            theme: c.theme,
+            layout: c.layout,
+            headline: c.headline || it.title,
+            bodyHtml: c.bodyHtml || '',
+            ...(c.imageFile && assetMap[`card_images/${c.imageFile}`] ? { imageAssetHash: assetMap[`card_images/${c.imageFile}`] } : {}),
+            ...(c.imageCaption ? { imageCaption: c.imageCaption } : {}),
+            slideIndex: Math.max(0, Math.min(sideCards.length - 1, videoSideCardIdx)),
+            slideTotal: sideCards.length,
+            isSideCard: true,
+          },
+        };
+      } else {
+        pub = {
+          stageMode: 'title',
+          kicker: `${spec?.serialLabel || ''} · ${project.title}`,
+          serialLabel: spec?.serialLabel || '',
+          itemTitle: it?.title || project.title,
+          artist: it?.artist || '',
+          slideSubtitle: '',
+          card: null,
+        };
+      }
+      if (it?.kind !== 'pause') lastPublicRelayStage = pub;
+
+      void ctx.bridge.pushRelayLiveState({
+        stateSeq: ++relayStateSeq,
+        stageMode: pub.stageMode,
+        blackout,
+        kicker: pub.kicker,
+        serialLabel: pub.serialLabel,
+        itemTitle: pub.itemTitle,
+        artist: pub.artist,
+        slideSubtitle: pub.slideSubtitle,
+        coverAssetHash: pub.coverAssetHash,
+        card: pub.card,
         currentIndex: curIndex,
         totalItems: items.length,
-        itemSerial: spec?.serialLabel || (curIndex === -1 ? 'LOBBY' : curIndex >= items.length ? 'END' : it?.kind === 'stop' ? 'PAUSE' : 'SLIDE'),
-        itemTitle: curIndex === -1 ? 'Lobby Welcome Screen' : curIndex >= items.length ? 'Thank You Curtain Slide' : (it?.title || ''),
-        artist: it?.artist || '',
         playing,
-        elapsedSec: elapsed,
-        durationSec: dur,
-        speakingNotes: it?.speakingNotes || '',
-        nextItemTitle: nextIt?.title || '',
+        isAutoPaused: isAutoPausedSegment(),
+        fullScreen: fullScreenMode,
+        showVideoTitleBar,
+        isVideo: it?.kind === 'mp4',
+        hasVideoSideCards: sideCards.length > 0,
+        showSideCard: showSideCardLive,
+        hasManualCards,
         cardIndex,
         cardTotal: it?.displayCards?.length || 0,
-        showSideCard: showSideCardLive,
-        isVideo: it?.kind === 'mp4',
         waitBetween,
+        soundCheckActive,
+        hasLobbyMusic: Boolean(project.lobbyMusicFile),
+        lobbyMusicPlaying,
+        elapsedSec: elapsed,
+        durationSec: dur,
+        totalElapsedSec: curIndex < 0 ? 0 : elapsedBefore(curIndex) + elapsed,
+        totalShowSec,
         remainingSec: remSec,
         estimatedFinishLabel: estFinish,
+        speakingNotes: it?.speakingNotes || '',
+        nextItemTitle: nextIt?.title || '',
+        pauseCueBanner,
+        segments: items.map((seg, si) => ({
+          index: si,
+          serial: serialPlan.get(seg.id)?.serialLabel || (seg.kind === 'stop' ? 'PAUSE' : 'SLIDE'),
+          title: seg.title,
+          kind: seg.kind,
+        })),
       });
     }
 
@@ -1724,15 +1867,88 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   };
   window.addEventListener('keydown', onKeyDown);
 
-  offRemoteCmd = ctx.bridge.onPhoneRemoteCommand((cmd) => {
-    if (cmd.action === 'toggle') togglePlayPause();
-    else if (cmd.action === 'back5') rewind5AndResume();
-    else if (cmd.action === 'next') goTo(curIndex + 1, !waitBetween);
-    else if (cmd.action === 'prev') goTo(curIndex - 1, true);
-    else if (cmd.action === 'nextCard') stepCard(1);
-    else if (cmd.action === 'prevCard') stepCard(-1);
-    else if (cmd.action === 'blackout') toggleBlackout();
+  const relayHeaderPill = el('span', {
+    class: 'saved-pill',
+    'data-concert-relay-pill': '1',
+    hidden: true,
+    'data-tip': 'Live connection health to your Google Cloud Concert Relay server (concert playback stays 100% local even if mobile signal drops).',
   });
+
+  const updateRelayHeaderPill = () => {
+    if (opts.mode !== 'concert' || relayStatus.state === 'disconnected') {
+      relayHeaderPill.hidden = true;
+      return;
+    }
+    relayHeaderPill.hidden = false;
+    if (relayStatus.state === 'connected') {
+      relayHeaderPill.textContent = `Relay Live ✓ · ${relayStatus.audienceCount}/${relayStatus.maxAudience} guests`;
+    } else if (relayStatus.state === 'reconnecting') {
+      relayHeaderPill.textContent = 'SIM Reconnecting… (Local playback safe)';
+    } else if (relayStatus.state === 'connecting') {
+      relayHeaderPill.textContent = 'Relay Connecting…';
+    } else {
+      relayHeaderPill.textContent = 'Relay Offline (Local playback safe)';
+    }
+  };
+
+  if (opts.mode === 'concert') {
+    offRelayStatus = ctx.bridge.onRelayStatus((st) => {
+      if (cleanedUp) return;
+      relayStatus = st;
+      updateRelayHeaderPill();
+      updateControlsInPlace();
+      if (st.state === 'connected') syncExternalDisplays();
+    });
+
+    offRelayCmd = ctx.bridge.onRelayCommand((cmd) => {
+      if (cleanedUp) return;
+      const a = cmd.action;
+      if (a === 'play') pressPlay();
+      else if (a === 'pause') pressPause();
+      else if (a === 'toggle') togglePlayPause();
+      else if (a === 'back5') rewind5AndResume();
+      else if (a === 'next') goTo(curIndex + 1, !waitBetween);
+      else if (a === 'prev') goTo(curIndex - 1, true);
+      else if (a === 'nextCard') stepCard(1);
+      else if (a === 'prevCard') stepCard(-1);
+      else if (a === 'blackout') toggleBlackout();
+      else if (a === 'fullscreen') toggleFullScreen();
+      else if (a === 'titleBar') {
+        showVideoTitleBar = !showVideoTitleBar;
+        updateVideoTitleBar();
+        updateControlsInPlace();
+      } else if (a === 'sideCard') {
+        toggleVideoSideCardLive();
+      } else if (a === 'waitBetween') {
+        waitBetween = !waitBetween;
+        waitCheckbox.checked = waitBetween;
+      } else if (a === 'jump' && Number.isInteger(cmd.index)) {
+        goTo(Number(cmd.index), true);
+      } else if (a === 'soundCheck') {
+        if (soundCheckActive) stopSoundCheck(true);
+        else startSoundCheck();
+      } else if (a === 'lobbyMusic') {
+        if (lobbyMusicPlaying) void fadeOutLobbyMusic(400).then(() => { if (curIndex === -1) renderLobbyStageContent(); syncExternalDisplays(); });
+        else startLobbyMusic();
+      } else if (a === 'exit') {
+        if (cmd.cmdId) void ctx.bridge.ackRelayCommand(cmd.cmdId, true);
+        cleanup();
+        opts.onClose();
+        return;
+      }
+      if (cmd.cmdId) void ctx.bridge.ackRelayCommand(cmd.cmdId, true);
+      syncExternalDisplays();
+    });
+
+    // Quietly connect to the Cloud Relay in the background if configured (never delays or blocks offline Concert Mode!)
+    void ctx.bridge.connectRelayHost(dir, project).then((st) => {
+      if (cleanedUp) return;
+      relayStatus = st;
+      updateRelayHeaderPill();
+      updateControlsInPlace();
+      syncExternalDisplays();
+    }).catch(() => {});
+  }
 
   // ---- Stage Header ----
   const getHeaderTitle = () =>
@@ -1768,6 +1984,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
               },
               '▶ Concert Guide',
             ),
+          relayHeaderPill,
           el('span', { class: 'saved-pill' }, 'Laptop sleep disabled during show ✓'),
         ),
       ),

@@ -121,12 +121,26 @@ export function renderAttendanceTab(ctx: AppCtx): TabViewParts {
         el('button', {
           type: 'button',
           class: 'btn',
-          'data-tip': 'Copy a nicely formatted concert invitation (with title, date, time, and venue) ready to paste straight into your WhatsApp group.',
+          'data-tip': project.relayRoom
+            ? 'Copy a formatted WhatsApp invitation INCLUDING your Live Audience Concert Cards link & Access Code, ready to paste into WhatsApp.'
+            : 'Copy a nicely formatted concert invitation (with title, date, time, and venue) ready to paste straight into your WhatsApp group.',
           onclick: async () => {
             await ctx.bridge.writeClipboardText(formatWhatsAppMessage(project, 'invite'));
-            ctx.toast('Copied WhatsApp Invite! Paste it right into your WhatsApp group.', 'ok');
+            ctx.toast(
+              project.relayRoom
+                ? `Copied WhatsApp Invite (includes Live Concert Cards link & Code ${project.relayRoom.guestCode})!`
+                : 'Copied WhatsApp Invite! Paste it right into your WhatsApp group.',
+              'ok',
+            );
           },
-        }, 'Copy WhatsApp Invite'),
+        }, project.relayRoom ? 'Copy WhatsApp Invite (+ Live Cards Link)' : 'Copy WhatsApp Invite'),
+        el('button', {
+          type: 'button',
+          class: project.relayRoom ? 'btn ok sm' : 'btn',
+          'data-att-relay-btn': '1',
+          'data-tip': 'Reserve or view the Audience Live Concert Cards QR + Access Code (so guests can follow Composer Cards live on their phones with zero video/audio) and Dad’s private Operator Remote QR.',
+          onclick: () => ctx.openRelayQrModal(),
+        }, project.relayRoom ? `Live Cards QR Ready (Code ${project.relayRoom.guestCode})…` : 'Prepare Live Audience QR…'),
         el('button', {
           type: 'button',
           class: 'btn',

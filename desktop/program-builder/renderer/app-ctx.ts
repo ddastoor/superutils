@@ -85,6 +85,7 @@ export interface AppCtx {
   openConcertHandoffModal(): void;
   openQuickGuideModal(initialLessonId?: string): void;
   openAboutModal(): void;
+  openRelayQrModal(opts?: { onPrepared?: () => void }): void;
   openRehearsal(startIndex?: number): void;
   openConcertMode(startIndex?: number): void;
   triggerAutoGDriveBackup(reason: string): void;

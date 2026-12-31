@@ -6,6 +6,7 @@ import {
   clipboard,
   dialog,
   ipcMain,
+  nativeImage,
   net,
   powerSaveBlocker,
   protocol,
@@ -121,7 +122,7 @@ import {
   LINUX_DESKTOP_ID,
   syncLinuxDesktopIntegration,
 } from './linux-desktop';
-import { PhoneRemoteServer } from './remote-server';
+import { ConcertRelayClient, renderAudienceDoorFlyerHtml } from './relay-client';
 import { ALLOWED_UPDATE_PREFIX, downloadAndStageAppUpdate, selectUpdateDownloadUrl } from './updater';
 import {
   ensureNodeRuntimeShim,
@@ -857,9 +858,42 @@ function createOsSecretCodec(): SecretCodec {
   };
 }
 
+function compressCardImageForRelay(filePath: string): Buffer | null {
+  try {
+    if (!existsSync(filePath)) return null;
+    const img = nativeImage.createFromPath(filePath);
+    if (!img.isEmpty()) {
+      const sz = img.getSize();
+      const maxDim = 960;
+      const resized = sz.width > maxDim || sz.height > maxDim
+        ? (sz.width >= sz.height ? img.resize({ width: maxDim }) : img.resize({ height: maxDim }))
+        : img;
+      const q74 = resized.toJPEG(74);
+      if (q74.length > 0 && q74.length <= 260 * 1024) return q74;
+      const q52 = resized.toJPEG(52);
+      if (q52.length > 0 && q52.length <= 280 * 1024) return q52;
+      const small = resized.resize({ width: Math.min(640, resized.getSize().width) }).toJPEG(52);
+      if (small.length > 0 && small.length <= 280 * 1024) return small;
+    }
+    const raw = readFileSync(filePath);
+    return raw.length >= 12 && raw.length <= 280 * 1024 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 let gdrive: GDriveSyncService | null = null;
-const phoneRemote = new PhoneRemoteServer((cmd) => {
-  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('pb:remoteCmd', cmd);
+const concertRelay = new ConcertRelayClient({
+  userDataDir,
+  defaultProjectsRoot,
+  secretCodec: createOsSecretCodec(),
+  compressImage: compressCardImageForRelay,
+  onStatus(status) {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('pb:relayStatus', status);
+  },
+  onCommand(cmd) {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('pb:relayCmd', cmd);
+  },
 });
 
 function getGDrive(): GDriveSyncService {
@@ -957,7 +991,7 @@ function createMainWindow(): void {
       for (const ac of activeJobs.values()) ac.abort();
     }
     if (stageWin && !stageWin.isDestroyed()) stageWin.close();
-    void phoneRemote.stop();
+    concertRelay.disconnectHost();
   });
 
   void mainWin.loadURL('su-local://app/index.html');
@@ -1060,7 +1094,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  void phoneRemote.stop();
+  concertRelay.disconnectHost();
   if (powerBlockerId !== null && powerSaveBlocker.isStarted(powerBlockerId)) {
     powerSaveBlocker.stop(powerBlockerId);
   }
@@ -2971,9 +3005,70 @@ function registerIpcHandlers(): void {
     stageWin = null;
   });
 
-  ipcMain.handle('pb:startPhoneRemote', () => phoneRemote.start());
-  ipcMain.handle('pb:stopPhoneRemote', () => phoneRemote.stop());
-  ipcMain.handle('pb:updatePhoneRemoteState', (_e, payload) => { phoneRemote.updateState(payload); });
+  ipcMain.handle('pb:getRelayConfig', () => concertRelay.getConfig());
+  ipcMain.handle('pb:saveRelayConfig', (_e, patch) => concertRelay.saveConfig(patch || {}));
+  ipcMain.handle('pb:testRelayConnection', (_e, override) => concertRelay.testConnection(override));
+  ipcMain.handle('pb:prepareRelayRoom', async (_e, dir: string, project: ProgramProject, opts?: any) => {
+    const prepared = await concertRelay.prepareRoom(dir, project, opts);
+    const state = saveExistingProject(dir, project, 'Reserved Live Concert Relay QRs');
+    return { prepared, state };
+  });
+  ipcMain.handle('pb:endRelayRoom', async (_e, dir: string, project: ProgramProject) => {
+    const deleted = await concertRelay.endRoom(project);
+    const state = saveExistingProject(dir, project, 'Ended Live Concert Relay Room');
+    return { deleted, state };
+  });
+  ipcMain.handle('pb:connectRelayHost', async (_e, dir: string, project: ProgramProject) => {
+    const status = await concertRelay.connectHost(dir, project);
+    if (project.relayRoom) {
+      try { saveExistingProject(dir, project); } catch { /* non-fatal */ }
+    }
+    return status;
+  });
+  ipcMain.handle('pb:disconnectRelayHost', () => { concertRelay.disconnectHost(); });
+  ipcMain.handle('pb:pushRelayLiveState', (_e, payload: any) => { concertRelay.pushLiveState(payload); });
+  ipcMain.handle('pb:ackRelayCommand', (_e, cmdId: string, ok: boolean, error?: string) => {
+    concertRelay.ackCommand(cmdId, ok, error);
+  });
+  ipcMain.handle('pb:saveQrSvgImage', async (_e, svgMarkup: string, suggestedName: string) => {
+    const safeName = `${safeFileStem(suggestedName || 'Audience_Concert_QR')}.svg`;
+    const picked = await dialog.showSaveDialog(mainWin!, {
+      title: 'Save Audience QR Code Image',
+      defaultPath: safeName,
+      filters: [{ name: 'SVG Vector QR Image', extensions: ['svg'] }],
+    });
+    if (picked.canceled || !picked.filePath) return null;
+    atomicWriteFile(picked.filePath, Buffer.from(String(svgMarkup || ''), 'utf8'));
+    return picked.filePath;
+  });
+  ipcMain.handle('pb:printAudienceRelayFlyer', async (_e, dir: string, project: ProgramProject, prepared: any) => {
+    const html = renderAudienceDoorFlyerHtml(project, prepared);
+    if (dir) {
+      try {
+        const pdfBytes = await renderHtmlToPdfBytes(html, 'A4', false);
+        atomicWriteFile(join(dir, 'Audience_Live_Cards_QR_Flyer.pdf'), pdfBytes);
+      } catch { /* non-fatal */ }
+    }
+    const printWin = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1200,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    const tmpFile = join(tmpdir(), `pb-relay-flyer-${Date.now()}.html`);
+    try {
+      writeFileSync(tmpFile, html, 'utf8');
+      await printWin.loadFile(tmpFile);
+      await new Promise((r) => setTimeout(r, 180));
+      const printed = await new Promise<boolean>((resolveP) => {
+        printWin.webContents.print({ silent: false, printBackground: true, pageSize: 'A4' }, (ok) => resolveP(ok));
+      });
+      return { printed };
+    } finally {
+      if (!printWin.isDestroyed()) printWin.destroy();
+      rmSync(tmpFile, { force: true });
+    }
+  });
 
   // ---- Narrated Video Tutorial Guides (GitHub Releases CDN + Local Offline Cache w/ Revision Refresh) ----
   const tutorialVersionsPath = () => join(tutorialsDir(), 'versions.json');

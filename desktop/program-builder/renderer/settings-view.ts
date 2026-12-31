@@ -8,6 +8,8 @@ import {
   type GDriveStatus,
   type HandoutLayout,
   type PaperSize,
+  type RelayConfigSummary,
+  type RelayTestResult,
   type TextScale,
   type ToolingStatus,
   type TutorialVideoStatus,
@@ -19,6 +21,9 @@ import { hideTooltipNow } from './tooltips';
 let cachedTooling: ToolingStatus | null = null;
 let cachedGDrive: GDriveStatus | null = null;
 let cachedTutorials: TutorialVideoStatus[] | null = null;
+let cachedRelayConfig: RelayConfigSummary | null = null;
+let lastRelayTest: RelayTestResult | null = null;
+let relayTesting = false;
 let downloadingAllTutorials = false;
 let loadedOnce = false;
 
@@ -28,8 +33,19 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
 
   if (!loadedOnce) {
     loadedOnce = true;
-    Promise.all([ctx.bridge.getToolingStatus(), ctx.bridge.getGDriveStatus(), ctx.bridge.listTutorials()])
-      .then(([t, g, tuts]) => { cachedTooling = t; cachedGDrive = g; cachedTutorials = tuts; ctx.render(); })
+    Promise.all([
+      ctx.bridge.getToolingStatus(),
+      ctx.bridge.getGDriveStatus(),
+      ctx.bridge.listTutorials(),
+      ctx.bridge.getRelayConfig(),
+    ])
+      .then(([t, g, tuts, rc]) => {
+        cachedTooling = t;
+        cachedGDrive = g;
+        cachedTutorials = tuts;
+        cachedRelayConfig = rc;
+        ctx.render();
+      })
       .catch(() => {});
   }
 
@@ -645,6 +661,164 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
     ),
   );
   root.append(gdCard);
+
+  // ---- Card 8: Live Concert Cloud Relay (Phone Remote & Audience Live Cards) ----
+  const rc: RelayConfigSummary = cachedRelayConfig || {
+    relayUrl: s.relayUrl || '',
+    hasAdminSecret: false,
+    defaultMaxAudience: s.relayDefaultMaxAudience || 50,
+  };
+  const relayUrlIn = el('input', {
+    class: 'input',
+    style: 'flex:1;min-width:260px',
+    placeholder: 'https://34.xx.yy.zz (your Google Cloud e2-micro Static IPv4)',
+    value: rc.relayUrl || '',
+    'data-relay-url-input': '1',
+    'data-tip': 'Enter the HTTPS address of your Google Cloud e2-micro Concert Relay server (for example https://34.xx.yy.zz).',
+  }) as HTMLInputElement;
+  const relaySecretIn = el('input', {
+    class: 'input',
+    type: 'password',
+    style: 'flex:1;min-width:240px',
+    placeholder: rc.hasAdminSecret ? '•••••••• (saved encrypted — leave blank to keep)' : 'Paste your 64-char RELAY_ADMIN_SECRET',
+    value: '',
+    'data-relay-secret-input': '1',
+    'data-tip': 'Your private 256-bit Admin Secret from your e2-micro VM. Stored encrypted in your OS Credential Vault (never saved in plain text).',
+  }) as HTMLInputElement;
+  const relayMaxIn = el('input', {
+    class: 'input',
+    type: 'number',
+    min: 5,
+    max: 200,
+    style: 'width:100px',
+    value: String(rc.defaultMaxAudience || 50),
+    'data-relay-max-audience-input': '1',
+    'data-tip': 'Default maximum number of audience guests who can follow Live Concert Cards simultaneously (configurable 5–200, default 50).',
+  }) as HTMLInputElement;
+
+  const relayStatusBadge = lastRelayTest
+    ? el('span', { class: `badge ${lastRelayTest.ok ? 'ok' : 'err'}`, 'data-relay-status-badge': '1' }, lastRelayTest.message)
+    : (rc.relayUrl && rc.hasAdminSecret
+        ? el('span', { class: 'badge ok', 'data-relay-status-badge': '1' }, 'Configured ✓ — click Test Connection')
+        : el('span', { class: 'badge', 'data-relay-status-badge': '1' }, 'Not configured yet'));
+
+  const saveRelayNow = async (silent = false) => {
+    const saved = await ctx.bridge.saveRelayConfig({
+      relayUrl: relayUrlIn.value.trim(),
+      ...(relaySecretIn.value.trim() ? { adminSecret: relaySecretIn.value.trim() } : {}),
+      defaultMaxAudience: Math.max(5, Math.min(200, Math.round(Number(relayMaxIn.value) || 50))),
+    });
+    cachedRelayConfig = saved;
+    ctx.settings = await ctx.bridge.getSettings();
+    relaySecretIn.value = '';
+    if (!silent) ctx.toast('Saved Live Concert Cloud Relay settings!', 'ok');
+    return saved;
+  };
+
+  root.append(
+    el('section', { class: 'card col', 'data-relay-settings-card': '1' },
+      el('div', { class: 'row-between' },
+        el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '8. Live Concert Cloud Relay (Phone Remote & Audience Live Cards)'),
+        relayStatusBadge,
+      ),
+      el('p', { class: 'muted', style: 'margin:0' },
+        'Works over a SIM mobile-data dongle with zero hall Wi-Fi: gives Dad a full 1:1 Operator Phone Remote (QR + private 6-digit PIN) and lets up to 50 guests follow live synchronized Concert Cards on their phones (strictly zero video/audio streaming, < 1.5 MB per concert).',
+      ),
+      el('div', { class: 'row' },
+        el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
+          el('strong', null, 'Relay Server URL (HTTPS):'),
+          relayUrlIn,
+        ),
+        el('label', { class: 'col', style: 'min-width:170px;gap:5px' },
+          el('strong', null, 'Default Max Guests (5–200):'),
+          relayMaxIn,
+        ),
+      ),
+      el('div', { class: 'row' },
+        el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
+          el('strong', null, 'Relay Admin Secret (Encrypted in OS Vault):'),
+          relaySecretIn,
+        ),
+      ),
+      el('div', { class: 'row' },
+        el('button', {
+          type: 'button',
+          class: 'btn primary',
+          'data-relay-save-btn': '1',
+          'data-tip': 'Save your Cloud Relay URL, encrypted Admin Secret, and default maximum guest limit.',
+          onclick: async () => {
+            try {
+              await saveRelayNow(false);
+              lastRelayTest = null;
+              ctx.render();
+            } catch (e: any) {
+              ctx.toast(e?.message || 'Could not save Relay settings.', 'err');
+            }
+          },
+        }, 'Save Relay Settings'),
+        el('button', {
+          type: 'button',
+          class: 'btn ok',
+          disabled: relayTesting,
+          'data-relay-test-btn': '1',
+          'data-tip': 'Save and test HTTPS reachability + Admin Secret authentication against your Google Cloud e2-micro Concert Relay server.',
+          onclick: async () => {
+            relayTesting = true;
+            ctx.render();
+            try {
+              await saveRelayNow(true);
+              lastRelayTest = await ctx.bridge.testRelayConnection();
+              ctx.toast(lastRelayTest.message, lastRelayTest.ok ? 'ok' : 'err');
+            } catch (e: any) {
+              lastRelayTest = { ok: false, message: e?.message || 'Connection test failed.' };
+              ctx.toast(lastRelayTest.message, 'err');
+            } finally {
+              relayTesting = false;
+              ctx.render();
+            }
+          },
+        }, relayTesting ? 'Testing…' : 'Test Connection'),
+        ctx.loaded && rc.relayUrl && rc.hasAdminSecret && el('button', {
+          type: 'button',
+          class: 'btn',
+          'data-relay-open-qrs-from-settings': '1',
+          'data-tip': 'Prepare or view the Audience Live Cards QR + Guest Code and Dad’s Operator Remote QR + 6-digit PIN for the currently open concert.',
+          onclick: () => ctx.openRelayQrModal(),
+        }, 'Prepare Live Relay QRs…'),
+        rc.hasAdminSecret && el('button', {
+          type: 'button',
+          class: 'btn sm danger',
+          'data-tip': 'Remove the saved encrypted Relay Admin Secret from this computer.',
+          onclick: async () => {
+            cachedRelayConfig = await ctx.bridge.saveRelayConfig({ clearAdminSecret: true });
+            lastRelayTest = null;
+            ctx.toast('Cleared saved Relay Admin Secret.', 'info');
+            ctx.render();
+          },
+        }, 'Clear Secret'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & security hardening guide in your browser.',
+          onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
+        }, 'Step-by-Step GCP e2-micro Setup Guide ↗'),
+      ),
+      el('details', { class: 'collapsible' },
+        el('summary', { 'data-tip': 'View the 4 Always Free Tier guardrails for running your e2-micro Concert Relay at $0/month.' },
+          el('span', null, 'Quick $0/Month Google Cloud Always Free e2-micro Checklist'),
+          el('span', { class: 'muted' }, 'Click to open'),
+        ),
+        el('div', { class: 'collapsible-body' },
+          el('ol', { style: 'margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px' },
+            el('li', null, 'Region MUST be ', el('strong', null, 'us-west1'), ', ', el('strong', null, 'us-central1'), ', or ', el('strong', null, 'us-east1'), ' with machine type ', el('strong', null, 'e2-micro'), '.'),
+            el('li', null, 'Boot disk MUST be ', el('strong', null, 'Standard persistent disk (pd-standard)'), ', ≤ 30 GB (not Balanced or SSD).'),
+            el('li', null, 'Reserve a ', el('strong', null, 'Static IPv4'), ' attached to the running VM, keep Network Tier on ', el('strong', null, 'Premium'), ', and lock ', el('code', null, 'default-allow-ssh'), ' strictly to ', el('code', null, '35.235.240.0/20'), ' (Google IAP only).'),
+            el('li', null, 'Caddy automatically obtains free Let’s Encrypt HTTPS directly for your Static IPv4 — no custom domain or DNS account needed!'),
+          ),
+        ),
+      ),
+    ),
+  );
 
   return root;
 }

@@ -597,7 +597,7 @@ body.oak-dark .inline-progress {
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 700; }
-.btn.ok:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.ok:hover:not(:disabled) { background: var(--ok); border-color: var(--ok); color: #fff; filter: brightness(1.08); }
 .btn.danger { color: var(--err); border-color: var(--err); background: var(--err-bg); }
 .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 0.9em; }
 

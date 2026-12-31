@@ -242,6 +242,18 @@ export interface ProgramItem {
   builtFinalHash?: string;
 }
 
+export interface RelayRoomReservation {
+  roomId: string;
+  guestCode: string;
+  operatorPin: string;
+  maxAudience: number;
+  relayOrigin: string;
+  createdAt: string;
+  expiresAt: string;
+  /** Mapping of local project-relative image key (e.g. `card_images/beethoven.jpg` or `notes_images/cover.jpg`) -> uploaded SHA-256 assetHash on the relay. */
+  uploadedAssets?: Record<string, string>;
+}
+
 export interface ProgramProject {
   title: string;
   os: TargetOS;
@@ -259,6 +271,8 @@ export interface ProgramProject {
   lobbyMusicFile?: string;
   lobbyMusicEnabled?: boolean;
   lobbyMusicVolume?: number;
+  /** Optional Cloud Relay room reservation (pre-created days/week ahead so Audience QR & Guest Code stay stable until showtime). */
+  relayRoom?: RelayRoomReservation;
   /** Deterministic whole-project Makefile DAG fingerprint stamped when Build Project finishes cleanly (empty string = explicitly tracked as not yet finalized). */
   builtProjectHash?: string;
   /** ISO timestamp when Build Project last completed cleanly. */
@@ -1420,6 +1434,7 @@ export function serializeProject(project: ProgramProject, scripts?: BundledScrip
     ...(project.lobbyMusicFile ? { lobbyMusicFile: project.lobbyMusicFile } : {}),
     ...(project.lobbyMusicEnabled !== undefined ? { lobbyMusicEnabled: Boolean(project.lobbyMusicEnabled) } : {}),
     ...(project.lobbyMusicVolume !== undefined ? { lobbyMusicVolume: project.lobbyMusicVolume } : {}),
+    ...(project.relayRoom && typeof project.relayRoom === 'object' ? { relayRoom: project.relayRoom } : {}),
     ...(project.builtProjectHash !== undefined ? { builtProjectHash: project.builtProjectHash } : {}),
     ...(project.builtProjectAt ? { builtProjectAt: project.builtProjectAt } : {}),
     ...(project.lastDeliveredHash ? { lastDeliveredHash: project.lastDeliveredHash } : {}),
@@ -1668,6 +1683,28 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       ...(typeof p.lobbyMusicFile === 'string' && p.lobbyMusicFile ? { lobbyMusicFile: p.lobbyMusicFile.slice(0, 140) } : {}),
       ...(typeof p.lobbyMusicEnabled === 'boolean' ? { lobbyMusicEnabled: p.lobbyMusicEnabled } : {}),
       ...(Number.isFinite(Number(p.lobbyMusicVolume)) ? { lobbyMusicVolume: Math.max(0.05, Math.min(1, Number(p.lobbyMusicVolume))) } : {}),
+      ...(p.relayRoom && typeof p.relayRoom === 'object' && typeof p.relayRoom.roomId === 'string' && p.relayRoom.roomId.trim()
+        ? {
+            relayRoom: {
+              roomId: String(p.relayRoom.roomId).trim().slice(0, 48),
+              guestCode: typeof p.relayRoom.guestCode === 'string' ? p.relayRoom.guestCode.trim().slice(0, 16) : '',
+              operatorPin: typeof p.relayRoom.operatorPin === 'string' ? p.relayRoom.operatorPin.trim().slice(0, 12) : '',
+              maxAudience: Number.isFinite(Number(p.relayRoom.maxAudience)) ? Math.max(5, Math.min(200, Math.round(Number(p.relayRoom.maxAudience)))) : 50,
+              relayOrigin: typeof p.relayRoom.relayOrigin === 'string' ? p.relayRoom.relayOrigin.trim().slice(0, 200) : '',
+              createdAt: typeof p.relayRoom.createdAt === 'string' ? p.relayRoom.createdAt.slice(0, 40) : '',
+              expiresAt: typeof p.relayRoom.expiresAt === 'string' ? p.relayRoom.expiresAt.slice(0, 40) : '',
+              ...(p.relayRoom.uploadedAssets && typeof p.relayRoom.uploadedAssets === 'object'
+                ? {
+                    uploadedAssets: Object.fromEntries(
+                      Object.entries(p.relayRoom.uploadedAssets)
+                        .filter((kv): kv is [string, string] => typeof kv[0] === 'string' && typeof kv[1] === 'string' && /^[a-f0-9]{16,64}$/.test(kv[1]))
+                        .slice(0, 120),
+                    ),
+                  }
+                : {}),
+            },
+          }
+        : {}),
       ...(typeof p.builtProjectHash === 'string' ? { builtProjectHash: p.builtProjectHash.slice(0, 64) } : {}),
       ...(typeof p.builtProjectAt === 'string' && p.builtProjectAt ? { builtProjectAt: p.builtProjectAt.slice(0, 40) } : {}),
       ...(typeof p.lastDeliveredHash === 'string' && p.lastDeliveredHash ? { lastDeliveredHash: p.lastDeliveredHash.slice(0, 64) } : {}),

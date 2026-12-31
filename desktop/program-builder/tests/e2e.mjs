@@ -32,6 +32,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import mammoth from 'mammoth';
 import { PDFDocument } from 'pdf-lib';
 
@@ -2292,6 +2293,209 @@ try {
     await assertAllVisibleButtonsHaveTooltips(win, 'USB Export Modal with Video Side Cards Option');
     await win.keyboard.press('Escape');
     await win.waitForTimeout(200);
+  }
+
+  // ------------------------------------------------------------------ 18. v1.0.32: Live Cloud Concert Relay (Settings -> Reserve QRs -> Live Mobile Audience Cards + Dad 1:1 Operator Remote + Reconnect!)
+  {
+    const { chromium } = require('playwright');
+    const relayMod = await import(pathToFileURL(resolve(desktopRoot, '../../server/concert-relay/dist/relay-core.js')).href);
+    const relayDataDir = mkdtempSync(join(tmpdir(), 'pb-e2e-relay-'));
+    const relaySecret = 'c0ffee1234567890abcdef1234567890abcdef1234567890abcdef1234567890';
+    const relaySrv = relayMod.createRelayServer({
+      dataDir: relayDataDir,
+      adminSecret: relaySecret,
+      host: '127.0.0.1',
+      port: 0,
+    });
+    const startedRelay = await relaySrv.start();
+    let mobileBrowser = null;
+    try {
+      // 1. Settings -> Card 8: Configure Relay URL + Encrypted Admin Secret + Test Connection!
+      await win.getByRole('tab', { name: 'Settings' }).click();
+      await win.waitForSelector('[data-relay-settings-card="1"]', { timeout: 6000 });
+      await win.locator('[data-relay-url-input="1"]').fill(startedRelay.url);
+      await win.locator('[data-relay-secret-input="1"]').fill(relaySecret);
+      await win.locator('[data-relay-max-audience-input="1"]').fill('50');
+      await win.locator('[data-relay-test-btn="1"]').click();
+      await win.waitForFunction(
+        () => (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Connected ✓'),
+        undefined,
+        { timeout: 8000 },
+      );
+      ok(true, 'Settings -> Section 8 Live Concert Cloud Relay saved encrypted secret & passed Test Connection (Connected ✓)');
+      await assertAllVisibleButtonsHaveTooltips(win, 'Settings Section 8 Live Concert Cloud Relay');
+      await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
+      await win.screenshot({ path: join(shotsDir, '19_relay_settings.png') });
+
+      // 2. Open Show ▾ -> Live Relay QRs (Remote & Audience Cards)… -> Verify BOTH QRs, Guest Code, Operator PIN & WhatsApp Invite!
+      await win.getByRole('tab', { name: 'Audio & Video' }).click();
+      await win.waitForTimeout(200);
+      await win.locator('[data-top-menu-btn="show"]').click();
+      await win.waitForSelector('[data-menu-item="relay-qrs"]', { timeout: 4000 });
+      await win.locator('[data-menu-item="relay-qrs"]').click();
+      await win.waitForSelector('[data-relay-audience-qr="1"] svg', { timeout: 8000 });
+      await win.waitForSelector('[data-relay-operator-qr="1"] svg', { timeout: 8000 });
+
+      const audienceUrl = (await win.locator('[data-relay-audience-url="1"]').innerText()).trim();
+      const operatorUrl = (await win.locator('[data-relay-operator-url="1"]').innerText()).trim();
+      const guestCode = (await win.locator('[data-relay-guest-code="1"]').innerText()).trim();
+      const operatorPin = (await win.locator('[data-relay-operator-pin="1"]').innerText()).replace(/[^0-9]/g, '');
+      ok(
+        audienceUrl.startsWith(startedRelay.url + '/a/') && operatorUrl.startsWith(startedRelay.url + '/r/') && guestCode.length >= 4 && operatorPin.length === 6,
+        `Relay QRs Modal reserved stable Audience URL (${audienceUrl}), Guest Code (${guestCode}), and distinct 6-digit Operator PIN`,
+      );
+      await assertAllVisibleButtonsHaveTooltips(win, 'Live Concert Relay QRs Modal');
+      await win.screenshot({ path: join(shotsDir, '20_relay_qrs_modal.png') });
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(220);
+
+      // 3. Verify Attendance tab shows Live Cards QR Ready badge & WhatsApp Invite includes the Audience URL + Guest Code!
+      await win.getByRole('tab', { name: 'Attendance' }).click();
+      await win.waitForSelector('[data-att-relay-btn="1"]', { timeout: 4000 });
+      ok(
+        (await win.locator('[data-att-relay-btn="1"]').innerText()).includes(guestCode),
+        `Attendance tab displays Live Cards QR Ready button with Guest Code (${guestCode})`,
+      );
+
+      // 4. Launch Concert Mode -> confirm Relay Live ✓ connects automatically (zero legacy Phone Remote Wi-Fi button)!
+      await win.getByRole('button', { name: '▶ Concert Mode' }).click();
+      await win.waitForTimeout(260);
+      if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+        await win.locator('[data-guard-continue-anyway="1"]').click();
+      }
+      await win.waitForSelector('.stage-overlay', { timeout: 8000 });
+      await win.waitForFunction(
+        () => (document.querySelector('[data-concert-relay-pill="1"]')?.textContent || '').includes('Relay Live ✓'),
+        undefined,
+        { timeout: 8000 },
+      );
+      ok(
+        (await win.locator('button:has-text("Phone Remote (QR)")').count()) === 0
+          && (await win.locator('[data-concert-relay-btn="1"]').isVisible()),
+        'Concert Mode replaced legacy LAN Phone Remote with live Internet Cloud Relay (Relay Live ✓)',
+      );
+
+      // 5. Open REAL Playwright mobile browser contexts (390x844) for BOTH Audience Guest AND Dad Operator Remote!
+      mobileBrowser = await chromium.launch({ headless: true });
+      const audCtx = await mobileBrowser.newContext({ viewport: { width: 390, height: 844 } });
+      const opCtx = await mobileBrowser.newContext({ viewport: { width: 390, height: 844 } });
+      const audPage = await audCtx.newPage();
+      const opPage = await opCtx.newPage();
+
+      // Audience Guest joins with Guest Code
+      await audPage.goto(audienceUrl);
+      await audPage.waitForSelector('#codeInput', { timeout: 6000 });
+      await audPage.fill('#codeInput', guestCode);
+      await audPage.click('#joinBtn');
+      await audPage.waitForSelector('[data-audience-live="1"].active', { timeout: 6000 });
+      await audPage.waitForFunction(
+        () => (document.querySelector('#connText')?.textContent || '').includes('Live'),
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(
+        await audPage.evaluate(() => document.querySelectorAll('video, audio').length === 0),
+        'Audience mobile viewer renders ZERO <video> and ZERO <audio> tags (cards only!)',
+      );
+
+      // Dad Operator unlocks with private 6-digit Operator PIN
+      await opPage.goto(operatorUrl);
+      await opPage.waitForSelector('#pinInput', { timeout: 6000 });
+      await opPage.fill('#pinInput', operatorPin);
+      await opPage.click('#loginBtn');
+      await opPage.waitForSelector('[data-operator-live="1"].active', { timeout: 6000 });
+      await opPage.waitForFunction(
+        () => (document.querySelector('[data-op-audience-count="1"]')?.textContent || '').includes('1 / 50'),
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Dad Operator Remote unlocked with 6-digit PIN and sees live Audience: 1 / 50 + Laptop SIM Connected ✓');
+
+      // Dad taps PLAY/BEGIN on his phone -> Mom's Concert Mode begins Segment 01 -> Dad taps Jump to Christmas Carols (2-card audio)!
+      await opPage.click('[data-op-cmd="play"]');
+      await win.waitForTimeout(450);
+      await opPage.locator('#jumpPanel summary').click();
+      await opPage.locator('#jumpList button:has-text("Christmas Carols Two-Slide")').first().click();
+      await audPage.waitForFunction(
+        () => (document.querySelector('[data-audience-card="1"]')?.textContent || '').includes('Slide 1 — Ludwig van Beethoven'),
+        undefined,
+        { timeout: 8000 },
+      );
+      ok(
+        await audPage.evaluate(() => {
+          const img = document.querySelector('[data-audience-card="1"] img');
+          return Boolean(img && img.complete && img.naturalWidth > 0) && document.querySelectorAll('video, audio').length === 0;
+        }),
+        'Audience phone synced live Concert Card ("Slide 1 — Ludwig van Beethoven") with cached compressed photo & ZERO video/audio!',
+      );
+      await audPage.screenshot({ path: join(shotsDir, '21_mobile_audience_card.png') });
+      await opPage.screenshot({ path: join(shotsDir, '22_mobile_operator_remote.png') });
+
+      // Dad jumps to Rachmaninov Concerto Live (video w/ side cards) -> Audience phone shows Side Card (NO video) -> Dad clicks Hide Card › -> Audience switches cleanly to piece title!
+      await opPage.locator('#jumpList button:has-text("Rachmaninov Concerto Live")').first().click();
+      await audPage.waitForFunction(
+        () => (document.querySelector('[data-audience-card="1"]')?.textContent || '').includes('Evgeny Kissin — Pianist'),
+        undefined,
+        { timeout: 8000 },
+      );
+      ok(
+        await audPage.evaluate(() => document.querySelectorAll('video, audio').length === 0),
+        'Video segment displays synced Side Card ("Evgeny Kissin — Pianist") on Audience phone with ZERO video/audio streaming',
+      );
+      await opPage.click('[data-op-cmd="sideCard"]');
+      await win.waitForFunction(
+        () => document.querySelector('[data-video-sidecard-split="1"]')?.classList.contains('is-collapsed') === true,
+        undefined,
+        { timeout: 6000 },
+      );
+      await audPage.waitForFunction(
+        () => !(document.querySelector('[data-audience-card="1"]')?.textContent || '').includes('Evgeny Kissin — Pianist')
+          && (document.querySelector('[data-audience-card="1"]')?.textContent || '').includes('Rachmaninov Concerto Live'),
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Dad Operator Hide Card command collapsed Mom’s side card & updated Audience phone cleanly');
+
+      // Dad taps Black Screen on his phone -> BOTH Mom's Concert Mode AND Audience phone dim to pure black cleanly!
+      await opPage.click('[data-op-cmd="blackout"]');
+      await win.waitForFunction(
+        () => document.querySelector('[data-blackout-curtain="1"]')?.classList.contains('is-active') === true,
+        undefined,
+        { timeout: 6000 },
+      );
+      await audPage.waitForFunction(
+        () => document.querySelector('[data-audience-blackout="1"]')?.classList.contains('on') === true,
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Dad Operator Black Screen command dimmed BOTH Mom’s Concert Mode stage AND Audience phone in real time');
+
+      // Dad taps Restore Screen + Full Screen toggle from his phone!
+      await opPage.click('[data-op-cmd="blackout"]');
+      await opPage.click('[data-op-cmd="fullscreen"]');
+      await win.waitForFunction(
+        () => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === true,
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Dad Operator Full Screen command toggled Mom’s Concert Mode Full Screen remotely');
+      await opPage.click('[data-op-cmd="fullscreen"]');
+      await win.waitForFunction(
+        () => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false,
+        undefined,
+        { timeout: 6000 },
+      );
+
+      // Exit Concert Mode cleanly
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(260);
+      await audCtx.close();
+      await opCtx.close();
+    } finally {
+      if (mobileBrowser) await mobileBrowser.close();
+      await relaySrv.stop();
+      rmSync(relayDataDir, { recursive: true, force: true });
+    }
   }
 
   // Final zero-errors audit

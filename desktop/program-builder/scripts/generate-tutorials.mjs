@@ -916,7 +916,7 @@ try {
       kicker: 'Core Guide 5 of 6 · Show Time',
       title: 'Rehearsal Mode, Concert Mode & Big Controls',
       subtitle: 'Practice calmly at home, test hall speakers, play soft lobby music, and run the evening with Big PLAY & Big PAUSE.',
-      footer: 'Auto Full-Stage Cinema · Big PLAY & PAUSE · Sound Check · Phone Remote',
+      footer: 'Tactile Console · Seamless Full Screen · Side Cards · Cloud Relay QRs',
     });
     beats.push({ png: p0, narration: 'Core Guide 5: Rehearsal Mode and Concert Mode—everything you need for a smooth, joyful concert evening.' });
 
@@ -980,17 +980,16 @@ try {
       await win.waitForTimeout(260);
     }
 
-    // Beat 4: Private Est. Finish Clock & Phone Remote QR
-    await win.getByRole('button', { name: 'Phone Remote (QR)' }).click();
-    await win.waitForTimeout(300);
+    // Beat 4: Private Est. Finish Clock & Cloud Relay QRs (Operator Remote + Live Audience Cards)
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 4: Finish Clock & Phone Remote',
-      caption: 'Your private operator bar shows Estimated Finish Time & speaking notes, and Phone Remote QR lets you control the concert from your phone!',
-      spotlightSelector: '[data-est-finish="1"]',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 4: Finish Clock & Cloud Relay QRs',
+      caption: 'Your private operator bar tracks Estimated Finish Time & speaking notes, and Relay QRs shares Live Audience Cards & Dad’s Operator Phone Remote over mobile data!',
+      spotlightSelector: '[data-concert-relay-btn="1"]',
       scrollIntoView: false,
+      captionBottom: 132,
     });
-    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes, and scanning the Phone Remote QR code on the same Wi-Fi lets you pause, rewind five seconds, toggle Black Screen, or continue from anywhere in the hall.' });
+    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes. Click Relay QRs—or prepare codes days ahead from the Show menu—to share Live Audience Concert Cards with up to fifty guests and run every concert control from your own private Operator Phone Remote over mobile data, even with no Wi-Fi in the concert hall.' });
 
     await win.keyboard.press('Escape');
     await win.waitForTimeout(260);
@@ -1004,7 +1003,7 @@ try {
     });
     beats.push({ png: pEnd, narration: 'Laptop sleep stays disabled automatically throughout Concert Mode. Next, watch Core Guide 6 to see exporting for another laptop, building one long movie, and Google Drive sync.' });
 
-    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Side Cards', true, beats));
+    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Side Cards & Cloud Relay Remote', true, beats));
   }
 
   // =========================================================================

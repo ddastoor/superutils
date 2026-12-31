@@ -148,6 +148,10 @@ export interface DesktopSettings {
   autoUpdateYtDlp: boolean;
   gdriveAutoSync: boolean;
   gdriveIncludeClipCache: boolean;
+  /** Optional dedicated Google Cloud e2-micro Concert Relay origin (`https://<static-ip>`). Admin Secret is stored encrypted separately via OS safeStorage! */
+  relayUrl?: string;
+  /** Default maximum simultaneous audience guests per concert (configurable 5..200, default 50). */
+  relayDefaultMaxAudience?: number;
   pronunciationEnabled: boolean;
   pronunciationRules: PronunciationRule[];
   sampleOfferDismissed: boolean;
@@ -395,12 +399,63 @@ export interface HandoffShowInfo {
   existingLocalTitle?: string;
 }
 
-export interface RemoteStatus {
-  running: boolean;
-  url: string;
-  qrSvg: string;
-  token: string;
-  connectedClients: number;
+export type RelayCommandAction =
+  | 'play'
+  | 'pause'
+  | 'toggle'
+  | 'back5'
+  | 'prev'
+  | 'next'
+  | 'blackout'
+  | 'fullscreen'
+  | 'titleBar'
+  | 'sideCard'
+  | 'prevCard'
+  | 'nextCard'
+  | 'waitBetween'
+  | 'jump'
+  | 'soundCheck'
+  | 'lobbyMusic'
+  | 'exit';
+
+export interface RelayConfigSummary {
+  relayUrl: string;
+  hasAdminSecret: boolean;
+  defaultMaxAudience: number;
+}
+
+export interface RelayTestResult {
+  ok: boolean;
+  message: string;
+  activeRooms?: number;
+  memoryMb?: number;
+  uptimeSec?: number;
+}
+
+export interface RelayRoomPrepared {
+  roomId: string;
+  relayOrigin: string;
+  audienceUrl: string;
+  audienceQrSvg: string;
+  guestCode: string;
+  operatorUrl: string;
+  operatorQrSvg: string;
+  operatorPin: string;
+  maxAudience: number;
+  expiresAt: string;
+  uploadedAssetsCount: number;
+  uploadedAssetsBytes: number;
+  uploadedAssetMap: Record<string, string>;
+  whatsappInviteText: string;
+}
+
+export interface RelayLiveStatus {
+  state: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+  roomId?: string;
+  audienceCount: number;
+  maxAudience: number;
+  operatorCount: number;
+  lastError?: string;
 }
 
 export interface GDriveStatus {
@@ -1296,11 +1351,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '07_rehearsal_concert_mode',
     number: 5,
-    rev: 6,
+    rev: 7,
     category: 'core',
-    title: 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Side Cards',
-    summary: 'Previewing in Rehearsal Mode, running Concert Mode with raised tactile console buttons, zero-flash tooltips, user-controlled seamless Full Screen, visual Black Screen curtain without pausing audio, live sliding Video Side-Card toggle (Hide Card / Side Card), Quiet Pause screen-hold, Sound Check & Lobby Music.',
-    durationLabel: '1:28',
+    title: 'Rehearsal Mode, Concert Mode, Side Cards & Cloud Relay Remote',
+    summary: 'Previewing in Rehearsal Mode, running Concert Mode with raised tactile console buttons, seamless Full Screen, visual Black Screen curtain without pausing audio, live sliding Video Side-Card toggle, Quiet Pause screen-hold, Sound Check, Lobby Music, and the SIM-ready Cloud Relay for Dad’s Operator Remote & Live Audience Concert Cards.',
+    durationLabel: '1:36',
     fileName: '07_rehearsal_concert_mode.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
   },
@@ -1884,6 +1939,8 @@ export function defaultDesktopSettings(defaultProjectsDir = ''): DesktopSettings
     autoUpdateYtDlp: true,
     gdriveAutoSync: true,
     gdriveIncludeClipCache: false,
+    relayUrl: '',
+    relayDefaultMaxAudience: 50,
     pronunciationEnabled: true,
     pronunciationRules: DEFAULT_PRONUNCIATION_RULES.map((r) => ({ ...r })),
     sampleOfferDismissed: false,
@@ -1983,12 +2040,17 @@ export function parseQuickPasteGuests(rawText: string, defaultStatus: GuestStatu
   return out;
 }
 
-/** Formats a friendly, ready-to-paste WhatsApp announcement or reminder message. */
+/** Formats a friendly, ready-to-paste WhatsApp announcement or reminder message (including Live Audience Concert Cards QR link + code when reserved!). */
 export function formatWhatsAppMessage(
-  project: Pick<ProgramProject, 'title' | 'eventDate' | 'eventTime' | 'venue' | 'notes' | 'attendance'>,
+  project: Pick<ProgramProject, 'title' | 'eventDate' | 'eventTime' | 'venue' | 'notes' | 'attendance' | 'relayRoom'>,
   kind: 'invite' | 'reminder',
+  opts?: { includeRelayCards?: boolean },
 ): string {
   const lines: string[] = [];
+  const relay = opts?.includeRelayCards === false ? undefined : project.relayRoom;
+  const hasLiveCards = Boolean(relay?.relayOrigin && relay?.roomId && relay?.guestCode);
+  const audienceUrl = hasLiveCards ? `${relay!.relayOrigin.replace(/\/+$/, '')}/a/${relay!.roomId}` : '';
+
   if (kind === 'invite') {
     lines.push(`*${project.title || 'Music Appreciation Program'}*`);
     if (project.notes?.subtitle?.trim()) lines.push(`_${project.notes.subtitle.trim()}_`);
@@ -2003,6 +2065,13 @@ export function formatWhatsAppMessage(
       lines.push('');
       lines.push(project.attendance.summaryLines.trim());
     }
+    if (hasLiveCards) {
+      lines.push('');
+      lines.push(`*Follow Tonight's Live Concert Cards on Your Phone (No Audio/Video):*`);
+      lines.push(`Link: ${audienceUrl}`);
+      lines.push(`Access Code: *${relay!.guestCode}*`);
+      lines.push(`_(Open before or during the concert — cards flip automatically with each piece!)_`);
+    }
     lines.push('');
     lines.push('Please reply here to let me know if you will be joining us (and if bringing a guest). Looking forward to seeing you!');
   } else {
@@ -2012,6 +2081,11 @@ export function formatWhatsAppMessage(
       lines.push(`When: ${when}`);
     }
     if (project.venue?.trim()) lines.push(`Where: ${project.venue.trim()}`);
+    if (hasLiveCards) {
+      lines.push('');
+      lines.push(`Live Concert Cards on Your Phone: ${audienceUrl}`);
+      lines.push(`Access Code: *${relay!.guestCode}*`);
+    }
     const awaiting = (project.attendance?.guests || []).filter((g) => g.status === 'awaiting' || g.status === 'maybe');
     if (awaiting.length > 0) {
       lines.push('');
@@ -3243,7 +3317,7 @@ export interface DesktopBridge {
   exportWholeShowMovie(dir: string, project: ProgramProject, opts?: WholeShowMovieOpts): Promise<{ moviePath: string; durationSec: number } | null>;
   exportAudienceTakeHomePack(dir: string, project: ProgramProject): Promise<{ destDir: string } | null>;
 
-  // Concert Mode (Dual-Screen Stage, Native Full Screen, Sleep Blocker, Phone Wi-Fi Remote)
+  // Concert Mode (Dual-Screen Stage, Native Full Screen, Sleep Blocker, Cloud Concert Relay)
   setKeepAwake(active: boolean, reason?: string): Promise<void>;
   setConcertFullScreen(active: boolean): Promise<{ fullScreen: boolean }>;
   onConcertFullScreenChanged(cb: (fullScreen: boolean) => void): () => void;
@@ -3251,10 +3325,33 @@ export interface DesktopBridge {
   openAudienceStageWindow(): Promise<{ dualScreen: boolean }>;
   sendStageState(payload: any): Promise<void>;
   closeAudienceStageWindow(): Promise<void>;
-  startPhoneRemote(): Promise<RemoteStatus>;
-  stopPhoneRemote(): Promise<void>;
-  updatePhoneRemoteState(payload: any): Promise<void>;
-  onPhoneRemoteCommand(cb: (cmd: { action: string; index?: number }) => void): () => void;
+  getRelayConfig(): Promise<RelayConfigSummary>;
+  saveRelayConfig(patch: { relayUrl?: string; adminSecret?: string; clearAdminSecret?: boolean; defaultMaxAudience?: number }): Promise<RelayConfigSummary>;
+  testRelayConnection(override?: { relayUrl?: string; adminSecret?: string }): Promise<RelayTestResult>;
+  prepareRelayRoom(
+    dir: string,
+    project: ProgramProject,
+    opts?: {
+      maxAudience?: number;
+      guestCode?: string;
+      operatorPin?: string;
+      regenerateOperatorPin?: boolean;
+      regenerateGuestCode?: boolean;
+    },
+  ): Promise<{ prepared: RelayRoomPrepared; state: LoadedProjectState }>;
+  endRelayRoom(dir: string, project: ProgramProject): Promise<{ deleted: boolean; state: LoadedProjectState }>;
+  connectRelayHost(dir: string, project: ProgramProject): Promise<RelayLiveStatus>;
+  disconnectRelayHost(): Promise<void>;
+  pushRelayLiveState(payload: any): Promise<void>;
+  onRelayStatus(cb: (status: RelayLiveStatus) => void): () => void;
+  onRelayCommand(cb: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number }) => void): () => void;
+  ackRelayCommand(cmdId: string, ok: boolean, error?: string): Promise<void>;
+  saveQrSvgImage(svgMarkup: string, suggestedName: string): Promise<string | null>;
+  printAudienceRelayFlyer(
+    dir: string,
+    project: ProgramProject,
+    prepared: Pick<RelayRoomPrepared, 'audienceUrl' | 'audienceQrSvg' | 'guestCode' | 'maxAudience'>,
+  ): Promise<{ printed: boolean }>;
 
   // Built-in Narrated Tutorial Video Guides (cached locally for offline replay)
   listTutorials(): Promise<TutorialVideoStatus[]>;

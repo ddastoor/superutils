@@ -29,7 +29,7 @@ await build({
       export * from './main/projects.ts';
       export * from './main/downloader.ts';
       export * from './main/booklet-pdf.ts';
-      export * from './main/remote-server.ts';
+      export * from './main/relay-client.ts';
       export * from './main/updater.ts';
       export * from './main/gdrive-sync.ts';
       export * from './main/linux-desktop.ts';
@@ -486,32 +486,86 @@ try {
     });
   }
 
-  // ------------------------------------------------------------------ 7. Phone / Tablet Wi-Fi Remote Server Auth & Commands
-  await test('Phone Remote LAN server enforces session token (403 without token), serves state, and dispatches commands', async () => {
+  // ------------------------------------------------------------------ 7. Cloud Concert Relay Client (Encrypted Secret, Room Prep, Asset Push, Host WS, Flyer & WhatsApp Invite)
+  await test('Cloud Concert Relay client: encrypted secret, Test Connection, room prep + asset dedup, live WS sync & command dispatch, WhatsApp invite, Door Flyer & room end', async () => {
+    const relayMod = await import(pathToFileURL(resolve(desktopRoot, '../../server/concert-relay/dist/relay-core.js')).href);
+    const relayDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-relay-srv-'));
+    const clientDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-relay-cli-'));
+    const secret = 'f0e1d2c3b4a5968778695a4b3c2d1e0f0123456789abcdef0123456789abcdef';
+    const srv = relayMod.createRelayServer({ dataDir: relayDataDir, adminSecret: secret, host: '127.0.0.1', port: 0 });
+    const started = await srv.start();
     const cmds = [];
-    const srv = new SUT.PhoneRemoteServer((c) => cmds.push(c));
-    const st = await srv.start('127.0.0.1');
+    const statuses = [];
+    const client = new SUT.ConcertRelayClient({
+      userDataDir: () => clientDataDir,
+      defaultProjectsRoot: () => clientDataDir,
+      secretCodec: {
+        encrypt: (p) => 'mockenc:' + Buffer.from(p, 'utf8').toString('base64'),
+        decrypt: (c) => Buffer.from(c.replace(/^mockenc:/, ''), 'base64').toString('utf8'),
+      },
+      onStatus: (s) => statuses.push(s),
+      onCommand: (c) => cmds.push(c),
+    });
     try {
-      assert.ok(st.running && st.qrSvg.includes('<svg'));
-      const base = st.url.split('?')[0];
-      const bad = await fetch(`${base}api/state?token=wrong`);
-      assert.equal(bad.status, 403, 'rejects invalid token');
+      assert.throws(() => SUT.normalizeRelayOrigin('http://34.1.2.3'), /https:\/\//);
+      assert.equal(SUT.normalizeRelayOrigin('34.1.2.3/'), 'https://34.1.2.3');
+      assert.equal(SUT.normalizeRelayOrigin(started.url), started.url);
 
-      srv.updateState({ programTitle: 'Beethoven Night', itemTitle: 'Moonlight', speakingNotes: 'Talk softly here', playing: true });
-      const good = await fetch(`${base}api/state?token=${st.token}`);
-      assert.equal(good.status, 200);
-      const stateJson = await good.json();
-      assert.equal(stateJson.speakingNotes, 'Talk softly here');
+      const savedCfg = client.saveConfig({ relayUrl: started.url, adminSecret: secret, defaultMaxAudience: 50 });
+      assert.equal(savedCfg.hasAdminSecret, true);
+      assert.equal(savedCfg.defaultMaxAudience, 50);
+      assert.ok(readFileSync(join(clientDataDir, 'relay-secret.enc'), 'utf8').startsWith('mockenc:'), 'secret stored via safeStorage codec, never plaintext');
 
-      const post = await fetch(`${base}api/cmd?token=${st.token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'back5' }),
-      });
-      assert.equal(post.status, 200);
-      assert.equal(cmds[0]?.action, 'back5');
+      const health = await client.testConnection();
+      assert.equal(health.ok, true, health.message);
+
+      // Prepare room with a real PNG card image + verify 2nd prepare skips already-cached image (0 KB!)
+      const projDir = mkdtempSync(join(tmpdir(), 'pb-unit-relay-proj-'));
+      try {
+        SUT.ensureProgramScaffold(projDir);
+        const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+        writeFileSync(join(projDir, '_program_data/card_images/portrait.png'), pngBytes);
+        const proj = SUT.createEmptyProject('windows');
+        proj.title = 'Beethoven Gala';
+        proj.eventDate = '2027-02-14';
+        proj.venue = 'Concert Hall';
+        const seg = SUT.createItem('mp3', 1);
+        seg.title = 'Moonlight Sonata';
+        seg.displayCards = [{ id: 'dc1', theme: 'navy', layout: 'photo-left', headline: 'Beethoven', bodyHtml: '<p>Masterpiece</p>', imageFile: 'portrait.png' }];
+        proj.items = [seg];
+
+        const prep1 = await client.prepareRoom(projDir, proj, { maxAudience: 40, guestCode: '4829', operatorPin: '739412' });
+        assert.ok(prep1.audienceQrSvg.includes('<svg') && prep1.operatorQrSvg.includes('<svg'));
+        assert.equal(prep1.maxAudience, 40);
+        assert.equal(prep1.uploadedAssetsCount, 1);
+        assert.ok(prep1.whatsappInviteText.includes(prep1.audienceUrl) && prep1.whatsappInviteText.includes('4829'));
+
+        const prep2 = await client.prepareRoom(projDir, proj);
+        assert.equal(prep2.roomId, prep1.roomId, 'reuses stable roomId so pre-shared Audience QR never breaks');
+        assert.equal(prep2.uploadedAssetsCount, 0, 'dedups already uploaded card image (0 KB over SIM!)');
+
+        const flyer = SUT.renderAudienceDoorFlyerHtml(proj, prep1);
+        assert.ok(flyer.includes('4829') && flyer.includes('Beethoven Gala') && flyer.includes('<svg'));
+
+        await client.connectHost(projDir, proj);
+        for (let i = 0; i < 40 && statuses[statuses.length - 1]?.state !== 'connected'; i++) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        assert.equal(statuses[statuses.length - 1]?.state, 'connected');
+        client.pushLiveState({ stateSeq: 1, stageMode: 'lobby', blackout: false, currentIndex: -1, totalItems: 1, playing: false, isAutoPaused: true, fullScreen: false, showVideoTitleBar: true, isVideo: false, hasVideoSideCards: false, showSideCard: false, hasManualCards: false, cardIndex: 0, cardTotal: 0, waitBetween: false, soundCheckActive: false, hasLobbyMusic: false, lobbyMusicPlaying: false, elapsedSec: 0, durationSec: 0, totalElapsedSec: 0, totalShowSec: 0, remainingSec: 0 });
+        client.disconnectHost();
+
+        const ended = await client.endRoom(proj);
+        assert.equal(ended, true);
+        assert.equal(proj.relayRoom, undefined);
+      } finally {
+        rmSync(projDir, { recursive: true, force: true });
+      }
     } finally {
+      client.disconnectHost();
       await srv.stop();
+      rmSync(relayDataDir, { recursive: true, force: true });
+      rmSync(clientDataDir, { recursive: true, force: true });
     }
   });
 

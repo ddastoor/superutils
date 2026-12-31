@@ -20,3 +20,4 @@ desktop/program-builder/dist-main/
 desktop/program-builder/dist-renderer/
 desktop/program-builder/release/
 desktop/program-builder/renderer/public/fonts/
+server/concert-relay/dist/

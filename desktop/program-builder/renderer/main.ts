@@ -35,6 +35,7 @@ import {
   showPrintModal,
   showProjectGuardModal,
   showQuickGuideModal,
+  showRelayQrsModal,
   showReuseModal,
   showSetupModal,
   showUsbExportModal,
@@ -656,6 +657,7 @@ const ctx: AppCtx = {
   openConcertHandoffModal: () => showConcertHandoffModal(ctx),
   openQuickGuideModal: (initialLessonId?: string) => showQuickGuideModal(ctx, initialLessonId ? { initialLessonId } : undefined),
   openAboutModal: () => showAboutModal(ctx),
+  openRelayQrModal: (opts) => showRelayQrsModal(ctx, opts),
 
   openRehearsal(startIndex?: number) {
     if (!ctx.loaded) return;
@@ -1264,6 +1266,11 @@ function renderInner(): void {
       'data-tip': 'Launch full-screen Concert Mode for your live audience with Lobby Screen, Sound Check, Big PLAY & PAUSE, and dual-screen support.',
       onclick: () => { openTopMenu = null; render(); ctx.openConcertMode(); },
     }, el('strong', null, '▶ Launch Concert Mode'), el('span', null, 'Full-screen live presentation with Big PLAY & PAUSE')),
+    el('button', {
+      type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'relay-qrs',
+      'data-tip': 'Prepare or share the Audience Live Concert Cards QR + Access Code (can be sent days ahead!) and Dad’s private Operator Phone Remote QR + 6-digit PIN.',
+      onclick: () => { openTopMenu = null; render(); ctx.openRelayQrModal(); },
+    }, el('strong', null, 'Live Relay QRs (Remote & Audience Cards)…'), el('span', null, project.relayRoom ? `Reserved · Guest Code ${project.relayRoom.guestCode} (max ${project.relayRoom.maxAudience})` : 'Share Audience Cards QR days ahead & Dad’s Operator Remote over mobile data')),
     el('button', {
       type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'show-details',
       'data-tip': 'Edit this concert’s Date, Start Time, Venue / Hall, and Target Length (tracks automatically in the Project Makefile DAG).',

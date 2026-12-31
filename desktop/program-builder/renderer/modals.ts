@@ -21,6 +21,7 @@ import {
   type PrinterOption,
   type ProjectBuildEval,
   type ProjectSummary,
+  type RelayRoomPrepared,
   type RemovableDrive,
   type RepertoireArchiveReport,
   type ToolingStatus,
@@ -2583,4 +2584,288 @@ export function showJoinSegmentsModal(
   }, `Join & Build ${outKind.toUpperCase()} Now`) as HTMLButtonElement;
 
   const close = showModal(`Join ${orderedIds.length} Segments into One ${outKind.toUpperCase()}`, body, [cancelBtn, confirmBtn]);
+}
+
+// ------------------------------------------------------------------ 13. Live Concert Cloud Relay QRs (Audience Live Cards + Dad's Private Operator Remote)
+
+export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void }): void {
+  const loaded = ctx.loaded;
+  if (!loaded) {
+    ctx.toast('Open a concert program first.', 'info');
+    return;
+  }
+
+  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-relay-qr-modal': '1' },
+    el('span', { class: 'muted' }, 'Checking Live Concert Cloud Relay configuration…'),
+  );
+  let close: () => void = () => {};
+
+  const renderNotConfigured = () => {
+    slot.replaceChildren(
+      el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
+        el('strong', { style: 'font-family:var(--font-serif);font-size:1.12em' }, 'Connect Your Concert Relay Server First'),
+        el('p', { class: 'muted', style: 'margin:0' },
+          'Program Builder’s Live Concert Cloud Relay runs over a SIM mobile-data dongle (no hall Wi-Fi needed) to give Dad a full 1:1 Phone Remote and let up to 50 audience guests follow synced Concert Cards (zero video/audio streaming).',
+        ),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button',
+            class: 'btn primary',
+            'data-tip': 'Jump directly to Settings → 8. Live Concert Cloud Relay to paste your e2-micro HTTPS URL and encrypted Admin Secret.',
+            onclick: () => {
+              close();
+              ctx.activeTab = 'settings';
+              ctx.render();
+            },
+          }, 'Open Settings → Live Concert Cloud Relay'),
+          el('button', {
+            type: 'button',
+            class: 'btn',
+            'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & hardening guide in your browser.',
+            onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
+          }, 'Step-by-Step GCP Setup Guide ↗'),
+        ),
+      ),
+    );
+  };
+
+  let lastPrepared: RelayRoomPrepared | null = null;
+  let busy = false;
+
+  const renderConfigured = (defaultMax: number) => {
+    const project = ctx.loaded!.project;
+    const existing = project.relayRoom;
+    const maxIn = el('input', {
+      class: 'input',
+      type: 'number',
+      min: 5,
+      max: 200,
+      style: 'width:92px',
+      value: String(lastPrepared?.maxAudience ?? existing?.maxAudience ?? defaultMax),
+      'data-relay-modal-max': '1',
+      'data-tip': 'Maximum simultaneous audience guests allowed to view Live Concert Cards for this concert (5–200, default 50).',
+    }) as HTMLInputElement;
+    const codeIn = el('input', {
+      class: 'input',
+      style: 'width:130px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700',
+      maxlength: 12,
+      placeholder: 'Auto (4 digits)',
+      value: lastPrepared?.guestCode ?? existing?.guestCode ?? '',
+      'data-relay-modal-code': '1',
+      'data-tip': 'Short 4–12 character Guest Access Code that guests enter after scanning the Audience QR code (cannot match the Operator PIN).',
+    }) as HTMLInputElement;
+
+    const statusLine = el('div', { class: 'muted', style: 'font-size:0.92em', 'data-relay-sync-summary': '1' },
+      lastPrepared
+        ? (lastPrepared.uploadedAssetsCount > 0
+            ? `Room reserved ✓ · Synced ${lastPrepared.uploadedAssetsCount} compressed card photo${lastPrepared.uploadedAssetsCount === 1 ? '' : 's'} (${Math.max(1, Math.round(lastPrepared.uploadedAssetsBytes / 1024))} KB total).`
+            : 'Room reserved ✓ · All Concert Card photos are cached and ready on your relay (0 KB extra data).')
+        : 'Click "Prepare / Sync Concert Room" to reserve your stable QR codes & pre-push compressed Concert Card photos.',
+    );
+
+    const runPrepare = async (extra?: { regenerateOperatorPin?: boolean; regenerateGuestCode?: boolean }) => {
+      if (busy || !ctx.loaded) return;
+      busy = true;
+      statusLine.textContent = 'Reserving concert room & syncing compressed Concert Card photos…';
+      try {
+        const res = await ctx.bridge.prepareRelayRoom(ctx.loaded.dir, ctx.loaded.project, {
+          maxAudience: Math.max(5, Math.min(200, Math.round(Number(maxIn.value) || defaultMax))),
+          ...(codeIn.value.trim() && !extra?.regenerateGuestCode ? { guestCode: codeIn.value.trim() } : {}),
+          ...extra,
+        });
+        ctx.loaded = res.state;
+        lastPrepared = res.prepared;
+        opts?.onPrepared?.();
+        ctx.toast(
+          extra?.regenerateOperatorPin
+            ? `Generated new 6-digit Operator PIN (${res.prepared.operatorPin}) — older operator sessions disconnected!`
+            : `Live Concert Relay ready (max ${res.prepared.maxAudience} guests)!`,
+          'ok',
+        );
+        ctx.render();
+        renderConfigured(defaultMax);
+      } catch (e: any) {
+        statusLine.textContent = e?.message || 'Could not contact Concert Relay server.';
+        ctx.toast(e?.message || 'Could not prepare Relay room.', 'err');
+      } finally {
+        busy = false;
+      }
+    };
+
+    const cardsRow = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px' });
+
+    if (lastPrepared) {
+      const prep = lastPrepared;
+      const audQrHost = el('div', {
+        style: 'width:190px;height:190px;margin:6px auto;background:#fff;padding:8px;border-radius:12px;border:1.5px solid var(--border)',
+        'data-relay-audience-qr': '1',
+      });
+      audQrHost.innerHTML = prep.audienceQrSvg;
+
+      const opQrHost = el('div', {
+        style: 'width:190px;height:190px;margin:6px auto;background:#fff;padding:8px;border-radius:12px;border:1.5px solid var(--border)',
+        'data-relay-operator-qr': '1',
+      });
+      opQrHost.innerHTML = prep.operatorQrSvg;
+
+      cardsRow.append(
+        // Card 1: Audience Live Cards (Shareable days ahead!)
+        el('section', { class: 'card col', style: 'background:var(--surface-2);gap:8px;align-items:center;text-align:center' },
+          el('span', { class: 'badge ok' }, `Audience Live Cards · Max ${prep.maxAudience} Guests`),
+          el('strong', { style: 'font-family:var(--font-serif);font-size:1.1em' }, 'Share Days Ahead via WhatsApp or Door Flyer'),
+          audQrHost,
+          el('div', { style: 'padding:6px 14px;border-radius:10px;background:var(--surface);border:1.5px solid var(--oak-brass)' },
+            el('div', { class: 'muted', style: 'font-size:0.8em;text-transform:uppercase;letter-spacing:0.08em' }, 'Guest Access Code'),
+            el('strong', { style: 'font-size:1.45em;letter-spacing:0.16em;color:var(--accent)', 'data-relay-guest-code': '1' }, prep.guestCode),
+          ),
+          el('div', { class: 'muted', style: 'font-size:0.82em;word-break:break-all', 'data-relay-audience-url': '1' }, prep.audienceUrl),
+          el('span', { class: 'muted', style: 'font-size:0.84em' }, 'Shows synced Concert Cards ONLY (strictly zero video & zero audio). Early scanners see a waiting screen that flips live automatically!'),
+          el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:6px;margin-top:4px' },
+            el('button', {
+              type: 'button',
+              class: 'btn sm primary',
+              'data-relay-copy-wa': '1',
+              'data-tip': 'Copy a complete WhatsApp invitation containing the Concert Title, Date, Venue, Audience Live Cards Link, and Guest Access Code.',
+              onclick: async () => {
+                await ctx.bridge.writeClipboardText(prep.whatsappInviteText);
+                ctx.toast('Copied WhatsApp Invite with Live Concert Cards link & Access Code!', 'ok');
+              },
+            }, 'Copy WhatsApp Invite'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'data-tip': 'Save the Audience QR code as a crisp vector image (.svg) to attach in WhatsApp or email.',
+              onclick: async () => {
+                const p = await ctx.bridge.saveQrSvgImage(prep.audienceQrSvg, `${project.title}_Audience_QR`);
+                if (p) ctx.toast(`Saved Audience QR image to ${p}`, 'ok');
+              },
+            }, 'Save QR Image'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'data-tip': 'Print a large-print A4 Concert Hall Door Flyer with the Audience QR Code and Guest Access Code (also saves Audience_Live_Cards_QR_Flyer.pdf inside your concert folder).',
+              onclick: async () => {
+                const r = await ctx.bridge.printAudienceRelayFlyer(ctx.loaded!.dir, ctx.loaded!.project, prep);
+                if (r.printed) ctx.toast('Sent Audience QR Door Flyer to printer!', 'ok');
+              },
+            }, 'Print Door Flyer'),
+          ),
+        ),
+        // Card 2: Dad's Private Operator Phone Remote
+        el('section', { class: 'card col', style: 'background:var(--surface-2);gap:8px;align-items:center;text-align:center;border-color:var(--accent)' },
+          el('span', { class: 'badge err' }, 'PRIVATE — DAD / OPERATOR ONLY'),
+          el('strong', { style: 'font-family:var(--font-serif);font-size:1.1em' }, 'Full 1:1 Concert Mode Phone Remote'),
+          opQrHost,
+          el('div', { style: 'padding:6px 14px;border-radius:10px;background:var(--surface);border:1.5px solid var(--accent)' },
+            el('div', { class: 'muted', style: 'font-size:0.8em;text-transform:uppercase;letter-spacing:0.08em' }, 'Private 6-Digit Operator PIN'),
+            el('strong', { style: 'font-size:1.45em;letter-spacing:0.16em;color:var(--ink)', 'data-relay-operator-pin': '1' }, `${prep.operatorPin.slice(0, 3)}-${prep.operatorPin.slice(3)}`),
+          ),
+          el('div', { class: 'muted', style: 'font-size:0.82em;word-break:break-all', 'data-relay-operator-url': '1' }, prep.operatorUrl),
+          el('span', { class: 'muted', style: 'font-size:0.84em' }, 'Controls PLAY, PAUSE, Black Screen, Full Screen, Side Card, Next/Prev, Speaking Notes & Jump — works from mobile data anywhere in the hall!'),
+          el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:6px;margin-top:4px' },
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'data-relay-rotate-pin': '1',
+              'data-tip': 'Generate a brand-new 6-digit Operator PIN and immediately disconnect any phone using the old PIN.',
+              onclick: () => void runPrepare({ regenerateOperatorPin: true }),
+            }, 'Regenerate PIN'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'data-tip': 'Copy Dad’s private Operator Remote link to clipboard.',
+              onclick: async () => {
+                await ctx.bridge.writeClipboardText(`${prep.operatorUrl}\nOperator PIN: ${prep.operatorPin}`);
+                ctx.toast('Copied private Operator Remote link & PIN.', 'ok');
+              },
+            }, 'Copy Operator Link'),
+          ),
+        ),
+      );
+    }
+
+    slot.replaceChildren(
+      el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:10px;align-items:flex-end' },
+          el('label', { class: 'col', style: 'gap:4px' },
+            el('strong', { style: 'font-size:0.9em' }, 'Max Audience Guests:'),
+            maxIn,
+          ),
+          el('label', { class: 'col', style: 'gap:4px' },
+            el('strong', { style: 'font-size:0.9em' }, 'Guest Access Code:'),
+            codeIn,
+          ),
+          el('button', {
+            type: 'button',
+            class: 'btn primary',
+            'data-relay-prepare-btn': '1',
+            'data-tip': 'Reserve or update this concert’s room on your Google Cloud Relay and push compressed Concert Card photos once.',
+            onclick: () => void runPrepare(),
+          }, lastPrepared ? 'Update Settings & Re-Sync Cards' : 'Prepare Live Relay QRs Now'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Pick a fresh random 4-digit Guest Access Code (disconnects any guest phones using the previous code).',
+            onclick: () => void runPrepare({ regenerateGuestCode: true }),
+          }, 'New Guest Code'),
+        ),
+        statusLine,
+      ),
+      cardsRow,
+      ...(lastPrepared
+        ? [el('div', { class: 'row-between', style: 'padding-top:4px' },
+            el('span', { class: 'muted', style: 'font-size:0.86em' }, `Room automatically expires ${new Date(lastPrepared.expiresAt).toLocaleString()} (24h after concert).`),
+            el('button', {
+              type: 'button',
+              class: 'btn sm danger',
+              'data-relay-end-room': '1',
+              'data-tip': 'Immediately end this concert room on your relay server, disconnect all phones, and delete its cached card photos.',
+              onclick: async () => {
+                if (!ctx.loaded) return;
+                if (!await ctx.confirm(
+                  'End & Delete Concert Relay Room?',
+                  'This immediately closes the room on your relay server, disconnects all audience & operator phones, and deletes cached card photos.\n\nYou can always reserve a fresh room later.',
+                  'End Room Now',
+                  true,
+                )) return;
+                const res = await ctx.bridge.endRelayRoom(ctx.loaded.dir, ctx.loaded.project);
+                ctx.loaded = res.state;
+                lastPrepared = null;
+                ctx.toast('Ended and deleted Concert Relay room.', 'info');
+                ctx.render();
+                renderConfigured(defaultMax);
+              },
+            }, 'End & Delete Room'),
+          )]
+        : []),
+    );
+  };
+
+  void ctx.bridge.getRelayConfig().then(async (cfg) => {
+    if (!cfg.relayUrl || !cfg.hasAdminSecret) {
+      renderNotConfigured();
+      return;
+    }
+    renderConfigured(cfg.defaultMaxAudience);
+    // Automatically prepare / refresh room right away so Dad sees both QRs in 1 click!
+    try {
+      const res = await ctx.bridge.prepareRelayRoom(loaded.dir, loaded.project);
+      ctx.loaded = res.state;
+      lastPrepared = res.prepared;
+      opts?.onPrepared?.();
+      ctx.render();
+      renderConfigured(cfg.defaultMaxAudience);
+    } catch (e: any) {
+      const s = slot.querySelector('[data-relay-sync-summary]') as HTMLElement | null;
+      if (s) s.textContent = e?.message || 'Could not reach Concert Relay server — click Prepare Live Relay QRs Now to retry.';
+    }
+  });
+
+  const closeBtn = el('button', {
+    type: 'button',
+    class: 'btn primary',
+    'data-tip': 'Close the Live Concert Relay QRs dialog.',
+    onclick: () => close(),
+  }, 'Done');
+  close = showModal(`Live Concert Relay QRs — ${loaded.project.title}`, slot, [closeBtn]);
 }
