@@ -48,21 +48,39 @@ Official references:
 
 ---
 
-## Part A — Create Your `e2-micro` VM in Google Cloud Console (~5 Minutes)
+## Part A — Set Up India INR Billing with UPI & Create Your `e2-micro` VM (~7 Minutes)
 
-1. **Open Google Cloud Console:**
-   https://console.cloud.google.com/
-   *(India Billing Note: Select **India** as your billing country so invoices are in **INR (₹)**. Use an Indian Visa/Mastercard credit or debit card with **International Transactions enabled** — Google runs a small refundable RBI e-mandate verification hold when setting up billing.)*
-2. **Create a dedicated project** (for example `concert-relay-mumbai`):
+### Step A1 — Create Your India INR Cloud Billing Account Using UPI (Google Pay / PhonePe / Paytm / BHIM)
+1. **Open Google Cloud Billing:**
+   https://console.cloud.google.com/billing/create
+2. **Account Information (CRITICAL — currency cannot be changed later!):**
+   - **Country:** **`India`**
+   - **Currency:** **`INR (Indian Rupee)`** *(Required for UPI!)*
+   - **What best describes your needs?** Select **`Personal project`** (or `Small business`) → click **Continue**.
+3. **Payments Profile & Tax Info:**
+   - **Account type:** **`Individual`** *(no GSTIN required!)* — choose `Organization` only if you have a GSTIN and want GST tax invoices.
+   - Enter your **Mumbai Name & Address** (Maharashtra, PIN code).
+4. **Select UPI as Your Payment Method:**
+   - Under **How you pay**, choose **`Manual payments`** *(Prepay — acts like a hard wallet cap so Google can NEVER auto-charge your bank unexpectedly!)* OR **`Automatic payments`** *(uses **UPI AutoPay** mandate within RBI's ₹15,000 limit)*.
+   - Under **Payment method**, select **`Pay with UPI`** *(or **`Add payment method → UPI`**)*.
+   - **Complete Verification / Initial Prepayment:**
+     - **Manual (Prepay) UPI:** Enter the minimum initial credit amount prompted (typically **₹500–₹1,000 INR**) → click **Continue → Pay now** → scan the dynamic **UPI QR code** using **Google Pay, PhonePe, Paytm, or BHIM** and enter your UPI PIN. *(That ₹500–₹1,000 stays as your own credit balance — on Always Free `us-west1` with ₹0 usage it isn't spent, and if IPv4 bills ~₹13/day it covers months while you test! Note: Google notes manual UPI credit clearance can occasionally take from a few minutes up to 24 hours.)*
+     - **UPI AutoPay:** Enter your UPI ID (e.g. `yourname@okaxis` / `@okicici` / `@ybl`), approve the ₹2/mandate request inside your UPI app, and you can inspect or revoke the mandate anytime inside your UPI app's **Autopay** menu.
+   - *(Fallback Note: If Google's promotional "Start Free Trial" screen hides UPI and asks for a card strictly to unlock the 90-day \$300 trial, create a standard INR Billing Account directly at https://console.cloud.google.com/billing/create using **Manual payments → Pay with UPI**, OR pay any accrued balance anytime via **Billing → Payment overview → Make a payment → Pay with UPI**!)*
+
+### Step A2 — Create Your Dedicated Project & Set a ₹100 / ₹500 Budget Alert
+1. **Create a dedicated project** (for example `concert-relay-mumbai`):
    https://console.cloud.google.com/projectcreate
-   *(Wait ~15 seconds, then select your new project in the top-left project dropdown.)*
-3. **Set an INR Monthly Billing Budget Alert (₹100 or ₹500) right away:**
+   *(Wait ~15 seconds, select `concert-relay-mumbai` in the top-left project dropdown, and link it to your new India INR UPI billing account when prompted.)*
+2. **Set an INR Monthly Billing Budget Alert (₹100 or ₹500) right away:**
    https://console.cloud.google.com/billing/budgets
-   - Click **Create Budget** → scope to your new project → Target amount **₹500** (or **₹100** if you want an alert the moment even ₹50 accrues!) → email alerts at 50%, 90%, 100% → **Finish**.
-4. **Create the `e2-micro` Compute Engine VM:**
+   - Click **Create Budget** → scope to `concert-relay-mumbai` → Target amount **₹100** (for instant early warning!) or **₹500** → enable email alerts at **50%, 90%, 100%** → **Finish**.
+
+### Step A3 — Create the `e2-micro` Compute Engine VM
+1. Open **Compute Engine → VM instances → Create Instance**:
    https://console.cloud.google.com/compute/instancesAdd
    - **Name:** `concert-relay`
-   - **Region:** **`us-west1` (Oregon)** *(recommended — fastest Always Free region from Mumbai, ~230 ms!)* — or **`asia-south1` (Mumbai)** only if choosing Paid Option 3A/3B.
+   - **Region:** **`us-west1` (Oregon)** *(recommended — fastest Always Free region from Mumbai, ~230 ms live ping!)* — or **`asia-south1` (Mumbai)** only if choosing Paid Option 3A/3B.
    - **Zone:** Any zone (e.g. `us-west1-b`)
    - **Machine configuration:** Series **`E2`** → Machine type **`e2-micro`**
    - **OS and storage → Change:**
@@ -78,7 +96,13 @@ Official references:
      - Name: `concert-relay-ip` → **Reserve**
      - **Network Service Tier:** Leave on **`Premium`** for `us-west1` (or switch to **`Standard`** if you chose Paid `asia-south1` Mumbai to get 200 GiB/mo free egress!).
    - Click **Create**.
-5. After ~30 seconds, open **VM instances** (https://console.cloud.google.com/compute/instances) and copy your **External Static IP** (for example `34.xx.yy.zz`).
+2. After ~30 seconds, open **VM instances** (https://console.cloud.google.com/compute/instances) and copy your **External Static IP** (for example `34.xx.yy.zz`).
+
+### Topping Up or Paying Manually via UPI Anytime Later
+Whenever you want to check your balance or top up via UPI:
+1. Open **Billing → Payment overview**: https://console.cloud.google.com/billing
+2. Click **Make a payment** (or **Pay early**) → enter your INR amount → select **Pay with UPI** → **Continue → Pay now**.
+3. Scan the dynamic **UPI QR code** in Google Pay / PhonePe / Paytm / BHIM and approve with your UPI PIN.
 
 ---
 
