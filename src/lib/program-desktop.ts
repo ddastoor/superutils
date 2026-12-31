@@ -1289,11 +1289,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '07_rehearsal_concert_mode',
     number: 5,
-    rev: 4,
+    rev: 5,
     category: 'core',
-    title: 'Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls',
-    summary: 'Previewing in Rehearsal Mode, running Concert Mode with automatic Full-Stage Cinema View on plain tracks, small Exit Full Stage button, dedicated Big ▶ PLAY & Big ⏸ PAUSE buttons, Sound Check & Lobby Music.',
-    durationLabel: '1:20',
+    title: 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Black Screen',
+    summary: 'Previewing in Rehearsal Mode, running Concert Mode with raised tactile console buttons, zero-flash tooltips, user-controlled seamless Full Screen, visual Black Screen curtain without pausing audio, Quiet Pause screen-hold, Sound Check & Lobby Music.',
+    durationLabel: '1:23',
     fileName: '07_rehearsal_concert_mode.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
   },
@@ -3236,8 +3236,10 @@ export interface DesktopBridge {
   exportWholeShowMovie(dir: string, project: ProgramProject): Promise<{ moviePath: string; durationSec: number } | null>;
   exportAudienceTakeHomePack(dir: string, project: ProgramProject): Promise<{ destDir: string } | null>;
 
-  // Concert Mode (Dual-Screen Stage, Sleep Blocker, Phone Wi-Fi Remote)
+  // Concert Mode (Dual-Screen Stage, Native Full Screen, Sleep Blocker, Phone Wi-Fi Remote)
   setKeepAwake(active: boolean, reason?: string): Promise<void>;
+  setConcertFullScreen(active: boolean): Promise<{ fullScreen: boolean }>;
+  onConcertFullScreenChanged(cb: (fullScreen: boolean) => void): () => void;
   getDisplayCount(): Promise<number>;
   openAudienceStageWindow(): Promise<{ dualScreen: boolean }>;
   sendStageState(payload: any): Promise<void>;

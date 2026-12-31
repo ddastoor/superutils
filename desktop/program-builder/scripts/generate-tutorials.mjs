@@ -197,7 +197,7 @@ async function captureTitleCard(outPng, { kicker, title, subtitle, footer }) {
   await clearOverlay();
 }
 
-async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true, scrollTopZero = false }) {
+async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true, scrollTopZero = false, captionBottom = 12 }) {
   await clearOverlay();
   // Move cursor to neutral top-left corner, blur inputs, and hide any stray tooltips or transient toasts!
   await win.mouse.move(1, 1).catch(() => {});
@@ -267,7 +267,7 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     }
   }
 
-  await win.evaluate(({ lessonLabel, stepLabel, caption, box, clampInsideMain, safeTop, safeBottom }) => {
+  await win.evaluate(({ lessonLabel, stepLabel, caption, box, clampInsideMain, safeTop, safeBottom, captionBottom }) => {
     const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const wrap = document.createElement('div');
     wrap.id = 'pb-tut-overlay';
@@ -295,14 +295,14 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
     `;
 
     const captionHtml = `
-      <div style="position:fixed;left:36px;right:36px;bottom:12px;padding:11px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:19px;line-height:1.35;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
+      <div style="position:fixed;left:36px;right:36px;bottom:${captionBottom}px;padding:11px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:19px;line-height:1.35;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
         ${esc(caption)}
       </div>
     `;
 
     wrap.innerHTML = spotHtml + badgeHtml + captionHtml;
     document.body.append(wrap);
-  }, { lessonLabel, stepLabel, caption, box, clampInsideMain, safeTop, safeBottom });
+  }, { lessonLabel, stepLabel, caption, box, clampInsideMain, safeTop, safeBottom, captionBottom });
 
   await win.waitForTimeout(70);
   await win.screenshot({ path: outPng });
@@ -937,6 +937,7 @@ try {
       caption: 'At home, open Show ▾ → Rehearse Show to preview every piece with your private notes beside it. Click Edit This Segment anytime!',
       spotlightSelector: 'button:has-text("Edit This Segment")',
       scrollIntoView: false,
+      captionBottom: 132,
     });
     beats.push({ png: p1, narration: 'Before concert day, open the Show menu and click Rehearse Show to preview your program at home. If you spot a tweak, click Edit This Segment to jump straight to that exact card.' });
     await win.getByRole('button', { name: 'Exit Rehearsal' }).click();
@@ -959,20 +960,23 @@ try {
     });
     beats.push({ png: p2, narration: 'On concert evening, Concert Mode opens on this welcoming Lobby Screen. Click Sound and Screen Check to chime left and right hall speakers, and optionally play soft lobby music that fades out smoothly when you begin.' });
 
-    // Beat 3: Auto Full-Stage Cinema View + Big PLAY & Big PAUSE!
+    // Beat 3: Tactile Console Buttons, Seamless Full Screen & Pure Black Screen Curtain!
     await win.getByRole('button', { name: '▶ Begin Program (Segment 01)' }).click();
-    await win.waitForTimeout(500);
+    await win.waitForTimeout(450);
+    await win.locator('[data-concert-fullscreen-btn="1"]').click();
+    await win.waitForTimeout(350);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Auto Full-Stage & Big PAUSE',
-      caption: 'Segments without on-screen cards automatically fill the screen! Big PLAY & Big PAUSE stay right below — click ⤡ Exit Full Stage anytime!',
-      spotlightSelector: '[data-concert-pause-btn="1"]',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Tactile Controls, Full Screen & Black Screen',
+      caption: 'Toggle ⤢ Full Screen or ■ Black Screen anytime — your audio and video keep playing seamlessly underneath! Quiet Pauses hold the previous screen cleanly.',
+      spotlightSelector: '[data-concert-blackout-btn="1"]',
       scrollIntoView: false,
+      captionBottom: 88,
     });
-    beats.push({ png: p3, narration: 'Segments without an on-screen card expand to full cinema view automatically. The Big Play and Big Pause buttons stay right at the bottom so you can pause any playing track temporarily and resume right in place—or click Exit Full Stage anytime for your notes.' });
+    beats.push({ png: p3, narration: 'Every concert control is a solid tactile console button at the bottom. Toggle Full Screen or the pure pitch-black Black Screen curtain anytime and your music keeps playing seamlessly without pausing or losing its place—and Quiet Pauses gently hold the previous screen until the next piece begins.' });
 
-    if (await win.locator('[data-exit-fullstage="1"]').isVisible().catch(() => false)) {
-      await win.locator('[data-exit-fullstage="1"]').click();
+    if (await win.locator('[data-concert-fullscreen-btn="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-concert-fullscreen-btn="1"]').click();
       await win.waitForTimeout(260);
     }
 
@@ -986,7 +990,7 @@ try {
       spotlightSelector: '[data-est-finish="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes, and scanning the Phone Remote QR code on the same Wi-Fi lets you pause, rewind five seconds, or continue from anywhere in the hall.' });
+    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes, and scanning the Phone Remote QR code on the same Wi-Fi lets you pause, rewind five seconds, toggle Black Screen, or continue from anywhere in the hall.' });
 
     await win.keyboard.press('Escape');
     await win.waitForTimeout(260);
@@ -996,11 +1000,11 @@ try {
       kicker: 'Core Guide 5 Complete ✓',
       title: 'Calm, Reliable Performance in the Hall',
       subtitle: 'Laptop sleep stays disabled automatically during Concert Mode so the screen never dims mid-piece.',
-      footer: 'Up Next: Core Guide 6 — USB Delivery, Mom’s Laptop, Cloud Sync & Updates',
+      footer: 'Up Next: Core Guide 6 — Deliver / Export, Mom’s Laptop, One Long Movie & Updates',
     });
-    beats.push({ png: pEnd, narration: 'Laptop sleep stays disabled automatically throughout Concert Mode. Next, watch Core Guide 6 to see USB delivery, moving shows to another laptop, and Google Drive sync.' });
+    beats.push({ png: pEnd, narration: 'Laptop sleep stays disabled automatically throughout Concert Mode. Next, watch Core Guide 6 to see exporting for another laptop, building one long movie, and Google Drive sync.' });
 
-    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Auto Full-Stage & Big Controls', true, beats));
+    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Black Screen', true, beats));
   }
 
   // =========================================================================

@@ -980,7 +980,7 @@ try {
   await win.waitForTimeout(900);
   ok(existsSync(join(testProjDir, 'Attendance_Sheet.pdf')), 'saved real Attendance_Sheet.pdf');
 
-  // ------------------------------------------------------------------ 9. Whole-Project Makefile DAG (Smart Guard + Build Project) & Concert Mode: Big ▶ PLAY + Big ⏸ PAUSE + Auto Full-Stage!
+  // ------------------------------------------------------------------ 9. Whole-Project Makefile DAG (Smart Guard + Build Project) & Concert Mode Overhaul (Tactile Buttons, Zero-Flash Tooltips, Seamless Full Screen & Black Screen Curtain, Quiet Pause Hold)
   // Before running Build Project, clicking ▶ Concert Mode MUST trigger the Smart Project Guard modal (listing any pending/finalize state)!
   ok((await win.locator('[data-project-dag-pill="1"]').getAttribute('data-project-dag-status')) === 'needs-build', 'top bar honestly shows Project Needs Build before Build Project is run');
   ok(!(await win.locator('[data-build-project-btn="1"]').isDisabled()), 'top-bar Build Project button is bright green and enabled before project finalize');
@@ -991,45 +991,216 @@ try {
   await win.locator('[data-guard-build-continue="1"]').click();
   await win.waitForSelector('.stage-overlay', { timeout: 60000 });
   ok(/concert lobby screen/i.test(await win.locator('.stage-overlay').innerText()), 'Smart Guard "Build Project First & Continue" built whole project and opened Concert Mode Lobby cleanly');
-  ok(await win.locator('[data-concert-play-btn="1"]').isVisible() && await win.locator('[data-concert-pause-btn="1"]').isVisible(), 'dedicated Big ▶ PLAY & Big ⏸ PAUSE buttons visible right from start of Concert Mode');
+  ok(await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false), 'Concert Mode opens cleanly in Normal View (100% user-controlled Full Screen)');
+  ok(
+    await win.locator('[data-concert-play-btn="1"]').isVisible()
+      && await win.locator('[data-concert-pause-btn="1"]').isVisible()
+      && await win.locator('[data-concert-blackout-btn="1"]').isVisible()
+      && await win.locator('[data-concert-fullscreen-btn="1"]').isVisible()
+      && await win.locator('[data-concert-exit-btn="1"]').isVisible(),
+    'all tactile raised concert console buttons (PLAY, PAUSE, Black Screen, Full Screen, Exit) visible from start of Concert Mode',
+  );
   ok((await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'true', 'Big ⏸ PAUSE automatically active while waiting on Lobby screen');
 
-  // Start Segment 01 (plain audio WITHOUT on-screen card!) -> MUST auto-enter Full-Stage Cinema View!
-  await win.locator('[data-concert-play-btn="1"]').click();
-  await win.waitForTimeout(550);
-  const isFullStageOnPlain = await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === true);
-  ok(isFullStageOnPlain, 'Concert Mode automatically entered Full-Stage Cinema View on Segment 01 (no on-screen card!)');
-  ok(await win.locator('[data-exit-fullstage="1"]').isVisible(), 'small unobtrusive "⤡ Exit Full Stage" pill rendered cleanly');
-  ok(await win.locator('[data-concert-play-btn="1"]').isVisible() && await win.locator('[data-concert-pause-btn="1"]').isVisible(), 'Big ▶ PLAY & Big ⏸ PAUSE remain easily accessible in Full-Stage mode');
+  // Verify persistent DOM identity across 650ms clock ticks + rock-steady ZERO-FLASH hover tooltips!
+  await win.evaluate(() => {
+    const g = window;
+    g.__concertBtnRefs = {
+      prev: document.querySelector('[data-concert-prev-btn="1"]'),
+      play: document.querySelector('[data-concert-play-btn="1"]'),
+      pause: document.querySelector('[data-concert-pause-btn="1"]'),
+      back5: document.querySelector('[data-concert-back5-btn="1"]'),
+      next: document.querySelector('[data-concert-next-btn="1"]'),
+      blackout: document.querySelector('[data-concert-blackout-btn="1"]'),
+      fs: document.querySelector('[data-concert-fullscreen-btn="1"]'),
+      exit: document.querySelector('[data-concert-exit-btn="1"]'),
+    };
+  });
+  await win.locator('[data-concert-next-btn="1"]').hover();
+  await win.waitForTimeout(420);
+  let tipDrops = 0;
+  let tipShownSamples = 0;
+  for (let s = 0; s < 10; s++) {
+    const shown = await win.evaluate(() => document.getElementById('pb-tooltip')?.classList.contains('show') === true);
+    if (shown) tipShownSamples++;
+    else tipDrops++;
+    await win.waitForTimeout(150);
+  }
+  ok(tipShownSamples === 10 && tipDrops === 0, `Next button tooltip stayed rock-steady with ZERO flashing across 1.5s (>2 clock ticks: ${tipShownSamples}/10 steady, ${tipDrops} drops)`);
+  const sameRefsAfterTicks = await win.evaluate(() => {
+    const r = window.__concertBtnRefs;
+    return Boolean(
+      r
+      && r.prev === document.querySelector('[data-concert-prev-btn="1"]')
+      && r.play === document.querySelector('[data-concert-play-btn="1"]')
+      && r.pause === document.querySelector('[data-concert-pause-btn="1"]')
+      && r.back5 === document.querySelector('[data-concert-back5-btn="1"]')
+      && r.next === document.querySelector('[data-concert-next-btn="1"]')
+      && r.blackout === document.querySelector('[data-concert-blackout-btn="1"]')
+      && r.fs === document.querySelector('[data-concert-fullscreen-btn="1"]')
+      && r.exit === document.querySelector('[data-concert-exit-btn="1"]'),
+    );
+  });
+  ok(sameRefsAfterTicks, 'all 8 tactile console buttons kept exact identical DOM node identity across clock ticks (zero replaceChildren teardown!)');
 
+  // Start Segment 01 (plain audio) -> stays in Normal View (never auto-forces Full Screen!)
+  await win.locator('[data-concert-play-btn="1"]').click();
+  await win.waitForTimeout(400);
+  ok(await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false), 'starting Segment 01 keeps user in Normal View (never auto-flips Full Screen)');
+  ok((await win.locator('[data-stage-content-host="1"]').innerText()).includes('Welcome Intro'), 'Segment 01 displays Welcome Intro cleanly on stage');
+  await assertAllVisibleButtonsHaveTooltips(win, 'Concert Mode Normal Console');
+  await win.screenshot({ path: join(shotsDir, 'desktop-concert-normal.png') });
+  ok(existsSync(join(shotsDir, 'desktop-concert-normal.png')), 'captured desktop-concert-normal.png');
+
+  // Advance to Segment 02 (10s Quiet Pause: 02_Pause_10s.mp3) -> MUST hold previous Welcome Intro screen & show ZERO "Quiet Pause" text!
+  await win.locator('[data-concert-next-btn="1"]').click();
+  await win.waitForTimeout(450);
+  const pauseStageText = await win.locator('[data-stage-content-host="1"]').innerText();
+  ok(
+    pauseStageText.includes('Welcome Intro') && !/quiet pause/i.test(pauseStageText),
+    'Quiet Pause segment silently holds previous segment screen ("Welcome Intro") with ZERO "Quiet Pause" text on audience stage (todo.md #50)',
+  );
+
+  // Tag live <audio> node & verify seamless Full Screen + Black Screen + Escape WITHOUT interrupting playback!
+  const tStart = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    window.__liveStageMedia = m;
+    return { paused: m ? m.paused : true, t: m ? m.currentTime : -1 };
+  });
+  ok(!tStart.paused && tStart.t >= 0, `Quiet Pause audio playing live before toggles (t=${tStart.t.toFixed(2)}s)`);
+
+  // Toggle Full Screen ON -> media node MUST remain identical & keep playing uninterrupted!
+  await win.locator('[data-concert-fullscreen-btn="1"]').click();
+  await win.waitForTimeout(450);
+  const fsOn = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    return {
+      isFs: document.querySelector('.stage-overlay')?.classList.contains('full-stage') === true,
+      sameNode: m === window.__liveStageMedia,
+      paused: m ? m.paused : true,
+      t: m ? m.currentTime : -1,
+      blackoutBtnVisible: Boolean(document.querySelector('[data-concert-blackout-btn="1"]')?.getBoundingClientRect().width),
+      fsBtnLabel: document.querySelector('[data-concert-fullscreen-btn="1"]')?.textContent || '',
+      singleRowConsole: Math.abs(
+        (document.querySelector('[data-concert-play-btn="1"]')?.getBoundingClientRect().top || 0)
+        - (document.querySelector('[data-concert-exit-btn="1"]')?.getBoundingClientRect().top || 999),
+      ) < 12,
+    };
+  });
+  ok(
+    fsOn.isFs && fsOn.sameNode && !fsOn.paused && fsOn.t > tStart.t && fsOn.blackoutBtnVisible && /Exit Full Screen/i.test(fsOn.fsBtnLabel) && fsOn.singleRowConsole,
+    `Full Screen ON kept exact media node playing seamlessly (${tStart.t.toFixed(2)}s -> ${fsOn.t.toFixed(2)}s), single-row console & Black Screen visible`,
+  );
   await win.screenshot({ path: join(shotsDir, 'desktop-concert-fullstage.png') });
   ok(existsSync(join(shotsDir, 'desktop-concert-fullstage.png')), 'captured desktop-concert-fullstage.png');
 
-  // Click Big ⏸ PAUSE while playing -> pauses track & lights up Big ⏸ PAUSE! Clicking again is a safe no-op!
+  // Toggle Black Screen ON while in Full Screen -> pure pitch-black curtain (ZERO text), audio NEVER pauses!
+  await win.locator('[data-concert-blackout-btn="1"]').click();
+  await win.waitForTimeout(450);
+  const blkOn = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    const c = document.querySelector('[data-blackout-curtain="1"]');
+    return {
+      curtainActive: c?.classList.contains('is-active') === true,
+      curtainText: (c?.textContent || '').trim(),
+      btnPressed: document.querySelector('[data-concert-blackout-btn="1"]')?.getAttribute('aria-pressed'),
+      btnLabel: document.querySelector('[data-concert-blackout-btn="1"]')?.textContent || '',
+      sameNode: m === window.__liveStageMedia,
+      paused: m ? m.paused : true,
+      t: m ? m.currentTime : -1,
+    };
+  });
+  ok(
+    blkOn.curtainActive && blkOn.curtainText === '' && blkOn.btnPressed === 'true' && /Restore Screen/i.test(blkOn.btnLabel) && blkOn.sameNode && !blkOn.paused && blkOn.t > fsOn.t,
+    `Black Screen ON showed pure pitch-black zero-text curtain & NEVER paused playback (${fsOn.t.toFixed(2)}s -> ${blkOn.t.toFixed(2)}s)`,
+  );
+  await win.screenshot({ path: join(shotsDir, 'desktop-concert-blackout.png') });
+  ok(existsSync(join(shotsDir, 'desktop-concert-blackout.png')), 'captured desktop-concert-blackout.png');
+
+  // Toggle Black Screen OFF -> curtain lifts seamlessly, playback STILL uninterrupted!
+  await win.locator('[data-concert-blackout-btn="1"]').click();
+  await win.waitForTimeout(400);
+  const blkOff = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    const c = document.querySelector('[data-blackout-curtain="1"]');
+    return {
+      curtainActive: c?.classList.contains('is-active') === true,
+      sameNode: m === window.__liveStageMedia,
+      paused: m ? m.paused : true,
+      t: m ? m.currentTime : -1,
+    };
+  });
+  ok(
+    !blkOff.curtainActive && blkOff.sameNode && !blkOff.paused && blkOff.t > blkOn.t,
+    `Restore Screen lifted black curtain seamlessly without pausing (${blkOn.t.toFixed(2)}s -> ${blkOff.t.toFixed(2)}s)`,
+  );
+
+  // Press Escape while in Full Screen -> MUST exit Full Screen cleanly WITHOUT closing Concert Mode or pausing playback!
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(400);
+  const escFs = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    return {
+      overlayStillOpen: Boolean(document.querySelector('.stage-overlay')),
+      isFs: document.querySelector('.stage-overlay')?.classList.contains('full-stage') === true,
+      sameNode: m === window.__liveStageMedia,
+      paused: m ? m.paused : true,
+      t: m ? m.currentTime : -1,
+    };
+  });
+  ok(
+    escFs.overlayStillOpen && !escFs.isFs && escFs.sameNode && !escFs.paused && escFs.t > blkOff.t,
+    `Escape in Full Screen exited Full Screen cleanly WITHOUT closing Concert Mode or stopping playback (${blkOff.t.toFixed(2)}s -> ${escFs.t.toFixed(2)}s)`,
+  );
+
+  // Click Big ⏸ PAUSE -> pauses at exact timestamp & lights up PAUSED; clicking again is safe no-op; Big ▶ PLAY resumes from exact timestamp!
   await win.locator('[data-concert-pause-btn="1"]').click();
-  await win.waitForTimeout(600);
-  ok((await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'true' && (await win.locator('[data-concert-pause-btn="1"]').innerText()).includes('PAUSED'), 'Big ⏸ PAUSE temporarily paused playing track and lit up PAUSED');
+  await win.waitForTimeout(420);
+  const pausedState = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    return {
+      btnPressed: document.querySelector('[data-concert-pause-btn="1"]')?.getAttribute('aria-pressed'),
+      btnText: document.querySelector('[data-concert-pause-btn="1"]')?.textContent || '',
+      paused: m ? m.paused : false,
+      t: m ? m.currentTime : -1,
+    };
+  });
+  ok(pausedState.btnPressed === 'true' && pausedState.btnText.includes('PAUSED') && pausedState.paused && pausedState.t > 0.5, `Big ⏸ PAUSE paused live audio cleanly at ${pausedState.t.toFixed(2)}s`);
   await win.locator('[data-concert-pause-btn="1"]').click(); // safe no-op!
-  await win.waitForTimeout(150);
+  await win.waitForTimeout(120);
   ok((await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'true', 'clicking Big ⏸ PAUSE while already paused is a 100% safe no-op');
-  // Click Big ▶ PLAY -> resumes that exact playing track!
+
+  // Resume from exact paused timestamp + rapid PAUSE -> PLAY mid-fade race stress test!
   await win.locator('[data-concert-play-btn="1"]').click();
-  await win.waitForTimeout(500);
-  ok((await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'false', 'Big ▶ PLAY smoothly resumed playing track & deactivated PAUSED highlight');
+  await win.waitForTimeout(380);
+  const resumed = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    return {
+      pausePressed: document.querySelector('[data-concert-pause-btn="1"]')?.getAttribute('aria-pressed'),
+      paused: m ? m.paused : true,
+      t: m ? m.currentTime : -1,
+    };
+  });
+  ok(resumed.pausePressed === 'false' && !resumed.paused && resumed.t >= pausedState.t, `Big ▶ PLAY resumed from exact paused timestamp (${pausedState.t.toFixed(2)}s -> ${resumed.t.toFixed(2)}s)`);
 
-  // Click small "⤡ Exit Full Stage" -> restores Operator sidebar cleanly!
-  await win.locator('[data-exit-fullstage="1"]').click();
-  await win.waitForTimeout(250);
-  ok(await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false), 'clicking ⤡ Exit Full Stage restored Operator sidebar & full controls');
-  await assertAllVisibleButtonsHaveTooltips(win, 'Concert Mode Control Bar');
+  // Rapid mid-fade PAUSE -> PLAY race test (must cancel fade-out via playbackGen and stay playing at full volume!)
+  await win.locator('[data-concert-pause-btn="1"]').click();
+  await win.waitForTimeout(70);
+  await win.locator('[data-concert-play-btn="1"]').click();
+  await win.waitForTimeout(420);
+  const afterRace = await win.evaluate(() => {
+    const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
+    return { paused: m ? m.paused : true, vol: m ? m.volume : 0, playPressed: document.querySelector('[data-concert-play-btn="1"]')?.getAttribute('aria-pressed') };
+  });
+  ok(!afterRace.paused && afterRace.vol > 0.9 && afterRace.playPressed === 'true', `rapid mid-fade PAUSE -> PLAY stayed playing cleanly at vol=${afterRace.vol.toFixed(2)} (zero fade race!)`);
 
-  // Jump to Segment WITH on-screen Display Card (Spoken Announcement 2, baked as 03_...mp4) -> MUST stay in standard card view (NOT full-stage!)
+  // Jump to Segment 03 (baked MP4 with Display Card) -> stays in Normal View; toggling Title Bar never destroys <video>!
   if (existsSync(localPiperOnnx)) {
-    const segCardJump = win.locator('.stage-side-notes button', { hasText: /03|Audio 2|Spoken/ }).first();
+    const segCardJump = win.locator('.stage-side-notes button', { hasText: /03/ }).first();
     if (await segCardJump.count() > 0) {
       await segCardJump.click();
       await win.waitForTimeout(350);
-      ok(await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false), 'segment WITH on-screen card kept standard Concert card view (did not force full-stage)');
+      ok(await win.evaluate(() => document.querySelector('.stage-overlay')?.classList.contains('full-stage') === false), 'jumping to baked Display Card MP4 kept Normal View (never auto-flips Full Screen)');
     }
   }
 
@@ -1047,7 +1218,7 @@ try {
 
   await win.keyboard.press('Escape');
   await win.waitForTimeout(300);
-  ok((await win.locator('.stage-overlay').count()) === 0, 'Escape exited Concert Mode cleanly');
+  ok((await win.locator('.stage-overlay').count()) === 0, 'Escape in Normal View exited Concert Mode cleanly');
   ok((await win.locator('[data-project-dag-pill="1"]').innerText()).includes('Project Ready ✓') && await win.locator('[data-build-project-btn="1"]').isDisabled(), 'after Build Project finalized show, top bar shows Project Ready ✓ and grayed-out Build Project button');
 
   // ------------------------------------------------------------------ 10. Settings (Tooltips On/Off Toggle + Video Tutorials Card + Synced Default Pace + Dark Oak + About Button) & Program Builder "About" Releases Modal!

@@ -874,6 +874,16 @@ function createMainWindow(): void {
   }
 
   mainWin.setMenuBarVisibility(false);
+  mainWin.on('enter-full-screen', () => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('pb:concertFullScreenChanged', true);
+    }
+  });
+  mainWin.on('leave-full-screen', () => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('pb:concertFullScreenChanged', false);
+    }
+  });
   // Auto-maximize cleanly on compact 720p/768p or high-DPI laptops so Dad gets full breathing room
   if (!process.env.PROGRAM_BUILDER_E2E && (workArea.width <= 1280 || workArea.height <= 760)) {
     mainWin.maximize();
@@ -2775,11 +2785,24 @@ function registerIpcHandlers(): void {
     }
   });
 
-  // ---- Concert Mode: Keep Awake, Dual-Screen Audience Stage & Phone Wi-Fi Remote ----
+  // ---- Concert Mode: Keep Awake, Native Full Screen, Dual-Screen Audience Stage & Phone Wi-Fi Remote ----
   ipcMain.handle('pb:setKeepAwake', (_e, active: boolean, reason = 'concert') => {
     if (active) keepAwakeReasons.add(reason);
     else keepAwakeReasons.delete(reason);
     updateSleepBlocker();
+  });
+
+  ipcMain.handle('pb:setConcertFullScreen', (_e, active: boolean) => {
+    const want = Boolean(active);
+    if (!mainWin || mainWin.isDestroyed()) return { fullScreen: false };
+    // Under headless E2E xvfb (no window manager), skip OS window geometry resize while reporting state cleanly
+    if (process.env.PROGRAM_BUILDER_E2E) return { fullScreen: want };
+    try {
+      if (mainWin.isFullScreen() !== want) mainWin.setFullScreen(want);
+      return { fullScreen: mainWin.isFullScreen() };
+    } catch {
+      return { fullScreen: want };
+    }
   });
 
   ipcMain.handle('pb:getDisplayCount', () => screen.getAllDisplays().length);

@@ -1180,10 +1180,48 @@ body.oak-dark .yt-clip-row.is-invalid {
 }
 .stage-viewport {
   background: #000; border: 3px solid var(--oak-brass); border-radius: 14px;
-  overflow: hidden; position: relative; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; position: relative; display: flex; flex-direction: column;
 }
-.stage-viewport video { width: 100%; height: 100%; object-fit: contain; }
-.stage-viewport iframe { width: 100%; height: 100%; border: none; }
+.stage-video-title-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 18px;
+  background: linear-gradient(180deg, #3e2719 0%, #28180e 100%);
+  border-bottom: 2px solid #c99d52;
+  color: #fff8ec;
+}
+.stage-video-title-bar[hidden] { display: none !important; }
+.stage-vtb-left { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.stage-vtb-serial { font-family: var(--font-ui); font-weight: 800; color: #f3c778; font-size: 1.05em; flex-shrink: 0; }
+.stage-vtb-title { font-family: var(--font-serif); font-size: 1.22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-vtb-artist { font-style: italic; color: #e6d4ba; font-size: 0.98em; flex-shrink: 0; }
+.stage-media-host {
+  flex: 1; min-height: 0; width: 100%; position: relative;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden; background: #000;
+}
+.stage-media-host video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.stage-media-host iframe { width: 100%; height: 100%; border: none; display: block; }
+.stage-soundcheck-layer {
+  position: absolute; inset: 0; z-index: 20;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 48px; text-align: center;
+  background: radial-gradient(circle at 50% 45%, #3a2315 0%, #160e09 80%);
+}
+.stage-soundcheck-layer[hidden] { display: none !important; }
+.stage-blackout-curtain {
+  position: absolute; inset: 0; z-index: 30;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+.stage-blackout-curtain.is-active {
+  opacity: 1;
+}
 .stage-overlay.full-stage .stage-header,
 .stage-overlay.full-stage .stage-side-notes {
   display: none !important;
@@ -1197,62 +1235,211 @@ body.oak-dark .yt-clip-row.is-invalid {
   border: none;
   border-radius: 0;
 }
-.fullstage-exit-pill {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  z-index: 25;
-  background: rgba(34, 21, 13, 0.84);
-  color: #fff6e5;
-  border: 1.5px solid rgba(227, 184, 99, 0.72);
-  border-radius: 999px;
-  padding: 6px 14px;
+
+/* Tactile Hardware-Style Concert Console Bar */
+.concert-controls {
+  background: linear-gradient(180deg, #2b1a10 0%, #1b1009 100%);
+  border-top: 2px solid var(--oak-brass);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+}
+.concert-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.concert-clock {
+  color: #f4cc7b;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1.5px solid rgba(201, 157, 82, 0.45);
+  min-width: 102px;
+  text-align: center;
+  font-size: 0.92em;
+}
+.concert-clock[hidden] { display: none !important; }
+.concert-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: #f7e6c9;
   font-size: 0.88em;
   font-weight: 700;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 248, 232, 0.08);
+  border: 1.5px solid rgba(201, 157, 82, 0.42);
+}
+.concert-toggle-label[hidden] { display: none !important; }
+
+/* Real Solid Raised Tactile Console Buttons (never flat link outlines) */
+.concert-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  border: 2px solid #b9904f;
+  background: linear-gradient(180deg, #533928 0%, #382417 55%, #2b1a10 100%);
+  color: #fff9ee;
+  font-family: var(--font-ui);
+  font-size: 0.9em;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  backdrop-filter: blur(6px);
-  transition: background 0.15s ease, transform 0.15s ease;
+  white-space: nowrap;
+  user-select: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 232, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 3px 0 #140b06,
+    0 5px 12px rgba(0, 0, 0, 0.4);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.14s ease, border-color 0.14s ease;
 }
-.fullstage-exit-pill:hover {
-  background: rgba(62, 39, 25, 0.96);
-  transform: scale(1.03);
+.concert-btn[hidden] { display: none !important; }
+.concert-btn:hover {
+  background: linear-gradient(180deg, #654732 0%, #462e1e 55%, #372316 100%);
+  border-color: #ecc87e;
 }
-.concert-controls {
-  background: rgba(34, 21, 13, 0.94); border-top: 2px solid var(--oak-brass);
-  padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+.concert-btn:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.45),
+    0 1px 0 #140b06,
+    0 2px 5px rgba(0, 0, 0, 0.35);
 }
+.concert-btn.sm {
+  min-height: 36px;
+  padding: 5px 11px;
+  font-size: 0.86em;
+  border-radius: 8px;
+}
+.concert-btn.lg {
+  min-height: 52px;
+  padding: 12px 26px;
+  font-size: 1.12em;
+}
+.concert-btn.gold {
+  background: linear-gradient(180deg, #e5be70 0%, #c99742 58%, #ad7d2d 100%);
+  border-color: #fff0c2;
+  color: #1f1208;
+  font-weight: 800;
+}
+.concert-btn.gold:hover {
+  background: linear-gradient(180deg, #f0cc82 0%, #d8a64f 58%, #bd8b36 100%);
+}
+.concert-btn.is-active {
+  border-color: #fff2c6;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 0 0 3px rgba(244, 193, 82, 0.42),
+    0 3px 0 #140b06;
+}
+
 .concert-big-play,
 .concert-big-pause {
-  min-height: 54px;
-  min-width: 158px;
-  padding: 10px 22px;
-  font-size: 1.08em;
+  min-height: 48px;
+  min-width: 124px;
+  padding: 8px 17px;
+  font-size: 1.02em;
   font-weight: 800;
-  border-width: 2px;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
 }
-.concert-big-play {
-  background: #1f5f3b;
-  border-color: #7ee0a8;
+.concert-btn.play {
+  background: linear-gradient(180deg, #277d4c 0%, #1d613b 58%, #154a2c 100%);
+  border-color: #82e3ac;
   color: #ffffff;
 }
-.concert-big-play:hover { background: #267549; }
-.concert-big-play.is-active {
-  background: #1a7a44;
-  border-color: #b7f5d0;
-  box-shadow: 0 0 0 3px rgba(126, 224, 168, 0.38);
+.concert-btn.play:hover {
+  background: linear-gradient(180deg, #2e9159 0%, #227245 58%, #195734 100%);
 }
-.concert-big-pause {
-  background: rgba(255, 248, 232, 0.14);
+.concert-btn.play.is-active {
+  background: linear-gradient(180deg, #249655 0%, #1a7842 58%, #145e34 100%);
+  border-color: #c9fbe0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 0 0 3px rgba(126, 224, 168, 0.48),
+    0 3px 0 #0c2f1b;
+}
+.concert-btn.pause {
+  background: linear-gradient(180deg, #5e4431 0%, #442f20 58%, #322116 100%);
   border-color: #e8c784;
   color: #fff8ec;
 }
-.concert-big-pause:hover { background: rgba(255, 248, 232, 0.24); }
-.concert-big-pause.is-active {
-  background: #d99b26;
-  border-color: #fff2c6;
+.concert-btn.pause:hover {
+  background: linear-gradient(180deg, #70523c 0%, #523927 58%, #3f2b1c 100%);
+}
+.concert-btn.pause.is-active {
+  background: linear-gradient(180deg, #f0b844 0%, #d99b26 58%, #b97f17 100%);
+  border-color: #fff5d6;
   color: #1f1208;
-  box-shadow: 0 0 0 4px rgba(244, 193, 82, 0.48), 0 0 20px rgba(244, 193, 82, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 0 4px rgba(244, 193, 82, 0.5),
+    0 3px 0 #5b3b06;
+}
+.concert-btn.blackout {
+  background: linear-gradient(180deg, #32343a 0%, #202227 58%, #14161a 100%);
+  border-color: #a4acb8;
+  color: #f4f6fa;
+}
+.concert-btn.blackout:hover {
+  background: linear-gradient(180deg, #42454e 0%, #2c2f36 58%, #1d1f24 100%);
+  border-color: #d6dde8;
+}
+.concert-btn.blackout.is-active {
+  background: linear-gradient(180deg, #f3be49 0%, #d4901d 58%, #b2720f 100%);
+  border-color: #fff4cf;
+  color: #1a1005;
+  font-weight: 800;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 0 4px rgba(243, 190, 73, 0.52),
+    0 3px 0 #523204;
+}
+.concert-btn.fullscreen {
+  background: linear-gradient(180deg, #335474 0%, #233c55 58%, #192b3e 100%);
+  border-color: #8ab8e6;
+  color: #f2f8ff;
+}
+.concert-btn.fullscreen:hover {
+  background: linear-gradient(180deg, #3f668c 0%, #2d4b6a 58%, #20374f 100%);
+  border-color: #b8d8f8;
+}
+.concert-btn.fullscreen.is-active {
+  background: linear-gradient(180deg, #3e74a8 0%, #2b5782 58%, #1f4163 100%);
+  border-color: #d6ebff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 0 0 3px rgba(138, 184, 230, 0.48),
+    0 3px 0 #0e2032;
+}
+.concert-btn.exit {
+  background: linear-gradient(180deg, #862c38 0%, #681f29 58%, #4d151d 100%);
+  border-color: #e89fa8;
+  color: #fff7f8;
+}
+.concert-btn.exit:hover {
+  background: linear-gradient(180deg, #9f3644 0%, #7d2632 58%, #601c25 100%);
+  border-color: #f7c5cb;
+}
+
+/* Keep toast notifications completely clear of the bottom Concert Mode console bar */
+body:has(.stage-overlay) .toast-wrap {
+  top: 58px;
+  bottom: auto;
 }
 
 /* Toast Notifications */

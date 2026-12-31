@@ -147,6 +147,12 @@ const bridge: DesktopBridge = {
   exportAudienceTakeHomePack: (dir, project) => ipcRenderer.invoke('pb:exportAudienceTakeHomePack', dir, project),
 
   setKeepAwake: (active, reason) => ipcRenderer.invoke('pb:setKeepAwake', active, reason),
+  setConcertFullScreen: (active) => ipcRenderer.invoke('pb:setConcertFullScreen', active),
+  onConcertFullScreenChanged(cb) {
+    const listener = (_e: unknown, fullScreen: boolean) => cb(Boolean(fullScreen));
+    ipcRenderer.on('pb:concertFullScreenChanged', listener);
+    return () => ipcRenderer.removeListener('pb:concertFullScreenChanged', listener);
+  },
   getDisplayCount: () => ipcRenderer.invoke('pb:getDisplayCount'),
   openAudienceStageWindow: () => ipcRenderer.invoke('pb:openAudienceStageWindow'),
   sendStageState: (payload) => ipcRenderer.invoke('pb:sendStageState', payload),

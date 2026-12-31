@@ -11,6 +11,12 @@
       font-family: 'Literata', Georgia, serif;
     }
     #stage { width: 100%; height: 100%; position: relative; }
+    #blackout-curtain {
+      position: fixed; inset: 0; z-index: 50;
+      background: #000000; opacity: 0; pointer-events: none;
+      transition: opacity 0.28s ease;
+    }
+    #blackout-curtain.is-active { opacity: 1; }
     .banner {
       width: 100%; height: 100%;
       background: radial-gradient(circle at 50% 35%, #4a2d1b 0%, #1f140d 70%, #100a07 100%);
@@ -37,7 +43,6 @@
     .vid-title-text { font-size: 32px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .vid-title-artist { font-size: 26px; font-style: italic; color: #e6d4ba; flex-shrink: 0; }
     video.stage-vid { flex: 1; min-height: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
-    .blackout { width: 100%; height: 100%; background: #000; }
     .sound-check {
       width: 100%; height: 100%; position: relative;
       background: radial-gradient(circle at 50% 45%, #3a2315 0%, #160e09 80%);
@@ -63,19 +68,41 @@
       <div class="sub">Waiting for the show to begin…</div>
     </div>
   </div>
+  <div id="blackout-curtain" aria-hidden="true"></div>
   <script>
     const stage = document.getElementById('stage');
+    const curtain = document.getElementById('blackout-curtain');
     let activeVideo = null;
+    let lastRenderKey = '';
+
     function esc(s) { return String(s || '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+
     if (window.programStage) {
       window.programStage.onStageState((st) => {
         if (!st) return;
+
+        // Always update persistent blackout curtain WITHOUT tearing down active video or slide!
+        if (typeof st.blackout === 'boolean') {
+          curtain.classList.toggle('is-active', st.blackout);
+        }
         if (st.mode === 'blackout') {
-          stage.innerHTML = '<div class="blackout"></div>';
-          activeVideo = null;
+          curtain.classList.add('is-active');
           return;
         }
+        if (st.mode === 'blackout-toggle') {
+          return;
+        }
+
+        // Quiet Pause hold: preserve whatever was previously on the projector screen silently!
+        if (st.mode === 'hold') {
+          if (activeVideo && !activeVideo.paused) activeVideo.pause();
+          return;
+        }
+
         if (st.mode === 'sound-check') {
+          const k = `sound-check|${st.title}|${st.subtitle}`;
+          if (lastRenderKey === k) return;
+          lastRenderKey = k;
           activeVideo = null;
           stage.innerHTML = '<div class="sound-check">'
             + '<div class="sc-corner sc-tl">TL</div>'
@@ -88,7 +115,11 @@
             + '</div>';
           return;
         }
+
         if (st.mode === 'lobby' || st.mode === 'slide' || st.mode === 'curtain' || st.mode === 'mp3-title') {
+          const k = `${st.mode}|${st.kicker}|${st.title}|${st.subtitle}|${st.meta}|${st.imageUrl}`;
+          if (lastRenderKey === k) return;
+          lastRenderKey = k;
           activeVideo = null;
           stage.innerHTML = '<div class="banner">'
             + (st.kicker ? '<div class="kicker">' + esc(st.kicker) + '</div>' : '')
@@ -99,7 +130,11 @@
             + '</div>';
           return;
         }
+
         if (st.mode === 'card-html') {
+          const k = `card-html|${st.html || ''}`;
+          if (lastRenderKey === k) return;
+          lastRenderKey = k;
           activeVideo = null;
           stage.innerHTML = '';
           const ifr = document.createElement('iframe');
@@ -109,6 +144,7 @@
           stage.appendChild(ifr);
           return;
         }
+
         if (st.mode === 'video') {
           const wantSplit = Boolean(st.sideCardHtml);
           const tb = st.videoTitleBar || null;
@@ -116,6 +152,7 @@
           const curSrc = activeVideo?.getAttribute('data-src') || '';
           const curSplit = stage.getAttribute('data-split') === '1';
           const curTbKey = stage.getAttribute('data-tb') || '';
+          lastRenderKey = `video|${st.videoUrl}|${wantSplit}|${tbKey}`;
           if (!activeVideo || curSrc !== st.videoUrl || curSplit !== wantSplit || curTbKey !== tbKey) {
             stage.innerHTML = '';
             stage.setAttribute('data-split', wantSplit ? '1' : '0');

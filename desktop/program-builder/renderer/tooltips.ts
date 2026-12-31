@@ -17,7 +17,11 @@ let checkEnabled: () => boolean = () => true;
 let initialized = false;
 
 function ensureTipDom(): void {
-  if (tipEl && tipEl.isConnected) return;
+  const desiredParent = (document.fullscreenElement as HTMLElement | null) || document.body;
+  if (tipEl && tipEl.isConnected) {
+    if (tipEl.parentElement !== desiredParent) desiredParent.append(tipEl);
+    return;
+  }
   tipEl = document.createElement('div');
   tipEl.id = 'pb-tooltip';
   tipEl.className = 'pb-tooltip';
@@ -30,7 +34,21 @@ function ensureTipDom(): void {
   arrowEl.className = 'pb-tooltip-arrow';
 
   tipEl.append(textEl, arrowEl);
-  document.body.append(tipEl);
+  desiredParent.append(tipEl);
+}
+
+/** Update live tooltip text smoothly in place when a persistent button's state/tip changes while hovered. */
+export function refreshTooltipForElement(target: HTMLElement): void {
+  if (!target.isConnected || activeTarget !== target || !tipEl?.classList.contains('show') || !textEl) return;
+  const next = target.getAttribute('data-tip')?.trim();
+  if (!next) {
+    hideTooltipNow();
+    return;
+  }
+  if (textEl.textContent !== next) {
+    textEl.textContent = next;
+    positionTooltip(target);
+  }
 }
 
 function clearTimer(): void {
@@ -183,6 +201,10 @@ export function initTooltipSystem(isEnabled: () => boolean): void {
   document.addEventListener('focusin', (e: FocusEvent) => {
     const hit = findTipTarget(e.target);
     if (!hit) return;
+    // Only show focus tooltips on keyboard focus (:focus-visible), never popping back up 220ms after a mouse click!
+    try {
+      if (!hit.target.matches(':focus-visible')) return;
+    } catch { /* fallback if unsupported */ }
     // Show on keyboard focus for buttons/tabs/controls (avoid popping up while typing inside large text editors)
     const tag = hit.target.tagName;
     if (tag === 'TEXTAREA' || hit.target.isContentEditable) return;
@@ -209,5 +231,12 @@ export function initTooltipSystem(isEnabled: () => boolean): void {
 
   window.addEventListener('blur', () => {
     hideTooltipNow();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    ensureTipDom();
+    if (activeTarget && tipEl?.classList.contains('show')) {
+      positionTooltip(activeTarget);
+    }
   });
 }
