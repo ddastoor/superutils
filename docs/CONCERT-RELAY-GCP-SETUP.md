@@ -85,7 +85,7 @@ Official references:
    - **Machine configuration:** Series **`E2`** → Machine type **`e2-micro`**
    - **OS and storage → Change:**
      - Operating system: **`Ubuntu`**
-     - Version: **`Ubuntu 24.04 LTS Minimal`** (`x86/64`)
+     - Version: **`Ubuntu 26.04 LTS Minimal`** (`x86/64`, or `Ubuntu 24.04 LTS Minimal` `x86/64`)
      - Boot disk type: **`Standard persistent disk`** *(CRITICAL — switch away from Balanced!)*
      - Size: **`30`** GB *(free in `us-west1`; use **`10`** GB if you chose Paid `asia-south1` Mumbai!)* → click **Select**
    - **Networking → Firewall:** Check **both**:
@@ -125,13 +125,13 @@ This blocks 100% of internet SSH bots at Google's network edge before packets re
 
 Open **Compute Engine → VM instances** (https://console.cloud.google.com/compute/instances) and click **`SSH`** next to `concert-relay`. Run each numbered block one at a time:
 
-### 1. Update Ubuntu & Enable Automatic Daily Security Patches
+### 1. Update Ubuntu, Enable Automatic Daily Security Patches & Install Node 22 + Core Tools
 ```bash
 sudo apt-get update && sudo apt-get full-upgrade -y
-sudo apt-get install -y ufw fail2ban unattended-upgrades ca-certificates curl gnupg git
+sudo apt-get install -y nodejs npm ufw fail2ban unattended-upgrades ca-certificates curl gnupg git debian-keyring debian-archive-keyring apt-transport-https
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
-*(Select **Yes** to enable automatic security updates.)*
+*(Select **Yes** to enable automatic security updates. On Ubuntu 26.04 LTS, `nodejs` installs Node 22 LTS directly from Ubuntu's official repository! If running Ubuntu 24.04 LTS, install Node 22 via `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs`.)*
 
 ### 2. Enable Host Firewall (`UFW`) & `Fail2Ban`
 ```bash
@@ -145,14 +145,12 @@ sudo ufw status verbose
 sudo systemctl enable --now fail2ban
 ```
 
-### 3. Install Node.js 22 LTS & Caddy (Official Repositories)
+### 3. Install Latest Official Caddy (`v2.10+` for Let's Encrypt IP-Address Auto-HTTPS)
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt-get install -y nodejs debian-keyring debian-archive-keyring apt-transport-https
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
 sudo apt-get update && sudo apt-get install -y caddy
-node -v && caddy version
+node -v && npm -v && caddy version
 ```
 
 ### 4. Create the Unprivileged `concert-relay` System User & Directories
