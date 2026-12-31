@@ -143,7 +143,7 @@ const bridge: DesktopBridge = {
   scanUsbForHandoffShows: () => ipcRenderer.invoke('pb:scanUsbForHandoffShows'),
   inspectHandoffFolder: (sourceDir) => ipcRenderer.invoke('pb:inspectHandoffFolder', sourceDir),
   importReadyShowFromFolder: (sourceDir, mode) => ipcRenderer.invoke('pb:importReadyShowFromFolder', sourceDir, mode),
-  exportWholeShowMovie: (dir, project) => ipcRenderer.invoke('pb:exportWholeShowMovie', dir, project),
+  exportWholeShowMovie: (dir, project, opts) => ipcRenderer.invoke('pb:exportWholeShowMovie', dir, project, opts),
   exportAudienceTakeHomePack: (dir, project) => ipcRenderer.invoke('pb:exportAudienceTakeHomePack', dir, project),
 
   setKeepAwake: (active, reason) => ipcRenderer.invoke('pb:setKeepAwake', active, reason),

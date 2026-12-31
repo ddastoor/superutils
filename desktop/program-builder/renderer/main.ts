@@ -1,6 +1,6 @@
 // Main Entrypoint for Program Builder Desktop ("Aged Oak & Classy Concert Hall" Shell).
 import { setIdle } from '../../../src/lifecycle';
-import { isPlayableKind } from '../../../src/lib/program';
+import { getBuildingBlockSourceIds, isPlayableKind, supportsOnScreenDisplayCards } from '../../../src/lib/program';
 import {
   evaluateProjectBuildStatus,
   getTopologicalBuildOrder,
@@ -27,6 +27,7 @@ import {
   hasOpenModal,
   positionPopoverMenu,
   showAboutModal,
+  showBakeSideCardsMovieModal,
   showConcertHandoffModal,
   showJoinSegmentsModal,
   showModal,
@@ -1121,8 +1122,22 @@ function renderInner(): void {
             if (!loaded) return;
             await ctx.ensureProjectReadyOrConfirm('Export Whole Show as One Long Movie (.mp4)', async () => {
               if (!ctx.loaded) return;
+              const hiddenSources = getBuildingBlockSourceIds(ctx.loaded.project.items);
+              const videoSideItems = ctx.loaded.project.items.filter(
+                (it) =>
+                  !hiddenSources.has(it.id)
+                  && it.kind === 'mp4'
+                  && supportsOnScreenDisplayCards(it)
+                  && (it.displayCards || []).some((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile)),
+              );
+              let bakeVideoSideCards = false;
+              if (videoSideItems.length > 0) {
+                const choice = await showBakeSideCardsMovieModal(videoSideItems);
+                if (!choice) return;
+                bakeVideoSideCards = choice === 'bake';
+              }
               try {
-                const res = await bridge.exportWholeShowMovie(ctx.loaded.dir, ctx.loaded.project);
+                const res = await bridge.exportWholeShowMovie(ctx.loaded.dir, ctx.loaded.project, { bakeVideoSideCards });
                 if (res) {
                   ctx.loaded = await bridge.openProject(ctx.loaded.dir);
                   ctx.toast(`Saved full-show movie (${fmtHumanDuration(res.durationSec)}) with chapters!`, 'ok');

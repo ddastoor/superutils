@@ -1,5 +1,6 @@
 // Colorful Audience Display Card(s) Editor for Program Builder Desktop.
-// - MP4 panels: max 1 optional card shown in a 30% right-hand side pane (baked into output MP4 when ON!).
+// - MP4 panels: 0, 1, or N optional cards forming a 30% right-hand side-card slideshow spread evenly across the video
+//   (renders live & slidable in/out in Concert Mode with instant builds; optional baking into One Long Movie / USB .mp4!).
 // - MP3 panels: 0, 1, or N cards forming a full-screen slideshow (auto-baked into universal 1080p MP4!).
 import type { ProgramItem } from '../../../src/lib/program';
 import {
@@ -44,7 +45,9 @@ export function renderDisplayCardsSection(
 
   const details = el('details', { class: 'collapsible', 'data-details-key': `${item.id}:cards`, open: cards.length > 0 });
   const summaryTitle = isVideo
-    ? (cards.length ? `Colorful Side Card beside Video (${item.showVideoSideCard ? 'Shown on right' : 'Hidden — Full-Screen'})` : 'Optional: Add a Colorful Side Card beside this Video')
+    ? (cards.length
+        ? `Colorful Video Side-Card Slideshow (${cards.length} card${cards.length === 1 ? '' : 's'} · ${item.showVideoSideCard ? 'Starts open in Concert Mode' : 'Starts collapsed — expandable in Concert Mode'})`
+        : 'Optional: Add Colorful Right-Hand Side Cards (Slideshow) beside this Video')
     : (cards.length ? `Colorful Audience Slideshow (${cards.length} card${cards.length === 1 ? '' : 's'} → builds as universal .mp4)` : 'Optional: Add Colorful Audience Display Cards (Slideshow)');
 
   details.append(
@@ -60,7 +63,7 @@ export function renderDisplayCardsSection(
     el('div', { class: 'row-between', style: 'gap:8px' },
       el('p', { class: 'muted', style: 'margin:0;flex:1' },
         isVideo
-          ? 'For videos, you can add one optional colorful card beside the video (so the audience isn’t distracted by a slideshow). Turning it off restores full-screen video quickly on your next Build Segment without re-downloading.'
+          ? 'Add 1 or more colorful right-hand side cards (with photos & bios). When you add 2 or more, they automatically spread evenly across the entire video with smooth crossfades! Editing builds instantaneously for Concert Mode (where you can slide the card in or out anytime), and Movie/USB export lets you choose whether to bake them into the standalone .mp4.'
           : 'Add 1 or more colorful story cards (with a photo & short notes) to display full-screen while this audio plays. Whenever cards are added, clicking Build Segment automatically creates a universal .mp4 video for USB, TV, VLC, and Concert Mode!',
       ),
       el('button', {
@@ -77,7 +80,7 @@ export function renderDisplayCardsSection(
     const toggleRow = el('label', {
       class: 'row',
       style: 'cursor:pointer;font-weight:700',
-      'data-tip': 'Show a colorful note card in a neat pane on the right side of this video (also baked into the final .mp4 when you click Build Segment).',
+      'data-tip': 'Start with the colorful right-hand side-card slideshow open in Concert Mode (you can slide it in or out anytime via the Hide Card / Side Card edge tab, and choose whether to bake it on Movie/USB export).',
     },
       el('input', {
         type: 'checkbox',
@@ -90,9 +93,14 @@ export function renderDisplayCardsSection(
           onMutate(true);
         },
       }),
-      'Show colorful side card on the right of this video (also baked into USB/VLC .mp4)',
+      'Show right-hand side-card slideshow by default in Concert Mode (slide in/out anytime)',
     );
     body.append(toggleRow);
+    if (cards.length > 1) {
+      body.append(
+        el('div', { class: 'muted', style: 'font-size:0.9em;font-weight:600' }, `✓ ${cards.length} side cards will spread evenly across the full length of this video with smooth crossfades.`),
+      );
+    }
   } else {
     if (cards.length > 1) {
       const modeSel = el('select', {
@@ -117,7 +125,7 @@ export function renderDisplayCardsSection(
     const cardBox = el('div', { class: 'card col', style: 'padding:14px 16px' });
 
     const headActs = el('div', { class: 'row' },
-      !isVideo && cIdx > 0 && el('button', {
+      cIdx > 0 && el('button', {
         type: 'button', class: 'btn sm', 'data-tip': 'Show this card earlier in the slideshow.', onclick: () => {
           const liveCards = getLiveCards();
           const idx = liveCards.findIndex((c) => c.id === card.id);
@@ -128,7 +136,7 @@ export function renderDisplayCardsSection(
           onMutate(true);
         },
       }, 'Move Up'),
-      !isVideo && cIdx < cards.length - 1 && el('button', {
+      cIdx < cards.length - 1 && el('button', {
         type: 'button', class: 'btn sm', 'data-tip': 'Show this card later in the slideshow.', onclick: () => {
           const liveCards = getLiveCards();
           const idx = liveCards.findIndex((c) => c.id === card.id);
@@ -165,7 +173,9 @@ export function renderDisplayCardsSection(
 
     cardBox.append(
       el('div', { class: 'row-between' },
-        el('strong', null, isVideo ? 'Right-Hand Video Side Card' : `Slideshow Card ${cIdx + 1} of ${cards.length}`),
+        el('strong', null, isVideo
+          ? (cards.length > 1 ? `Right-Hand Side Card ${cIdx + 1} of ${cards.length}` : 'Right-Hand Video Side Card')
+          : `Slideshow Card ${cIdx + 1} of ${cards.length}`),
         headActs,
       ),
     );
@@ -387,30 +397,32 @@ export function renderDisplayCardsSection(
     body.append(cardBox);
   });
 
-  // Footer button: Add card (unified Build Segment button in segment header handles baking cleanly via the Makefile DAG!)
+  // Footer button: Add card (unified Build Segment button in segment header handles updates cleanly via the Makefile DAG!)
   const actRow = el('div', { class: 'row' });
-  if (!isVideo || cards.length === 0) {
-    actRow.append(
-      el('button', {
-        type: 'button',
-        class: 'btn',
-        'data-tip': isVideo
-          ? 'Add an optional colorful story card shown on the right side of this video (then click Build Segment at the top to apply).'
-          : 'Add another colorful TV display card to show during this audio piece (then click Build Segment at the top to bake into .mp4).',
-        onclick: () => {
-          const live = getLiveItem();
-          const liveCards = getLiveCards();
-          if (isVideo && liveCards.length >= 1) return;
-          liveCards.push(makeDefaultCard(live, liveCards.length));
-          if (isVideo) live.showVideoSideCard = true;
-          onMutate(true);
-        },
-      }, isVideo ? '+ Add Colorful Side Card' : (cards.length ? `+ Add Card ${cards.length + 1} to Slideshow` : '+ Add First Colorful Card')),
-    );
-  }
+  actRow.append(
+    el('button', {
+      type: 'button',
+      class: 'btn',
+      'data-add-display-card': '1',
+      'data-tip': isVideo
+        ? 'Add another colorful right-hand side card — multiple side cards spread evenly across the entire video with smooth crossfades!'
+        : 'Add another colorful TV display card to show during this audio piece (then click Build Segment at the top to bake into .mp4).',
+      onclick: () => {
+        const live = getLiveItem();
+        const liveCards = getLiveCards();
+        liveCards.push(makeDefaultCard(live, liveCards.length));
+        if (isVideo && liveCards.length === 1) live.showVideoSideCard = true;
+        onMutate(true);
+      },
+    }, isVideo
+      ? (cards.length ? `+ Add Side Card ${cards.length + 1} to Slideshow` : '+ Add First Colorful Side Card')
+      : (cards.length ? `+ Add Card ${cards.length + 1} to Slideshow` : '+ Add First Colorful Card')),
+  );
   if (hasBuiltBaseMedia && cards.length > 0) {
     actRow.append(
-      el('span', { class: 'muted', style: 'font-size:0.9em' }, 'Any card changes mark this segment Needs Build — click Build Segment at the top for a fast update!'),
+      el('span', { class: 'muted', style: 'font-size:0.9em' }, isVideo
+        ? 'Side card changes update instantly on Build Segment (no slow video re-encode) — Movie & USB exports ask whether to bake them in!'
+        : 'Any card changes mark this segment Needs Build — click Build Segment at the top for a fast update!'),
     );
   }
   body.append(actRow);

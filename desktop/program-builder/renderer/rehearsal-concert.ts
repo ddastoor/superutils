@@ -7,7 +7,7 @@
 // NEVER pauses audio/video, Quiet Pause previous-screen hold, independent Concert Auto-Pause segments,
 // 1-tap Rewind 5s & Resume, Wait-for-Spacebar toggle, live Video Side-Card & Title Bar toggles,
 // USB slide clicker keys, prevent-display-sleep, and Phone Wi-Fi Remote!).
-import { getBuildingBlockSourceIds, type ProgramItem } from '../../../src/lib/program';
+import { getBuildingBlockSourceIds, supportsOnScreenDisplayCards, type ProgramItem } from '../../../src/lib/program';
 import { formatFriendlyDate, type RemoteStatus } from '../../../src/lib/program-desktop';
 import {
   computeCardSlideSchedule,
@@ -47,6 +47,16 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let mediaEl: HTMLMediaElement | null = null;
   let activeCardIframe: HTMLIFrameElement | null = null;
   let hasHeldStageVisual = false; // tracks whether stageContentHost currently holds a valid segment visual (for Quiet Pause hold)
+
+  // Live collapsible Right-Hand Video Side-Card Slideshow state (ZERO video reload or stutter when toggled!)
+  let videoSplitEl: HTMLElement | null = null;
+  let videoSidePaneEl: HTMLElement | null = null;
+  let videoSideToggleBtn: HTMLButtonElement | null = null;
+  let videoSideIframes: [HTMLIFrameElement, HTMLIFrameElement] | null = null;
+  let videoSideFrontIdx: 0 | 1 = 0;
+  let videoSideCardIdx = 0;
+  let videoSideResizeObs: ResizeObserver | null = null;
+  let activeVideoSideCards: NonNullable<ProgramItem['displayCards']> = [];
 
   // Monotonic generation counter to eliminate all async smoothPlay / smoothPause fade race conditions
   let playbackGen = 0;
@@ -395,33 +405,108 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     updateControlsInPlace();
   };
 
-  const swapMp4SideCardSource = () => {
-    const it = items[curIndex];
-    if (!it || it.kind !== 'mp4' || !mediaEl) return;
-    const b = loaded.built[it.id];
-    if (!b || !b.rawFile) return;
-    const useRawNoCard = !showSideCardLive;
-    const targetUrl = useRawNoCard
-      ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/raw_outputs/${b.rawFile}`)
-      : ctx.bridge.getProjectMediaUrl(dir, b.diskFile);
-    if (mediaEl.getAttribute('data-media-url') === targetUrl) return;
+  const getRenderableSideCards = (it: ProgramItem | undefined) => {
+    if (!it || it.kind !== 'mp4' || !supportsOnScreenDisplayCards(it)) return [];
+    return (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile));
+  };
 
-    const prevTime = mediaEl.currentTime || 0;
-    const wasPlaying = playing && !fadingToPause;
-    const m = mediaEl;
-    m.setAttribute('data-media-url', targetUrl);
-    m.addEventListener(
-      'loadedmetadata',
-      () => {
-        if (mediaEl !== m) return;
-        const dur = Number.isFinite(m.duration) && m.duration > 0 ? m.duration : prevTime + 1;
-        m.currentTime = Math.min(prevTime, Math.max(0, dur - 0.05));
-        if (wasPlaying) void smoothPlay();
-      },
-      { once: true },
-    );
-    m.src = targetUrl;
-    m.load();
+  const clearVideoSideCardRefs = () => {
+    if (videoSideResizeObs) {
+      try { videoSideResizeObs.disconnect(); } catch { /* ignore */ }
+      videoSideResizeObs = null;
+    }
+    videoSplitEl = null;
+    videoSidePaneEl = null;
+    videoSideToggleBtn = null;
+    videoSideIframes = null;
+    videoSideFrontIdx = 0;
+    videoSideCardIdx = 0;
+    activeVideoSideCards = [];
+  };
+
+  const syncVideoSideCardScale = () => {
+    if (!videoSidePaneEl || !videoSideIframes) return;
+    const w = videoSidePaneEl.clientWidth;
+    const h = videoSidePaneEl.clientHeight;
+    if (w < 40 || h < 40) return;
+    const scale = Math.min(w / 576, h / 1080);
+    for (const ifr of videoSideIframes) {
+      ifr.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    }
+  };
+
+  const buildSideCardHtmlFromList = (
+    it: ProgramItem,
+    cardsList: NonNullable<ProgramItem['displayCards']>,
+    idx: number,
+  ): string => {
+    const c = cardsList[Math.max(0, Math.min(idx, cardsList.length - 1))];
+    if (!c) return '';
+    const imgUrl = c.imageFile ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/card_images/${c.imageFile}`) : undefined;
+    return renderDisplayCardDocument(c, {
+      mode: 'sidepane',
+      programTitle: project.title,
+      itemTitle: it.title,
+      artist: it.artist,
+      serialLabel: serialPlan.get(it.id)?.serialLabel,
+      slideIndex: idx,
+      slideTotal: cardsList.length,
+      imageSrc: imgUrl,
+    });
+  };
+
+  const setVideoSideCardSlide = (it: ProgramItem, idx: number, instant = false) => {
+    if (!videoSideIframes || !activeVideoSideCards.length) return;
+    const clamped = Math.max(0, Math.min(activeVideoSideCards.length - 1, idx));
+    if (!instant && clamped === videoSideCardIdx) return;
+    videoSideCardIdx = clamped;
+    const html = buildSideCardHtmlFromList(it, activeVideoSideCards, clamped);
+    if (instant) {
+      videoSideIframes[0].srcdoc = html;
+      videoSideIframes[0].classList.add('is-front');
+      videoSideIframes[1].classList.remove('is-front');
+      videoSideFrontIdx = 0;
+    } else {
+      const nextBuf: 0 | 1 = videoSideFrontIdx === 0 ? 1 : 0;
+      const back = videoSideIframes[nextBuf];
+      const front = videoSideIframes[videoSideFrontIdx];
+      back.onload = () => {
+        back.onload = null;
+        if (!videoSideIframes || videoSideIframes[nextBuf] !== back) return;
+        back.classList.add('is-front');
+        front.classList.remove('is-front');
+        videoSideFrontIdx = nextBuf;
+      };
+      back.srcdoc = html;
+    }
+    syncExternalDisplays();
+  };
+
+  const updateVideoSideToggleUi = () => {
+    if (!videoSplitEl || !videoSideToggleBtn) return;
+    videoSplitEl.classList.toggle('is-collapsed', !showSideCardLive);
+    if (videoSidePaneEl) videoSidePaneEl.setAttribute('aria-hidden', String(!showSideCardLive));
+    videoSideToggleBtn.setAttribute('aria-expanded', String(showSideCardLive));
+    videoSideToggleBtn.setAttribute('aria-pressed', String(showSideCardLive));
+    const wantLabel = showSideCardLive ? 'Hide Card ›' : '‹ Side Card';
+    const wantTip = showSideCardLive
+      ? 'Slide the right-hand video side card out of view so the video fills the full width — audio and video keep playing seamlessly (key C).'
+      : 'Slide the right-hand video side-card slideshow smoothly back into view without interrupting playback (key C).';
+    if (videoSideToggleBtn.textContent !== wantLabel) videoSideToggleBtn.textContent = wantLabel;
+    if (videoSideToggleBtn.getAttribute('data-tip') !== wantTip) {
+      videoSideToggleBtn.setAttribute('data-tip', wantTip);
+      refreshTooltipForElement(videoSideToggleBtn);
+    }
+    if (showSideCardLive) {
+      window.requestAnimationFrame(() => syncVideoSideCardScale());
+    }
+  };
+
+  const toggleVideoSideCardLive = () => {
+    if (!videoSplitEl || !activeVideoSideCards.length) return;
+    showSideCardLive = !showSideCardLive;
+    updateVideoSideToggleUi();
+    syncExternalDisplays();
   };
 
   const detachCurrentMedia = (keepFrozenVideoVisual: boolean) => {
@@ -454,6 +539,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     window.removeEventListener('keydown', onKeyDown);
     offRemoteCmd?.();
     offFullScreenChange?.();
+    clearVideoSideCardRefs();
     detachCurrentMedia(false);
     if (fullScreenMode) {
       fullScreenMode = false;
@@ -536,6 +622,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   );
 
   const clearPreviousHeldVideos = () => {
+    clearVideoSideCardRefs();
     for (const v of Array.from(stageContentHost.querySelectorAll('video'))) {
       v.pause();
       v.src = '';
@@ -845,15 +932,17 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       return;
     }
 
+    const sideCards = getRenderableSideCards(it);
+    const hasLiveVideoSideCards = sideCards.length > 0;
     const useLiveManualCards = Boolean(it.kind === 'mp3' && (it.displayCards?.length || 0) > 0 && it.cardAdvanceMode === 'manual' && b.rawFile);
-    const useRawNoCard = Boolean(it.kind === 'mp4' && !showSideCardLive && b.rawFile);
+    const useRawForVideo = Boolean(it.kind === 'mp4' && hasLiveVideoSideCards && b.rawFile);
     const mediaUrl = useLiveManualCards
       ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/raw_outputs/${b.rawFile}`)
-      : useRawNoCard
+      : useRawForVideo
         ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/raw_outputs/${b.rawFile}`)
         : ctx.bridge.getProjectMediaUrl(dir, b.diskFile);
 
-    const isVid = !useLiveManualCards && /\.mp4$/i.test(useRawNoCard ? b.rawFile! : b.diskFile);
+    const isVid = !useLiveManualCards && /\.mp4$/i.test(useRawForVideo ? b.rawFile! : b.diskFile);
     clearPreviousHeldVideos();
     const m = el(isVid ? 'video' : 'audio', {
       src: mediaUrl,
@@ -870,6 +959,53 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       hasHeldStageVisual = true;
       audioSlot.replaceChildren(m);
       stageContentHost.replaceChildren(ifr);
+    } else if (isVid && hasLiveVideoSideCards) {
+      activeCardIframe = null;
+      hasHeldStageVisual = true;
+      activeVideoSideCards = sideCards;
+      videoSideCardIdx = 0;
+      const vidPane = el('div', { class: 'stage-video-pane' }, m);
+      const ifrA = el('iframe', { class: 'stage-sidecard-iframe is-front', sandbox: 'allow-same-origin' }) as HTMLIFrameElement;
+      const ifrB = el('iframe', { class: 'stage-sidecard-iframe', sandbox: 'allow-same-origin' }) as HTMLIFrameElement;
+      const sidePane = el('aside', {
+        class: 'stage-sidecard-pane',
+        'data-video-sidecard-pane': '1',
+        'aria-hidden': String(!showSideCardLive),
+      }, ifrA, ifrB);
+      const edgeToggleBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'stage-sidecard-tab',
+          'data-sidecard-edge-toggle': '1',
+          'aria-expanded': String(showSideCardLive),
+          'aria-pressed': String(showSideCardLive),
+          'data-tip': showSideCardLive
+            ? 'Slide the right-hand video side card out of view so the video fills the full width — audio and video keep playing seamlessly (key C).'
+            : 'Slide the right-hand video side-card slideshow smoothly back into view without interrupting playback (key C).',
+          onclick: toggleVideoSideCardLive,
+        },
+        showSideCardLive ? 'Hide Card ›' : '‹ Side Card',
+      ) as HTMLButtonElement;
+      const splitWrap = el(
+        'div',
+        { class: `stage-video-split${showSideCardLive ? '' : ' is-collapsed'}`, 'data-video-sidecard-split': '1' },
+        vidPane,
+        edgeToggleBtn,
+        sidePane,
+      );
+      videoSplitEl = splitWrap;
+      videoSidePaneEl = sidePane;
+      videoSideToggleBtn = edgeToggleBtn;
+      videoSideIframes = [ifrA, ifrB];
+      audioSlot.replaceChildren();
+      stageContentHost.replaceChildren(splitWrap);
+      setVideoSideCardSlide(it, 0, true);
+      if (typeof ResizeObserver !== 'undefined') {
+        videoSideResizeObs = new ResizeObserver(() => syncVideoSideCardScale());
+        videoSideResizeObs.observe(sidePane);
+      }
+      window.requestAnimationFrame(() => syncVideoSideCardScale());
     } else if (isVid) {
       activeCardIframe = null;
       hasHeldStageVisual = true;
@@ -904,6 +1040,17 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           cardIndex = idx;
           if (activeCardIframe) activeCardIframe.srcdoc = buildCardHtml(it, cardIndex, false);
           syncExternalDisplays();
+        }
+      }
+      // Video Right-Hand Side-Card Slideshow: always evenly spread across the full video length!
+      if (activeVideoSideCards.length > 1) {
+        const dur = (Number.isFinite(m.duration) && m.duration > 0 ? m.duration : 0) || b?.durationSec || 0;
+        if (dur > 0) {
+          const sched = computeCardSlideSchedule(activeVideoSideCards, dur, 'auto');
+          const idx = sched.findIndex((s, i) => t >= s.startSec && (i === sched.length - 1 || t < sched[i + 1].startSec));
+          if (idx >= 0 && idx !== videoSideCardIdx) {
+            setVideoSideCardSlide(it, idx, false);
+          }
         }
       }
     };
@@ -1224,24 +1371,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     'Title Bar: On',
   ) as HTMLButtonElement;
 
-  const btnSideCard = el(
-    'button',
-    {
-      type: 'button',
-      class: 'concert-btn',
-      hidden: true,
-      'data-concert-sidecard-btn': '1',
-      'data-tip': 'Toggle the optional colorful side card beside this video on or off (key C) without losing your place.',
-      onclick: () => {
-        showSideCardLive = !showSideCardLive;
-        swapMp4SideCardSource();
-        updateControlsInPlace();
-        syncExternalDisplays();
-      },
-    },
-    'Hide Side Card (C)',
-  ) as HTMLButtonElement;
-
   const btnBlackout = el(
     'button',
     {
@@ -1326,7 +1455,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     'div',
     { class: 'concert-controls' },
     el('div', { class: 'concert-btn-group' }, btnPrev, btnPlay, btnPause, btnBack5, btnNext, btnPrevCard, btnNextCard, clockEl),
-    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnSideCard, btnBlackout, btnFullScreen, btnRemote, btnEditSeg, btnExit),
+    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnBlackout, btnFullScreen, btnRemote, btnEditSeg, btnExit),
   );
 
   function updateClockInPlace(): void {
@@ -1391,17 +1520,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         btnTitleBar,
         showVideoTitleBar ? 'Title Bar: On' : 'Title Bar: Off',
         'Show or hide the slim segment name & composer bar above the playing video without interrupting playback.',
-      );
-    }
-
-    btnSideCard.hidden = !(!fullScreenMode && it?.kind === 'mp4' && (it.displayCards?.length || 0) > 0);
-    if (!btnSideCard.hidden) {
-      btnSideCard.classList.toggle('is-active', showSideCardLive);
-      btnSideCard.setAttribute('aria-pressed', String(showSideCardLive));
-      setButtonTipAndText(
-        btnSideCard,
-        showSideCardLive ? 'Hide Side Card (C)' : 'Show Side Card (C)',
-        'Toggle the optional colorful side card beside this video on or off (key C) without interrupting playback.',
       );
     }
 
@@ -1547,8 +1665,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       if (useLiveManualCards) {
         void ctx.bridge.sendStageState({ mode: 'card-html', blackout, html: buildCardHtml(it, cardIndex, false) });
       } else if (isBakedVid) {
-        const useRawNoCard = it.kind === 'mp4' && !showSideCardLive && b.rawFile;
-        const vUrl = useRawNoCard
+        const sideCards = getRenderableSideCards(it);
+        const useRaw = it.kind === 'mp4' && sideCards.length > 0 && b.rawFile;
+        const vUrl = useRaw
           ? ctx.bridge.getProjectMediaUrl(dir, `_program_data/raw_outputs/${b.rawFile}`)
           : ctx.bridge.getProjectMediaUrl(dir, b.diskFile);
         void ctx.bridge.sendStageState({
@@ -1557,6 +1676,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           videoUrl: vUrl,
           playing,
           timeSec: elapsed,
+          showSideCard: sideCards.length > 0 ? showSideCardLive : false,
+          sideCardHtml: sideCards.length > 0 ? buildSideCardHtmlFromList(it, sideCards, videoSideCardIdx) : '',
           videoTitleBar: it.kind === 'mp4' && showVideoTitleBar
             ? { serial: spec?.serialLabel || '', title: it.title, artist: it.artist || '' }
             : null,
@@ -1598,10 +1719,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     if (e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFullScreen(); return; }
     if (e.key.toLowerCase() === 'c') {
       e.preventDefault();
-      showSideCardLive = !showSideCardLive;
-      swapMp4SideCardSource();
-      updateControlsInPlace();
-      syncExternalDisplays();
+      toggleVideoSideCardLive();
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -1659,6 +1777,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   );
 
   // Initial mount — opens cleanly in Normal View (100% user-controlled Full Screen!)
+  showSideCardLive = Boolean(items[curIndex]?.showVideoSideCard);
   mountSegmentStage();
   updateSideNotesContent();
   updateControlsInPlace();

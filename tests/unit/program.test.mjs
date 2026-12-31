@@ -1044,6 +1044,33 @@ export default async ({ ok, eq }, { load }) => {
     eq(computeJoinedOutputKind([jAud1, jVid]), 'mp4', 'Audio + Video auto-promotes to MP4 Video');
     eq(computeJoinedOutputKind([jAud1, jAudCards]), 'mp4', 'Audio + Audio-with-Display-Cards auto-promotes to MP4 Video');
     eq(getPrimaryYouTubeUrl(rt28.items[0]), metaWithCh.url, 'getPrimaryYouTubeUrl reads exploded chapter URL');
+
+    // ---- 16. v1.0.31: Multi-Card Video Right-Hand Side-Card Slideshow Persistence + Super DAG Hashing ----
+    const v31Proj = createEmptyProject('linux');
+    const vidMulti = createItemOfSegmentType('mp4:upload', 90);
+    vidMulti.title = 'Rachmaninov Concerto';
+    vidMulti.uploadedMediaFile = 'rachmaninov.mp4';
+    vidMulti.showVideoSideCard = true;
+    vidMulti.displayCards = [
+      { id: 'vs1', theme: 'plum', layout: 'photo-left', headline: 'Evgeny Kissin', bodyHtml: '<p>Card 1 bio</p>' },
+      { id: 'vs2', theme: 'navy', layout: 'photo-left', headline: 'Movement II', bodyHtml: '<p>Card 2 notes</p>' },
+      { id: 'vs3', theme: 'emerald', layout: 'story-only', headline: 'Finale', bodyHtml: '<p>Card 3 coda</p>' },
+    ];
+    v31Proj.items = [vidMulti];
+    const rt31 = parseProject(serializeProject(v31Proj)).project;
+    eq(rt31.items[0].displayCards?.length, 3, 'normalizeProject preserves all 3 right-hand side cards on mp4 segment (no longer truncated to 1)');
+    eq(rt31.items[0].displayCards?.[2].headline, 'Finale', '3rd video side card headline survives round-trip');
+
+    // Super DAG: adding/reordering video side cards changes finalHash while keeping rawHash 100% untouched!
+    const fpBefore = computeSegmentFingerprintsMap(rt31.items).get(vidMulti.id);
+    rt31.items[0].displayCards = [rt31.items[0].displayCards[1], rt31.items[0].displayCards[0], rt31.items[0].displayCards[2]];
+    const fpReordered = computeSegmentFingerprintsMap(rt31.items).get(vidMulti.id);
+    eq(fpReordered.rawHash, fpBefore.rawHash, 'reordering video side cards keeps Stage-1 rawHash untouched');
+    ok(fpReordered.finalHash !== fpBefore.finalHash, 'reordering video side cards updates Stage-2 finalHash cleanly');
+    rt31.items[0].showVideoSideCard = false;
+    const fpHiddenDefault = computeSegmentFingerprintsMap(rt31.items).get(vidMulti.id);
+    eq(fpHiddenDefault.rawHash, fpBefore.rawHash, 'toggling showVideoSideCard default keeps Stage-1 rawHash untouched');
+    ok(fpHiddenDefault.finalHash !== fpReordered.finalHash, 'toggling showVideoSideCard updates Stage-2 finalHash cleanly');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

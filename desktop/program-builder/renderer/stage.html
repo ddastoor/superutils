@@ -30,7 +30,6 @@
     .banner .meta { font-family: system-ui, sans-serif; font-size: 24px; color: #d8c2a3; font-weight: 600; }
     .banner img { max-height: 360px; max-width: 560px; border-radius: 16px; border: 3px solid #c99d52; box-shadow: 0 22px 48px rgba(0,0,0,0.45); }
     iframe.card-frame { width: 100%; height: 100%; border: none; display: block; }
-    .split-stage { display: grid; grid-template-columns: 70% 30%; width: 100%; height: 100%; background: #0b0806; }
     .vid-shell { display: flex; flex-direction: column; width: 100%; height: 100%; background: #000; }
     .vid-title-bar {
       flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 20px;
@@ -38,11 +37,32 @@
       background: linear-gradient(180deg, #3e2719 0%, #26160d 100%);
       border-bottom: 3px solid #c99d52; color: #fff8ec;
     }
+    .vid-title-bar[hidden] { display: none; }
     .vid-title-left { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
     .vid-title-num { font-family: system-ui, sans-serif; font-size: 28px; font-weight: 800; color: #f3c778; flex-shrink: 0; }
     .vid-title-text { font-size: 32px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .vid-title-artist { font-size: 26px; font-style: italic; color: #e6d4ba; flex-shrink: 0; }
-    video.stage-vid { flex: 1; min-height: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+    .split-stage {
+      flex: 1; min-height: 0; display: flex; width: 100%; height: 100%; background: #000; overflow: hidden;
+    }
+    .vid-pane {
+      flex: 1 1 0%; min-width: 0; height: 100%; background: #000; display: flex; align-items: center; justify-content: center;
+    }
+    video.stage-vid { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+    .side-pane {
+      flex: 0 0 30%; width: 30%; height: 100%; position: relative; overflow: hidden; background: #0e0b09;
+      border-left: 2px solid rgba(201, 157, 82, 0.45);
+      transition: flex-basis 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, border-color 0.24s ease;
+    }
+    .split-stage.side-collapsed .side-pane {
+      flex-basis: 0%; width: 0%; opacity: 0; border-left-width: 0; border-left-color: transparent;
+    }
+    .side-iframe {
+      position: absolute; left: 50%; top: 50%; width: 576px; height: 1080px; border: none;
+      transform-origin: center center;
+      opacity: 0; transition: opacity 0.6s ease; pointer-events: none;
+    }
+    .side-iframe.is-front { opacity: 1; }
     .sound-check {
       width: 100%; height: 100%; position: relative;
       background: radial-gradient(circle at 50% 45%, #3a2315 0%, #160e09 80%);
@@ -73,9 +93,60 @@
     const stage = document.getElementById('stage');
     const curtain = document.getElementById('blackout-curtain');
     let activeVideo = null;
+    let activeSplit = null;
+    let activeTitleBar = null;
+    let activeSidePane = null;
+    let sideIframes = null;
+    let sideFront = 0;
+    let lastSideHtml = '';
+    let sideObserver = null;
     let lastRenderKey = '';
 
     function esc(s) { return String(s || '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+
+    function clearVideoRefs() {
+      if (sideObserver) { try { sideObserver.disconnect(); } catch {} sideObserver = null; }
+      activeVideo = null;
+      activeSplit = null;
+      activeTitleBar = null;
+      activeSidePane = null;
+      sideIframes = null;
+      lastSideHtml = '';
+    }
+
+    function syncSideScale() {
+      if (!activeSidePane || !sideIframes) return;
+      const w = activeSidePane.clientWidth;
+      const h = activeSidePane.clientHeight;
+      if (w < 40 || h < 40) return;
+      const s = Math.min(w / 576, h / 1080);
+      for (const ifr of sideIframes) {
+        ifr.style.transform = `translate(-50%, -50%) scale(${s})`;
+      }
+    }
+
+    function updateSideCardHtml(html) {
+      if (!sideIframes || !html || html === lastSideHtml) return;
+      const isFirst = !lastSideHtml;
+      lastSideHtml = html;
+      if (isFirst) {
+        sideIframes[0].srcdoc = html;
+        sideIframes[0].classList.add('is-front');
+        sideIframes[1].classList.remove('is-front');
+        sideFront = 0;
+        return;
+      }
+      const nextIdx = sideFront === 0 ? 1 : 0;
+      const back = sideIframes[nextIdx];
+      const front = sideIframes[sideFront];
+      back.onload = () => {
+        back.onload = null;
+        back.classList.add('is-front');
+        front.classList.remove('is-front');
+        sideFront = nextIdx;
+      };
+      back.srcdoc = html;
+    }
 
     if (window.programStage) {
       window.programStage.onStageState((st) => {
@@ -103,7 +174,7 @@
           const k = `sound-check|${st.title}|${st.subtitle}`;
           if (lastRenderKey === k) return;
           lastRenderKey = k;
-          activeVideo = null;
+          clearVideoRefs();
           stage.innerHTML = '<div class="sound-check">'
             + '<div class="sc-corner sc-tl">TL</div>'
             + '<div class="sc-corner sc-tr">TR</div>'
@@ -120,7 +191,7 @@
           const k = `${st.mode}|${st.kicker}|${st.title}|${st.subtitle}|${st.meta}|${st.imageUrl}`;
           if (lastRenderKey === k) return;
           lastRenderKey = k;
-          activeVideo = null;
+          clearVideoRefs();
           stage.innerHTML = '<div class="banner">'
             + (st.kicker ? '<div class="kicker">' + esc(st.kicker) + '</div>' : '')
             + (st.imageUrl ? '<img src="' + esc(st.imageUrl) + '" alt="" />' : '')
@@ -135,7 +206,7 @@
           const k = `card-html|${st.html || ''}`;
           if (lastRenderKey === k) return;
           lastRenderKey = k;
-          activeVideo = null;
+          clearVideoRefs();
           stage.innerHTML = '';
           const ifr = document.createElement('iframe');
           ifr.className = 'card-frame';
@@ -146,51 +217,79 @@
         }
 
         if (st.mode === 'video') {
-          const wantSplit = Boolean(st.sideCardHtml);
           const tb = st.videoTitleBar || null;
-          const tbKey = tb ? `${tb.serial}|${tb.title}|${tb.artist}` : '';
           const curSrc = activeVideo?.getAttribute('data-src') || '';
-          const curSplit = stage.getAttribute('data-split') === '1';
-          const curTbKey = stage.getAttribute('data-tb') || '';
-          lastRenderKey = `video|${st.videoUrl}|${wantSplit}|${tbKey}`;
-          if (!activeVideo || curSrc !== st.videoUrl || curSplit !== wantSplit || curTbKey !== tbKey) {
+          lastRenderKey = `video|${st.videoUrl}`;
+          if (!activeVideo || curSrc !== st.videoUrl) {
+            clearVideoRefs();
             stage.innerHTML = '';
-            stage.setAttribute('data-split', wantSplit ? '1' : '0');
-            stage.setAttribute('data-tb', tbKey);
             const shell = document.createElement('div');
             shell.className = 'vid-shell';
-            if (tb && tb.title) {
-              const bar = document.createElement('div');
-              bar.className = 'vid-title-bar';
-              bar.innerHTML = '<div class="vid-title-left">'
-                + (tb.serial ? '<span class="vid-title-num">' + esc(tb.serial) + '</span>' : '')
-                + '<span class="vid-title-text">' + esc(tb.title) + '</span>'
-                + '</div>'
-                + (tb.artist ? '<span class="vid-title-artist">' + esc(tb.artist) + '</span>' : '');
-              shell.appendChild(bar);
-            }
+            const bar = document.createElement('div');
+            bar.className = 'vid-title-bar';
+            bar.hidden = true;
+            shell.appendChild(bar);
+            activeTitleBar = bar;
+
+            const split = document.createElement('div');
+            split.className = 'split-stage side-collapsed';
+            const vidPane = document.createElement('div');
+            vidPane.className = 'vid-pane';
             const vid = document.createElement('video');
             vid.className = 'stage-vid';
             vid.muted = true; // Audio plays on main operator window to stay 100% echo-free!
             vid.src = st.videoUrl;
             vid.setAttribute('data-src', st.videoUrl);
-            if (wantSplit) {
-              const wrap = document.createElement('div');
-              wrap.className = 'split-stage';
-              wrap.style.flex = '1';
-              wrap.style.minHeight = '0';
-              const ifr = document.createElement('iframe');
-              ifr.className = 'card-frame';
-              ifr.setAttribute('sandbox', 'allow-same-origin');
-              ifr.srcdoc = st.sideCardHtml;
-              wrap.append(vid, ifr);
-              shell.appendChild(wrap);
-            } else {
-              shell.appendChild(vid);
-            }
+            vidPane.appendChild(vid);
+
+            const sidePane = document.createElement('div');
+            sidePane.className = 'side-pane';
+            const ifrA = document.createElement('iframe');
+            ifrA.className = 'side-iframe is-front';
+            ifrA.setAttribute('sandbox', 'allow-same-origin');
+            const ifrB = document.createElement('iframe');
+            ifrB.className = 'side-iframe';
+            ifrB.setAttribute('sandbox', 'allow-same-origin');
+            sidePane.append(ifrA, ifrB);
+
+            split.append(vidPane, sidePane);
+            shell.appendChild(split);
             stage.appendChild(shell);
+
             activeVideo = vid;
+            activeSplit = split;
+            activeSidePane = sidePane;
+            sideIframes = [ifrA, ifrB];
+            if (typeof ResizeObserver !== 'undefined') {
+              sideObserver = new ResizeObserver(syncSideScale);
+              sideObserver.observe(sidePane);
+            }
           }
+
+          // Update title bar in place (NEVER recreates video!)
+          if (activeTitleBar) {
+            if (tb && tb.title) {
+              const tbKey = `${tb.serial}|${tb.title}|${tb.artist}`;
+              if (activeTitleBar.getAttribute('data-tb') !== tbKey) {
+                activeTitleBar.setAttribute('data-tb', tbKey);
+                activeTitleBar.innerHTML = '<div class="vid-title-left">'
+                  + (tb.serial ? '<span class="vid-title-num">' + esc(tb.serial) + '</span>' : '')
+                  + '<span class="vid-title-text">' + esc(tb.title) + '</span>'
+                  + '</div>'
+                  + (tb.artist ? '<span class="vid-title-artist">' + esc(tb.artist) + '</span>' : '');
+              }
+              activeTitleBar.hidden = false;
+            } else {
+              activeTitleBar.hidden = true;
+            }
+          }
+
+          // Smoothly slide live right-hand side-card pane in/out & crossfade cards WITHOUT touching activeVideo!
+          const showSide = Boolean(st.showSideCard && st.sideCardHtml);
+          if (activeSplit) activeSplit.classList.toggle('side-collapsed', !showSide);
+          if (st.sideCardHtml) updateSideCardHtml(st.sideCardHtml);
+          if (showSide) syncSideScale();
+
           if (typeof st.timeSec === 'number' && Math.abs((activeVideo.currentTime || 0) - st.timeSec) > 0.45) {
             activeVideo.currentTime = st.timeSec;
           }

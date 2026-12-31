@@ -2500,6 +2500,80 @@ try {
       assert.ok(r3a[0] > 200 && r3b[1] > 190 && r3c[2] > 200, `3-card slideshow displays Card 1 (${r3a}), Card 2 (${r3b}), Card 3 (${r3c})`);
     }
   });
+
+  // ------------------------------------------------------------------ 33. v1.0.31: Multi-Card Evenly-Spread Video Side-Card Baking & Whole-Show Movie Overrides
+  await test('33. v1.0.31 bakeMp4WithRightSideCards spreads 2+ side cards evenly on right 30% + exportWholeShowMovie supports videoSourceOverrides', async () => {
+    if (!hasFfmpeg) return;
+    const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+    const vDir = join(sandbox, 'v1031_sidecards');
+    mkdirSync(vDir, { recursive: true });
+
+    // Create a 10s solid-red 1280x720 source video with audio + 2 distinct 576x1080 side card PNGs (gold & cyan)
+    const rawVid = join(vDir, 'raw_10s.mp4');
+    const sc1 = join(vDir, 'side1.png');
+    const sc2 = join(vDir, 'side2.png');
+    execFileSync('ffmpeg', [
+      '-y',
+      '-f', 'lavfi', '-i', 'color=c=#aa1a1a:s=1280x720:r=24:d=10',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=10',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '128k', '-shortest',
+      rawVid,
+    ], { stdio: 'ignore' });
+    execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#f3c778:s=576x1080:d=1', '-frames:v', '1', sc1], { stdio: 'ignore' });
+    execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#22c55e:s=576x1080:d=1', '-frames:v', '1', sc2], { stdio: 'ignore' });
+
+    const outBaked = join(vDir, 'baked_2cards.mp4');
+    const pcts = [];
+    const res = await SUT.bakeMp4WithRightSideCards(
+      ffTools,
+      rawVid,
+      [{ pngPath: sc1, durationSec: 5 }, { pngPath: sc2, durationSec: 5 }],
+      outBaked,
+      (ev) => pcts.push(ev.pct),
+      'j_v31',
+      'Rachmaninov',
+    );
+    const pr = SUT.probeMediaFile('ffprobe', outBaked);
+    assert.ok(pr.hasVideo && pr.hasAudio && pr.width === 1920 && pr.height === 1080 && Math.abs(res.durationSec - 10) < 1.2, `baked 2-side-card video is 1920x1080 (${res.durationSec.toFixed(1)}s)`);
+
+    const sampleAt = (mp4Path, sec, x, y) => {
+      const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(sec), '-i', mp4Path, '-frames:v', '1', '-vf', `crop=8:8:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      return [raw[0], raw[1], raw[2]];
+    };
+    const leftRgb = sampleAt(outBaked, 2.0, 600, 540);
+    const rightHalf1 = sampleAt(outBaked, 2.0, 1600, 540);
+    const rightHalf2 = sampleAt(outBaked, 8.0, 1600, 540);
+    assert.ok(leftRgb[0] > 140 && leftRgb[1] < 60, `left 70% keeps source red video (${leftRgb.join(',')})`);
+    assert.ok(rightHalf1[0] > 200 && rightHalf1[1] > 160 && rightHalf1[2] < 150, `right 30% first half (t=2s) shows Side Card 1 gold (${rightHalf1.join(',')})`);
+    assert.ok(rightHalf2[1] > 170 && rightHalf2[0] < 90, `right 30% second half (t=8s) shows Side Card 2 green (${rightHalf2.join(',')})`);
+
+    // Verify exportWholeShowMovie honors videoSourceOverrides cleanly (baked 70/30 vs full-screen raw)
+    const projDir = join(vDir, 'movie_proj');
+    SUT.ensureProgramScaffold(projDir);
+    const proj = SUT.createEmptyProject('linux');
+    proj.title = 'Side Card Movie Test';
+    const item = SUT.createItem('mp4', 1);
+    item.title = 'Piano Concerto';
+    item.diskFile = '01_Piano_Concerto.mp4';
+    proj.items = [item];
+    writeFileSync(join(projDir, '01_Piano_Concerto.mp4'), readFileSync(rawVid));
+    const movieOut = join(vDir, 'whole_with_cards.mp4');
+    await SUT.exportWholeShowMovie(
+      ffTools,
+      projDir,
+      proj,
+      movieOut,
+      () => {},
+      'j_mov31',
+      undefined,
+      { videoSourceOverrides: new Map([[item.id, outBaked]]) },
+    );
+    const movRight1 = sampleAt(movieOut, 2.0, 1100, 360);
+    const movRight2 = sampleAt(movieOut, 8.0, 1100, 360);
+    assert.ok(movRight1[0] > 190 && movRight1[1] > 150, `One Long Movie with override displays Side Card 1 gold on right (${movRight1.join(',')})`);
+    assert.ok(movRight2[1] > 160 && movRight2[0] < 100, `One Long Movie with override transitions to Side Card 2 green on right (${movRight2.join(',')})`);
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

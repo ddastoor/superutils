@@ -705,12 +705,12 @@ try {
     await win.waitForTimeout(250);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 2', stepLabel: 'Step 2 of 4: On-Screen TV Card',
-      caption: 'Live On-Screen Display Cards appear on Audio & Video segments (hidden on Scenery/Visualizer/Photo videos that already have their own visuals!).',
+      lessonLabel: 'Core Guide 2', stepLabel: 'Step 2 of 4: On-Screen Slideshow Cards',
+      caption: 'Audio segments get full-screen slideshows, and Video segments get evenly-spread right-hand side-card slideshows (build instantly; bake optionally on export)!',
       spotlightSelector: 'article.panel-card.active .tv-preview-frame',
       scrollIntoView: true,
     });
-    beats.push({ png: p2, narration: 'Second are Colorful On-Screen Display Cards for the hall TV or projector. They appear automatically on Audio and motion Video segments, and stay cleanly hidden on Scenery, Visualizer, Photo Tribute, and Countdown videos that already create their own visuals.' });
+    beats.push({ png: p2, narration: 'Second are Colorful On-Screen Display Cards for the hall TV or projector. Audio pieces display full-screen slideshows, while motion Video segments support multi-card right-hand side slideshows spread evenly across the video—building instantaneously for Concert Mode and letting you choose whether to bake them when exporting a movie or USB stick.' });
 
     // Remove demo display card so Segment 01 stays crisp MP3
     await win.locator('article.panel-card.active button:has-text("Remove Card")').first().click();
@@ -748,7 +748,7 @@ try {
     });
     beats.push({ png: pEnd, narration: 'Editing your printed notes never forces audio or video to rebuild. Next, watch Core Guide 3 to master Program Order and Makefile DAG builds.' });
 
-    manifest.push(await buildLessonMp4('05_two_card_types', 2, 'Program Notes, On-Screen Cards & Per-Segment Printout Cards', true, beats));
+    manifest.push(await buildLessonMp4('05_two_card_types', 2, 'Program Notes, Concert Cards & Video Side-Card Slideshows', true, beats));
   }
 
   // =========================================================================
@@ -967,13 +967,13 @@ try {
     await win.waitForTimeout(350);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Tactile Controls, Full Screen & Black Screen',
-      caption: 'Toggle ⤢ Full Screen or ■ Black Screen anytime — your audio and video keep playing seamlessly underneath! Quiet Pauses hold the previous screen cleanly.',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Tactile Controls, Full Screen, Black Screen & Side Cards',
+      caption: 'Toggle ⤢ Full Screen, ■ Black Screen, or the Hide Card › / ‹ Side Card edge tab on videos anytime — playback never pauses or stutters!',
       spotlightSelector: '[data-concert-blackout-btn="1"]',
       scrollIntoView: false,
       captionBottom: 88,
     });
-    beats.push({ png: p3, narration: 'Every concert control is a solid tactile console button at the bottom. Toggle Full Screen or the pure pitch-black Black Screen curtain anytime and your music keeps playing seamlessly without pausing or losing its place—and Quiet Pauses gently hold the previous screen until the next piece begins.' });
+    beats.push({ png: p3, narration: 'Every concert control is a solid tactile console button at the bottom. Toggle Full Screen or the pure pitch-black Black Screen curtain anytime and your music keeps playing seamlessly without pausing—on videos with right-hand side cards, click the Hide Card or Side Card edge tab anytime to slide the card pane in or out smoothly, and Quiet Pauses hold the previous screen cleanly.' });
 
     if (await win.locator('[data-concert-fullscreen-btn="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-concert-fullscreen-btn="1"]').click();
@@ -1004,7 +1004,7 @@ try {
     });
     beats.push({ png: pEnd, narration: 'Laptop sleep stays disabled automatically throughout Concert Mode. Next, watch Core Guide 6 to see exporting for another laptop, building one long movie, and Google Drive sync.' });
 
-    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Black Screen', true, beats));
+    manifest.push(await buildLessonMp4('07_rehearsal_concert_mode', 5, 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Side Cards', true, beats));
   }
 
   // =========================================================================

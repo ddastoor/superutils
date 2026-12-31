@@ -28,7 +28,7 @@ import {
   type UsbTargetSummary,
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
-import type { VideoTransition } from '../../../src/lib/program';
+import { getBuildingBlockSourceIds, supportsOnScreenDisplayCards, type ProgramItem, type VideoTransition } from '../../../src/lib/program';
 import { fmtHumanDuration, fmtMinSec, renderQuickGuideHtml } from '../../../src/lib/program-notes';
 import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 import { hideTooltipNow } from './tooltips';
@@ -882,6 +882,15 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   let includeCuePdf = ctx.settings.defaultUsbIncludeCuePdf;
   let includeAttendancePdf = false;
   let includeConcertPackage = true;
+  const hiddenSources = getBuildingBlockSourceIds(project.items);
+  const videoSideItems = project.items.filter(
+    (it) =>
+      !hiddenSources.has(it.id)
+      && it.kind === 'mp4'
+      && supportsOnScreenDisplayCards(it)
+      && (it.displayCards || []).some((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile)),
+  );
+  let bakeVideoSideCards = videoSideItems.some((x) => Boolean(x.showVideoSideCard));
 
   const datePrefix = project.eventDate || todayIsoDate();
   const defaultSubfolder = `${datePrefix} - ${project.title}`;
@@ -1103,6 +1112,21 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
     !isFolderMode && previewSlot,
     el('div', { class: 'col', style: 'gap:8px;background:var(--surface-2);padding:12px 14px;border-radius:10px' },
       el('strong', null, 'Optional Extra Documents & Concert Mode Package:'),
+      videoSideItems.length > 0 && el(
+        'label',
+        {
+          class: 'row',
+          style: 'cursor:pointer;font-weight:700;padding:8px 10px;border-radius:8px;background:var(--surface);border:1.5px solid var(--border-strong)',
+          'data-tip': 'When checked, each video segment with right-hand side cards is exported with those cards spread evenly on the right (70/30) so VLC and smart TVs display them too. Uncheck for faster pure full-screen video export.',
+        },
+        el('input', {
+          type: 'checkbox',
+          'data-usb-bake-sidecards': '1',
+          checked: bakeVideoSideCards,
+          onchange: (e: Event) => { bakeVideoSideCards = (e.target as HTMLInputElement).checked; },
+        }),
+        `Bake evenly-spread right-hand video side cards into exported .mp4 files (${videoSideItems.length} video${videoSideItems.length === 1 ? '' : 's'} — uncheck for faster full-screen video)`,
+      ),
       el('label', { class: 'row', style: 'cursor:pointer;font-weight:700', 'data-tip': 'Includes hidden Concert Mode data so another laptop running Program Builder can import your Speaking Notes, Concert Auto-Pauses, and Display Cards — regular USB players ignore it cleanly.' }, el('input', { type: 'checkbox', checked: includeConcertPackage, onchange: (e: Event) => { includeConcertPackage = (e.target as HTMLInputElement).checked; } }), 'Include Concert Mode Package (lets another Concert Laptop import with Speaking Notes, Concert Auto-Pauses & Display Cards — still works in VLC!)'),
       el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Also saves printable Program_Notes.pdf and Word Program_Notes.docx right beside your audio/video files.' }, el('input', { type: 'checkbox', checked: includeHandoutPdf, onchange: (e: Event) => { includeHandoutPdf = (e.target as HTMLInputElement).checked; } }), 'Include Program Notes (Program_Notes.pdf & Program_Notes.docx)'),
       el('label', { class: 'row', style: 'cursor:pointer', 'data-tip': 'Also saves your printable Attendance_Sheet.pdf right beside the concert files.' }, el('input', { type: 'checkbox', checked: includeAttendancePdf, onchange: (e: Event) => { includeAttendancePdf = (e.target as HTMLInputElement).checked; } }), 'Include Attendance Sheet (Attendance_Sheet.pdf)'),
@@ -1180,6 +1204,7 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
           includeCuePdf,
           includeAttendancePdf,
           includeConcertPackage,
+          bakeVideoSideCards: videoSideItems.length > 0 ? bakeVideoSideCards : false,
         });
         const prefix = (!isFolderMode && wipeTargetFirst) ? 'Cleared USB drive & copied' : 'Exported';
         ctx.loaded = await ctx.bridge.openProject(loaded.dir);
@@ -1193,6 +1218,88 @@ export function showUsbExportModal(ctx: AppCtx, mode: 'usb' | 'folder' = 'usb'):
   }, isFolderMode ? 'Export to Self-Contained Folder Now' : 'Copy Program to USB Now') as HTMLButtonElement;
 
   const close = showModal(isFolderMode ? 'Export to Self-Contained New Folder' : 'Send Program to USB Disk', body, [copyBtn]);
+}
+
+/**
+ * Explicit delivery prompt shown before `Export Whole Show as One Long Movie (.mp4)` whenever 1+ video
+ * segments have right-hand side-card slideshows — lets the user choose whether to bake them evenly (70/30)
+ * into the standalone .mp4 or export pure full-screen videos faster!
+ */
+export function showBakeSideCardsMovieModal(videoSideItems: ProgramItem[]): Promise<'bake' | 'fullscreen' | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (choice: 'bake' | 'fullscreen' | null) => {
+      if (settled) return;
+      settled = true;
+      close();
+      resolve(choice);
+    };
+
+    const listEl = el(
+      'ul',
+      { style: 'margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px' },
+      ...videoSideItems.map((it) => {
+        const cnt = (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile)).length;
+        return el('li', null, el('strong', null, it.title), ` — ${cnt} right-hand side card${cnt === 1 ? '' : 's'} (spread evenly)`);
+      }),
+    );
+
+    const body = el(
+      'div',
+      { class: 'col', 'data-bake-sidecards-modal': '1', style: 'gap:12px' },
+      el(
+        'p',
+        { style: 'margin:0;font-weight:600' },
+        `${videoSideItems.length} video segment${videoSideItems.length === 1 ? ' has' : 's have'} right-hand side-card slideshows:`,
+      ),
+      listEl,
+      el(
+        'p',
+        { class: 'muted', style: 'margin:0' },
+        'Would you like to bake these evenly-spread right-hand side cards into the standalone .mp4 movie (for VLC or smart TVs), or export full-screen videos only?',
+      ),
+    );
+
+    const cancelBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn',
+        'data-tip': 'Cancel exporting the whole-show movie.',
+        onclick: () => finish(null),
+      },
+      'Cancel',
+    );
+    const fullScreenBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn',
+        'data-movie-choice-fullscreen': '1',
+        'data-tip': 'Export pure full-screen 16:9 videos without right-hand side cards (faster build; Concert Mode still shows your live sliding cards!).',
+        onclick: () => finish('fullscreen'),
+      },
+      'Full-Screen Videos Only (Faster)',
+    );
+    const bakeBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn ok',
+        'data-movie-choice-bake': '1',
+        'data-tip': 'Composite each video (70% left) beside its evenly-spread right-hand side-card slideshow (30% right) with smooth crossfades right inside the standalone .mp4 movie.',
+        onclick: () => finish('bake'),
+      },
+      'Bake Evenly-Spread Video Side Cards',
+    );
+
+    const close = showModal('Include Video Right-Hand Side Cards in Movie?', body, [cancelBtn, fullScreenBtn, bakeBtn], () => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    });
+  });
 }
 
 // ------------------------------------------------------------------ 5B. Concert Laptop Handoff Modal (Receive from USB/Folder or Sync from Drive & Verify Offline)

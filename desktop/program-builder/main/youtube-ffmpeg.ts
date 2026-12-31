@@ -1953,6 +1953,245 @@ export async function bakeMp3SlideshowToMp4(
   }
 }
 
+/** Encodes a static hold clip of arbitrary width×height at 24fps (stream-copied loop for long holds). */
+async function encodeDimensionedHoldClip(
+  tools: ToolPaths,
+  pngPath: string,
+  durationSec: number,
+  outMp4Path: string,
+  workDir: string,
+  tag: string,
+  width: number,
+  height: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  const dur = Math.max(0.4, durationSec);
+  const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1,format=yuv420p`;
+  if (dur <= 12) {
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      [
+        '-loop', '1', '-framerate', '24', '-t', dur.toFixed(3), '-i', pngPath,
+        '-vf', vf,
+        '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+        '-r', '24', '-g', '12', '-video_track_timescale', '24000', '-an',
+        outMp4Path,
+      ],
+      dur,
+      () => {},
+      signal,
+    );
+    return;
+  }
+  const unitSec = 10;
+  const unitPath = join(workDir, `unit_${tag}.mp4`);
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-loop', '1', '-framerate', '24', '-t', String(unitSec), '-i', pngPath,
+      '-vf', vf,
+      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+      '-r', '24', '-g', '12', '-video_track_timescale', '24000', '-an',
+      unitPath,
+    ],
+    unitSec,
+    () => {},
+    signal,
+  );
+  const loops = Math.max(1, Math.ceil(dur / unitSec));
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-stream_loop', String(loops), '-i', unitPath,
+      '-t', dur.toFixed(3),
+      '-c:v', 'copy',
+      '-video_track_timescale', '24000', '-an',
+      outMp4Path,
+    ],
+    dur,
+    () => {},
+    signal,
+  );
+}
+
+/** Encodes a silky 1.0-second 24fps crossfade (0.6s fade centered at 0.5s) at arbitrary width×height. */
+async function encodeDimensionedCrossfadeClip(
+  tools: ToolPaths,
+  pngA: string,
+  pngB: string,
+  outMp4Path: string,
+  width: number,
+  height: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1,format=yuv420p`;
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-loop', '1', '-framerate', '24', '-t', '0.800', '-i', pngA,
+      '-loop', '1', '-framerate', '24', '-t', '0.800', '-i', pngB,
+      '-filter_complex', `[0:v]${vf}[a];[1:v]${vf}[b];[a][b]xfade=transition=fade:duration=0.6:offset=0.2[v]`,
+      '-map', '[v]',
+      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+      '-r', '24', '-g', '12', '-video_track_timescale', '24000', '-an',
+      outMp4Path,
+    ],
+    1.0,
+    () => {},
+    signal,
+  );
+}
+
+/**
+ * Composites an MP4 video (left 70%) beside 1..N evenly-spread right-hand colorful card PNGs (right 30%)
+ * with smooth 0.6s crossfades on a 16:9 canvas (default 1920×1080 = 1344+576, or 1280×720 = 896+384 for movie export).
+ */
+export async function bakeMp4WithRightSideCards(
+  tools: ToolPaths,
+  rawVideoPath: string,
+  slidePngs: Array<{ pngPath: string; durationSec: number }>,
+  outMp4Path: string,
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  title: string,
+  signal?: AbortSignal,
+  dims: { leftW: number; rightW: number; height: number } = { leftW: 1344, rightW: 576, height: 1080 },
+): Promise<{ durationSec: number }> {
+  if (!slidePngs.length) throw new Error('No video side cards to render.');
+  for (let i = 0; i < slidePngs.length; i++) {
+    const p = slidePngs[i].pngPath;
+    if (!existsSync(p) || statSync(p).size < 256) {
+      throw new Error(`Video side card #${i + 1} failed to render cleanly.`);
+    }
+  }
+  const probe = probeMediaFile(tools.ffprobe, rawVideoPath);
+  const videoDur = Math.max(1, probe.durationSec || slidePngs.reduce((s, x) => s + x.durationSec, 0));
+  const { leftW, rightW, height } = dims;
+
+  if (slidePngs.length === 1) {
+    const filter = [
+      `[0:v]scale=${leftW}:${height}:force_original_aspect_ratio=decrease,pad=${leftW}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1[leftv]`,
+      `[1:v]scale=${rightW}:${height}:force_original_aspect_ratio=decrease,pad=${rightW}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1[rightc]`,
+      '[leftv][rightc]hstack=inputs=2,format=yuv420p[vout]',
+    ].join(';');
+    const args = [
+      '-i', rawVideoPath,
+      '-i', slidePngs[0].pngPath,
+      '-filter_complex', filter,
+      '-map', '[vout]',
+      ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
+      ...(probe.hasAudio ? ['-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k'] : []),
+      '-movflags', '+faststart',
+      outMp4Path,
+    ];
+    await runFfmpegWithProgress(tools.ffmpeg, args, videoDur, (pct) => {
+      emit({ jobId, kind: 'ffmpeg', title: `Baking side card into "${title}"`, detail: `Compositing video & side card… ${Math.max(1, pct)}%`, pct: Math.max(10, pct), cancellable: true });
+    }, signal);
+    return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
+  }
+
+  // Multi-card side slideshow: build crisp right-pane strip fast, then hstack beside the left video!
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-sidecards-'));
+  try {
+    const sideStripPath = join(workDir, 'side_strip.mp4');
+    const minSlideDur = Math.min(...slidePngs.map((s) => Math.max(0, s.durationSec)));
+    const n = slidePngs.length;
+
+    if (videoDur >= 12 && minSlideDur >= 1.8) {
+      const concatParts: string[] = [];
+      for (let i = 0; i < n; i++) {
+        if (signal?.aborted) throw new Error('Cancelled.');
+        emit({
+          jobId,
+          kind: 'ffmpeg',
+          title: `Baking ${n} side cards into "${title}"`,
+          detail: `Preparing side card ${i + 1} of ${n}…`,
+          pct: Math.min(26, 6 + Math.round(((i + 0.5) / n) * 20)),
+          cancellable: true,
+        });
+        const trimLeft = i > 0 ? 0.5 : 0;
+        const trimRight = i < n - 1 ? 0.5 : 0;
+        const tailPad = i === n - 1 ? 2.5 : 0;
+        const holdDur = Math.max(0.5, slidePngs[i].durationSec - trimLeft - trimRight + tailPad);
+        const holdPath = join(workDir, `shold_${i}.mp4`);
+        await encodeDimensionedHoldClip(tools, slidePngs[i].pngPath, holdDur, holdPath, workDir, `sc${i}`, rightW, height, signal);
+        concatParts.push(holdPath);
+        if (i < n - 1) {
+          const xfPath = join(workDir, `sxfade_${i}.mp4`);
+          await encodeDimensionedCrossfadeClip(tools, slidePngs[i].pngPath, slidePngs[i + 1].pngPath, xfPath, rightW, height, signal);
+          concatParts.push(xfPath);
+        }
+      }
+      const listPath = join(workDir, 'side_concat.txt');
+      writeFileSync(listPath, concatParts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n') + '\n', 'utf8');
+      await runFfmpegWithProgress(
+        tools.ffmpeg,
+        ['-f', 'concat', '-safe', '0', '-i', listPath, '-c:v', 'copy', '-an', sideStripPath],
+        videoDur,
+        () => {},
+        signal,
+      );
+    } else {
+      const fadeSec = Math.min(0.6, Math.max(0.2, minSlideDur * 0.35));
+      const vf = `scale=${rightW}:${height}:force_original_aspect_ratio=decrease,pad=${rightW}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1,format=yuv420p`;
+      const inputs: string[] = [];
+      const filters: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const segDur = Math.max(1.0, slidePngs[i].durationSec + (i < n - 1 ? fadeSec : 1.5));
+        inputs.push('-loop', '1', '-framerate', '24', '-t', segDur.toFixed(3), '-i', slidePngs[i].pngPath);
+        filters.push(`[${i}:v]${vf}[v${i}]`);
+      }
+      let prevLabel = '[v0]';
+      let accOffset = 0;
+      for (let i = 1; i < n; i++) {
+        accOffset += Math.max(0.6, slidePngs[i - 1].durationSec);
+        const outLabel = i === n - 1 ? '[vout]' : `[vx${i}]`;
+        filters.push(`${prevLabel}[v${i}]xfade=transition=fade:duration=${fadeSec.toFixed(3)}:offset=${Math.max(0.15, accOffset - fadeSec).toFixed(3)}${outLabel}`);
+        prevLabel = outLabel;
+      }
+      await runFfmpegWithProgress(
+        tools.ffmpeg,
+        [
+          ...inputs,
+          '-filter_complex', filters.join(';'),
+          '-map', '[vout]',
+          '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+          '-r', '24', '-an',
+          sideStripPath,
+        ],
+        videoDur,
+        () => {},
+        signal,
+      );
+    }
+
+    const filter = [
+      `[0:v]scale=${leftW}:${height}:force_original_aspect_ratio=decrease,pad=${leftW}:${height}:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1[leftv]`,
+      `[1:v]scale=${rightW}:${height},setsar=1[rightc]`,
+      '[leftv][rightc]hstack=inputs=2:shortest=1,format=yuv420p[vout]',
+    ].join(';');
+    const args = [
+      '-i', rawVideoPath,
+      '-i', sideStripPath,
+      '-filter_complex', filter,
+      '-map', '[vout]',
+      ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
+      ...(probe.hasAudio ? ['-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k'] : []),
+      '-shortest', '-movflags', '+faststart',
+      outMp4Path,
+    ];
+    await runFfmpegWithProgress(tools.ffmpeg, args, videoDur, (pct) => {
+      const uiPct = Math.min(99, 28 + Math.round(Math.max(0, pct) * 0.71));
+      emit({ jobId, kind: 'ffmpeg', title: `Baking ${n} side cards into "${title}"`, detail: `Compositing video & ${n} side cards… ${Math.max(1, pct)}%`, pct: uiPct, cancellable: true });
+    }, signal);
+    return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Composites an MP4 video (left 70% = 1344×1080) beside a crisp rendered right-hand colorful card PNG
  * (right 30% = 576×1080) on a 1920×1080 stage canvas so ANY USB stick / VLC concert laptop displays both!
@@ -1968,27 +2207,16 @@ export async function bakeMp4WithRightSideCard(
   signal?: AbortSignal,
 ): Promise<{ durationSec: number }> {
   const probe = probeMediaFile(tools.ffprobe, rawVideoPath);
-  const filter = [
-    '[0:v]scale=1344:1080:force_original_aspect_ratio=decrease,pad=1344:1080:(ow-iw)/2:(oh-ih)/2:color=#0e0b09,setsar=1[leftv]',
-    '[1:v]scale=576:1080,setsar=1[rightc]',
-    '[leftv][rightc]hstack=inputs=2,format=yuv420p[vout]',
-  ].join(';');
-
-  const args = [
-    '-i', rawVideoPath,
-    '-i', sideCardPngPath,
-    '-filter_complex', filter,
-    '-map', '[vout]',
-    ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
-    ...(probe.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : []),
-    '-movflags', '+faststart',
+  return bakeMp4WithRightSideCards(
+    tools,
+    rawVideoPath,
+    [{ pngPath: sideCardPngPath, durationSec: probe.durationSec || 10 }],
     outMp4Path,
-  ];
-  await runFfmpegWithProgress(tools.ffmpeg, args, probe.durationSec, (pct) => {
-    emit({ jobId, kind: 'ffmpeg', title: `Adding side card to "${title}"`, detail: `Compositing video & side card… ${Math.max(0, pct)}%`, pct: Math.max(10, pct), cancellable: true });
-  }, signal);
-  return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
+    emit,
+    jobId,
+    title,
+    signal,
+  );
 }
 
 // ------------------------------------------------------------------ Balance Volume Across Whole Show & Pre-Show Check
@@ -2174,6 +2402,7 @@ export async function exportWholeShowMovie(
   emit: (ev: ProgressEvent) => void,
   jobId: string,
   signal?: AbortSignal,
+  opts?: { videoSourceOverrides?: ReadonlyMap<string, string> },
 ): Promise<{ moviePath: string; durationSec: number }> {
   reconcileSerialFilesOnDisk(dir, project);
   const hiddenSources = getBuildingBlockSourceIds(project.items);
@@ -2191,7 +2420,8 @@ export async function exportWholeShowMovie(
     for (let i = 0; i < readyItems.length; i++) {
       if (signal?.aborted) throw new Error('Movie export cancelled.');
       const it = readyItems[i];
-      const srcPath = join(dir, it.diskFile!);
+      const overridePath = opts?.videoSourceOverrides?.get(it.id);
+      const srcPath = (overridePath && existsSync(overridePath)) ? overridePath : join(dir, it.diskFile!);
       const probe = probeMediaFile(tools.ffprobe, srcPath);
       const dur = Math.max(0.5, probe.durationSec || it.pauseSeconds || 1);
       const partOut = join(workDir, `part_${String(i).padStart(3, '0')}.mp4`);

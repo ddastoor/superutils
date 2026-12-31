@@ -369,6 +369,13 @@ export interface UsbExportOpts {
   includeAttendancePdf?: boolean;
   /** Embed lightweight `_program_data` Concert Mode package so another laptop can import Talk Markers, Notes & Cards. Default: true. */
   includeConcertPackage?: boolean;
+  /** When true, bake evenly-spread right-hand video side-card slideshows into exported video .mp4 files (70/30). When false/omitted, export fast full-screen videos. */
+  bakeVideoSideCards?: boolean;
+}
+
+export interface WholeShowMovieOpts {
+  /** When true, bake evenly-spread right-hand video side-card slideshows into video segments of the standalone .mp4 movie. */
+  bakeVideoSideCards?: boolean;
 }
 
 export interface HandoffShowInfo {
@@ -1256,11 +1263,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '05_two_card_types',
     number: 2,
-    rev: 4,
+    rev: 5,
     category: 'core',
-    title: 'Program Notes, Concert Cards & Printable Note Cards',
-    summary: 'How to craft Live On-Screen Concert Cards (shown automatically only where they make sense!) vs. detailed Per-Segment Printable Note Cards (for the paper handout while each piece plays), plus Word .docx Notes & Folded Booklet printing.',
-    durationLabel: '1:26',
+    title: 'Program Notes, Concert Cards & Video Side-Card Slideshows',
+    summary: 'How to craft Live On-Screen Concert Cards (full-screen slideshows on Audio AND evenly-spread multi-card right-hand slideshows on Video with instant builds!) vs. detailed Per-Segment Printable Note Cards, plus Word .docx Notes & Folded Booklet printing.',
+    durationLabel: '1:31',
     fileName: '05_two_card_types.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}05_two_card_types.mp4`,
   },
@@ -1289,11 +1296,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '07_rehearsal_concert_mode',
     number: 5,
-    rev: 5,
+    rev: 6,
     category: 'core',
-    title: 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Black Screen',
-    summary: 'Previewing in Rehearsal Mode, running Concert Mode with raised tactile console buttons, zero-flash tooltips, user-controlled seamless Full Screen, visual Black Screen curtain without pausing audio, Quiet Pause screen-hold, Sound Check & Lobby Music.',
-    durationLabel: '1:23',
+    title: 'Rehearsal Mode, Concert Mode, Tactile Controls, Full Screen & Side Cards',
+    summary: 'Previewing in Rehearsal Mode, running Concert Mode with raised tactile console buttons, zero-flash tooltips, user-controlled seamless Full Screen, visual Black Screen curtain without pausing audio, live sliding Video Side-Card toggle (Hide Card / Side Card), Quiet Pause screen-hold, Sound Check & Lobby Music.',
+    durationLabel: '1:28',
     fileName: '07_rehearsal_concert_mode.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
   },
@@ -2644,7 +2651,7 @@ function computeSingleSegmentFingerprints(
   const allowCards = supportsOnScreenDisplayCards(item);
   const hasDisplayCards = allowCards && (
     (item.kind === 'mp3' && cards.length > 0)
-    || (item.kind === 'mp4' && Boolean(item.showVideoSideCard) && cards.length > 0)
+    || (item.kind === 'mp4' && cards.length > 0)
   );
 
   // Stage-2 depends on Stage-1 rawHash + Display Card rendering inputs ONLY.
@@ -3233,7 +3240,7 @@ export interface DesktopBridge {
   scanUsbForHandoffShows(): Promise<HandoffShowInfo[]>;
   inspectHandoffFolder(sourceDir: string): Promise<HandoffShowInfo | null>;
   importReadyShowFromFolder(sourceDir: string, mode: 'update' | 'copy'): Promise<{ state: LoadedProjectState; copiedMediaFiles: number; updatedExisting: boolean }>;
-  exportWholeShowMovie(dir: string, project: ProgramProject): Promise<{ moviePath: string; durationSec: number } | null>;
+  exportWholeShowMovie(dir: string, project: ProgramProject, opts?: WholeShowMovieOpts): Promise<{ moviePath: string; durationSec: number } | null>;
   exportAudienceTakeHomePack(dir: string, project: ProgramProject): Promise<{ destDir: string } | null>;
 
   // Concert Mode (Dual-Screen Stage, Native Full Screen, Sleep Blocker, Phone Wi-Fi Remote)

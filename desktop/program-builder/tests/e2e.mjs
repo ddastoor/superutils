@@ -2095,6 +2095,203 @@ try {
     ok(true, 'Concert Mode loaded baked 2-slide 1920×1080 video cleanly for playback');
     await win.keyboard.press('Escape');
     await win.waitForTimeout(200);
+
+    // ------------------------------------------------------------------ 17. v1.0.31: Multi-Card Evenly-Spread Video Side-Card Slideshow, Live Edge Toggle Tab ('Hide Card ›' / '‹ Side Card') in Normal & Full Screen, and Delivery Export Prompt!
+    const rachVid = join(upDir, 'Rachmaninov_Live_10s.mp4');
+    execFileSync(ffmpegBin, [
+      '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=10',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=10',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '128k', '-shortest',
+      rachVid,
+    ], { stdio: 'ignore' });
+
+    await addSegmentFromMenu(win, 'video', 'mp4:upload');
+    await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Rachmaninov Concerto Live');
+    await win.waitForTimeout(450);
+
+    await win.evaluate(async (pDir) => {
+      const st = await window.programDesktop.openProject(pDir);
+      const it = st.project.items.find((x) => x.title === 'Rachmaninov Concerto Live');
+      if (!it) return;
+      it.artist = 'Evgeny Kissin';
+      it.uploadedMediaFile = 'Rachmaninov_Live_10s.mp4';
+      it.localClips = undefined;
+      await window.programDesktop.saveProject(pDir, st.project, 'Seeded v1.0.31 video segment');
+    }, granDir);
+    await win.reload({ waitUntil: 'domcontentloaded' });
+    await win.waitForSelector('.rail .rail-item', { timeout: 10000 });
+    await win.locator('.rail .rail-item', { hasText: 'Rachmaninov_Concerto_Live' }).click();
+    await win.waitForSelector('article.panel-card.active [data-build-segment-btn]', { timeout: 6000 });
+
+    // Open Video Side-Card Slideshow drawer, add 2 cards via UI buttons, edit headlines & themes, test Move Down / Move Up!
+    await win.locator('article.panel-card.active details summary:has-text("Side Cards")').click();
+    await win.waitForTimeout(180);
+    await win.locator('article.panel-card.active [data-add-display-card="1"]').click();
+    await win.waitForTimeout(260);
+    await win.locator('article.panel-card.active input[placeholder*="Card headline"]').first().fill('Evgeny Kissin — Pianist');
+    await win.locator('article.panel-card.active [data-add-display-card="1"]').click();
+    await win.waitForTimeout(260);
+    await win.locator('article.panel-card.active input[placeholder*="Card headline"]').nth(1).fill('Movement II — Adagio');
+    await win.waitForTimeout(200);
+    ok(
+      (await win.locator('article.panel-card.active input[placeholder*="Card headline"]').count()) === 2,
+      'Video segment cleanly supports adding 2+ Right-Hand Side Cards in a slideshow',
+    );
+    ok(
+      (await win.locator('article.panel-card.active details[data-details-key$=":cards"] button:has-text("Move Up")').count()) === 1
+        && (await win.locator('article.panel-card.active details[data-details-key$=":cards"] button:has-text("Move Down")').count()) === 1,
+      'Video side-card slideshow provides Move Up & Move Down reorder controls',
+    );
+    await assertAllVisibleButtonsHaveTooltips(win, 'Video Multi-Side-Card Editor');
+
+    // Fast Build Segment (< 5s, ZERO slow video re-encode on disk!) -> Ready ✓
+    const tVidBuild0 = Date.now();
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await waitForSegmentBuildDone(win, 25000);
+    const vidBuildMs = Date.now() - tVidBuild0;
+    ok(
+      (await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓') && vidBuildMs < 12000,
+      `Video segment with 2 side cards built cleanly & fast in ${(vidBuildMs / 1000).toFixed(2)}s -> Ready ✓`,
+    );
+
+    // Open Concert Mode and jump to Rachmaninov Concerto Live -> verify live sliding right-hand side-card slideshow + 'Hide Card ›' / '‹ Side Card' edge pill!
+    await win.getByRole('button', { name: '▶ Concert Mode' }).click();
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
+    await win.waitForSelector('.stage-overlay', { timeout: 8000 });
+    await win.locator('.stage-side-notes button').last().click();
+    await win.waitForSelector('[data-sidecard-edge-toggle="1"]', { timeout: 8000 });
+    await win.waitForTimeout(450);
+
+    const openSnap = await win.evaluate(() => {
+      const v = document.querySelector('[data-video-sidecard-split="1"] video');
+      const pane = document.querySelector('[data-video-sidecard-pane="1"]');
+      const btn = document.querySelector('[data-sidecard-edge-toggle="1"]');
+      const frontIfr = document.querySelector('.stage-sidecard-iframe.is-front');
+      window.__v31Video = v;
+      return {
+        btnText: (btn?.textContent || '').trim(),
+        paneW: pane ? Math.round(pane.getBoundingClientRect().width) : 0,
+        card1Html: frontIfr ? frontIfr.getAttribute('srcdoc') || '' : '',
+        paused: v ? v.paused : true,
+        t: v ? v.currentTime : -1,
+      };
+    });
+    ok(
+      openSnap.btnText === 'Hide Card ›' && openSnap.paneW > 180 && openSnap.card1Html.includes('Evgeny Kissin — Pianist') && openSnap.card1Html.includes('Card 1 of 2') && !openSnap.paused,
+      `Concert Mode opens video side-card slideshow live (pane=${openSnap.paneW}px, "${openSnap.btnText}", Card 1 of 2 playing live)`,
+    );
+    await win.screenshot({ path: join(shotsDir, 'desktop-v1031-video-sidecard-open.png') });
+    ok(existsSync(join(shotsDir, 'desktop-v1031-video-sidecard-open.png')), 'captured desktop-v1031-video-sidecard-open.png');
+
+    // Click 'Hide Card ›' edge pill while playing -> right pane slides smoothly to 0px, pill becomes '‹ Side Card', <video> NEVER reloads or pauses!
+    await win.locator('[data-sidecard-edge-toggle="1"]').click();
+    await win.waitForTimeout(420);
+    const collapsedSnap = await win.evaluate(() => {
+      const v = document.querySelector('[data-video-sidecard-split="1"] video');
+      const split = document.querySelector('[data-video-sidecard-split="1"]');
+      const pane = document.querySelector('[data-video-sidecard-pane="1"]');
+      const btn = document.querySelector('[data-sidecard-edge-toggle="1"]');
+      return {
+        collapsed: split?.classList.contains('is-collapsed') === true,
+        paneW: pane ? Math.round(pane.getBoundingClientRect().width) : -1,
+        btnText: (btn?.textContent || '').trim(),
+        sameNode: v === window.__v31Video,
+        paused: v ? v.paused : true,
+        t: v ? v.currentTime : -1,
+      };
+    });
+    ok(
+      collapsedSnap.collapsed && collapsedSnap.paneW === 0 && collapsedSnap.btnText === '‹ Side Card' && collapsedSnap.sameNode && !collapsedSnap.paused && collapsedSnap.t > openSnap.t,
+      `clicking "Hide Card ›" smoothly collapsed side card to 0px with ZERO video reload or pause (${openSnap.t.toFixed(2)}s -> ${collapsedSnap.t.toFixed(2)}s)`,
+    );
+    await win.screenshot({ path: join(shotsDir, 'desktop-v1031-video-sidecard-collapsed.png') });
+    ok(existsSync(join(shotsDir, 'desktop-v1031-video-sidecard-collapsed.png')), 'captured desktop-v1031-video-sidecard-collapsed.png');
+
+    // Enter Full Screen -> edge pill '‹ Side Card' MUST stay visible & click expands side card smoothly in Full Screen!
+    await win.locator('[data-concert-fullscreen-btn="1"]').click();
+    await win.waitForTimeout(260);
+    ok(await win.locator('[data-sidecard-edge-toggle="1"]').isVisible(), '"‹ Side Card" edge pill stays visible and accessible in Full Screen');
+    await win.locator('[data-sidecard-edge-toggle="1"]').click();
+    await win.waitForTimeout(420);
+
+    // Seek video cleanly past halfway (t=6.5s) -> verify evenly-spread slideshow automatically crossfades to Card 2 of 2!
+    await win.evaluate(() => {
+      const v = window.__v31Video;
+      if (v) {
+        v.currentTime = 6.5;
+        v.dispatchEvent(new Event('timeupdate'));
+      }
+    });
+    await win.waitForTimeout(450);
+    const secondHalfSnap = await win.evaluate(() => {
+      const v = document.querySelector('[data-video-sidecard-split="1"] video');
+      const pane = document.querySelector('[data-video-sidecard-pane="1"]');
+      const frontIfr = document.querySelector('.stage-sidecard-iframe.is-front');
+      return {
+        sameNode: v === window.__v31Video,
+        paneW: pane ? Math.round(pane.getBoundingClientRect().width) : 0,
+        card2Html: frontIfr ? frontIfr.getAttribute('srcdoc') || '' : '',
+      };
+    });
+    ok(
+      secondHalfSnap.sameNode && secondHalfSnap.paneW > 200 && secondHalfSnap.card2Html.includes('Movement II — Adagio') && secondHalfSnap.card2Html.includes('Card 2 of 2'),
+      `Full Screen edge expand + second half (t=6.5s) crossfaded smoothly to Card 2 of 2 ("Movement II — Adagio") with exact same <video> node`,
+    );
+
+    // Keyboard 'C' toggles side card out & back cleanly
+    await win.keyboard.press('c');
+    await win.waitForTimeout(180);
+    ok(await win.evaluate(() => document.querySelector('[data-video-sidecard-split="1"]')?.classList.contains('is-collapsed') === true), 'pressing C collapsed video side card cleanly');
+    await win.keyboard.press('c');
+    await win.waitForTimeout(180);
+    ok(await win.evaluate(() => document.querySelector('[data-video-sidecard-split="1"]')?.classList.contains('is-collapsed') === false), 'pressing C again expanded video side card cleanly');
+
+    // Exit Full Screen (Esc #1) -> Exit Concert Mode (Esc #2)
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(200);
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(250);
+
+    // Verify Delivery -> Export Whole Show as One Long Movie (.mp4) opens the explicit Bake Video Side Cards choice modal!
+    await win.locator('[data-deliver-btn="1"]').click();
+    await win.waitForSelector('[data-deliver-menu-pop="1"]', { timeout: 4000 });
+    await win.locator('[data-deliver-item="mp4"]').click();
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
+    await win.waitForSelector('[data-bake-sidecards-modal="1"]', { timeout: 6000 });
+    ok(
+      (await win.locator('[data-bake-sidecards-modal="1"]').innerText()).includes('Rachmaninov Concerto Live')
+        && await win.locator('[data-movie-choice-bake="1"]').isVisible()
+        && await win.locator('[data-movie-choice-fullscreen="1"]').isVisible(),
+      'Deliver -> Export Whole Show as One Long Movie asks explicitly whether to bake evenly-spread video side cards or export full-screen videos only',
+    );
+    await assertAllVisibleButtonsHaveTooltips(win, 'Bake Video Side Cards Movie Choice Modal');
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(200);
+
+    // Verify Deliver -> Send Numbered Files to USB Disk includes the matching Bake Video Side Cards checkbox!
+    await win.locator('[data-deliver-btn="1"]').click();
+    await win.waitForSelector('[data-deliver-menu-pop="1"]', { timeout: 4000 });
+    await win.locator('[data-deliver-item="usb"]').click();
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
+    await win.waitForSelector('[data-usb-bake-sidecards="1"]', { timeout: 6000 });
+    ok(
+      await win.locator('[data-usb-bake-sidecards="1"]').isChecked(),
+      'USB Export modal displays Bake Video Side-Card Slideshows checkbox checked by default when video side cards exist',
+    );
+    await assertAllVisibleButtonsHaveTooltips(win, 'USB Export Modal with Video Side Cards Option');
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(200);
   }
 
   // Final zero-errors audit

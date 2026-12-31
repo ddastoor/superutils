@@ -37,6 +37,7 @@ import {
   serializeProject,
   supportsOnScreenDisplayCards,
   syncLegacyLocalFieldsFromClips,
+  type ProgramItem,
   type ProgramProject,
 } from '../../../src/lib/program';
 import {
@@ -57,6 +58,7 @@ import {
   type RemovableDrive,
   type TutorialVideoStatus,
   type UsbExportOpts,
+  type WholeShowMovieOpts,
   type YtVideoMeta,
 } from '../../../src/lib/program-desktop';
 import {
@@ -135,6 +137,7 @@ import { downloadWikiImageToProject, searchWikipedia } from './wikipedia';
 import {
   bakeMp3SlideshowToMp4,
   bakeMp4WithRightSideCard,
+  bakeMp4WithRightSideCards,
   balanceVolumeWholeShow,
   buildCombinedSegmentsRawOutput,
   buildCountdownRawOutput,
@@ -608,7 +611,9 @@ async function finalizeBuiltRawItem(
   if (!it) return;
   const allowCards = supportsOnScreenDisplayCards(it);
   const hasCards = allowCards && (it.displayCards?.length || 0) > 0;
-  const needsComposite = (it.kind === 'mp3' && hasCards) || (it.kind === 'mp4' && Boolean(it.showVideoSideCard) && hasCards);
+  // MP3 segments with Display Cards bake into universal 1080p MP4s; MP4 segments stay fast full-screen
+  // video on Build Segment (live sliding multi-card slideshow plays in Concert Mode; Movie & USB export ask whether to bake!).
+  const needsComposite = it.kind === 'mp3' && hasCards;
   if (needsComposite) {
     await compositeDisplayCardsForItem(dir, project, itemId, emit, jobId, signal);
   } else {
@@ -717,33 +722,77 @@ async function compositeDisplayCardsForItem(
         throw new Error('Build or upload the video for this panel before adding a side card.');
       }
     }
-    const wantSideCard = Boolean(it.showVideoSideCard) && cards.length > 0;
-    if (!wantSideCard) {
-      // Restore crisp full-screen video instantly without re-downloading YouTube!
-      copyFileSync(rawMp4, finalPath);
-      it.diskFile = target.relPath;
-      reconcileSerialFilesOnDisk(dir, project);
-      return;
-    }
+    // Keep segment's numbered .mp4 as crisp full-screen video (instant <50ms build; Concert Mode renders
+    // the live sliding right-hand slideshow, and Movie/USB export explicitly asks whether to bake side cards!).
+    if (it.diskFile && it.diskFile !== target.relPath) rmSync(join(dir, it.diskFile), { force: true });
+    copyFileSync(rawMp4, finalPath);
+    it.diskFile = target.relPath;
+    reconcileSerialFilesOnDisk(dir, project);
+    return;
+  }
+}
 
-    const workDir = mkdtempSync(join(tmpdir(), 'pb-sidecard-'));
-    try {
-      const pngPath = join(workDir, 'sidecard.png');
-      const html = renderDisplayCardDocument(cards[0], {
+/** Renders 1..N evenly-spread right-hand side cards for a video segment and bakes them into `outMp4Path` for Delivery exports. */
+async function renderAndBakeVideoSideCardsForExport(
+  dir: string,
+  project: ProgramProject,
+  it: ProgramItem,
+  serialLabel: string,
+  outMp4Path: string,
+  dims: { leftW: number; rightW: number; height: number },
+  emit: (ev: ProgressEvent) => void,
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (it.kind !== 'mp4' || !supportsOnScreenDisplayCards(it)) return false;
+  const cards = (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile));
+  if (!cards.length) return false;
+
+  const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
+  const srcVideo = existsSync(rawMp4) ? rawMp4 : (it.diskFile && existsSync(join(dir, it.diskFile)) ? join(dir, it.diskFile) : '');
+  if (!srcVideo) return false;
+
+  const tools = getEffectiveTools();
+  const videoDur = Math.max(1, probeMediaFile(tools.ffprobe, srcVideo).durationSec || 10);
+  const schedule = computeCardSlideSchedule(cards, videoDur, 'auto');
+  const resolveCardImgDataUri = (imgFile?: string): string | undefined => {
+    if (!imgFile) return undefined;
+    const full = join(dir, DATA_DIR, 'card_images', basename(imgFile));
+    if (!existsSync(full)) return undefined;
+    return `data:${mimeForExt(full)};base64,${readFileSync(full).toString('base64')}`;
+  };
+
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-export-sidecards-'));
+  try {
+    const slidePngs: Array<{ pngPath: string; durationSec: number }> = [];
+    for (let i = 0; i < schedule.length; i++) {
+      if (signal?.aborted) throw new Error('Export cancelled.');
+      emit({
+        jobId,
+        kind: 'ffmpeg',
+        title: `Preparing side cards for "${it.title}"`,
+        detail: `Rendering side card ${i + 1} of ${schedule.length}…`,
+        pct: Math.round(((i + 1) / (schedule.length + 2)) * 25),
+        cancellable: true,
+      });
+      const pngPath = join(workDir, `sidecard_${i}.png`);
+      const html = renderDisplayCardDocument(schedule[i].card, {
         mode: 'sidepane',
         programTitle: project.title,
         itemTitle: it.title,
         artist: it.artist,
-        serialLabel: target.serialLabel,
-        imageSrc: resolveCardImgDataUri(cards[0].imageFile),
+        serialLabel,
+        slideIndex: i,
+        slideTotal: schedule.length,
+        imageSrc: resolveCardImgDataUri(schedule[i].card.imageFile),
       });
       await renderHtmlToPng(html, 576, 1080, pngPath);
-      await bakeMp4WithRightSideCard(tools, rawMp4, pngPath, finalPath, emit, jobId, it.title, signal);
-      it.diskFile = target.relPath;
-      reconcileSerialFilesOnDisk(dir, project);
-    } finally {
-      rmSync(workDir, { recursive: true, force: true });
+      slidePngs.push({ pngPath, durationSec: schedule[i].durationSec });
     }
+    await bakeMp4WithRightSideCards(tools, srcVideo, slidePngs, outMp4Path, emit, jobId, it.title, signal, dims);
+    return true;
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
   }
 }
 
@@ -2605,6 +2654,40 @@ function registerIpcHandlers(): void {
         settings,
         extraBlockedDirs: getProtectedUserDirs(),
       });
+      if (opts.bakeVideoSideCards) {
+        const plan = computeContiguousSerialPlan(project.items, true);
+        const hiddenSources = getBuildingBlockSourceIds(project.items);
+        for (const it of project.items) {
+          if (controller.signal.aborted) throw new Error('USB export cancelled.');
+          if (hiddenSources.has(it.id) || it.kind !== 'mp4' || !supportsOnScreenDisplayCards(it)) continue;
+          const cards = (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile));
+          if (!cards.length) continue;
+          const spec = plan.get(it.id);
+          if (!spec) continue;
+          const destMp4 = join(out.destDir, spec.fileName);
+          if (!existsSync(destMp4)) continue;
+          const tmpOut = join(out.destDir, `__su_usb_side_${it.id}.mp4`);
+          try {
+            const baked = await renderAndBakeVideoSideCardsForExport(
+              dir,
+              project,
+              it,
+              spec.serialLabel,
+              tmpOut,
+              { leftW: 1344, rightW: 576, height: 1080 },
+              emitProgress,
+              jobId,
+              controller.signal,
+            );
+            if (baked && existsSync(tmpOut)) {
+              rmSync(destMp4, { force: true });
+              renameSync(tmpOut, destMp4);
+            }
+          } finally {
+            rmSync(tmpOut, { force: true });
+          }
+        }
+      }
       project.lastDeliveredHash = computeProjectFingerprint(project, {
         pronunciationEnabled: settings.pronunciationEnabled,
         pronunciationRules: settings.pronunciationRules,
@@ -2738,7 +2821,7 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('pb:exportWholeShowMovie', async (_e, dir: string, project: ProgramProject) => {
+  ipcMain.handle('pb:exportWholeShowMovie', async (_e, dir: string, project: ProgramProject, opts?: WholeShowMovieOpts) => {
     const defaultName = `${safeFileStem(project.title, 'Music_Program')}_Full_Show.mp4`;
     const res = await dialog.showSaveDialog(mainWin!, {
       title: 'Save Whole Show as One Continuous Movie (.mp4)',
@@ -2748,8 +2831,46 @@ function registerIpcHandlers(): void {
     if (res.canceled || !res.filePath) return null;
     const { jobId, controller } = newJob();
     updateSleepBlocker();
+    const sideCardWorkDir = mkdtempSync(join(tmpdir(), 'pb-movie-sidecards-'));
     try {
-      const out = await exportWholeShowMovie(getEffectiveTools(), dir, project, res.filePath, emitProgress, jobId, controller.signal);
+      const videoSourceOverrides = new Map<string, string>();
+      const plan = computeContiguousSerialPlan(project.items, true);
+      const hiddenSources = getBuildingBlockSourceIds(project.items);
+      for (const it of project.items) {
+        if (controller.signal.aborted) throw new Error('Movie export cancelled.');
+        if (hiddenSources.has(it.id) || it.kind !== 'mp4' || !supportsOnScreenDisplayCards(it)) continue;
+        const cards = (it.displayCards || []).filter((c) => c && (c.headline?.trim() || c.bodyHtml?.trim() || c.imageFile));
+        if (opts?.bakeVideoSideCards && cards.length > 0) {
+          const spec = plan.get(it.id);
+          const bakedPart = join(sideCardWorkDir, `${it.id}_side.mp4`);
+          const okBaked = await renderAndBakeVideoSideCardsForExport(
+            dir,
+            project,
+            it,
+            spec?.serialLabel || '',
+            bakedPart,
+            { leftW: 896, rightW: 384, height: 720 },
+            emitProgress,
+            jobId,
+            controller.signal,
+          );
+          if (okBaked && existsSync(bakedPart)) videoSourceOverrides.set(it.id, bakedPart);
+        } else {
+          // Explicit full-screen video only: always prefer crisp un-composited raw_outputs video!
+          const rawMp4 = join(dir, DATA_DIR, 'raw_outputs', `${it.id}.mp4`);
+          if (existsSync(rawMp4)) videoSourceOverrides.set(it.id, rawMp4);
+        }
+      }
+      const out = await exportWholeShowMovie(
+        getEffectiveTools(),
+        dir,
+        project,
+        res.filePath,
+        emitProgress,
+        jobId,
+        controller.signal,
+        { videoSourceOverrides },
+      );
       const settings = loadSettings(userDataDir(), defaultProjectsRoot());
       project.lastDeliveredHash = computeProjectFingerprint(project, {
         pronunciationEnabled: settings.pronunciationEnabled,
@@ -2759,6 +2880,7 @@ function registerIpcHandlers(): void {
       atomicWriteFile(projectJsonPath(dir), serializeProject(project));
       return out;
     } finally {
+      rmSync(sideCardWorkDir, { recursive: true, force: true });
       finishJob(jobId);
       updateSleepBlocker();
     }

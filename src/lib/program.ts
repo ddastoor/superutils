@@ -1538,7 +1538,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
         ? {
             displayCards: it.displayCards
               .filter((d: any) => d && typeof d === 'object')
-              .slice(0, kind === 'mp4' ? 1 : 30)
+              .slice(0, 30)
               .map((d: any, di: number) => ({
                 id: typeof d.id === 'string' ? d.id : `dc_${di + 1}`,
                 theme: ['navy', 'burgundy', 'cream', 'emerald', 'amber', 'plum'].includes(d.theme) ? d.theme : 'navy',
