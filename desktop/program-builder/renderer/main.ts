@@ -16,6 +16,7 @@ import { el, svgIcon, type ActiveTab, type AppCtx } from './app-ctx';
 import { renderAttendanceTab } from './attendance-view';
 import {
   buildSegmentForCtx,
+  clearRailJoinSelection,
   flushPendingAudioSave,
   getPendingMicInfo,
   renderAudioVideoTab,
@@ -27,6 +28,7 @@ import {
   positionPopoverMenu,
   showAboutModal,
   showConcertHandoffModal,
+  showJoinSegmentsModal,
   showModal,
   showMyProgramsModal,
   showPrintModal,
@@ -503,6 +505,16 @@ const ctx: AppCtx = {
     window.setTimeout(() => t.remove(), 3400);
   },
 
+  alert(title: string, message: string): Promise<void> {
+    return new Promise((resolve) => {
+      let resolved = false;
+      const done = () => { if (!resolved) { resolved = true; close(); resolve(); } };
+      const body = el('p', { 'data-alert-modal': '1', style: 'margin:0;white-space:pre-line;line-height:1.55' }, message);
+      const okBtn = el('button', { type: 'button', class: 'btn primary', 'data-alert-ok': '1', 'data-tip': 'Dismiss this message (Escape).', onclick: () => done() }, 'OK');
+      const close = showModal(title, body, [okBtn], () => { if (!resolved) { resolved = true; resolve(); } });
+    });
+  },
+
   confirm(title: string, message: string, confirmLabel = 'Confirm', danger = false): Promise<boolean> {
     return new Promise((resolve) => {
       let resolved = false;
@@ -511,6 +523,13 @@ const ctx: AppCtx = {
       const cancelBtn = el('button', { type: 'button', class: 'btn', 'data-tip': 'Cancel and go back without making any change (Escape).', onclick: () => done(false) }, 'Cancel');
       const okBtn = el('button', { type: 'button', class: `btn ${danger ? 'danger' : 'primary'}`, 'data-tip': `Proceed with: ${confirmLabel}.`, onclick: () => done(true) }, confirmLabel);
       const close = showModal(title, body, [cancelBtn, okBtn], () => { if (!resolved) { resolved = true; resolve(false); } });
+    });
+  },
+
+  openJoinSegmentsModal(sourceIds: string[]) {
+    showJoinSegmentsModal(ctx, sourceIds, {
+      buildSegment: (id) => buildSegmentForCtx(ctx, id, { quiet: true, skipRender: true }),
+      clearSelection: () => clearRailJoinSelection(),
     });
   },
 
@@ -990,9 +1009,9 @@ function renderWelcomeView(): HTMLElement {
         el('button', {
           type: 'button',
           class: 'btn sm primary',
-          'data-tip': 'Watch narrated video guides covering overall program structure, On-Screen vs. Printout cards, and every single one of the 31 segment types!',
+          'data-tip': 'Watch narrated video guides covering overall program structure, On-Screen vs. Printout cards, and every single one of the 27 segment types!',
           onclick: () => ctx.openQuickGuideModal(),
-        }, '▶ Watch Guided Video Tours (37 Guides)'),
+        }, '▶ Watch Guided Video Tours (33 Guides)'),
         el('button', {
           type: 'button',
           class: 'btn sm',
@@ -1301,12 +1320,12 @@ function renderInner(): void {
     }, el('strong', null, s?.theme === 'dark' ? '☀ Switch to Daylight Oak (Light)' : '☾ Switch to Evening Dark Oak'), el('span', null, 'Gentle low-glare color scheme for concert halls')),
   ]);
 
-  const helpMenu = makeMenuWrap('help', 'Help ▾', 'Watch all 37 narrated video tutorials, print the 1-page desk Quick Guide, or open About & App Updates.', () => [
+  const helpMenu = makeMenuWrap('help', 'Help ▾', 'Watch all 33 narrated video tutorials, print the 1-page desk Quick Guide, or open About & App Updates.', () => [
     el('button', {
       type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'tutorials', 'data-tutorials-btn': '1',
-      'data-tip': 'Watch all 37 narrated Guided Video Tutorials covering overall workflow, Concert Cards, Printable Note Cards, and every segment type.',
+      'data-tip': 'Watch all 33 narrated Guided Video Tutorials covering overall workflow, Concert Cards, Printable Note Cards, and every segment type.',
       onclick: () => { openTopMenu = null; render(); ctx.openQuickGuideModal('videos'); },
-    }, el('strong', null, '▶ Guided Video Tutorials (37 Lessons)'), el('span', null, 'Narrated step-by-step guides — saved offline after first play')),
+    }, el('strong', null, '▶ Guided Video Tutorials (33 Lessons)'), el('span', null, 'Narrated step-by-step guides — saved offline after first play')),
     el('button', {
       type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'quick-guide',
       'data-tip': 'Open and print the 1-page large-print desk cheat sheet for Program Builder.',

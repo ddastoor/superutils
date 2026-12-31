@@ -24,6 +24,7 @@ import { Readable } from 'node:stream';
 import mammoth from 'mammoth';
 import {
   buildM3uPlaylist,
+  createItem,
   effectiveOutputExt,
   extractUploadedDocumentToHtml,
   getBuildingBlockSourceIds,
@@ -40,6 +41,7 @@ import {
 } from '../../../src/lib/program';
 import {
   computeProjectFingerprint,
+  computeSegmentFingerprints,
   DESKTOP_TUTORIAL_CATALOG,
   filterProgramBuilderReleases,
   seedLegacyBuildHashes,
@@ -48,6 +50,7 @@ import {
   type AboutReleaseEntry,
   type AppUpdateInfo,
   type HandoutLayout,
+  type JoinSegmentsStandaloneOpts,
   type PaperSize,
   type PrintOptions,
   type ProgressEvent,
@@ -1532,7 +1535,7 @@ function registerIpcHandlers(): void {
       it.mp4Source = 'upload';
     }
     if (isLocalClipSegment(it)) {
-      it.localClips = [];
+      it.localClips = [makeLocalClipRow(`${itemId}_lc1`, { file: copiedFile, mode: 'whole' })];
       syncLegacyLocalFieldsFromClips(it);
     }
     delete it.builtRawHash;
@@ -1749,7 +1752,7 @@ function registerIpcHandlers(): void {
     try {
       await ensureFfmpegReadyForBuild(jobId, controller.signal);
       const raw = await buildYouTubeRawOutput(getEffectiveTools(), dir, it, settings.ytCookiesBrowser, emitProgress, jobId, controller.signal);
-      if (it.kind === 'mp4' && it.mp4Source === 'yt-visual') {
+      if (it.kind === 'mp4' && (it.mp4Source === 'yt-visual' || it.mp4Source === 'yt-visual-chapters')) {
         const vis = await buildVisualEnhanceRawOutput(getEffectiveTools(), dir, project, it, raw.rawPath, renderHtmlToPng, emitProgress, jobId, controller.signal);
         await finalizeBuiltRawItem(dir, project, itemId, vis.rawPath, 'mp4', emitProgress, jobId, controller.signal);
       } else {
@@ -2022,6 +2025,95 @@ function registerIpcHandlers(): void {
       return buildLoadedState(dir, project, probeSec);
     } catch (err: any) {
       emitProgress({ jobId, kind: 'ffmpeg', title: `Stopped "${it.title}"`, detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
+      throw err;
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
+    }
+  });
+
+  ipcMain.handle('pb:joinSegmentsStandalone', async (_e, dir: string, project: ProgramProject, opts: JoinSegmentsStandaloneOpts) => {
+    saveExistingProject(dir, project, undefined, probeSec);
+    const srcIds = (opts?.sourceIds || []).filter((id) => project.items.some((x) => x.id === id));
+    if (srcIds.length < 2) throw new Error('Select at least 2 playable segments to join.');
+    const srcSet = new Set(srcIds);
+    const firstIdx = Math.max(0, project.items.findIndex((x) => srcSet.has(x.id)));
+    const orderedSources = srcIds.map((id) => project.items.find((x) => x.id === id)!);
+    const ext: 'mp3' | 'mp4' = opts.outputKind === 'mp4' ? 'mp4' : 'mp3';
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      await ensureFfmpegReadyForBuild(jobId, controller.signal);
+      const newItem = createItem(ext, project.nextPanelNum++, {
+        voiceId: settings.defaultVoiceId,
+        speed: settings.defaultSpeed,
+        accentWarmth: settings.defaultAccentWarmth,
+      });
+      newItem.title = (opts.title || (ext === 'mp4' ? 'Joined Video' : 'Joined Audio')).trim().slice(0, 80);
+      if (ext === 'mp3') {
+        newItem.audioPolish.crossfadeSeconds = Math.max(0, Math.min(3, Number(opts.audioCrossfadeSec) || 0));
+        newItem.audioPolish.gapSeconds = Math.max(0, Math.min(10, Number(opts.audioGapSec) || 0));
+      } else {
+        newItem.videoPolish.transition = opts.videoTransition || 'crossfade';
+        newItem.videoPolish.transitionSec = Math.max(0, Math.min(2, Number(opts.videoTransitionSec) ?? 0.5));
+      }
+
+      if (!opts.deleteOriginals) {
+        // Live-linked DAG mode: keep originals visible & editable, insert live-linked joined segment right at firstIdx!
+        if (ext === 'mp3') newItem.mp3Source = 'combine-segments';
+        else newItem.mp4Source = 'combine-segments';
+        newItem.sourceSegmentIds = [...srcIds];
+        newItem.combineHideSources = false;
+        project.items.splice(firstIdx, 0, newItem);
+        const raw = await buildCombinedSegmentsRawOutput(getEffectiveTools(), dir, project, newItem, renderHtmlToPng, emitProgress, jobId, controller.signal);
+        await finalizeBuiltRawItem(dir, project, newItem.id, raw.rawPath, raw.ext, emitProgress, jobId, controller.signal);
+        const fp = computeSegmentFingerprints(newItem, { pronunciationEnabled: settings.pronunciationEnabled, pronunciationRules: settings.pronunciationRules }, project.items);
+        newItem.builtRawHash = fp.rawHash;
+        newItem.builtFinalHash = fp.finalHash;
+        const state = saveExistingProject(dir, project, `Joined ${srcIds.length} segments (live-linked)`, probeSec);
+        emitProgress({ jobId, kind: 'ffmpeg', title: `Joined "${newItem.title}" ✓`, detail: newItem.diskFile || '', pct: 100, done: true });
+        return { state, newItemId: newItem.id };
+      }
+
+      // Standalone Delete-Originals mode: stitch via FFmpeg -> save self-contained upload -> delete originals & renumber!
+      const tempCombiner = {
+        ...newItem,
+        mp3Source: 'combine-segments' as const,
+        mp4Source: 'combine-segments' as const,
+        sourceSegmentIds: [...srcIds],
+      };
+      const raw = await buildCombinedSegmentsRawOutput(getEffectiveTools(), dir, project, tempCombiner, renderHtmlToPng, emitProgress, jobId, controller.signal);
+      ensureProgramScaffold(dir);
+      const uploadFile = `${newItem.id}_joined_${safeFileStem(newItem.title, 'Joined', 28)}_${Date.now().toString(36).slice(-4)}.${ext}`;
+      copyFileSync(raw.rawPath, join(dir, DATA_DIR, 'uploads', uploadFile));
+      if (ext === 'mp3') newItem.mp3Source = 'upload';
+      else newItem.mp4Source = 'upload';
+      newItem.uploadedMediaFile = uploadFile;
+      newItem.localClips = [makeLocalClipRow(`${newItem.id}_lc1`, { file: uploadFile, mode: 'whole' })];
+      newItem.joinedFromLabels = orderedSources.map((s) => s.title || s.id);
+      syncLegacyLocalFieldsFromClips(newItem);
+
+      // Remove original segments' root disk files cleanly, then replace with standalone newItem at firstIdx!
+      for (const orig of orderedSources) {
+        if (orig.diskFile) {
+          const oldAbs = join(dir, orig.diskFile);
+          if (existsSync(oldAbs)) rmSync(oldAbs, { force: true });
+        }
+      }
+      const nextItems = project.items.filter((x) => !srcSet.has(x.id));
+      nextItems.splice(Math.min(firstIdx, nextItems.length), 0, newItem);
+      project.items = nextItems;
+
+      await finalizeBuiltRawItem(dir, project, newItem.id, raw.rawPath, ext, emitProgress, jobId, controller.signal);
+      const fp = computeSegmentFingerprints(newItem, { pronunciationEnabled: settings.pronunciationEnabled, pronunciationRules: settings.pronunciationRules }, project.items);
+      newItem.builtRawHash = fp.rawHash;
+      newItem.builtFinalHash = fp.finalHash;
+      const state = saveExistingProject(dir, project, `Joined ${srcIds.length} segments (replaced originals)`, probeSec);
+      emitProgress({ jobId, kind: 'ffmpeg', title: `Joined "${newItem.title}" ✓`, detail: newItem.diskFile || '', pct: 100, done: true });
+      return { state, newItemId: newItem.id };
+    } catch (err: any) {
+      emitProgress({ jobId, kind: 'ffmpeg', title: 'Could not join selected segments', detail: err?.message || '', pct: 100, done: true, error: err?.message || 'Stopped' });
       throw err;
     } finally {
       finishJob(jobId);

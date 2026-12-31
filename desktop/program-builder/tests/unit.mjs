@@ -1190,8 +1190,8 @@ try {
   });
 
   // ------------------------------------------------------------------ 15. Guided Video Tutorial Catalog, Revisions & Tooltip Default
-  await test('37-lesson tutorial catalog (6 core + 31 per-segment-type) has valid GitHub Release URLs, positive revisions, and showTooltips defaults true', async () => {
-    assert.equal(SUT.DESKTOP_TUTORIAL_CATALOG.length, 37, 'exactly 37 guided video lessons (6 core + 31 per-segment-type)');
+  await test('33-lesson tutorial catalog (6 core + 27 per-segment-type) has valid GitHub Release URLs, positive revisions, and showTooltips defaults true', async () => {
+    assert.equal(SUT.DESKTOP_TUTORIAL_CATALOG.length, 33, 'exactly 33 guided video lessons (6 core + 27 per-segment-type)');
     const seenIds = new Set();
     SUT.DESKTOP_TUTORIAL_CATALOG.forEach((t, i) => {
       assert.equal(t.number, i + 1, `lesson ${i + 1} sequential number`);
@@ -1762,8 +1762,9 @@ try {
       const mixRes = await SUT.mixVoiceWithSoftMusicMp3(ffTools, wavTone1, wavTone2, mixedPath, { title: 'Warm Intro', musicVolume: 0.16, evenVolume: true }, () => {}, 'jm1');
       assert.ok(mixRes.durationSec >= 4.0, `voice+music includes 1.2s lead-in + 1.8s tail-out (${mixRes.durationSec}s)`);
 
-      // Test Real FFmpeg: Join Multiple Local Audio Files (`mp3:multi-upload`)!
-      const multiAud = SUT.createItemOfSegmentType('mp3:multi-upload', proj.nextPanelNum++);
+      // Test Real FFmpeg: Legacy Multi-Upload Audio Compatibility (`mp3:multi-upload`)!
+      const multiAud = SUT.createItemOfSegmentType('mp3:upload', proj.nextPanelNum++);
+      multiAud.mp3Source = 'multi-upload';
       multiAud.title = 'Two Pieces Joined';
       multiAud.uploadedMediaFiles = ['t1.mp3', 't2.mp3'];
       const multiOut = await SUT.buildMultiUploadRawOutput(ffTools, dir, multiAud, () => {}, 'jmu1');
@@ -2349,41 +2350,64 @@ try {
       }
     }
   });
-  // ------------------------------------------------------------------ 31. v1.0.26: Blank-by-Default Clip Lists & Main-Process Empty-List Build Guards
-  await test('31. v1.0.26 blank-by-default Clip Lists (YouTube & Local PC), youtubeUrl & localClips:[] round-trip, and empty-list build guards', async () => {
-    const pRoot = join(sandbox, 'blank-cliplist-projs');
+  // ------------------------------------------------------------------ 31. v1.0.28: Strict Single-Clip Rewrite, Strict YouTube With/Without Chapters Guards & Mixed Audio+Video Auto-Promoted MP4 Join
+  await test('31. v1.0.28 strict single-clip YouTube chapter guards, 1-time chapter explode, and mixed Audio+Video segment join', async () => {
+    const pRoot = join(sandbox, 'v1028-projs');
     const stSettings = SUT.defaultDesktopSettings(pRoot);
-    const created = SUT.createNewProject(stSettings, { title: 'Blank Clip List Check', eventDate: '2026-12-30' });
+    const created = SUT.createNewProject(stSettings, { title: 'Single Clip v1.0.28 Check', eventDate: '2026-12-31' });
 
-    const yt = SUT.createItemOfSegmentType('mp3:youtube', created.project.nextPanelNum++);
-    yt.youtubeUrl = 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg';
-    assert.equal(yt.clips.length, 0, 'fresh mp3:youtube starts with 0 clips');
+    const ytNoCh = SUT.createItemOfSegmentType('mp3:youtube', created.project.nextPanelNum++);
+    ytNoCh.youtubeUrl = 'https://www.youtube.com/watch?v=PB_E2E_CH02';
+    const ytWithCh = SUT.createItemOfSegmentType('mp4:youtube-chapters', created.project.nextPanelNum++);
+    ytWithCh.youtubeUrl = 'https://www.youtube.com/watch?v=PB_E2E_CH01';
 
-    const ytSt = SUT.createItemOfSegmentType('mp4:youtube-stitch', created.project.nextPanelNum++);
-    assert.equal(ytSt.clips.length, 0, 'fresh mp4:youtube-stitch starts with 0 clips');
-
-    const loc = SUT.createItemOfSegmentType('mp3:upload', created.project.nextPanelNum++);
-    loc.uploadedMediaFile = '01_solo.mp3';
-    loc.localClips = [];
-
-    created.project.items.push(yt, ytSt, loc);
-    SUT.saveExistingProject(created.dir, created.project, 'Saved blank clip lists');
+    created.project.items.push(ytNoCh, ytWithCh);
+    SUT.saveExistingProject(created.dir, created.project, 'Saved v1.0.28 items');
     const reopened = SUT.openExistingProject(created.dir);
-    assert.equal(reopened.project.items[0].clips.length, 0, 'reopened YouTube segment preserves 0 clips');
-    assert.equal(reopened.project.items[0].youtubeUrl, yt.youtubeUrl, 'reopened YouTube segment preserves youtubeUrl');
-    assert.equal(reopened.project.items[2].localClips.length, 0, 'reopened Local PC segment preserves 0 clips');
-    assert.equal(reopened.project.items[2].uploadedMediaFile, '01_solo.mp3', 'reopened Local PC segment preserves uploadedMediaFile');
+    assert.equal(reopened.project.items[0].mp3Source, 'youtube');
+    assert.equal(reopened.project.items[1].mp4Source, 'youtube-chapters');
+    assert.equal(Boolean(reopened.project.items[1].youtubeChaptersExploded), false);
 
-    // Main-process build guards refuse empty Clip Lists cleanly without spawning yt-dlp or ffmpeg!
+    // Main-process build guard blocks un-exploded youtube-chapters cleanly without spawning yt-dlp!
     const fakeTools = { binDir: sandbox, ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
     await assert.rejects(
-      () => SUT.buildYouTubeRawOutput(fakeTools, created.dir, reopened.project.items[0], () => {}, 'j_yt_empty'),
-      /Clip List is empty/i,
+      () => SUT.buildYouTubeRawOutput(fakeTools, created.dir, reopened.project.items[1], () => {}, 'j_yt_unexp'),
+      /choose your chapter|choose 1 or more chapters/i,
     );
-    await assert.rejects(
-      () => SUT.buildLocalClipsRawOutput(fakeTools, created.dir, reopened.project.items[2], () => {}, 'j_loc_empty'),
-      /Clip List is empty/i,
-    );
+
+    // Real native FFmpeg mixed Audio + Video segment join -> auto-promoted MP4 video with clean title slate for audio!
+    if (hasFfmpeg) {
+      const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+      const jShow = SUT.createNewProject(stSettings, { title: 'Mixed Rail Join Show', eventDate: '2026-12-31' });
+      const audSeg = SUT.createItemOfSegmentType('mp3:tts', jShow.project.nextPanelNum++);
+      audSeg.title = 'Spoken Welcome';
+      const vidSeg = SUT.createItemOfSegmentType('mp4:upload', jShow.project.nextPanelNum++);
+      vidSeg.title = 'Concert Clip';
+      jShow.project.items.push(audSeg, vidSeg);
+
+      const rawA = join(sandbox, 'j_aud.mp3');
+      const rawV = join(sandbox, 'j_vid.mp4');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.6', '-c:a', 'libmp3lame', rawA], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#203050:s=640x360:d=1.6:r=24', '-f', 'lavfi', '-i', 'sine=frequency=523:duration=1.6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', rawV], { stdio: 'ignore' });
+
+      SUT.saveBuiltItemBytes(jShow.dir, jShow.project, audSeg.id, new Uint8Array(readFileSync(rawA)), 'mp3', true);
+      SUT.saveBuiltItemBytes(jShow.dir, jShow.project, vidSeg.id, new Uint8Array(readFileSync(rawV)), 'mp4', true);
+      assert.equal(SUT.computeJoinedOutputKind([audSeg, vidSeg]), 'mp4', 'mixed Audio + Video auto-promotes to MP4');
+
+      const joinedComb = SUT.createItemOfSegmentType('mp4:combine-segments', jShow.project.nextPanelNum++);
+      joinedComb.title = 'Welcome + Concert';
+      joinedComb.sourceSegmentIds = [audSeg.id, vidSeg.id];
+      joinedComb.combineHideSources = false;
+      jShow.project.items.push(joinedComb);
+
+      const stubPng = async (_html, w, h, dest) => {
+        execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', `color=c=#241811:s=${w}x${h}:d=1`, '-frames:v', '1', dest], { stdio: 'ignore' });
+      };
+      const outJoined = await SUT.buildCombinedSegmentsRawOutput(ffTools, jShow.dir, jShow.project, joinedComb, stubPng, () => {}, 'j_mix_mp4');
+      const probe = SUT.probeMediaFile('ffprobe', outJoined.rawPath);
+      assert.ok(probe.hasVideo && probe.hasAudio && probe.width >= 1280 && probe.height >= 720, `auto-promoted mixed Audio+Video join yields HD H.264/AAC MP4 (${probe.width}x${probe.height})`);
+      assert.ok(probe.durationSec >= 2.3, `mixed joined MP4 duration ${probe.durationSec}s`);
+    }
   });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });

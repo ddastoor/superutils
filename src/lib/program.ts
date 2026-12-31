@@ -22,6 +22,7 @@ export type Mp3Source =
   | 'record'
   | 'record-music'
   | 'youtube'
+  | 'youtube-chapters'
   | 'youtube-stitch'
   | 'upload'
   | 'multi-upload'
@@ -30,6 +31,7 @@ export type Mp3Source =
   | 'combine-segments';
 export type Mp4Source =
   | 'youtube'
+  | 'youtube-chapters'
   | 'youtube-stitch'
   | 'upload'
   | 'multi-upload'
@@ -43,6 +45,7 @@ export type Mp4Source =
   | 'audio-portrait'
   | 'tts-portrait'
   | 'yt-visual'
+  | 'yt-visual-chapters'
   | 'combine-segments'
   | 'video-swap-audio';
 export type ClipMode = 'whole' | 'from-start' | 'range';
@@ -181,9 +184,13 @@ export interface ProgramItem {
   mp4Source: Mp4Source;
   videoPolish: VideoPolish;
   videoPolishEnabled: boolean; // for ready-made uploads (default false = instant pass-through)
-  // Shared YouTube fields (used by mp3+youtube and mp4+youtube)
-  /** Primary YouTube video or playlist link for this segment (decoupled from `clips[]` so Clip List starts blank!). */
+  // Shared YouTube fields (1 segment = 1 clip!)
+  /** Primary YouTube video link for this segment. */
   youtubeUrl?: string;
+  /** True once a `YouTube (With Chapters)` segment has completed its one-time chapter selection/explode. */
+  youtubeChaptersExploded?: boolean;
+  /** Optional provenance labels when created by joining 2+ segments with "Delete originals" checked. */
+  joinedFromLabels?: string[];
   clips: YtClipRow[];
   stitchOnPc: boolean;
   // Pause fields
@@ -585,6 +592,7 @@ const SELF_VISUALIZING_MP4_SOURCES = new Set<Mp4Source>([
   'audio-portrait',
   'tts-portrait',
   'yt-visual',
+  'yt-visual-chapters',
 ]);
 
 /**
@@ -746,10 +754,46 @@ export function validateYouTubeClip(row: Pick<YtClipRow, 'mode' | 'startText' | 
   return { valid: true, startSec: s, endSec: e, durationSec };
 }
 
-/** True for all 5 YouTube segment types supporting the unified Clip List. */
+/** True for the 3 YouTube (No Chapters) single-clip segment types. */
+export function isYouTubeNoChaptersSegment(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
+  return (item.kind === 'mp3' && item.mp3Source === 'youtube')
+    || (item.kind === 'mp4' && (item.mp4Source === 'youtube' || item.mp4Source === 'yt-visual'));
+}
+
+/** True for the 3 YouTube (With Chapters) segment types. */
+export function isYouTubeWithChaptersSegment(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
+  return (item.kind === 'mp3' && item.mp3Source === 'youtube-chapters')
+    || (item.kind === 'mp4' && (item.mp4Source === 'youtube-chapters' || item.mp4Source === 'yt-visual-chapters'));
+}
+
+/** True for all YouTube segment types (No Chapters, With Chapters, and legacy stitch). */
 export function isYouTubeClipSegment(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): boolean {
-  return (item.kind === 'mp3' && (item.mp3Source === 'youtube' || item.mp3Source === 'youtube-stitch'))
-    || (item.kind === 'mp4' && (item.mp4Source === 'youtube' || item.mp4Source === 'youtube-stitch' || item.mp4Source === 'yt-visual'));
+  return isYouTubeNoChaptersSegment(item)
+    || isYouTubeWithChaptersSegment(item)
+    || (item.kind === 'mp3' && item.mp3Source === 'youtube-stitch')
+    || (item.kind === 'mp4' && item.mp4Source === 'youtube-stitch');
+}
+
+/** Returns the single YouTube clip for a 1-clip segment (defaulting to Whole video when a URL is present). */
+export function getSingleYouTubeClip(item: Pick<ProgramItem, 'id' | 'youtubeUrl' | 'clips'>): YtClipRow {
+  const url = getPrimaryYouTubeUrl(item);
+  if (item.clips && item.clips.length > 0) {
+    const first = item.clips[0];
+    return { ...first, url: (first.url || '').trim() || url };
+  }
+  return makeClipRow(`${item.id}_c1`, { url, mode: 'whole', startText: '', endText: '', label: '' });
+}
+
+/** Returns the single Local PC clip for a 1-clip segment (defaulting to Whole file when uploadedMediaFile is set). */
+export function getSingleLocalClip(
+  item: Pick<ProgramItem, 'id' | 'kind' | 'mp3Source' | 'mp4Source' | 'localClips' | 'uploadedMediaFile' | 'uploadedMediaFiles' | 'audioPolish' | 'videoPolish'>,
+): LocalClipRow | null {
+  const eff = getEffectiveLocalClips(item);
+  if (eff.length > 0 && eff[0].file) return eff[0];
+  if (item.uploadedMediaFile && item.uploadedMediaFile.trim()) {
+    return makeLocalClipRow(`${item.id}_lc1`, { file: item.uploadedMediaFile.trim(), mode: 'whole' });
+  }
+  return null;
 }
 
 /** Returns the segment's primary YouTube link, falling back to `clips[0].url` for legacy saved projects. */
@@ -1365,6 +1409,7 @@ export function serializeProject(project: ProgramProject, scripts?: BundledScrip
       ...(it.countdownConfig ? { countdownConfig: { ...it.countdownConfig } } : {}),
       ...(it.visualEnhance ? { visualEnhance: { ...it.visualEnhance } } : {}),
       ...(it.sourceSegmentIds ? { sourceSegmentIds: [...it.sourceSegmentIds] } : {}),
+      ...(it.joinedFromLabels ? { joinedFromLabels: [...it.joinedFromLabels] } : {}),
     })),
     ...(project.eventDate !== undefined ? { eventDate: project.eventDate } : {}),
     ...(project.eventTime !== undefined ? { eventTime: project.eventTime } : {}),
@@ -1430,14 +1475,14 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       : (clips[0]?.url || '');
     const validMp3Sources = new Set<Mp3Source>([
       'tts', 'docx-tts', 'tts-music', 'record', 'record-music',
-      'youtube', 'youtube-stitch', 'upload', 'multi-upload',
+      'youtube', 'youtube-chapters', 'youtube-stitch', 'upload', 'multi-upload',
       'video-extract', 'multi-video-extract', 'combine-segments',
     ]);
     const validMp4Sources = new Set<Mp4Source>([
-      'youtube', 'youtube-stitch', 'upload', 'multi-upload',
+      'youtube', 'youtube-chapters', 'youtube-stitch', 'upload', 'multi-upload',
       'photos', 'title-card', 'countdown', 'webcam',
       'audio-scenery', 'audio-visualizer', 'audio-lyrics',
-      'audio-portrait', 'tts-portrait', 'yt-visual',
+      'audio-portrait', 'tts-portrait', 'yt-visual', 'yt-visual-chapters',
       'combine-segments', 'video-swap-audio',
     ]);
     const parsedMp3Source: Mp3Source = validMp3Sources.has(it.mp3Source) ? it.mp3Source : 'tts';
@@ -1469,6 +1514,10 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
       },
       videoPolishEnabled: Boolean(it.videoPolishEnabled),
       ...(parsedYoutubeUrl ? { youtubeUrl: parsedYoutubeUrl } : { youtubeUrl: '' }),
+      ...(typeof it.youtubeChaptersExploded === 'boolean' ? { youtubeChaptersExploded: it.youtubeChaptersExploded } : {}),
+      ...(Array.isArray(it.joinedFromLabels)
+        ? { joinedFromLabels: it.joinedFromLabels.filter((s: any) => typeof s === 'string' && s.trim()).slice(0, 40) }
+        : {}),
       clips,
       stitchOnPc: Boolean(it.stitchOnPc),
       pauseSeconds: Number.isFinite(Number(it.pauseSeconds)) ? Math.max(0.5, Math.min(600, Number(it.pauseSeconds))) : 5,

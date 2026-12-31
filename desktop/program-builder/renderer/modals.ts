@@ -9,6 +9,9 @@
 // - Printable 1-Page ? Quick Guide Modal
 import {
   computeAttendanceCounts,
+  computeJoinedOutputKind,
+  evaluateSegmentBuildStatus,
+  getSegmentTypeMeta,
   todayIsoDate,
   type AboutAppInfo,
   type HandoutLayout,
@@ -25,7 +28,8 @@ import {
   type UsbTargetSummary,
   type WikiSearchResult,
 } from '../../../src/lib/program-desktop';
-import { fmtHumanDuration, renderQuickGuideHtml } from '../../../src/lib/program-notes';
+import type { VideoTransition } from '../../../src/lib/program';
+import { fmtHumanDuration, fmtMinSec, renderQuickGuideHtml } from '../../../src/lib/program-notes';
 import { el, renderInlineProgress, type AppCtx } from './app-ctx';
 import { hideTooltipNow } from './tooltips';
 
@@ -1630,8 +1634,8 @@ export function showQuickGuideModal(
   const tabVideosBtn = el('button', {
     type: 'button',
     class: `btn sm ${activeSubTab === 'videos' ? 'primary' : ''}`,
-    'data-tip': 'Watch 37 short, calm narrated video tours showing every part of Program Builder step by step.',
-  }, 'Video Guides (All 37 Narrated Lessons)');
+    'data-tip': 'Watch 33 short, calm narrated video tours showing every part of Program Builder step by step.',
+  }, 'Video Guides (All 33 Narrated Lessons)');
   const tabGuideBtn = el('button', {
     type: 'button',
     class: `btn sm ${activeSubTab === 'guide' ? 'primary' : ''}`,
@@ -1648,7 +1652,7 @@ export function showQuickGuideModal(
   });
   guidePane.append(ifr);
 
-  let activeCat: 'all' | 'core' | 'audio' | 'video' | 'audio-visual' | 'stitch' | 'pause-stage' = 'core';
+  let activeCat: 'all' | 'core' | 'audio' | 'video' | 'audio-visual' | 'pause-stage' = 'core';
   const catBarSlot = el('div', { class: 'tut-cat-bar' });
   const playerSlot = el('div', { class: 'col', style: 'gap:8px' });
   const listSlot = el('div', { class: 'col', style: 'gap:8px;max-height:260px;overflow-y:auto;padding-right:4px' });
@@ -1666,7 +1670,6 @@ export function showQuickGuideModal(
       ['audio', `Audio (${tutorials.filter((t) => t.category === 'audio').length})`],
       ['video', `Video (${tutorials.filter((t) => t.category === 'video').length})`],
       ['audio-visual', `Audio → Visual (${tutorials.filter((t) => t.category === 'audio-visual').length})`],
-      ['stitch', `Stitch / Combine (${tutorials.filter((t) => t.category === 'stitch').length})`],
       ['pause-stage', `Pause / Stage (${tutorials.filter((t) => t.category === 'pause-stage').length})`],
       ['all', `All (${tutorials.length})`],
     ];
@@ -1776,7 +1779,7 @@ export function showQuickGuideModal(
               type: 'button',
               class: 'btn sm',
               disabled: idx <= 0,
-              'data-tip': 'Switch to the previous video lesson in the 37-guide series.',
+              'data-tip': `Switch to the previous video lesson in the ${tutorials.length}-guide series.`,
               onclick: () => {
                 if (idx > 0) {
                   const prev = tutorials[idx - 1];
@@ -1790,7 +1793,7 @@ export function showQuickGuideModal(
               type: 'button',
               class: 'btn sm primary',
               disabled: idx < 0 || idx >= tutorials.length - 1,
-              'data-tip': 'Advance to the next short video lesson in the 37-guide series.',
+              'data-tip': `Advance to the next short video lesson in the ${tutorials.length}-guide series.`,
               onclick: () => {
                 if (idx >= 0 && idx < tutorials.length - 1) {
                   const next = tutorials[idx + 1];
@@ -2220,4 +2223,257 @@ export function showProjectGuardModal(
   }, 'Build Project First & Continue');
 
   const close = showModal(`Project Needs Build Before ${actionLabel}`, body, [cancelBtn, continueAnywayBtn, buildAndContinueBtn]);
+}
+
+// ------------------------------------------------------------------ 12. Segment-Level Join Modal (Left Rail Checkboxes -> MP3 or Auto-Promoted MP4!)
+
+export function showJoinSegmentsModal(
+  ctx: AppCtx,
+  sourceIds: string[],
+  helpers: {
+    buildSegment: (itemId: string) => Promise<boolean>;
+    clearSelection: () => void;
+  },
+): void {
+  const loaded = ctx.loaded;
+  if (!loaded) return;
+  const project = loaded.project;
+  const orderedIds = sourceIds.filter((id) => project.items.some((x) => x.id === id));
+  if (orderedIds.length < 2) {
+    ctx.toast('Please select at least 2 segments to join.', 'err');
+    return;
+  }
+
+  const getOrderedItems = () => orderedIds
+    .map((id) => ctx.loaded?.project.items.find((x) => x.id === id))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const initItems = getOrderedItems();
+  const outKind = computeJoinedOutputKind(initItems);
+  const defaultTitle = initItems.length <= 2
+    ? initItems.map((x) => x.title).join(' + ').slice(0, 72)
+    : `${initItems[0].title} + ${initItems.length - 1} more`.slice(0, 72);
+
+  let deleteOriginals = true; // CHECKED BY DEFAULT per user design!
+  let audioJoinChoice: 'crossfade' | 'gap-1s' | 'cut' = 'crossfade';
+  let videoTransition: VideoTransition = 'crossfade';
+  let busy = false;
+
+  const titleIn = el('input', {
+    class: 'input',
+    style: 'flex:1',
+    value: defaultTitle,
+    placeholder: 'Joined segment title…',
+    'data-join-title-input': '1',
+    'data-tip': 'Name of the new joined segment (forms the filename after 01_, 02_, …).',
+  }) as HTMLInputElement;
+
+  const listSlot = el('div', { class: 'col', style: 'gap:6px', 'data-join-order-list': '1' });
+  const deleteNoteSlot = el('span', { class: 'muted', style: 'font-size:0.88em;padding-left:24px' });
+  const progSlot = el('div');
+
+  const syncDeleteNote = () => {
+    deleteNoteSlot.textContent = deleteOriginals
+      ? 'Replaces the selected segments at the first slot with one self-contained file and deletes the originals.'
+      : 'Keeps the original segments editable in your program and inserts a live-linked joined segment (Super DAG auto-updates if you edit an original).';
+  };
+  syncDeleteNote();
+
+  const renderOrderList = () => {
+    const itemsNow = getOrderedItems();
+    listSlot.replaceChildren(
+      ...itemsNow.map((it, idx) => {
+        const meta = getSegmentTypeMeta(it);
+        const built = ctx.loaded?.built[it.id];
+        return el('div', { class: 'combine-src-row', 'data-join-item-row': it.id },
+          el('div', { class: 'row', style: 'flex:1;min-width:0' },
+            el('span', { class: 'badge' }, String(idx + 1)),
+            el('strong', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, it.title),
+            el('span', { class: 'seg-menu-pill' }, meta.shortLabel),
+            built?.durationSec && el('span', { class: 'badge ok' }, fmtMinSec(built.durationSec)),
+            !built && el('span', { class: 'badge warn' }, 'Will build first'),
+          ),
+          el('div', { class: 'row', style: 'gap:4px' },
+            el('button', {
+              type: 'button', class: 'btn sm', disabled: busy || idx === 0,
+              'data-join-up': String(idx),
+              'data-tip': 'Move this segment earlier in the joined playback order.',
+              onclick: () => { const [m] = orderedIds.splice(idx, 1); orderedIds.splice(idx - 1, 0, m); renderOrderList(); },
+            }, '↑'),
+            el('button', {
+              type: 'button', class: 'btn sm', disabled: busy || idx === itemsNow.length - 1,
+              'data-join-down': String(idx),
+              'data-tip': 'Move this segment later in the joined playback order.',
+              onclick: () => { const [m] = orderedIds.splice(idx, 1); orderedIds.splice(idx + 1, 0, m); renderOrderList(); },
+            }, '↓'),
+          ),
+        );
+      }),
+    );
+  };
+  renderOrderList();
+
+  const transitionRow = outKind === 'mp3'
+    ? el('label', { class: 'row', 'data-tip': 'Choose how joined audio segments transition into one another.' },
+        el('strong', null, 'Between segments:'),
+        el('select', {
+          class: 'select',
+          'data-join-audio-transition': '1',
+          onchange: (e: Event) => { audioJoinChoice = (e.target as HTMLSelectElement).value as 'crossfade' | 'gap-1s' | 'cut'; },
+        },
+          el('option', { value: 'crossfade', selected: true }, 'Smooth crossfade (Recommended)'),
+          el('option', { value: 'gap-1s' }, '1 second quiet gap'),
+          el('option', { value: 'cut' }, 'Clean cut'),
+        ),
+      )
+    : el('label', { class: 'row', 'data-tip': 'Choose how joined video segments transition into one another.' },
+        el('strong', null, 'Between segments:'),
+        el('select', {
+          class: 'select',
+          'data-join-video-transition': '1',
+          onchange: (e: Event) => { videoTransition = (e.target as HTMLSelectElement).value as VideoTransition; },
+        },
+          el('option', { value: 'crossfade', selected: true }, 'Smooth blend (Recommended)'),
+          el('option', { value: 'fadeblack' }, 'Fade through black'),
+          el('option', { value: 'cut' }, 'Clean cut'),
+        ),
+      );
+
+  const outputBanner = el('div', {
+    class: 'card row-between',
+    'data-join-output-kind': outKind,
+    style: 'padding:10px 14px;background:var(--surface-2);border-color:var(--oak-brass)',
+  },
+    el('strong', { style: 'color:var(--accent)' },
+      outKind === 'mp4'
+        ? 'Output Format: MP4 Video (Auto-Promoted)'
+        : 'Output Format: MP3 Audio',
+    ),
+    el('span', { class: 'muted', style: 'font-size:0.9em' },
+      outKind === 'mp4'
+        ? 'Audio segments automatically receive a clean 1080p concert title slate!'
+        : 'All selected segments are audio/pause — produces 1 pure MP3 file.',
+    ),
+  );
+
+  const body = el('div', { class: 'col', 'data-join-segments-modal': '1', style: 'gap:12px' },
+    outputBanner,
+    el('div', { class: 'row' }, el('strong', null, 'Joined Title:'), titleIn),
+    el('div', { class: 'col', style: 'gap:6px' },
+      el('strong', null, `Segments in Order (${orderedIds.length}):`),
+      listSlot,
+    ),
+    transitionRow,
+    el('div', { class: 'card col', style: 'padding:10px 14px;background:var(--surface-2);gap:4px' },
+      el('label', {
+        class: 'row', style: 'cursor:pointer;font-weight:700',
+        'data-tip': 'Checked by default: creates one self-contained joined file at the first selected slot and permanently deletes the original segments. Uncheck to keep the originals editable and link via the Super DAG.',
+      },
+        el('input', {
+          type: 'checkbox',
+          checked: deleteOriginals,
+          'data-join-delete-originals': '1',
+          onchange: (e: Event) => { deleteOriginals = (e.target as HTMLInputElement).checked; syncDeleteNote(); },
+        }),
+        'Delete original segments after joining',
+      ),
+      deleteNoteSlot,
+    ),
+    progSlot,
+  );
+
+  const cancelBtn = el('button', {
+    type: 'button', class: 'btn',
+    'data-tip': 'Close without joining segments.',
+    onclick: () => { if (!busy) close(); },
+  }, 'Cancel') as HTMLButtonElement;
+
+  const confirmBtn = el('button', {
+    type: 'button',
+    class: 'btn ok',
+    'data-join-confirm-btn': '1',
+    'data-tip': 'Build any unbuilt selected segments first, then join them into one continuous numbered file.',
+    onclick: async () => {
+      if (busy || !ctx.loaded) return;
+      busy = true;
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      renderOrderList();
+      try {
+        // Auto-build any unbuilt / stale selected segments first!
+        for (let i = 0; i < orderedIds.length; i++) {
+          const sid = orderedIds[i];
+          const curIt = ctx.loaded.project.items.find((x) => x.id === sid);
+          if (!curIt) continue;
+          const evalSt = evaluateSegmentBuildStatus(
+            curIt,
+            ctx.loaded.built[sid],
+            ctx.loaded.rawBuilt?.[sid],
+            {
+              pronunciationEnabled: ctx.settings.pronunciationEnabled,
+              pronunciationRules: ctx.settings.pronunciationRules,
+            },
+            ctx.loaded.project.items,
+            ctx.loaded.built,
+            ctx.loaded.rawBuilt,
+          );
+          if (evalSt.status !== 'ready') {
+            progSlot.replaceChildren(
+              renderInlineProgress({
+                jobId: `join_pre_${i}`,
+                kind: 'ffmpeg',
+                title: `Building "${curIt.title}" (${i + 1} of ${orderedIds.length}) before joining…`,
+                detail: 'Preparing source track…',
+                pct: Math.round(((i + 0.5) / (orderedIds.length + 1)) * 75),
+              }),
+            );
+            const ok = await helpers.buildSegment(sid);
+            if (!ok) {
+              ctx.toast(`Could not build "${curIt.title}" before joining.`, 'err');
+              return;
+            }
+          }
+        }
+
+        progSlot.replaceChildren(
+          renderInlineProgress({
+            jobId: 'join_stitch',
+            kind: 'ffmpeg',
+            title: `Joining ${orderedIds.length} segments into 1 ${outKind.toUpperCase()}…`,
+            detail: outKind === 'mp4' ? 'Encoding seamless MP4 video…' : 'Stitching seamless MP3 audio…',
+            pct: 82,
+          }),
+        );
+        const res = await ctx.bridge.joinSegmentsStandalone(ctx.loaded.dir, ctx.loaded.project, {
+          sourceIds: orderedIds,
+          title: titleIn.value.trim() || defaultTitle,
+          outputKind: outKind,
+          deleteOriginals,
+          audioCrossfadeSec: audioJoinChoice === 'crossfade' ? 1 : 0,
+          audioGapSec: audioJoinChoice === 'gap-1s' ? 1 : 0,
+          videoTransition,
+        });
+        ctx.loaded = res.state;
+        ctx.activeItemId = res.newItemId;
+        helpers.clearSelection();
+        close();
+        ctx.toast(
+          deleteOriginals
+            ? `Joined ${orderedIds.length} segments into 1 ${outKind.toUpperCase()} and deleted the originals!`
+            : `Joined ${orderedIds.length} segments into 1 live-linked ${outKind.toUpperCase()} (originals kept editable)!`,
+          'ok',
+        );
+        ctx.render();
+      } catch (e: any) {
+        ctx.toast(e?.message || 'Could not join selected segments.', 'err');
+      } finally {
+        busy = false;
+        confirmBtn.disabled = false;
+        cancelBtn.disabled = false;
+        progSlot.replaceChildren();
+      }
+    },
+  }, `Join & Build ${outKind.toUpperCase()} Now`) as HTMLButtonElement;
+
+  const close = showModal(`Join ${orderedIds.length} Segments into One ${outKind.toUpperCase()}`, body, [cancelBtn, confirmBtn]);
 }

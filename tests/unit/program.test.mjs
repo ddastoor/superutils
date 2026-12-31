@@ -378,13 +378,13 @@ export default async ({ ok, eq }, { load }) => {
       getBuildingBlockSourceIds,
     } = await load('/src/lib/program.ts');
 
-    eq(SEGMENT_GROUP_META.length, 5, 'exactly 5 calm grouped toolbar menus');
-    eq(SEGMENT_TYPE_CATALOG.length, 31, 'exactly 31 single-purpose Input->Output segment types');
-    eq(DESKTOP_TUTORIAL_CATALOG.length, 37, '37 synced tutorials (6 core + 31 per-segment-type)');
+    eq(SEGMENT_GROUP_META.length, 4, 'exactly 4 calm grouped toolbar menus (Audio, Video, Audio→Visual, Pause/Stage)');
+    eq(SEGMENT_TYPE_CATALOG.length, 27, 'exactly 27 single-clip Input->Output segment types');
+    eq(DESKTOP_TUTORIAL_CATALOG.length, 33, '33 synced tutorials (6 core + 27 per-segment-type)');
 
-    // Verify all 31 types round-trip cleanly through serializeProject -> parseProject
-    const all31Proj = createEmptyProject('linux');
-    all31Proj.title = 'All 31 Types Round-Trip';
+    // Verify all 27 types round-trip cleanly through serializeProject -> parseProject
+    const all27Proj = createEmptyProject('linux');
+    all27Proj.title = 'All 27 Types Round-Trip';
     let onScreenCount = 0;
     let bookletCount = 0;
     for (let idx = 0; idx < SEGMENT_TYPE_CATALOG.length; idx++) {
@@ -394,16 +394,16 @@ export default async ({ ok, eq }, { load }) => {
       if (supportsOnScreenDisplayCards(it)) onScreenCount++;
       if (supportsPrintedBookletNote(it)) bookletCount++;
       ok(DESKTOP_TUTORIAL_CATALOG.some((t) => t.id === spec.tutorialId), `tutorial ${spec.tutorialId} registered for ${spec.id}`);
-      all31Proj.items.push(it);
+      all27Proj.items.push(it);
     }
-    eq(onScreenCount, 19, 'Live On-Screen Display Cards enabled on exact 19 types (12 MP3 + 7 real motion MP4)');
-    eq(bookletCount, 26, 'Printed Program Booklet Notes enabled on exact 26 content types (hidden on pause/stop/slide/countdown/curtain)');
+    eq(onScreenCount, 14, 'Live On-Screen Display Cards enabled on exact 14 types (9 Audio + 5 real motion Video)');
+    eq(bookletCount, 22, 'Printed Program Booklet Notes enabled on exact 22 content types (hidden on pause/stop/slide/countdown/curtain)');
 
-    // Verify yt-dlp .%(ext)s fix in buildItemScriptPlan (zero literal .mp3 / .mp4 -o args!)
-    const all31Rt = parseProject(serializeProject(all31Proj)).project;
-    eq(all31Rt.items.length, 31, 'serializeProject/parseProject preserves all 31 segment types');
+    // Verify all 27 types survive serializeProject -> parseProject cleanly
+    const all27Rt = parseProject(serializeProject(all27Proj)).project;
+    eq(all27Rt.items.length, 27, 'serializeProject/parseProject preserves all 27 segment types');
     for (let idx = 0; idx < SEGMENT_TYPE_CATALOG.length; idx++) {
-      eq(getSegmentTypeId(all31Rt.items[idx]), SEGMENT_TYPE_CATALOG[idx].id, `round-tripped type #${idx + 1} stays ${SEGMENT_TYPE_CATALOG[idx].id}`);
+      eq(getSegmentTypeId(all27Rt.items[idx]), SEGMENT_TYPE_CATALOG[idx].id, `round-tripped type #${idx + 1} stays ${SEGMENT_TYPE_CATALOG[idx].id}`);
     }
 
     // Multi-clip YouTube item preserves its chosen segment type calmly (Decision A2: NEVER auto-switches mp4:youtube!)
@@ -635,7 +635,8 @@ export default async ({ ok, eq }, { load }) => {
     eq(legacyDerived[0].startText, '0:10', 'derived row formats trimStartSec as 0:10');
     eq(legacyDerived[0].endText, '0:45', 'derived row formats trimEndSec as 0:45');
 
-    const locMultiLegacy = createItemOfSegmentType('mp3:multi-upload', 2);
+    const locMultiLegacy = createItemOfSegmentType('mp3:upload', 2);
+    locMultiLegacy.mp3Source = 'multi-upload';
     locMultiLegacy.uploadedMediaFiles = ['track_a.mp3', 'track_b.mp3'];
     eq(getEffectiveLocalClips(locMultiLegacy).length, 2, 'legacy uploadedMediaFiles synthesizes 2 LocalClipRows');
 
@@ -952,52 +953,97 @@ export default async ({ ok, eq }, { load }) => {
     pTts.ttsHtml = '<p>Welcome. <span class="pb-inline-pause" data-pause="0.2" contenteditable="false">0.2s pause</span> Hello.</p>';
     eq(evaluateSegmentBuildStatus(pTts, pBuilt[pTts.id], pRaw[pTts.id]).status, 'needs-build', 'changing inline pause 0.5s -> 0.2s flips Ready -> Needs Rebuild');
 
-    // ---- 15. v1.0.26: Blank-by-Default Clip Lists (YouTube & Local PC), youtubeUrl & Empty-List Persistence, Remove-Last & Super DAG ----
-    const { getPrimaryYouTubeUrl, isYouTubeClipSegment } = await load('/src/lib/program.ts');
+    // ---- 15. v1.0.28: Strict 1 Segment = 1 Clip, Strict YouTube With/Without Chapters, One-Time Explode & Segment-Level Join Auto-Promotion ----
+    const {
+      getPrimaryYouTubeUrl,
+      isYouTubeClipSegment,
+      isYouTubeNoChaptersSegment,
+      isYouTubeWithChaptersSegment,
+    } = await load('/src/lib/program.ts');
+    const {
+      validateYouTubeMetaForSegment,
+      explodeYouTubeChaptersOneTime,
+      computeJoinedOutputKind,
+    } = await load('/src/lib/program-desktop.ts');
 
-    // All 5 YouTube segment types start with 0 clips (whether single-source or stitch!)
-    for (const ytType of ['mp3:youtube', 'mp4:youtube', 'mp4:yt-visual', 'mp3:youtube-stitch', 'mp4:youtube-stitch']) {
+    // All 6 YouTube segment types (3 No Chapters + 3 With Chapters) start clean and are recognized cleanly
+    for (const ytType of ['mp3:youtube', 'mp4:youtube', 'mp4:yt-visual']) {
       const fresh = createItemOfSegmentType(ytType, 40);
-      ok(isYouTubeClipSegment(fresh), `${ytType} recognized by isYouTubeClipSegment`);
-      eq(fresh.clips.length, 0, `${ytType} starts with 0 default clips (genuinely blank Clip List!)`);
+      ok(isYouTubeClipSegment(fresh) && isYouTubeNoChaptersSegment(fresh) && !isYouTubeWithChaptersSegment(fresh), `${ytType} is strictly No-Chapters`);
+      eq(fresh.clips.length, 0, `${ytType} starts cleanly with 0 clips until URL validated`);
       const evBlank = evaluateSegmentBuildStatus(fresh, undefined, undefined);
-      eq(evBlank.status, 'needs-build', `${ytType} with 0 clips reports needs-build in Super DAG`);
-      ok(/empty|Add Clip/i.test(evBlank.reason), `${ytType} empty DAG reason guides user (${evBlank.reason})`);
+      eq(evBlank.status, 'needs-build', `${ytType} without URL reports needs-build in Super DAG`);
+      ok(/Paste a YouTube/i.test(evBlank.reason), `${ytType} empty DAG reason guides user (${evBlank.reason})`);
+    }
+    for (const ytChType of ['mp3:youtube-chapters', 'mp4:youtube-chapters', 'mp4:yt-visual-chapters']) {
+      const fresh = createItemOfSegmentType(ytChType, 45);
+      ok(isYouTubeClipSegment(fresh) && isYouTubeWithChaptersSegment(fresh) && !isYouTubeNoChaptersSegment(fresh), `${ytChType} is strictly With-Chapters`);
+      fresh.youtubeUrl = 'https://www.youtube.com/watch?v=PB_E2E_CH01';
+      const evUnexploded = evaluateSegmentBuildStatus(fresh, undefined, undefined);
+      eq(evUnexploded.status, 'needs-build', `${ytChType} before chapter explode reports needs-build`);
+      ok(/choose chapters/i.test(evUnexploded.reason), `${ytChType} un-exploded DAG reason guides user (${evUnexploded.reason})`);
     }
 
-    // youtubeUrl & explicit empty clips: [] survive serializeProject -> parseProject cleanly!
-    const blankYtProj = createEmptyProject('linux');
-    const blankYt = createItemOfSegmentType('mp3:youtube', 1);
-    blankYt.title = 'Chapters Video Blank Test';
-    blankYt.youtubeUrl = 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg';
-    blankYt.clips = [];
-    const blankLoc = createItemOfSegmentType('mp3:upload', 2);
-    blankLoc.title = 'Local Blank Clip List';
-    blankLoc.uploadedMediaFile = '01_raga_yaman.mp3';
-    blankLoc.localClips = [];
-    blankYtProj.items = [blankYt, blankLoc];
+    // Strict YouTube Chapter Mismatch Validation
+    const metaWithCh = {
+      url: 'https://www.youtube.com/watch?v=PB_E2E_CH01',
+      title: 'Beethoven Symphony No. 5',
+      channel: 'Vienna Phil',
+      isPlaylist: false,
+      chapters: [
+        { title: 'I. Allegro', startSec: 0, endSec: 420 },
+        { title: 'II. Andante', startSec: 420, endSec: 960 },
+        { title: 'III. Finale', startSec: 960, endSec: 1500 },
+      ],
+    };
+    const metaNoCh = { url: 'https://www.youtube.com/watch?v=PB_E2E_CH02', title: 'Chopin Nocturne', channel: 'Piano', isPlaylist: false, chapters: [] };
+    const metaPl = { url: 'https://www.youtube.com/playlist?list=PL_123', title: 'Playlist', isPlaylist: true, chapters: [] };
 
-    const rtBlank = parseProject(serializeProject(blankYtProj)).project;
-    eq(rtBlank.items[0].clips.length, 0, 'parseProject preserves explicit empty clips: [] (never fabricates dummy Clip #1!)');
-    eq(rtBlank.items[0].youtubeUrl, 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg', 'parseProject preserves youtubeUrl');
-    eq(getPrimaryYouTubeUrl(rtBlank.items[0]), 'https://www.youtube.com/watch?v=WVmY1viBKHg&list=RDWVmY1viBKHg', 'getPrimaryYouTubeUrl reads item.youtubeUrl when clips is empty');
-    eq(rtBlank.items[1].localClips.length, 0, 'parseProject preserves explicit empty localClips: []');
-    eq(rtBlank.items[1].uploadedMediaFile, '01_raga_yaman.mp3', 'parseProject keeps uploadedMediaFile open when localClips is []');
-    eq(getEffectiveLocalClips(rtBlank.items[1]).length, 0, 'getEffectiveLocalClips returns [] (does NOT fabricate Whole file!) when localClips is explicitly []');
+    const segNoCh = createItemOfSegmentType('mp3:youtube', 50);
+    const segWithCh = createItemOfSegmentType('mp4:yt-visual-chapters', 51);
+    segWithCh.visualEnhance.ytVisualKind = 'visualizer';
 
-    // syncLegacyLocalFieldsFromClips preserves uploadedMediaFile even when localClips becomes []!
-    syncLegacyLocalFieldsFromClips(rtBlank.items[1]);
-    eq(rtBlank.items[1].uploadedMediaFile, '01_raga_yaman.mp3', 'syncLegacyLocalFieldsFromClips preserves uploadedMediaFile at 0 clips');
+    eq(validateYouTubeMetaForSegment(segNoCh, metaWithCh).ok, false, 'No-Chapters rejects video WITH chapters');
+    eq(validateYouTubeMetaForSegment(segNoCh, metaNoCh).ok, true, 'No-Chapters accepts video WITHOUT chapters');
+    eq(validateYouTubeMetaForSegment(segNoCh, metaPl).ok, false, 'No-Chapters rejects YouTube Playlist');
+    eq(validateYouTubeMetaForSegment(segWithCh, metaNoCh).ok, false, 'With-Chapters rejects video WITHOUT chapters');
+    eq(validateYouTubeMetaForSegment(segWithCh, metaWithCh).ok, true, 'With-Chapters accepts video WITH chapters');
+    eq(validateYouTubeMetaForSegment(segWithCh, metaPl).ok, false, 'With-Chapters rejects YouTube Playlist');
 
-    // Empty local Clip List reports needs-build in Super DAG even if an older disk file exists
-    const locEmptyEv = evaluateSegmentBuildStatus(rtBlank.items[1], { diskFile: '02_Local_Blank.mp3' }, { rawFile: 'p2.mp3' });
-    eq(locEmptyEv.status, 'needs-build', 'Local PC segment with explicit 0 clips reports needs-build');
+    // One-Time Chapter Explode: 1 checked chapter converts THIS segment in-place!
+    const exp1 = explodeYouTubeChaptersOneTime([segWithCh], 0, metaWithCh, [1], 60);
+    ok(Boolean(exp1 && exp1.nextItems.length === 1 && exp1.createdCount === 1), '1-chapter explode converts THIS segment in-place');
+    eq(exp1.nextItems[0].id, segWithCh.id, '1-chapter explode preserves original segment ID');
+    eq(exp1.nextItems[0].youtubeChaptersExploded, true, '1-chapter explode permanently sets youtubeChaptersExploded=true');
+    eq(exp1.nextItems[0].title, 'II. Andante', '1-chapter explode titles segment after selected chapter');
+    eq(exp1.nextItems[0].clips[0].startText, '7:00', '1-chapter explode sets exact Start timestamp');
+    eq(exp1.nextItems[0].clips[0].endText, '16:00', '1-chapter explode sets exact End timestamp');
+    eq(exp1.nextItems[0].visualEnhance.ytVisualKind, 'visualizer', '1-chapter explode preserves visualEnhance settings');
 
-    // removeYouTubeClip & removeLocalClip allow removing the last clip cleanly back to [] when allowLast=true!
-    const remYtLast = removeYouTubeClip([makeClipRow('only1', { url: urlA, mode: 'whole' })], 0, true);
-    ok(Boolean(remYtLast && remYtLast.nextClips.length === 0 && remYtLast.removed.id === 'only1'), 'removeYouTubeClip(allowLast=true) empties back to 0 clips with Undo snapshot');
-    const remLocLast = removeLocalClip([makeLocalClipRow('onlyL', { file: 'a.mp3', mode: 'whole' })], 0, true);
-    ok(Boolean(remLocLast && remLocLast.nextClips.length === 0 && remLocLast.removed.id === 'onlyL'), 'removeLocalClip(allowLast=true) empties back to 0 clips with Undo snapshot');
+    // One-Time Chapter Explode: 3 checked chapters explodes into 3 numbered segments!
+    const exp3 = explodeYouTubeChaptersOneTime([segWithCh], 0, metaWithCh, [0, 1, 2], 60);
+    ok(Boolean(exp3 && exp3.nextItems.length === 3 && exp3.createdCount === 3), '3-chapter explode creates 3 separate segments');
+    ok(exp3.nextItems.every((x) => x.youtubeChaptersExploded === true && x.clips.length === 1 && x.visualEnhance.ytVisualKind === 'visualizer'), 'all 3 exploded segments are permanently single-clip with visualEnhance preserved');
+
+    // youtubeChaptersExploded & joinedFromLabels survive serializeProject -> parseProject cleanly!
+    const v28Proj = createEmptyProject('linux');
+    const joinedSample = createItemOfSegmentType('mp4:upload', 70);
+    joinedSample.joinedFromLabels = ['Intro', 'Beethoven'];
+    v28Proj.items = [exp1.nextItems[0], joinedSample];
+    const rt28 = parseProject(serializeProject(v28Proj)).project;
+    eq(rt28.items[0].youtubeChaptersExploded, true, 'parseProject preserves youtubeChaptersExploded');
+    eq(rt28.items[1].joinedFromLabels?.join('+'), 'Intro+Beethoven', 'parseProject preserves joinedFromLabels');
+
+    // computeJoinedOutputKind: all-audio/pause -> mp3; any video OR audio-with-Display-Cards -> auto-promoted mp4!
+    const jAud1 = createItemOfSegmentType('mp3:tts', 80);
+    const jPause = createItemOfSegmentType('pause', 81);
+    const jVid = createItemOfSegmentType('mp4:youtube', 82);
+    const jAudCards = createItemOfSegmentType('mp3:tts', 83);
+    jAudCards.displayCards = [{ id: 'dc1', theme: 'navy', layout: 'story-only', headline: 'Card', bodyHtml: '<p>Hi</p>' }];
+    eq(computeJoinedOutputKind([jAud1, jPause]), 'mp3', 'Audio + Pause joins as MP3');
+    eq(computeJoinedOutputKind([jAud1, jVid]), 'mp4', 'Audio + Video auto-promotes to MP4 Video');
+    eq(computeJoinedOutputKind([jAud1, jAudCards]), 'mp4', 'Audio + Audio-with-Display-Cards auto-promotes to MP4 Video');
+    eq(getPrimaryYouTubeUrl(rt28.items[0]), metaWithCh.url, 'getPrimaryYouTubeUrl reads exploded chapter URL');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

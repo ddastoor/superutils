@@ -66,7 +66,9 @@ export interface AppCtx {
   setLocalProgress(ev: ProgressEvent | null, opts?: { itemId?: string | null; onCancel?: () => void }): void;
   cancelActiveJob(): void;
   toast(msg: string, kind?: 'info' | 'ok' | 'err'): void;
+  alert(title: string, message: string): Promise<void>;
   confirm(title: string, message: string, confirmLabel?: string, danger?: boolean): Promise<boolean>;
+  openJoinSegmentsModal(sourceIds: string[]): void;
   saveProjectNow(checkpointLabel?: string): Promise<void>;
   manualSaveNow(): Promise<void>;
   refreshVoices(): Promise<void>;

@@ -1,17 +1,17 @@
-// Automated 37-Video Studio Tutorial Generator for Program Builder Desktop.
+// Automated 33-Video Studio Tutorial Generator for Program Builder Desktop.
 // Drives the REAL built Program Builder Desktop app via Playwright + Electron at 1280x720 HD,
 // synthesizes warm Ananya (ultra-subtle Indian English, calm 0.93x pace) studio voiceover via
 // the app's own real Kokoro ONNX engine, adds glowing antique-gold spotlight highlights & large
 // high-contrast captions, and masters:
 //   - 6 Core Workflow Guides (Overall Structure & Intent, On-Screen vs Printout Cards,
-//     Program Order & Makefile DAG, Attendance & WhatsApp, Rehearsal & Concert Mode,
-//     USB Delivery / Cloud Sync / Updates)
-//   - 31 Dedicated Per-Segment-Type Micro-Guides (~28-36s each) covering EVERY Input -> Output type!
+//     Program Order / Join Segments / Makefile DAG, Attendance & WhatsApp,
+//     Rehearsal & Concert Mode, Deliver / Export / Cloud Sync / Updates)
+//   - 27 Dedicated Per-Segment-Type Micro-Guides (~28-36s each) covering EVERY Input -> Output type!
 //
 // Output dir (outside Git): /home/dastoor/.cache/superutils-test-artifacts/program-builder-tutorials/
-// Run all 37:         xvfb-run -a --server-args='-screen 0 1440x900x24' node desktop/program-builder/scripts/generate-tutorials.mjs
+// Run all 33:         xvfb-run -a --server-args='-screen 0 1440x900x24' node desktop/program-builder/scripts/generate-tutorials.mjs
 // Run core 6 only:    ... --core
-// Run segments 31:    ... --segments
+// Run segments 27:    ... --segments
 // Run selective IDs:  ... --only 01_start_to_finish,seg_01_spoken_announcement
 // Run selective nums: ... --lessons 1,2,7
 import { createHash } from 'node:crypto';
@@ -107,7 +107,7 @@ function probeSec(filePath) {
   }
 }
 
-console.log('\nProgram Builder Desktop — 37-Video Studio Tutorial Generator (Ananya 0.93x · 1280x720 HD)\n');
+console.log('\nProgram Builder Desktop — 33-Video Studio Tutorial Generator (Ananya 0.93x · 1280x720 HD)\n');
 
 const app = await electron.launch({
   executablePath: electronExe,
@@ -364,7 +364,7 @@ async function buildLessonMp4(lessonId, lessonNum, title, isCore, beats) {
   return { id: lessonId, number: lessonNum, title, fileName: `${lessonId}.mp4`, durationSec: Math.round(dur), sizeBytes: statSync(finalMp4).size };
 }
 
-// Tailored plain-English step instructions & card tips for every one of the 31 Input -> Output segment types
+// Tailored plain-English step instructions & card tips for every one of the 27 single-clip Input -> Output segment types
 const SEGMENT_GUIDE_SPECS = {
   'mp3:tts': {
     how: 'Type or paste your spoken introduction, pick a warm studio voice like Ananya, and adjust accent warmth or pace with the slider. Add exact absolute-second breath pauses using the 0.2s to 3s buttons or the Custom seconds box — click any pause chip anytime to adjust or remove it — then click Play to preview before clicking Build Segment.',
@@ -393,37 +393,55 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active button:has-text("Start Recording")',
   },
   'mp3:youtube': {
-    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically with a clean blank Clip List — whether the video has chapters or not! Click Add Clip to mark Start and End times, click Use Whole Video for the full piece, or load built-in Chapters into this segment’s Clip List. Click Build Segment to download your clips fast, then click Review on any clip to play that exact built clip at its true length in a floating bottom-right preview player. All clips join smoothly into one numbered MP3 — or check specific clips below to extract separate numbered segments!',
+    how: 'Paste a YouTube video link that does NOT have chapters. The embedded video player opens automatically and defaults cleanly to the whole video — or pause and mark one Start and End time right here. Click Build Segment to create one crisp MP3 file, then click Review to play your exact built clip length in a floating preview player. Need another clip from the same video? Simply add another segment!',
     demoSetup: async () => {
-      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
-      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
-      await win.waitForTimeout(260);
-      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH02');
+      await win.locator('article.panel-card.active [data-yt-check-link="1"]').click();
+      await win.waitForSelector('article.panel-card.active [data-yt-single-clip="1"]', { timeout: 5000 }).catch(() => {});
       await win.waitForTimeout(220);
     },
-    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
+    focusSel: 'article.panel-card.active [data-yt-single-clip="1"]',
+  },
+  'mp3:youtube-chapters': {
+    how: 'Paste a YouTube video link that HAS built-in chapters. Every chapter appears right here in one clean checkbox list with zero distracting preview clutter. Tick one chapter to make this segment that chapter, or tick several chapters and click once to turn them into separate numbered MP3 segments in a single step!',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active [data-yt-check-link="1"]').click();
+      await win.waitForSelector('article.panel-card.active [data-yt-chapters-picker="1"]', { timeout: 5000 }).catch(() => {});
+      await win.waitForTimeout(220);
+    },
+    focusSel: 'article.panel-card.active [data-yt-chapters-picker="1"]',
   },
   'mp3:upload': {
-    how: 'Pick an MP3, WAV, or M4A file from your computer to open your main audio player. Click Add Clip to mark Start and End clips from this file, split, duplicate, and reorder up or down. Every clip row includes its own inline mini audio player with Play, Restart, and a scrub slider so you can review each clip independently without ever moving the main player. All clips join into one clean numbered MP3 — or check clips to extract them into separate segments!',
+    how: 'Pick one MP3, WAV, or M4A audio file from your computer. It uses the whole file automatically, or you can pause the player and mark one optional Start and End trim — then audition your trim with the built-in mini audio player and click Build Segment for one clean numbered MP3!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:video-extract': {
-    how: 'Pick any MP4, MOV, or MKV video from your computer whose music you want as pure audio. Use the built-in main video player and click Add Clip to mark Start and End clips from this video, split, duplicate, reorder up or down, and click Review on any clip to check it in a separate floating mini video player. Build Segment extracts crystal-clear sound and joins all clips into one MP3 — or check clips to extract separate MP3 segments!',
+    how: 'Pick one MP4, MOV, or MKV video from your computer whose music you want as pure audio. It uses the whole video by default, or optionally mark one Start and End trim in the built-in player and click Build Segment to extract one crystal-clear numbered MP3!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:youtube': {
-    how: 'Paste any YouTube video or playlist link and the built-in embedded video player opens automatically with a clean blank Clip List — zero surprise default clips! Click Add Clip to mark Start and End times, click Use Whole Video, or load built-in Chapters into this segment’s Clip List. Click Build Segment to download your clips fast into one crisp HD MP4, then click Review on any clip to play that exact built clip at its true length in a floating bottom-right mini video player — or check clips below to extract separate numbered MP4 segments!',
+    how: 'Paste a YouTube video link that does NOT have chapters. The embedded player opens automatically and defaults cleanly to the whole video — or mark one Start and End range right here. Click Build Segment to save one crisp HD MP4, then click Review to play your exact built clip length in a floating preview window!',
     demoSetup: async () => {
-      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
-      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
-      await win.waitForTimeout(260);
-      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH02');
+      await win.locator('article.panel-card.active [data-yt-check-link="1"]').click();
+      await win.waitForSelector('article.panel-card.active [data-yt-single-clip="1"]', { timeout: 5000 }).catch(() => {});
       await win.waitForTimeout(220);
     },
-    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
+    focusSel: 'article.panel-card.active [data-yt-single-clip="1"]',
+  },
+  'mp4:youtube-chapters': {
+    how: 'Paste a YouTube video link that HAS built-in chapters. Every chapter lists cleanly with checkboxes and zero extra preview boxes. Tick one chapter to lock this segment to that chapter, or tick multiple chapters and click once to create separate numbered MP4 video segments in one clean step!',
+    demoSetup: async () => {
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
+      await win.locator('article.panel-card.active [data-yt-check-link="1"]').click();
+      await win.waitForSelector('article.panel-card.active [data-yt-chapters-picker="1"]', { timeout: 5000 }).catch(() => {});
+      await win.waitForTimeout(220);
+    },
+    focusSel: 'article.panel-card.active [data-yt-chapters-picker="1"]',
   },
   'mp4:upload': {
-    how: 'Choose any MP4, MOV, or MKV video stored on your computer. Inside this main video player, click Add Clip to mark exact Start and End ranges from this video, split at the playhead, duplicate, reorder up or down, and click Review on any clip to open a separate floating mini video player without disturbing your main player. Build Segment saves one numbered MP4 — or check clips to extract them into separate numbered segments anytime!',
+    how: 'Choose one MP4, MOV, or MKV video stored on your computer. It uses the whole video automatically, or pause the built-in player to mark one optional Start and End trim, check it with Review, and click Build Segment for one clean numbered MP4!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:photos': {
@@ -442,20 +460,24 @@ const SEGMENT_GUIDE_SPECS = {
     how: 'Click Start Camera to record a warm personal welcome or introduction video right from your laptop webcam. Preview your recording, then click Build Segment to save a crisp balanced MP4 video.',
     focusSel: 'article.panel-card.active button:has-text("Start Camera")',
   },
+  'mp4:video-swap-audio': {
+    how: 'Choose a visual concert or scenery video from your computer, then pick a superior clean MP3 or WAV recording as its new soundtrack. Click Build Segment to replace the original audio cleanly.',
+    focusSel: 'article.panel-card.active button:has-text("Choose Video")',
+  },
   'mp4:audio-scenery': {
-    how: 'Pick an MP3 or WAV recording from your PC, mark Start and End clips, split, duplicate, and audition every clip on its own inline mini audio player right beside each row — then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall or Moonlit Lake. Build Segment joins your clips into one calming scenic video, or check specific clips to extract separate scenic segments!',
+    how: 'Pick one MP3 or WAV recording from your PC — use the whole file or optionally mark one Start and End trim with the inline mini player — then choose a peaceful 1080p concert backdrop like Candlelit Concert Hall or Moonlit Lake and click Build Segment!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-visualizer': {
-    how: 'Pick your PC audio file, build your ordered Clip List with Start and End times and per-clip mini audio players, then choose Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render one full 1080p video reacting live to every note — or extract checked clips into separate visualizer segments anytime!',
+    how: 'Pick one PC audio file, optionally mark a single Start and End trim, then choose Golden Sound Wave, Concert Frequency Bars, or Soft Halo Spectrum. Click Build Segment to render one full 1080p video reacting live to every note!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-lyrics': {
-    how: 'Pick your song audio file, arrange its Clip List with per-clip mini audio players above, then paste lyrics, translations, or listening notes below. Click Build Segment to create one crisp 1080p reading guide video your audience can follow effortlessly.',
+    how: 'Pick one song audio file, optionally mark a single Start and End trim above, then paste lyrics, translations, or listening notes below. Click Build Segment to create one crisp 1080p reading guide video your audience can follow effortlessly.',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:audio-portrait': {
-    how: 'Choose your audio track, trim or arrange multiple passages inside the Clip List with per-clip mini audio players, and pick a composer portrait or album cover from your computer or Wikipedia. Build Segment joins your audio clips cleanly into one framed 1080p portrait video.',
+    how: 'Choose one audio track, optionally mark a single Start and End trim, and pick a composer portrait or album cover from your computer or Wikipedia. Click Build Segment to create one framed 1080p portrait video.',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:tts-portrait': {
@@ -463,61 +485,24 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active .rte-bar',
   },
   'mp4:yt-visual': {
-    how: 'Paste any YouTube music link whose original video is shaky or dark — the embedded player opens automatically with a clean blank Clip List! Click Add Clip to mark Start and End, click Use Whole Video, or load Chapters, then choose Calm Concert Scenery, Live Visualizer, or Composer Portrait. Click Build Segment to pair clean audio with serene 1080p visuals, and click Review on any built clip to preview it at its exact clip length!',
+    how: 'Paste a YouTube music link WITHOUT chapters whose original video is shaky or dark. Use the whole track or mark one Start and End range, choose Calm Concert Scenery, Live Visualizer, or Composer Portrait, and click Build Segment to pair clean audio with serene 1080p visuals!',
     demoSetup: async () => {
-      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
-      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
-      await win.waitForTimeout(260);
-      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH02');
+      await win.locator('article.panel-card.active [data-yt-check-link="1"]').click();
+      await win.waitForSelector('article.panel-card.active [data-yt-single-clip="1"]', { timeout: 5000 }).catch(() => {});
       await win.waitForTimeout(220);
     },
-    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
+    focusSel: 'article.panel-card.active [data-yt-single-clip="1"]',
   },
-  'mp3:youtube-stitch': {
-    how: 'Build an ordered Clip List from multiple YouTube videos starting from a clean blank list! Paste your first link, then click Add Clip, Use Whole Video, load Chapters, or click Add Clip from Another YouTube Video below the list. Click any clip card to make it Active, reorder clips up or down, pick a smooth crossfade or gap, and click Build Segment to join all clips fast into one seamless MP3 — then click Review or Review All Clips to audition each exact built clip at its true length!',
+  'mp4:yt-visual-chapters': {
+    how: 'Paste a YouTube music link WITH built-in chapters. Tick one or more chapters in the clean checkbox list to create separate Audio plus Concert Visuals segments in a single step, then pick Calm Scenery, Visualizer, or Portrait for each movement and click Build Segment!',
     demoSetup: async () => {
       await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
-      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
-      await win.waitForTimeout(260);
-      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
+      await win.locator('article.panel-card.active [data-yt-check-link="1"]').click();
+      await win.waitForSelector('article.panel-card.active [data-yt-chapters-picker="1"]', { timeout: 5000 }).catch(() => {});
       await win.waitForTimeout(220);
     },
-    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
-  },
-  'mp4:youtube-stitch': {
-    how: 'Build an ordered Clip List from multiple YouTube videos starting from a clean blank list! Paste your first link, then click Add Clip, Use Whole Video, load Chapters, or click Add Clip from Another YouTube Video below the list. Click any clip card to make it Active, reorder clips freely, click Build Segment to join all clips fast into one smooth highlight reel MP4, and click Review or Review All Clips to play each exact built clip at its true length in the floating mini video player!',
-    demoSetup: async () => {
-      await win.locator('article.panel-card.active [data-yt-primary-url]').fill('https://www.youtube.com/watch?v=PB_E2E_CH01');
-      await win.locator('article.panel-card.active button:has-text("Check Link & Chapters")').click();
-      await win.waitForTimeout(260);
-      await win.locator('article.panel-card.active [data-yt-join-checked="1"]').click().catch(() => {});
-      await win.waitForTimeout(220);
-    },
-    focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
-  },
-  'mp3:multi-upload': {
-    how: 'Choose two or more MP3 or WAV files from your computer to populate this segment’s Clip List. Trim any clip on the main player, audition each clip independently on its own inline mini audio player (or click Review All Clips), add more files anytime, reorder up or down, pick a crossfade or brief pause, and click Build Segment to join them into one seamless MP3!',
-    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
-  },
-  'mp3:multi-video-extract': {
-    how: 'Pick two or more video files from your computer, trim Start and End ranges in the main player, reorder clips up or down, and click Review or Review All Clips in the floating mini video player. Clicking Build Segment strips the video cleanly and joins every audio clip into one seamless MP3!',
-    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
-  },
-  'mp4:multi-upload': {
-    how: 'Select two or more MP4 or MOV videos from your computer, mark exact Start and End times on the main video player, check each clip independently in the floating mini video player, reorder up or down, and click Build Segment to stitch them cleanly into one continuous 1080p MP4!',
-    focusSel: 'article.panel-card.active [data-local-clip-workspace]',
-  },
-  'mp3:combine-segments': {
-    how: 'Pick two or more existing segments from this concert — like a Spoken Announcement plus a Music Track. Keep the building-block checkbox checked so only your combined MP3 plays on stage, and any edit to a source segment automatically marks this combined file Needs Rebuild!',
-    focusSel: 'article.panel-card.active [data-combine-add-select]',
-  },
-  'mp4:combine-segments': {
-    how: 'Combine two or more existing segments from this concert — even mixing audio segments with video segments — into one seamless 1080p MP4 movie! Upstream source edits automatically cascade Needs Rebuild through the Makefile DAG.',
-    focusSel: 'article.panel-card.active [data-combine-add-select]',
-  },
-  'mp4:video-swap-audio': {
-    how: 'Choose a visual concert or scenery video from your computer, then pick a superior clean MP3 or WAV recording as its new soundtrack. Click Build Segment to replace the original audio cleanly.',
-    focusSel: 'article.panel-card.active button:has-text("Choose Video")',
+    focusSel: 'article.panel-card.active [data-yt-chapters-picker="1"]',
   },
   pause: {
     how: 'Choose 3, 5, 10, or 15 seconds — or type any exact number of seconds — then click Build Segment to create a clean silent MP3 file that gives natural breathing room between pieces on both Concert Mode and USB sticks.',
@@ -584,19 +569,19 @@ try {
     });
     beats.push({ png: p1b, narration: 'Each new concert opens as a spacious blank slate with a slim File, Show, View, and Help menu bar at the very top so you get maximum room to work. Simply click Insert Segment Here right on the canvas whenever you want to add a piece.' });
 
-    // Beat 3: Opened "+ Insert Segment Here" Bar (5 Calm Groups + Reuse from Past Show…)
+    // Beat 3: Opened "+ Insert Segment Here" Bar (4 Calm Groups + Reuse from Past Show…)
     await win.locator('[data-insert-trigger]').first().click();
     await win.waitForSelector('[data-insert-slot-open="1"]', { timeout: 5000 });
     await win.waitForTimeout(160);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
       lessonLabel: 'Core Guide 1', stepLabel: 'Step 3 of 6: + Insert Segment Here',
-      caption: 'Clicking + Insert Segment Here opens 5 calm menus (+ Audio, + Video, + Audio → Visual, + Stitch / Combine, + Pause / Stage) plus Reuse from Past Show!',
+      caption: 'Clicking + Insert Segment Here opens 4 calm menus (+ Audio, + Video, + Audio → Visual, + Pause / Stage) plus Reuse from Past Show!',
       spotlightSelector: '[data-insert-slot-open="1"]',
       scrollIntoView: false,
       scrollTopZero: true,
     });
-    beats.push({ png: p2, narration: 'Clicking Insert Segment Here right at the spot you want opens five calm menus—Audio, Video, Audio to Visual, Stitch or Combine, and Pause or Stage—plus Reuse from Past Show so you can drop in a piece from an earlier concert at that exact position.' });
+    beats.push({ png: p2, narration: 'Clicking Insert Segment Here right at the spot you want opens four calm menus—Audio, Video, Audio to Visual, and Pause or Stage—plus Reuse from Past Show. Each segment creates one clean clip, so nothing ever feels crowded.' });
 
     // Pick Spoken Announcement from the open bar!
     await win.locator('[data-insert-group-btn="audio"]').click();
@@ -637,18 +622,18 @@ try {
     });
     beats.push({ png: p4, narration: 'Across the slim top bar, four tabs hold your entire evening: Audio and Video, Program Notes, Attendance, and Settings. The top right tracks whether your whole project is Ready or Needs Build, just like a smart checklist.' });
 
-    // Beat 6: Help Menu -> 37 Guided Video Tutorials + Big Pale-Yellow Tooltips!
+    // Beat 6: Help Menu -> 33 Guided Video Tutorials + Big Pale-Yellow Tooltips!
     await openTopMenu('help');
     await win.waitForTimeout(160);
     const p5 = join(lDir, '05.png');
     await captureLiveBeat(p5, {
-      lessonLabel: 'Core Guide 1', stepLabel: 'Step 6 of 6: Help Menu & 37 Guides',
-      caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Open Help ▾ anytime to browse all 37 short narrated guides.',
+      lessonLabel: 'Core Guide 1', stepLabel: 'Step 6 of 6: Help Menu & 33 Guides',
+      caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Open Help ▾ anytime to browse all 33 short narrated guides.',
       spotlightSelector: '[data-top-menu-pop="help"] [data-tutorials-btn="1"]',
       scrollIntoView: false,
       scrollTopZero: true,
     });
-    beats.push({ png: p5, narration: 'If you ever wonder what any button does, rest your mouse over it for a large pale-yellow explanation, or open the Help menu at the top anytime to watch any of our thirty-seven short narrated guides.' });
+    beats.push({ png: p5, narration: 'If you ever wonder what any button does, rest your mouse over it for a large pale-yellow explanation, or open the Help menu at the top anytime to watch any of our thirty-three short narrated guides.' });
     await win.keyboard.press('Escape');
     await win.waitForTimeout(140);
 
@@ -767,7 +752,7 @@ try {
   }
 
   // =========================================================================
-  // CORE GUIDE 3: Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering
+  // CORE GUIDE 3: Program Order, Joining Segments, Makefile DAG Builds & 01_ Renumbering
   // =========================================================================
   {
     const lDir = join(workRoot, 'core_03'); mkdirSync(lDir, { recursive: true });
@@ -775,12 +760,12 @@ try {
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Core Guide 3 of 6 · Order & Smart Builds',
-      title: 'Program Order, Makefile DAG Builds & Renumbering',
-      subtitle: 'Insert any segment type anywhere, compile only what changed, and let 01_, 02_, 03_ filenames update automatically.',
-      footer: 'Build Segment · Build Pending · Rebuild All · Topological Combine DAG',
+      kicker: 'Core Guide 3 of 6 · Order, Join & Smart Builds',
+      title: 'Program Order, Joining Segments & Makefile DAG Builds',
+      subtitle: 'Insert any segment anywhere, join any 2+ segments right from the left rail, compile only what changed, and keep 01_, 02_ filenames automatic.',
+      footer: 'Rail Checkboxes Join · Build Pending · Rebuild All · Super DAG',
     });
-    beats.push({ png: p0, narration: 'Core Guide 3: Program Order, Inserting, and Smart Makefile DAG Builds.' });
+    beats.push({ png: p0, narration: 'Core Guide 3: Program Order, Joining Segments right from the left rail, and Smart Makefile DAG Builds.' });
 
     await win.getByRole('tab', { name: 'Audio & Video' }).click();
     await win.waitForTimeout(260);
@@ -790,40 +775,55 @@ try {
     // Beat 1: Left Program Order Rail (All / Needs Build / Ready + Build Pending + Rebuild All)
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Core Guide 3', stepLabel: 'Step 1 of 4: Program Order & Batch Build',
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 1 of 5: Program Order & Batch Build',
       caption: 'Every segment shows ✓ Ready or … Needs Build. Click Build Pending to compile only modified items, or Rebuild All for a fresh build!',
       spotlightSelector: '[data-rail-actions="1"]',
       scrollIntoView: false,
     });
     beats.push({ png: p1, narration: 'The left Program Order panel tracks every segment. Whenever you change any input—like voice, pace, trim, or theme—that segment automatically flips to Needs Build. Click Build Pending to compile only what changed, or Rebuild All to rebuild everything cleanly.' });
 
-    // Beat 2: Unified Build Segment + Strict Single-Purpose Segment Purity!
+    // Beat 2: Unified Build Segment + Strict Single-Clip Simplicity!
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 3', stepLabel: 'Step 2 of 4: Unified Build Segment',
-      caption: 'Every playable segment shares one clear Build Segment button that automatically grays out once its output file is Ready ✓!',
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 2 of 5: Unified Build Segment',
+      caption: 'Every segment creates ONE clean clip and shares one clear Build Segment button that automatically grays out once Ready ✓!',
       spotlightSelector: 'article.panel-card.active [data-build-segment-btn]',
       scrollIntoView: false,
     });
-    beats.push({ png: p2, narration: 'Every playable segment stays clean and focused on its own single task, sharing one consistent Build Segment button that automatically grays out once its output file is up to date.' });
+    beats.push({ png: p2, narration: 'Every segment produces one clean output clip and shares one consistent Build Segment button that automatically grays out once its file is up to date.' });
 
-    // Beat 3: + Insert Segment Here & ↑ Move Up / ↓ Move Down
+    // Beat 3: Join Any 2+ Segments via Left Program Order Rail Checkboxes!
+    await win.locator('.rail [data-rail-join-cb]').nth(0).check();
+    await win.locator('.rail [data-rail-join-cb]').nth(1).check();
+    await win.waitForTimeout(200);
+    const pJoin = join(lDir, '02b.png');
+    await captureLiveBeat(pJoin, {
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 3 of 5: Join Segments from Rail',
+      caption: 'Tick checkboxes beside any 2+ playable segments in Program Order to join them into 1 file — mixed Audio + Video auto-promotes to MP4!',
+      spotlightSelector: '[data-rail-join-bar="1"]',
+      scrollIntoView: false,
+    });
+    beats.push({ png: pJoin, narration: 'Want to join two or more segments together? Simply tick the checkboxes beside them in the Program Order rail and click Join Segments. If you mix audio and video, it automatically promotes the output to crisp MP4 video with a clean title slate for audio—and gives you the choice to delete the original segments after joining.' });
+    await win.locator('[data-rail-join-clear="1"]').click();
+    await win.waitForTimeout(160);
+
+    // Beat 4: + Insert Segment Here & ↑ Move Up / ↓ Move Down
     await addSegmentFromMenu('pause-stage', 'stop');
     await win.locator('article.panel-card.active input[placeholder*="Pause label"]').fill('Pause & Introduce Beethoven');
     await win.waitForTimeout(300);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Core Guide 3', stepLabel: 'Step 3 of 4: Auto-Renumber & Auto-Pause',
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 4 of 5: Auto-Renumber & Auto-Pause',
       caption: 'Use ↑ Move Up, ↓ Move Down, or + Insert Segment Here anywhere — 01_, 02_, 03_ prefixes update automatically, and Auto-Pauses leave zero gaps!',
       spotlightSelector: 'article.panel-card.active button:has-text("Move Up")',
       scrollIntoView: false,
     });
-    beats.push({ png: p3, narration: 'Click Move Up, Move Down, or Insert Segment Here at any time. All zero one, zero two filenames rename automatically on disk, while Concert Auto-Pauses and hidden Combine building blocks create zero numbering gaps.' });
+    beats.push({ png: p3, narration: 'Click Move Up, Move Down, or Insert Segment Here at any time. All zero one, zero two filenames rename automatically on disk, while Concert Auto-Pauses and Intermission Slides leave zero numbering gaps.' });
 
-    // Beat 4: Remove + 1-Click Undo Remove
+    // Beat 5: Remove + 1-Click Undo Remove
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 3', stepLabel: 'Step 4 of 4: Undo Safety Net',
+      lessonLabel: 'Core Guide 3', stepLabel: 'Step 5 of 5: Undo Safety Net',
       caption: 'Removed a segment by mistake? A friendly Undo Remove bar brings both the segment and its built file right back in one click!',
       spotlightSelector: 'article.panel-card.active button:has-text("Remove")',
       scrollIntoView: false,
@@ -834,12 +834,12 @@ try {
     await captureTitleCard(pEnd, {
       kicker: 'Core Guide 3 Complete ✓',
       title: 'Zero Manual Renaming, Zero Outdated Files',
-      subtitle: 'Change any input with confidence — the Makefile DAG tracks every segment and the entire project automatically.',
+      subtitle: 'Change any input or join segments with confidence — the Super DAG tracks every segment and the entire project automatically.',
       footer: 'Up Next: Core Guide 4 — Attendance Guest List & WhatsApp Invites',
     });
     beats.push({ png: pEnd, narration: 'You never have to guess which files need rebuilding or rename zero one files by hand again. Next, watch Core Guide 4 for Attendance and WhatsApp!' });
 
-    manifest.push(await buildLessonMp4('04_pauses_reordering', 3, 'Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering', true, beats));
+    manifest.push(await buildLessonMp4('04_pauses_reordering', 3, 'Program Order, Joining Segments, Makefile DAG Builds & 01_ Renumbering', true, beats));
   }
 
   // =========================================================================
@@ -1068,28 +1068,28 @@ try {
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
       lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 4: Menus, Sync & Updates',
-      caption: 'File ▾ has My Programs & Cloud Sync, Show ▾ has Pre-Show Check & Balance Volume, and Help ▾ has all 37 Tutorials & About / Updates!',
+      caption: 'File ▾ has My Programs & Cloud Sync, Show ▾ has Pre-Show Check & Balance Volume, and Help ▾ has all 33 Tutorials & About / Updates!',
       spotlightSelector: '[data-top-menu-pop="help"] [data-about-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Finally, use the slim top menus anytime: File for My Programs and Google Drive Cloud Sync, Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-seven video tutorials and one-click updates.' });
+    beats.push({ png: p4, narration: 'Finally, use the slim top menus anytime: File for My Programs and Google Drive Cloud Sync, Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-three video tutorials and one-click updates.' });
     await win.keyboard.press('Escape');
     await win.waitForTimeout(140);
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {
       kicker: 'All 6 Core Guides Complete ✓',
-      title: 'Explore Any of the 31 Segment Guides Anytime!',
+      title: 'Explore Any of the 27 Segment Guides Anytime!',
       subtitle: 'Every segment card also has its own ▶ Watch Guide button right inside its INPUT → OUTPUT banner.',
       footer: 'Program Builder — Crafted with Care for Community Music Programs',
     });
-    beats.push({ png: pEnd, narration: 'You are all set with the core workflow! Whenever you add any of the thirty-one segment types, click the Watch Guide button right inside that card for a thirty-second tour. Wishing you many wonderful concerts!' });
+    beats.push({ png: pEnd, narration: 'You are all set with the core workflow! Whenever you add any of the twenty-seven segment types, click the Watch Guide button right inside that card for a thirty-second tour. Wishing you many wonderful concerts!' });
 
     manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 6, 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates', true, beats));
   }
 
   // =========================================================================
-  // 31 DEDICATED PER-SEGMENT-TYPE MICRO-GUIDES (~26-34s each!)
+  // 27 DEDICATED PER-SEGMENT-TYPE MICRO-GUIDES (~26-34s each!)
   // =========================================================================
   // Create a clean demo concert with 2 starter items so even "Combine Existing Segments" has live candidates to show!
   const anySegWanted = CAT.SEGMENT_TYPE_CATALOG.some((s, i) => wantVideo(s.tutorialId, 7 + i, false));
@@ -1130,7 +1130,7 @@ try {
     // Beat 0: Aged Oak Title Card with exact INPUT -> OUTPUT
     const p0 = join(sDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: `Segment Guide ${idx + 1} of 31 · ${grpMeta?.shortButtonLabel.replace(/[+▾]/g, '').trim() || spec.group}`,
+      kicker: `Segment Guide ${idx + 1} of ${CAT.SEGMENT_TYPE_CATALOG.length} · ${grpMeta?.shortButtonLabel.replace(/[+▾]/g, '').trim() || spec.group}`,
       title: spec.name,
       subtitle: `INPUT: ${spec.inputLabel}   →   OUTPUT: ${spec.outputLabel}`,
       footer: `${spec.pill} · Narrated by Ananya`,
@@ -1242,11 +1242,11 @@ try {
   };
   extractFrame('01_start_to_finish.mp4', 1.0, 'preview_core_title.png');
   extractFrame('01_start_to_finish.mp4', 28.0, 'preview_core_insert_bar.png');
-  extractFrame('01_start_to_finish.mp4', 44.0, 'preview_core_banner.png');
+  extractFrame('04_pauses_reordering.mp4', 32.0, 'preview_core_rail_join.png');
   extractFrame('08_usb_transfer_sync_updates.mp4', 40.0, 'preview_core_help_menu.png');
   extractFrame('seg_06_youtube_audio_clip.mp4', 18.0, 'preview_seg_youtube_audio.png');
-  extractFrame('seg_07_ready_made_audio.mp4', 14.0, 'preview_seg_local_audio.png');
-  extractFrame('seg_24_combine_segments_mp3.mp4', 20.0, 'preview_seg_combine.png');
+  extractFrame('seg_06b_youtube_chapters_mp3.mp4', 18.0, 'preview_seg_youtube_chapters.png');
+  extractFrame('seg_07_audio_file_pc.mp4', 14.0, 'preview_seg_local_audio.png');
 
   const totalMb = (fullLessons.reduce((s, m) => s + (m.sizeBytes || 0), 0) / 1048576).toFixed(2);
   console.log(`\nTutorial generation complete: ${fullLessons.length} videos tracked in ${outDir} (${totalMb} MB total)!\n`);

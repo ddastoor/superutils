@@ -8,12 +8,16 @@ import {
   defaultCurtainCard,
   defaultVisualEnhance,
   effectiveClipUrl,
+  formatClipClock,
   getBuildingBlockSourceIds,
   getEffectiveLocalClips,
+  getPrimaryYouTubeUrl,
   isCombineSegment,
   isLocalClipSegment,
   isPlayableKind,
   isYouTubeClipSegment,
+  isYouTubeNoChaptersSegment,
+  isYouTubeWithChaptersSegment,
   itemFilename,
   makeClipRow,
   makeLocalClipRow,
@@ -520,52 +524,52 @@ export function filterProgramBuilderReleases(rawReleases: readonly any[]): About
   return out;
 }
 
-// ------------------------------------------------------------------ 31 Dedicated Input -> Output Segment Types Catalog
+// ------------------------------------------------------------------ 27 Dedicated Single-Clip Input -> Output Segment Types Catalog (4 Clean Menus!)
 
-export type SegmentGroupId = 'audio' | 'video' | 'audio-visual' | 'stitch' | 'pause-stage';
+export type SegmentGroupId = 'audio' | 'video' | 'audio-visual' | 'pause-stage';
 
 export type SegmentTypeId =
-  // Group 1: Audio (8)
+  // Group 1: Audio (9)
   | 'mp3:tts'
   | 'mp3:docx-tts'
   | 'mp3:tts-music'
   | 'mp3:record'
   | 'mp3:record-music'
   | 'mp3:youtube'
+  | 'mp3:youtube-chapters'
   | 'mp3:upload'
   | 'mp3:video-extract'
-  // Group 2: Video (6)
+  // Group 2: Video (8)
   | 'mp4:youtube'
+  | 'mp4:youtube-chapters'
   | 'mp4:upload'
   | 'mp4:photos'
   | 'mp4:title-card'
   | 'mp4:countdown'
   | 'mp4:webcam'
-  // Group 3: Audio -> Visual Video (6)
+  | 'mp4:video-swap-audio'
+  // Group 3: Audio -> Visual Video (7)
   | 'mp4:audio-scenery'
   | 'mp4:audio-visualizer'
   | 'mp4:audio-lyrics'
   | 'mp4:audio-portrait'
   | 'mp4:tts-portrait'
   | 'mp4:yt-visual'
-  // Group 4: Stitch / Combine (8)
-  | 'mp3:youtube-stitch'
-  | 'mp3:multi-upload'
-  | 'mp3:multi-video-extract'
-  | 'mp3:combine-segments'
-  | 'mp4:youtube-stitch'
-  | 'mp4:multi-upload'
-  | 'mp4:combine-segments'
-  | 'mp4:video-swap-audio'
-  // Group 5: Pause / Stage (3)
+  | 'mp4:yt-visual-chapters'
+  // Group 4: Pause / Stage (3)
   | 'pause'
   | 'stop'
-  | 'slide';
+  | 'slide'
+  // Internal live-linked Joined Segment types (created ONLY via Left Rail Checkboxes -> Join when "Delete originals" is unchecked)
+  | 'mp3:combine-segments'
+  | 'mp4:combine-segments';
 
 export interface SegmentTypeSpec {
   id: SegmentTypeId;
   group: SegmentGroupId;
   subGroup?: 'Into One Audio File (.mp3)' | 'Into One Video File (.mp4)';
+  /** Internal joined types hidden from "+ Insert Segment Here" menus. */
+  hiddenFromInsertMenu?: boolean;
   name: string;
   shortLabel: string;
   inputLabel: string;
@@ -591,28 +595,21 @@ export const SEGMENT_GROUP_META: ReadonlyArray<{
     buttonLabel: '+ Add Audio ▾',
     shortButtonLabel: '+ Audio ▾',
     primary: true,
-    tip: 'Create a dedicated Audio (.mp3) segment — choose Spoken Announcement, Read Word Doc Aloud, Voice over Soft Music, Record Voice, YouTube Audio Clip, Local Audio, or Extract Audio from PC Video.',
+    tip: 'Create a single Audio (.mp3) segment — Spoken Announcement, Word Doc, Voice + Music, Microphone, YouTube (No Chapters or With Chapters), PC Audio File, or Extract Audio from PC Video.',
   },
   {
     id: 'video',
     buttonLabel: '+ Add Video ▾',
     shortButtonLabel: '+ Video ▾',
     primary: true,
-    tip: 'Create a dedicated Video (.mp4) segment — choose YouTube Video Clip, Local Video File, Photo Tribute Video, Title / Curtain Card, Intermission Countdown, or Webcam Message.',
+    tip: 'Create a single Video (.mp4) segment — YouTube (No Chapters or With Chapters), PC Video File, Photo Tribute, Title Curtain, Intermission Countdown, Webcam Message, or Swap Video Sound.',
   },
   {
     id: 'audio-visual',
     buttonLabel: '+ Audio → Visual ▾',
     shortButtonLabel: '+ Audio → Visual ▾',
     primary: true,
-    tip: 'Turn audio, narration, or YouTube sound into a classy 1080p Visual Video (.mp4) — Calm Scenery, Live Music Visualizer, Lyrics Guide, Portrait Cover, Narrated Story Card, or YouTube Audio + Visuals.',
-  },
-  {
-    id: 'stitch',
-    buttonLabel: '+ Stitch / Combine ▾',
-    shortButtonLabel: '+ Stitch ▾',
-    primary: false,
-    tip: 'Join multiple YouTube clips, local audio/video files, swap a video’s soundtrack, or combine existing concert segments into one seamless MP3 or MP4 with live topological Makefile DAG!',
+    tip: 'Turn audio, narration, or YouTube audio (No Chapters or With Chapters) into a serene 1080p Visual Video (.mp4) — Calm Scenery, Music Visualizer, Lyrics Guide, Portrait Cover, or Story Card.',
   },
   {
     id: 'pause-stage',
@@ -624,7 +621,7 @@ export const SEGMENT_GROUP_META: ReadonlyArray<{
 ];
 
 export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
-  // ---- Group 1: Audio (.mp3) — 8 types ----
+  // ---- Group 1: Audio (.mp3) — 9 types ----
   {
     id: 'mp3:tts',
     group: 'audio',
@@ -698,16 +695,30 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
   {
     id: 'mp3:youtube',
     group: 'audio',
-    name: 'YouTube Audio Clip',
-    shortLabel: 'YouTube → MP3',
-    inputLabel: '1 YouTube Video / Playlist Link',
-    outputLabel: 'Extracted MP3 Audio (.mp3)',
-    pill: '1 YouTube Link → MP3',
-    description: 'Full YouTube Chapters, Playlists & Watch & Pick Times — extracts pure crystal-clear MP3 audio.',
+    name: 'YouTube Video (No Chapters) → MP3',
+    shortLabel: 'YouTube (No Chapters) → MP3',
+    inputLabel: '1 YouTube Video (No Chapters)',
+    outputLabel: '1 MP3 Audio Clip (.mp3)',
+    pill: 'YouTube (No Chapters) → MP3',
+    description: 'Paste a YouTube video without chapters — keep the whole piece or mark one Start → End audio clip.',
     kind: 'mp3',
     mp3Source: 'youtube',
     defaultTitle: 'YouTube Audio',
     tutorialId: 'seg_06_youtube_audio_clip',
+  },
+  {
+    id: 'mp3:youtube-chapters',
+    group: 'audio',
+    name: 'YouTube Video (With Chapters) → MP3',
+    shortLabel: 'YouTube Chapters → MP3',
+    inputLabel: '1 YouTube Video (With Chapters)',
+    outputLabel: 'MP3 Audio Segment(s) (.mp3)',
+    pill: 'YouTube (With Chapters) → MP3',
+    description: 'Paste a chaptered YouTube video, check the chapter(s) you want, and create clean MP3 segment(s) in one click.',
+    kind: 'mp3',
+    mp3Source: 'youtube-chapters',
+    defaultTitle: 'YouTube Chapters Audio',
+    tutorialId: 'seg_06b_youtube_chapters_mp3',
   },
   {
     id: 'mp3:upload',
@@ -715,9 +726,9 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
     name: 'Audio File from PC',
     shortLabel: 'Audio File → MP3',
     inputLabel: '1 Audio File (.mp3 / .wav / .m4a)',
-    outputLabel: 'Polished / Trimmed MP3 Audio (.mp3)',
+    outputLabel: '1 MP3 Audio Clip (.mp3)',
     pill: 'Local Audio → MP3',
-    description: 'Pick an audio track already on your computer, with optional Start → End trimming and sound polish.',
+    description: 'Pick an audio track already on your computer — use the whole file or mark one Start → End clip.',
     kind: 'mp3',
     mp3Source: 'upload',
     defaultTitle: 'Audio Track',
@@ -729,29 +740,43 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
     name: 'Extract Audio from PC Video',
     shortLabel: 'PC Video → MP3',
     inputLabel: '1 Video File (.mp4 / .mov / .mkv)',
-    outputLabel: 'Extracted / Trimmed MP3 Audio (.mp3)',
+    outputLabel: '1 Extracted MP3 Clip (.mp3)',
     pill: 'Local Video → MP3',
-    description: 'Pick a video saved on your computer, optionally trim Start → End, and save only its clean MP3 sound.',
+    description: 'Pick a video saved on your computer, optionally mark one Start → End clip, and save only its clean MP3 sound.',
     kind: 'mp3',
     mp3Source: 'video-extract',
     defaultTitle: 'Extracted Audio',
     tutorialId: 'seg_08_extract_audio_pc_video',
   },
 
-  // ---- Group 2: Video (.mp4) — 6 types ----
+  // ---- Group 2: Video (.mp4) — 8 types ----
   {
     id: 'mp4:youtube',
     group: 'video',
-    name: 'YouTube Video Clip',
-    shortLabel: 'YouTube → MP4',
-    inputLabel: '1 YouTube Video / Playlist Link',
-    outputLabel: 'HD MP4 Video (.mp4)',
-    pill: '1 YouTube Link → MP4',
-    description: 'Full YouTube Chapters, Playlists & Watch & Pick Times — saves crisp HD video ready for any hall screen.',
+    name: 'YouTube Video (No Chapters) → MP4',
+    shortLabel: 'YouTube (No Chapters) → MP4',
+    inputLabel: '1 YouTube Video (No Chapters)',
+    outputLabel: '1 HD MP4 Video Clip (.mp4)',
+    pill: 'YouTube (No Chapters) → MP4',
+    description: 'Paste a YouTube video without chapters — keep the whole video or mark one Start → End HD clip.',
     kind: 'mp4',
     mp4Source: 'youtube',
     defaultTitle: 'YouTube Video',
     tutorialId: 'seg_09_youtube_video_clip',
+  },
+  {
+    id: 'mp4:youtube-chapters',
+    group: 'video',
+    name: 'YouTube Video (With Chapters) → MP4',
+    shortLabel: 'YouTube Chapters → MP4',
+    inputLabel: '1 YouTube Video (With Chapters)',
+    outputLabel: 'HD MP4 Video Segment(s) (.mp4)',
+    pill: 'YouTube (With Chapters) → MP4',
+    description: 'Paste a chaptered YouTube video, check the chapter(s) you want, and create clean HD MP4 segment(s) in one click.',
+    kind: 'mp4',
+    mp4Source: 'youtube-chapters',
+    defaultTitle: 'YouTube Chapters Video',
+    tutorialId: 'seg_09b_youtube_chapters_mp4',
   },
   {
     id: 'mp4:upload',
@@ -759,9 +784,9 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
     name: 'Video File from PC',
     shortLabel: 'Video File → MP4',
     inputLabel: '1 Video File (.mp4 / .mov / .mkv)',
-    outputLabel: 'Polished / Trimmed MP4 Video (.mp4)',
+    outputLabel: '1 MP4 Video Clip (.mp4)',
     pill: 'Local Video → MP4',
-    description: 'Pick a video saved on your computer, optionally mark Start → End trim, and include it cleanly.',
+    description: 'Pick a video saved on your computer — use the whole video or mark one Start → End clip.',
     kind: 'mp4',
     mp4Source: 'upload',
     defaultTitle: 'Video Clip',
@@ -823,8 +848,22 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
     defaultTitle: 'Video Greeting',
     tutorialId: 'seg_14_record_video_message',
   },
+  {
+    id: 'mp4:video-swap-audio',
+    group: 'video',
+    name: 'Swap Video’s Sound Track',
+    shortLabel: 'Video + Audio → MP4',
+    inputLabel: '1 PC Video (Picture) + 1 Better Audio File (Sound)',
+    outputLabel: 'Clean-Audio MP4 Video (.mp4)',
+    pill: 'Video + Clean Audio → MP4',
+    description: 'Keep the picture from a concert video while replacing its sound with a crisp studio MP3 recording.',
+    kind: 'mp4',
+    mp4Source: 'video-swap-audio',
+    defaultTitle: 'Enhanced Sound Video',
+    tutorialId: 'seg_28_swap_video_audio',
+  },
 
-  // ---- Group 3: Audio -> Visual Video (.mp4) — 6 types ----
+  // ---- Group 3: Audio -> Visual Video (.mp4) — 7 types ----
   {
     id: 'mp4:audio-scenery',
     group: 'audio-visual',
@@ -898,141 +937,33 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
   {
     id: 'mp4:yt-visual',
     group: 'audio-visual',
-    name: 'YouTube Audio + Concert Visuals',
-    shortLabel: 'YouTube → Visual MP4',
-    inputLabel: '1 YouTube Link (Audio) + Concert Visual Style',
-    outputLabel: 'Clean 1080p Enhanced MP4 (.mp4)',
-    pill: 'YouTube Audio + Visual → MP4',
-    description: 'Keeps clean YouTube audio (with Chapters & Time Picker) while replacing ugly YouTube video with classy concert visuals.',
+    name: 'YouTube Audio (No Chapters) + Visuals',
+    shortLabel: 'YouTube (No Chapters) → Visual MP4',
+    inputLabel: '1 YouTube Video (No Chapters) + Visual Style',
+    outputLabel: '1 Enhanced 1080p MP4 (.mp4)',
+    pill: 'YouTube (No Chapters) + Visual → MP4',
+    description: 'Paste a YouTube video without chapters — pairs clean audio with serene concert scenery, visualizer, or portrait.',
     kind: 'mp4',
     mp4Source: 'yt-visual',
     defaultTitle: 'YouTube Concert Visual',
     tutorialId: 'seg_20_youtube_audio_visuals',
   },
-
-  // ---- Group 4: Stitch / Combine — 8 types ----
   {
-    id: 'mp3:youtube-stitch',
-    group: 'stitch',
-    subGroup: 'Into One Audio File (.mp3)',
-    name: 'Stitch YouTube Clips → MP3',
-    shortLabel: 'YouTube Clips → MP3',
-    inputLabel: 'Multiple YouTube Clips (Same or Different Links)',
-    outputLabel: 'One Joined MP3 Audio (.mp3)',
-    pill: 'YouTube Clips → One MP3',
-    description: 'Join 2 or more YouTube clips into one smooth MP3 with crossfade/gap — or split them into separate MP3s.',
-    kind: 'mp3',
-    mp3Source: 'youtube-stitch',
-    defaultTitle: 'YouTube Audio Medley',
-    tutorialId: 'seg_21_stitch_youtube_mp3',
-  },
-  {
-    id: 'mp3:multi-upload',
-    group: 'stitch',
-    subGroup: 'Into One Audio File (.mp3)',
-    name: 'Join Local Audio Files → MP3',
-    shortLabel: 'Audio Files → MP3',
-    inputLabel: 'Multiple Audio Files from Your PC',
-    outputLabel: 'One Joined MP3 Audio (.mp3)',
-    pill: 'PC Audio Files → One MP3',
-    description: 'Pick 2 or more MP3/WAV files from your computer, arrange their order, and join with smooth crossfade or gap.',
-    kind: 'mp3',
-    mp3Source: 'multi-upload',
-    defaultTitle: 'Joined Audio Medley',
-    tutorialId: 'seg_22_join_local_audio',
-  },
-  {
-    id: 'mp3:multi-video-extract',
-    group: 'stitch',
-    subGroup: 'Into One Audio File (.mp3)',
-    name: 'Extract & Join PC Videos → MP3',
-    shortLabel: 'PC Videos → MP3',
-    inputLabel: 'Multiple Video Files from Your PC',
-    outputLabel: 'One Extracted MP3 Audio (.mp3)',
-    pill: 'PC Videos → One MP3',
-    description: 'Pick 2 or more local video files, extract their pure soundtracks, and join them seamlessly into one MP3.',
-    kind: 'mp3',
-    mp3Source: 'multi-video-extract',
-    defaultTitle: 'Extracted Audio Medley',
-    tutorialId: 'seg_23_extract_join_videos_mp3',
-  },
-  {
-    id: 'mp3:combine-segments',
-    group: 'stitch',
-    subGroup: 'Into One Audio File (.mp3)',
-    name: 'Combine Existing Segments → MP3',
-    shortLabel: 'Segments → MP3',
-    inputLabel: 'Existing Concert Segments (Audio, Video, or Pause)',
-    outputLabel: 'One Combined MP3 Audio (.mp3)',
-    pill: 'Show Segments → One MP3',
-    description: 'Combine any existing show segments into one MP3 — auto-extracts video audio & stays live-linked via Makefile DAG!',
-    kind: 'mp3',
-    mp3Source: 'combine-segments',
-    defaultTitle: 'Combined Audio Suite',
-    tutorialId: 'seg_24_combine_segments_mp3',
-  },
-  {
-    id: 'mp4:youtube-stitch',
-    group: 'stitch',
-    subGroup: 'Into One Video File (.mp4)',
-    name: 'Stitch YouTube Clips → MP4',
-    shortLabel: 'YouTube Clips → MP4',
-    inputLabel: 'Multiple YouTube Clips (Same or Different Links)',
-    outputLabel: 'One Joined HD MP4 Video (.mp4)',
-    pill: 'YouTube Clips → One MP4',
-    description: 'Join 2 or more YouTube video clips with smooth blend or fade — or split them into separate numbered MP4s.',
+    id: 'mp4:yt-visual-chapters',
+    group: 'audio-visual',
+    name: 'YouTube Audio (With Chapters) + Visuals',
+    shortLabel: 'YouTube Chapters → Visual MP4',
+    inputLabel: '1 YouTube Video (With Chapters) + Visual Style',
+    outputLabel: 'Enhanced 1080p MP4 Segment(s) (.mp4)',
+    pill: 'YouTube (With Chapters) + Visual → MP4',
+    description: 'Paste a chaptered YouTube video, pick chapters once, and turn each into a serene 1080p concert visual video.',
     kind: 'mp4',
-    mp4Source: 'youtube-stitch',
-    defaultTitle: 'YouTube Video Medley',
-    tutorialId: 'seg_25_stitch_youtube_mp4',
-  },
-  {
-    id: 'mp4:multi-upload',
-    group: 'stitch',
-    subGroup: 'Into One Video File (.mp4)',
-    name: 'Join Local Video Files → MP4',
-    shortLabel: 'Video Files → MP4',
-    inputLabel: 'Multiple Video Files from Your PC',
-    outputLabel: 'One Joined HD MP4 Video (.mp4)',
-    pill: 'PC Video Files → One MP4',
-    description: 'Pick 2 or more local MP4/MOV videos, put them in order, and stitch seamlessly with smooth transitions.',
-    kind: 'mp4',
-    mp4Source: 'multi-upload',
-    defaultTitle: 'Joined Video Suite',
-    tutorialId: 'seg_26_join_local_video',
-  },
-  {
-    id: 'mp4:combine-segments',
-    group: 'stitch',
-    subGroup: 'Into One Video File (.mp4)',
-    name: 'Combine Existing Segments → MP4',
-    shortLabel: 'Segments → MP4',
-    inputLabel: 'Existing Concert Segments (Video, Audio, or Pause)',
-    outputLabel: 'One Combined 1080p MP4 Video (.mp4)',
-    pill: 'Show Segments → One MP4',
-    description: 'Combine existing show segments into one MP4 (auto-renders title slates for audio tracks) — live topological DAG!',
-    kind: 'mp4',
-    mp4Source: 'combine-segments',
-    defaultTitle: 'Combined Concert Video',
-    tutorialId: 'seg_27_combine_segments_mp4',
-  },
-  {
-    id: 'mp4:video-swap-audio',
-    group: 'stitch',
-    subGroup: 'Into One Video File (.mp4)',
-    name: 'Swap Video’s Sound Track',
-    shortLabel: 'Video + Audio → MP4',
-    inputLabel: '1 PC Video (Picture) + 1 Better Audio File (Sound)',
-    outputLabel: 'Clean-Audio MP4 Video (.mp4)',
-    pill: 'Video + Clean Audio → MP4',
-    description: 'Keep the picture from a concert video while replacing its sound with a crisp studio MP3 recording.',
-    kind: 'mp4',
-    mp4Source: 'video-swap-audio',
-    defaultTitle: 'Enhanced Sound Video',
-    tutorialId: 'seg_28_swap_video_audio',
+    mp4Source: 'yt-visual-chapters',
+    defaultTitle: 'YouTube Chapters Visual',
+    tutorialId: 'seg_20b_youtube_chapters_visuals',
   },
 
-  // ---- Group 5: Pause / Stage — 3 types ----
+  // ---- Group 4: Pause / Stage — 3 types ----
   {
     id: 'pause',
     group: 'pause-stage',
@@ -1074,6 +1005,40 @@ export const SEGMENT_TYPE_CATALOG: readonly SegmentTypeSpec[] = [
   },
 ] as const;
 
+/** Internal live-linked Joined Segment specs (created ONLY via Left Program Order Rail checkboxes -> Join when "Delete originals" is unchecked). */
+export const INTERNAL_JOINED_SEGMENT_SPECS: readonly SegmentTypeSpec[] = [
+  {
+    id: 'mp3:combine-segments',
+    group: 'audio',
+    hiddenFromInsertMenu: true,
+    name: 'Joined Audio Segments → MP3',
+    shortLabel: 'Joined → MP3',
+    inputLabel: 'Selected Audio Segments (Live-Linked DAG)',
+    outputLabel: 'One Joined MP3 Audio (.mp3)',
+    pill: 'Joined Segments → MP3',
+    description: 'Live-linked joined MP3 built from selected segments — editing any source segment automatically marks this Needs Rebuild.',
+    kind: 'mp3',
+    mp3Source: 'combine-segments',
+    defaultTitle: 'Joined Audio',
+    tutorialId: '04_pauses_reordering',
+  },
+  {
+    id: 'mp4:combine-segments',
+    group: 'video',
+    hiddenFromInsertMenu: true,
+    name: 'Joined Show Segments → MP4',
+    shortLabel: 'Joined → MP4',
+    inputLabel: 'Selected Segments (Auto-Promoted Video · Live-Linked DAG)',
+    outputLabel: 'One Joined 1080p MP4 (.mp4)',
+    pill: 'Joined Segments → MP4',
+    description: 'Live-linked joined 1080p MP4 built from selected video/audio segments (audio tracks get a clean concert screen).',
+    kind: 'mp4',
+    mp4Source: 'combine-segments',
+    defaultTitle: 'Joined Video',
+    tutorialId: '04_pauses_reordering',
+  },
+] as const;
+
 export const SCENERY_PRESETS: ReadonlyArray<{ id: SceneryPresetId; name: string; desc: string }> = [
   { id: 'concert-hall', name: 'Candlelit Concert Hall', desc: 'Warm aged-oak concert hall glow with soft velvet drapery' },
   { id: 'moonlit-lake', name: 'Moonlit Lake & Pines', desc: 'Serene silver-blue nocturnal lake reflection for nocturnes & adagios' },
@@ -1097,8 +1062,22 @@ export const CONCERT_VISUAL_THEMES: ReadonlyArray<{ id: ConcertVisualTheme; name
   { id: 'emerald', name: 'Emerald Concert Hall' },
 ];
 
+const ALL_SEGMENT_SPECS: readonly SegmentTypeSpec[] = [
+  ...SEGMENT_TYPE_CATALOG,
+  ...INTERNAL_JOINED_SEGMENT_SPECS,
+];
+
+const LEGACY_SEGMENT_TYPE_ALIASES: Record<string, SegmentTypeId> = {
+  'mp3:youtube-stitch': 'mp3:youtube',
+  'mp4:youtube-stitch': 'mp4:youtube',
+  'mp3:multi-upload': 'mp3:upload',
+  'mp3:multi-video-extract': 'mp3:video-extract',
+  'mp4:multi-upload': 'mp4:upload',
+};
+
 export function segmentTypeById(id: SegmentTypeId): SegmentTypeSpec {
-  return SEGMENT_TYPE_CATALOG.find((s) => s.id === id) || SEGMENT_TYPE_CATALOG[0];
+  const mapped = LEGACY_SEGMENT_TYPE_ALIASES[id] || id;
+  return ALL_SEGMENT_SPECS.find((s) => s.id === mapped) || SEGMENT_TYPE_CATALOG[0];
 }
 
 export function getSegmentTypeId(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source'>): SegmentTypeId {
@@ -1106,12 +1085,19 @@ export function getSegmentTypeId(item: Pick<ProgramItem, 'kind' | 'mp3Source' | 
   if (item.kind === 'stop') return 'stop';
   if (item.kind === 'slide') return 'slide';
   if (item.kind === 'mp3') {
-    const candidate = `mp3:${item.mp3Source || 'tts'}` as SegmentTypeId;
-    if (SEGMENT_TYPE_CATALOG.some((s) => s.id === candidate)) return candidate;
+    const src = item.mp3Source || 'tts';
+    if (src === 'youtube-stitch') return 'mp3:youtube';
+    if (src === 'multi-upload') return 'mp3:upload';
+    if (src === 'multi-video-extract') return 'mp3:video-extract';
+    const candidate = `mp3:${src}` as SegmentTypeId;
+    if (ALL_SEGMENT_SPECS.some((s) => s.id === candidate)) return candidate;
     return 'mp3:tts';
   }
-  const candidate = `mp4:${item.mp4Source || 'youtube'}` as SegmentTypeId;
-  if (SEGMENT_TYPE_CATALOG.some((s) => s.id === candidate)) return candidate;
+  const src = item.mp4Source || 'youtube';
+  if (src === 'youtube-stitch') return 'mp4:youtube';
+  if (src === 'multi-upload') return 'mp4:upload';
+  const candidate = `mp4:${src}` as SegmentTypeId;
+  if (ALL_SEGMENT_SPECS.some((s) => s.id === candidate)) return candidate;
   return 'mp4:youtube';
 }
 
@@ -1172,18 +1158,25 @@ export function applySegmentTypeToItem(
   if (spec.mp3Source) item.mp3Source = spec.mp3Source;
   if (spec.mp4Source) item.mp4Source = spec.mp4Source;
 
-  // Ensure type-specific defaults exist cleanly — Clip Lists ALWAYS start blank (`[]`)!
-  if (typeId === 'mp3:youtube' || typeId === 'mp4:youtube' || typeId === 'mp4:yt-visual' || typeId === 'mp3:youtube-stitch' || typeId === 'mp4:youtube-stitch') {
+  // Ensure type-specific defaults exist cleanly (strict 1-clip per segment!)
+  if (
+    typeId === 'mp3:youtube'
+    || typeId === 'mp3:youtube-chapters'
+    || typeId === 'mp4:youtube'
+    || typeId === 'mp4:youtube-chapters'
+    || typeId === 'mp4:yt-visual'
+    || typeId === 'mp4:yt-visual-chapters'
+  ) {
     if (!Array.isArray(item.clips)) item.clips = [];
     if (typeof item.youtubeUrl !== 'string') item.youtubeUrl = '';
+    if (typeId === 'mp3:youtube-chapters' || typeId === 'mp4:youtube-chapters' || typeId === 'mp4:yt-visual-chapters') {
+      if (item.youtubeChaptersExploded === undefined) item.youtubeChaptersExploded = false;
+    } else {
+      delete item.youtubeChaptersExploded;
+    }
   }
   if (typeId === 'mp3:tts-music' || typeId === 'mp3:record-music') {
     if (item.bgMusicVolume === undefined) item.bgMusicVolume = 0.16;
-  }
-  if (typeId === 'mp3:multi-upload' || typeId === 'mp3:multi-video-extract' || typeId === 'mp4:multi-upload') {
-    if (!Array.isArray(item.uploadedMediaFiles)) {
-      item.uploadedMediaFiles = item.uploadedMediaFile ? [item.uploadedMediaFile] : [];
-    }
   }
   if (typeId === 'mp4:photos') {
     if (!Array.isArray(item.photoSlides)) item.photoSlides = [];
@@ -1203,12 +1196,13 @@ export function applySegmentTypeToItem(
     || typeId === 'mp4:audio-portrait'
     || typeId === 'mp4:tts-portrait'
     || typeId === 'mp4:yt-visual'
+    || typeId === 'mp4:yt-visual-chapters'
   ) {
     if (!item.visualEnhance) item.visualEnhance = defaultVisualEnhance();
   }
   if (typeId === 'mp3:combine-segments' || typeId === 'mp4:combine-segments') {
     if (!Array.isArray(item.sourceSegmentIds)) item.sourceSegmentIds = [];
-    if (item.combineHideSources === undefined) item.combineHideSources = true;
+    if (item.combineHideSources === undefined) item.combineHideSources = false;
   }
   if (prevTypeId !== typeId) {
     delete item.builtRawHash;
@@ -1251,10 +1245,10 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '01_start_to_finish',
     number: 1,
-    rev: 5,
+    rev: 6,
     category: 'core',
     title: 'Overall Program Structure & Intent of Program Builder',
-    summary: 'The big picture: Welcome Screen, clean blank-slate workspace with "+ Insert Segment Here", the 5 calm Input → Output segment menus, bold INPUT → OUTPUT card headers, hovering any button for big pale-yellow help tips, strict 3-tier Makefile DAG, Save & Cloud Sync.',
+    summary: 'The big picture: Welcome Screen, clean blank-slate workspace with "+ Insert Segment Here", 4 calm Input → Output menus (strict 1 segment = 1 clip), bold INPUT → OUTPUT banners, pale-yellow help tips, Save & Cloud Sync.',
     durationLabel: '1:56',
     fileName: '01_start_to_finish.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}01_start_to_finish.mp4`,
@@ -1273,11 +1267,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '04_pauses_reordering',
     number: 3,
-    rev: 6,
+    rev: 7,
     category: 'core',
-    title: 'Program Order, Inserting, Makefile DAG Builds & 01_ Renumbering',
-    summary: 'Managing your show sequence: inserting any of the 31 segment types anywhere, Change Type…, Build Segment, Build Pending, Rebuild All, Build Project, SOURCE building-block badges, Up/Down renumbering & Undo.',
-    durationLabel: '1:18',
+    title: 'Program Order, Joining Segments, Makefile DAG Builds & 01_ Renumbering',
+    summary: 'Managing your show sequence: inserting any of the 27 single-clip segment types anywhere, checking 2+ segments in Program Order to Join them (with auto-video promotion & Delete Originals option), Build Segment, Build Project & 01_ renumbering.',
+    durationLabel: '1:24',
     fileName: '04_pauses_reordering.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}04_pauses_reordering.mp4`,
   },
@@ -1320,22 +1314,21 @@ const UPDATED_SEG_TUTORIAL_REVS: Record<string, number> = {
   seg_01_spoken_announcement: 3,
   seg_02_read_word_aloud: 3,
   seg_03_voice_over_music: 3,
-  seg_06_youtube_audio_clip: 6,
-  seg_07_audio_file_pc: 4,
-  seg_08_extract_audio_pc_video: 4,
-  seg_09_youtube_video_clip: 6,
-  seg_10_video_file_pc: 4,
-  seg_15_audio_calm_scenery: 3,
-  seg_16_audio_music_visualizer: 3,
-  seg_17_audio_lyrics_guide: 3,
-  seg_18_song_portrait_cover: 3,
+  seg_06_youtube_audio_clip: 7,
+  seg_06b_youtube_chapters_mp3: 1,
+  seg_07_audio_file_pc: 5,
+  seg_08_extract_audio_pc_video: 5,
+  seg_09_youtube_video_clip: 7,
+  seg_09b_youtube_chapters_mp4: 1,
+  seg_10_video_file_pc: 5,
+  seg_15_audio_calm_scenery: 4,
+  seg_16_audio_music_visualizer: 4,
+  seg_17_audio_lyrics_guide: 4,
+  seg_18_song_portrait_cover: 4,
   seg_19_narrated_story_card: 3,
-  seg_20_youtube_audio_visuals: 6,
-  seg_21_stitch_youtube_mp3: 6,
-  seg_22_join_local_audio: 3,
-  seg_23_extract_join_videos_mp3: 3,
-  seg_25_stitch_youtube_mp4: 6,
-  seg_26_join_local_video: 3,
+  seg_20_youtube_audio_visuals: 7,
+  seg_20b_youtube_chapters_visuals: 1,
+  seg_28_swap_video_audio: 3,
 };
 
 const SEGMENT_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = SEGMENT_TYPE_CATALOG.map((spec, idx) => ({
@@ -2206,7 +2199,7 @@ export function computeYouTubeClipFilename(
   if (!link || link.kind !== 'video') return null;
   const chk = validateYouTubeClip(row);
   if (!chk.valid) return null;
-  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && item.mp4Source === 'yt-visual');
+  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && (item.mp4Source === 'yt-visual' || item.mp4Source === 'yt-visual-chapters'));
   const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
   const startSec = row.mode === 'range' ? (chk.startSec ?? 0) : 0;
   const endSec = row.mode === 'range'
@@ -2408,14 +2401,15 @@ function computeSingleSegmentFingerprints(
         bgVol: src === 'record-music' ? Number((item.bgMusicVolume ?? 0.16).toFixed(3)) : 0,
         polish: fullPolish,
       };
-    } else if (src === 'youtube' || src === 'youtube-stitch') {
-      const clips = item.clips || [];
+    } else if (src === 'youtube' || src === 'youtube-chapters' || src === 'youtube-stitch') {
+      const clips = (item.clips || []).slice(0, src === 'youtube-stitch' ? undefined : 1);
       rawSpec = {
         k: 'mp3',
         src,
+        ex: src === 'youtube-chapters' ? Boolean(item.youtubeChaptersExploded) : undefined,
         clips: clips.map((c, idx) => ({
-          u: effectiveClipUrl(clips, idx),
-          m: c.mode || 'range',
+          u: effectiveClipUrl(clips, idx) || getPrimaryYouTubeUrl(item),
+          m: c.mode || 'whole',
           s: (c.startText || '').trim(),
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
@@ -2466,14 +2460,15 @@ function computeSingleSegmentFingerprints(
     const hasVTrim = fullVPolish.t0 > 0 || fullVPolish.t1 > 0;
     const uploadVPolish = (item.videoPolishEnabled || hasVTrim) ? fullVPolish : null;
 
-    if (src === 'youtube' || src === 'youtube-stitch') {
-      const clips = item.clips || [];
+    if (src === 'youtube' || src === 'youtube-chapters' || src === 'youtube-stitch') {
+      const clips = (item.clips || []).slice(0, src === 'youtube-stitch' ? undefined : 1);
       rawSpec = {
         k: 'mp4',
         src,
+        ex: src === 'youtube-chapters' ? Boolean(item.youtubeChaptersExploded) : undefined,
         clips: clips.map((c, idx) => ({
-          u: effectiveClipUrl(clips, idx),
-          m: c.mode || 'range',
+          u: effectiveClipUrl(clips, idx) || getPrimaryYouTubeUrl(item),
+          m: c.mode || 'whole',
           s: (c.startText || '').trim(),
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
@@ -2584,22 +2579,21 @@ function computeSingleSegmentFingerprints(
         polish: fullVPolish,
         ...(rawNarration.includes('[[pause:') ? { pauseAcc: 2 } : {}),
       };
-    } else if (src === 'yt-visual') {
+    } else if (src === 'yt-visual' || src === 'yt-visual-chapters') {
       const ve = item.visualEnhance || defaultVisualEnhance();
-      const clips = item.clips || [];
-      const aJoin = serializeFullAudioPolish(item.audioPolish);
+      const clips = (item.clips || []).slice(0, 1);
       rawSpec = {
         k: 'mp4',
-        src: 'yt-visual',
+        src,
+        ex: src === 'yt-visual-chapters' ? Boolean(item.youtubeChaptersExploded) : undefined,
         clips: clips.map((c, idx) => ({
-          u: effectiveClipUrl(clips, idx),
-          m: c.mode || 'range',
+          u: effectiveClipUrl(clips, idx) || getPrimaryYouTubeUrl(item),
+          m: c.mode || 'whole',
           s: (c.startText || '').trim(),
           e: (c.endText || '').trim(),
           f: Number(c.firstSeconds) || 0,
           lbl: (c.label || '').trim(),
         })),
-        aj: clips.length > 1 ? { gp: aJoin.gp, cf: aJoin.cf } : null,
         t: (item.title || '').trim(),
         a: (item.artist || '').trim(),
         vk: ve.ytVisualKind,
@@ -2980,25 +2974,33 @@ export function evaluateSegmentBuildStatus(
     return { status: 'ready', needsRawBuild: false, needsCardBakeOnly: false, reason: 'No file needed', rawHash, finalHash };
   }
 
-  // Catch empty Clip Lists (0 clips) cleanly in the Super Makefile DAG!
-  if (isYouTubeClipSegment(item) && (!item.clips || item.clips.length === 0)) {
+  // Strict YouTube With Chapters vs Without Chapters & Single-Clip checks in the Super Makefile DAG!
+  if (isYouTubeWithChaptersSegment(item) && !item.youtubeChaptersExploded) {
     return {
       status: 'needs-build',
       needsRawBuild: true,
       needsCardBakeOnly: false,
-      reason: 'Add at least 1 clip to the Clip List (click + Add Clip, + Use Whole Video, or load Chapters) before building',
+      reason: 'Paste a YouTube video with chapters and choose chapters first',
       rawHash,
       finalHash,
     };
   }
-  if (isLocalClipSegment(item) && getEffectiveLocalClips(item).filter((c) => Boolean(c.file)).length === 0) {
+  if (isYouTubeClipSegment(item) && (!getPrimaryYouTubeUrl(item) || !item.clips || item.clips.length === 0)) {
     return {
       status: 'needs-build',
       needsRawBuild: true,
       needsCardBakeOnly: false,
-      reason: item.uploadedMediaFile
-        ? 'Add at least 1 clip to the Clip List (click + Add Clip or + Use Whole File) before building'
-        : 'Choose an audio or video file and add at least 1 clip before building',
+      reason: 'Paste a YouTube video link before building',
+      rawHash,
+      finalHash,
+    };
+  }
+  if (isLocalClipSegment(item) && !item.uploadedMediaFile && getEffectiveLocalClips(item).filter((c) => Boolean(c.file)).length === 0) {
+    return {
+      status: 'needs-build',
+      needsRawBuild: true,
+      needsCardBakeOnly: false,
+      reason: 'Choose an audio or video file from your computer before building',
       rawHash,
       finalHash,
     };
@@ -3107,6 +3109,17 @@ export function evaluateSegmentBuildStatus(
 
 // ------------------------------------------------------------------ Desktop Bridge Contract (Preload -> Renderer)
 
+export interface JoinSegmentsStandaloneOpts {
+  sourceIds: string[];
+  title: string;
+  outputKind: 'mp3' | 'mp4';
+  audioCrossfadeSec?: number;
+  audioGapSec?: number;
+  videoTransition?: 'cut' | 'crossfade' | 'fadeblack';
+  videoTransitionSec?: number;
+  deleteOriginals: boolean;
+}
+
 export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: 'windows' | 'linux';
@@ -3182,6 +3195,7 @@ export interface DesktopBridge {
   buildVisualEnhanceItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   buildVideoSwapAudioItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   buildCombinedSegmentsItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
+  joinSegmentsStandalone(dir: string, project: ProgramProject, opts: JoinSegmentsStandaloneOpts): Promise<{ state: LoadedProjectState; newItemId: string }>;
   buildSilenceItem(dir: string, project: ProgramProject, itemId: string, seconds: number): Promise<LoadedProjectState>;
   bakeDisplayCardsForItem(dir: string, project: ProgramProject, itemId: string): Promise<LoadedProjectState>;
   balanceVolumeWholeShow(dir: string, project: ProgramProject): Promise<LoadedProjectState>;
@@ -3700,4 +3714,134 @@ export function detectVisitorPlatform(env?: {
     return { os: 'macos', isDebianHint: false, badgeLabel: 'Detected: macOS · Windows & Linux Downloads' };
   }
   return { os: 'unknown', isDebianHint: false, badgeLabel: 'Desktop App for Windows & Linux' };
+}
+
+// ------------------------------------------------------------------ Strict Single-Clip YouTube Validators, One-Time Chapter Explode & Segment-Level Join Helpers (v1.0.28)
+
+export interface YouTubeMetaValidation {
+  ok: boolean;
+  title?: string;
+  message?: string;
+}
+
+/**
+ * Enforces strict separation between "YouTube Video (No Chapters)" and "YouTube Video (With Chapters)"
+ * segment types, and rejects pure YouTube Playlists cleanly.
+ */
+export function validateYouTubeMetaForSegment(
+  item: Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source' | 'youtubeChaptersExploded'>,
+  meta: Pick<YtVideoMeta, 'isPlaylist' | 'chapters' | 'title'>,
+): YouTubeMetaValidation {
+  if (meta.isPlaylist) {
+    return {
+      ok: false,
+      title: 'YouTube Playlists Are Not Supported Here',
+      message: 'You pasted a YouTube Playlist link. Please paste a link to a single YouTube video instead.',
+    };
+  }
+  const chCount = meta.chapters?.length || 0;
+  if (isYouTubeNoChaptersSegment(item) && chCount > 0) {
+    const rightType = item.kind === 'mp3'
+      ? 'YouTube Video (With Chapters) → MP3'
+      : item.mp4Source === 'yt-visual'
+        ? 'YouTube Audio (With Chapters) + Visuals'
+        : 'YouTube Video (With Chapters) → MP4';
+    return {
+      ok: false,
+      title: 'This YouTube Video Has Chapters',
+      message: `This video ("${meta.title || 'YouTube Video'}") has ${chCount} built-in chapters, but this segment is set to a No-Chapters type.\n\nPlease remove this segment and insert "${rightType}" instead — or paste a YouTube video without chapters.`,
+    };
+  }
+  if (isYouTubeWithChaptersSegment(item) && !item.youtubeChaptersExploded && chCount === 0) {
+    const rightType = item.kind === 'mp3'
+      ? 'YouTube Video (No Chapters) → MP3'
+      : item.mp4Source === 'yt-visual-chapters'
+        ? 'YouTube Audio (No Chapters) + Visuals'
+        : 'YouTube Video (No Chapters) → MP4';
+    return {
+      ok: false,
+      title: 'No Chapters Found in This YouTube Video',
+      message: `This video ("${meta.title || 'YouTube Video'}") does not have built-in chapters, so it cannot be used in a With-Chapters segment.\n\nPlease remove this segment and insert "${rightType}" instead — or paste a YouTube video that has chapters.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * One-time Chapter Explode for `YouTube (With Chapters)` segments (NO Undo!).
+ * - 1 checked chapter: transforms THIS segment in-place into that single chapter (`youtubeChaptersExploded = true`).
+ * - N >= 2 checked chapters: replaces THIS segment with N separate single-chapter numbered segments (`youtubeChaptersExploded = true`).
+ */
+export function explodeYouTubeChaptersOneTime(
+  items: readonly ProgramItem[],
+  itemIndex: number,
+  meta: Pick<YtVideoMeta, 'url' | 'channel' | 'title' | 'chapters'>,
+  checkedIndices: readonly number[],
+  nextPanelNum: number,
+): { nextItems: ProgramItem[]; nextPanelNum: number; activeItemId: string; createdCount: number } | null {
+  const cur = items[itemIndex];
+  const chapters = meta.chapters || [];
+  const validIndices = [...new Set(checkedIndices)]
+    .filter((i) => Number.isInteger(i) && i >= 0 && i < chapters.length)
+    .sort((a, b) => a - b);
+  if (!cur || validIndices.length === 0) return null;
+
+  let panelNum = nextPanelNum;
+  const makeChapterItem = (ch: YtChapterEntry, reuseCur: boolean): ProgramItem => {
+    const seg: ProgramItem = reuseCur
+      ? JSON.parse(JSON.stringify(cur))
+      : createItem(cur.kind, panelNum++, {
+          voiceId: cur.voiceId,
+          speed: cur.speed,
+          accentWarmth: cur.accentWarmth,
+        });
+    seg.kind = cur.kind;
+    seg.mp3Source = cur.mp3Source;
+    seg.mp4Source = cur.mp4Source;
+    seg.audioPolish = { ...cur.audioPolish };
+    seg.videoPolish = { ...cur.videoPolish, titleCard: { ...cur.videoPolish.titleCard } };
+    if (cur.visualEnhance) seg.visualEnhance = { ...cur.visualEnhance };
+    seg.title = ch.title.slice(0, 80);
+    seg.artist = (meta.channel || cur.artist || '').slice(0, 100);
+    seg.youtubeUrl = meta.url;
+    seg.youtubeChaptersExploded = true;
+    seg.clips = [
+      makeClipRow(`${seg.id}_c1`, {
+        url: meta.url,
+        mode: 'range',
+        startText: formatClipClock(ch.startSec),
+        endText: formatClipClock(ch.endSec),
+        label: ch.title,
+      }),
+    ];
+    delete seg.diskFile;
+    delete seg.builtRawHash;
+    delete seg.builtFinalHash;
+    return seg;
+  };
+
+  const spawned = validIndices.map((ci, pos) => makeChapterItem(chapters[ci], pos === 0));
+  const nextItems = [...items];
+  nextItems.splice(itemIndex, 1, ...spawned);
+  return {
+    nextItems,
+    nextPanelNum: panelNum,
+    activeItemId: spawned[0].id,
+    createdCount: spawned.length,
+  };
+}
+
+/**
+ * Determines the joined output format for segment-level Join:
+ * - If ANY selected segment produces video (`mp4`, or `mp3` with on-screen Display Cards) -> automatically promoted to `'mp4'`.
+ * - If ALL selected segments are pure audio / Quiet Pause -> `'mp3'`.
+ */
+export function computeJoinedOutputKind(
+  selectedItems: readonly Pick<ProgramItem, 'kind' | 'mp3Source' | 'mp4Source' | 'displayCards'>[],
+): 'mp3' | 'mp4' {
+  for (const it of selectedItems) {
+    if (it.kind === 'mp4') return 'mp4';
+    if (it.kind === 'mp3' && supportsOnScreenDisplayCards(it) && (it.displayCards?.length || 0) > 0) return 'mp4';
+  }
+  return 'mp3';
 }

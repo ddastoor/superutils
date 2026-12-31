@@ -442,20 +442,30 @@ export async function buildYouTubeRawOutput(
   signal?: AbortSignal,
 ): Promise<{ rawPath: string; ext: 'mp3' | 'mp4'; durationSec: number }> {
   ensureProgramScaffold(dir);
-  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && item.mp4Source === 'yt-visual');
+  const isAudio = item.kind === 'mp3' || (item.kind === 'mp4' && (item.mp4Source === 'yt-visual' || item.mp4Source === 'yt-visual-chapters'));
   const ext: 'mp3' | 'mp4' = isAudio ? 'mp3' : 'mp4';
   const clipsDir = join(dir, DATA_DIR, 'clips');
   const rawPath = join(dir, DATA_DIR, 'raw_outputs', `${item.id}.${ext}`);
   const downloadedPaths: string[] = [];
-  if (!Array.isArray(item.clips) || item.clips.length === 0) {
-    throw new Error('Your Clip List is empty — click "+ Add Clip", "+ Use Whole Video", or load Chapters before building.');
+  if (
+    ((item.kind === 'mp3' && item.mp3Source === 'youtube-chapters')
+      || (item.kind === 'mp4' && (item.mp4Source === 'youtube-chapters' || item.mp4Source === 'yt-visual-chapters')))
+    && !item.youtubeChaptersExploded
+  ) {
+    throw new Error('Please choose your chapter(s) from the checkbox list first before building.');
   }
-  const totalClips = item.clips.length;
+  const activeClips = (item.mp3Source === 'youtube-stitch' || item.mp4Source === 'youtube-stitch')
+    ? (item.clips || [])
+    : (item.clips || []).slice(0, 1);
+  if (activeClips.length === 0) {
+    throw new Error('Please paste a valid YouTube video link first before building.');
+  }
+  const totalClips = activeClips.length;
 
-  for (let idx = 0; idx < item.clips.length; idx++) {
+  for (let idx = 0; idx < activeClips.length; idx++) {
     if (signal?.aborted) throw new Error('Cancelled.');
-    const row = item.clips[idx];
-    const rawUrl = effectiveClipUrl(item.clips, idx) || (item.youtubeUrl || '').trim();
+    const row = activeClips[idx];
+    const rawUrl = effectiveClipUrl(activeClips, idx) || (item.youtubeUrl || '').trim();
     const link = parseLink(rawUrl);
     if (!link || link.kind !== 'video') {
       throw new Error(`Clip ${idx + 1}: Please paste a valid YouTube link first.`);
@@ -1269,7 +1279,7 @@ export async function buildVisualEnhanceRawOutput(
 
   try {
     const src = item.mp4Source;
-    const effectiveMode = src === 'yt-visual'
+    const effectiveMode = (src === 'yt-visual' || src === 'yt-visual-chapters')
       ? (ve.ytVisualKind === 'visualizer' ? 'audio-visualizer' : ve.ytVisualKind === 'portrait' ? 'audio-portrait' : 'audio-scenery')
       : src;
 

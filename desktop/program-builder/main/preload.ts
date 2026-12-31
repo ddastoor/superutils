@@ -102,6 +102,8 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke('pb:buildVideoSwapAudioItem', dir, project, itemId),
   buildCombinedSegmentsItem: (dir, project, itemId) =>
     ipcRenderer.invoke('pb:buildCombinedSegmentsItem', dir, project, itemId),
+  joinSegmentsStandalone: (dir, project, opts) =>
+    ipcRenderer.invoke('pb:joinSegmentsStandalone', dir, project, opts),
   buildSilenceItem: (dir, project, itemId, seconds) =>
     ipcRenderer.invoke('pb:buildSilenceItem', dir, project, itemId, seconds),
   bakeDisplayCardsForItem: (dir, project, itemId) =>
