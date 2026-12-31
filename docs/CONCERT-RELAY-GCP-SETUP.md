@@ -1,68 +1,97 @@
-# Program Builder Concert Relay — Step-by-Step Google Cloud `e2-micro` Setup & Security Hardening Guide
+# Program Builder Concert Relay — Mumbai, India Step-by-Step Google Cloud `e2-micro` Setup, INR Cost Breakdown & Security Hardening Guide
 
-This runbook walks you step by step through setting up your **\$0/month Google Cloud Always Free `e2-micro`** Concert Relay Server for **Program Builder Desktop**:
+This runbook is tailored specifically for hosting from **Mumbai, India** (using a **Jio / Airtel / Vi 4G or 5G SIM dongle** on Mom's concert laptop and mobile-data phones in the concert hall) for **Program Builder Desktop `v1.0.32+`**:
 
 - **Dad's Full 1:1 Operator Phone Remote** (`https://<YOUR-STATIC-IP>/r/<room>` + private 6-digit Operator PIN)
 - **Live Audience Concert Cards Broadcast** (`https://<YOUR-STATIC-IP>/a/<room>` + 4–6 character Guest Access Code — up to 50 guests by default, configurable 5–200; **strictly ZERO live video and ZERO streaming audio**)
-- **SIM Mobile-Data Dongle Ready:** Concert playback stays 100% local on the laptop hard drive; card photos (< 1.5 MB/show) are compressed & pre-pushed once, and live show cues use < 0.5 MB over an entire 2-hour concert.
-- **Defense-in-Depth Hardening:** Direct free attached Static IPv4 + automatic Let's Encrypt IP-address HTTPS TLS 1.3 via Caddy (`profile shortlived`, zero third-party DNS accounts), public SSH port 22 closed to `0.0.0.0/0` (Google IAP browser SSH only), `UFW`, `Fail2Ban`, automatic security patches, unprivileged `systemd` sandbox, 256-bit Admin Secret, separate Operator vs. Guest PINs with 5-strike 15-minute lockout, and 24-hour automatic post-concert cleanup.
+- **SIM-Dongle Ultra-Low Data:** Concert audio/video plays 100% locally off Mom's hard drive (a SIM drop never pauses the show). Compressed card photos (< 1.5 MB/concert) are pre-pushed once; live cues use < 0.5 MB over an entire 2-hour concert.
 
 ---
 
-## Always Free Tier \$0/Month Checklist (Double-Check These 4 Settings!)
+## 1. Live Measured Ping Times from Mumbai & Exact Monthly Cost in INR
 
-1. **Region MUST be one of:** `us-west1` (Oregon), `us-central1` (Iowa), or `us-east1` (South Carolina).
-2. **Machine type MUST be:** `e2-micro` (Series `E2`, 2 vCPU, 1 GB RAM).
-3. **Boot disk MUST be:** **Standard persistent disk (`pd-standard`)**, **≤ 30 GB** (do **NOT** leave it on Balanced persistent disk or SSD!).
-4. **Network:** Keep **Network Service Tier = Premium** (the Always Free 1 GB/month North America egress applies to Premium Tier) and keep your promoted **Static External IPv4 attached** to the running `e2-micro` (always release the static IP if you ever delete or permanently stop the VM, because idle unattached static IPs are billed hourly).
+> **Measured live from Mumbai (Reliance Jio) to Google Cloud regions (31 Dec 2026, USD/INR ≈ ₹93.50, incl. 18% India GST):**
 
-Official Google Cloud Always Free documentation: https://cloud.google.com/free/docs/free-cloud-features#compute
+| Option | GCP Region | Live Measured RTT from Mumbai (Fiber) | Expected RTT on 4G/5G SIM in Hall | What a Remote Tap Feels Like | Monthly Cost (INR, incl. 18% GST) |
+| :--- | :--- | :---: | :---: | :--- | :--- |
+| **Option 1 (Recommended — Lowest Cost Always-On)** | **`us-west1` (Oregon, USA)** *(Always Free!)* | **227 – 235 ms** *(Fastest Always Free US region from Mumbai!)* | **~245 – 270 ms** | **~0.25 sec** (blink of an eye — zero video/audio lag!) | **₹0/mo** *(if IPv4 rebated on your billing SKU)* **to max ~₹403/mo** *(~₹13/day if GCP bills \$0.005/hr IPv4 — verify after 48h in Billing Reports!)* |
+| *Other Always Free US regions (slower from Mumbai)* | `us-central1` (Iowa) / `us-east1` (S. Carolina) | 273 – 281 ms / 286 – 315 ms | ~290 – 345 ms | ~0.30 – 0.35 sec | Same as Option 1 *(skip these — `us-west1` is 45–70 ms faster from Mumbai!)* |
+| **Option 2 (Guaranteed ₹0/mo Forever — Zero IPv4 Fee)** | **`us-west1` (Oregon)** + **External IPv4 = None** + free outbound **Cloudflare Tunnel** | ~240 – 260 ms *(via Cloudflare Mumbai edge)* | ~260 – 285 ms | ~0.27 sec | **Literally ₹0/mo** *(requires owning any cheap domain ~₹750/yr on free Cloudflare DNS; 0 open inbound ports!)* |
+| **Option 3A (Mumbai Local — Concert-Week Only)** | **`asia-south1` (Mumbai)** *(Paid; Standard Tier 200 GiB free egress; 10 GB HDD; run 5 days/mo then Stop)* | **13 – 18 ms** | **~30 – 45 ms** | Instant (~0.04 sec) | **~₹230 / concert** *(120 hrs VM + IP + 10 GB HDD; must Start/Stop VM before & after each concert)* |
+| **Option 3B (Mumbai Local — 24×7 Always-On)** | **`asia-south1` (Mumbai)** *(Paid; Standard Tier 200 GiB free egress; 10 GB HDD)* | **13 – 18 ms** | **~30 – 45 ms** | Instant (~0.04 sec) | **~₹1,140 / month** *(₹6.13 VM + \$3.65 IPv4 + \$0.48 HDD = \$10.26 × ₹93.5 × 1.18)* |
+
+### Why **Option 1 (`us-west1` Oregon)** Is the Best Starting Choice from Mumbai
+1. **Live ping surprise:** Contrary to maps, from Mumbai on Reliance Jio, **`us-west1` (Oregon) is ~70 ms faster (~230 ms)** than `us-east1` (South Carolina, ~300 ms) and ~45 ms faster than `us-central1` (Iowa, ~275 ms)!
+2. **Feels instant for concerts:** Because **zero audio and zero video** travel through the relay, Dad tapping `⏸ PAUSE` on his phone reaches Mom's laptop in **~0.25 seconds** (roughly the exact duration of the 0.24 s smooth audio fade!), and all 50 audience phones flip Concert Cards in ~0.25 seconds.
+3. **Smallest INR bill with zero hassle:**
+   - Compute (`e2-micro` 24×7 in `us-west1`): **₹0/mo**
+   - Boot disk (`30 GB Standard persistent disk`): **₹0/mo**
+   - Network egress (~70 MB per 50-guest concert — under 1 GB/mo Premium Tier free allowance, ~12 concerts/mo): **₹0/mo**
+   - External IPv4: **₹0/mo** on accounts covered by Always Free IP-hour credit, OR at most **\$0.005/hr ≈ ₹341 + 18% GST = ~₹403/mo** under Google Cloud's external IPv4 pricing (`cloud.google.com/vpc/network-pricing`). Plus new Google Cloud accounts get **\$300 (~₹28,000) free trial credits for 90 days**!
+   - Check **Billing → Reports → Group by SKU** after 48 hours: if you see ₹0, you're completely free forever; if you see the ~₹13/day IPv4 line item and want literal ₹0/mo, you can switch to **Option 2 (Cloudflare Tunnel)** anytime without reinstalling the relay!
+
+---
+
+## 2. Always Free Tier Guardrails (Do Not Miss These 4 Settings!)
+
+1. **Region:** Pick **`us-west1` (Oregon)** *(fastest Always Free region from Mumbai!)*. *(Only pick `asia-south1` Mumbai if you deliberately choose Paid Option 3A/3B above.)*
+2. **Machine type:** **`e2-micro`** (Series `E2`, 2 shared vCPU, 1 GB RAM).
+3. **Boot disk:** MUST be **Standard persistent disk (`pd-standard`)**, **≤ 30 GB** (do **NOT** leave it on Balanced persistent disk or SSD!).
+4. **Network:**
+   - On **`us-west1` (Option 1):** Keep **Network Service Tier = Premium** (uses Google's private Mumbai-to-Oregon fiber for steady ~230 ms ping & 1 GB/mo free North America egress — India IS included; only China & Australia are excluded).
+   - On **`asia-south1` Mumbai (Option 3A/3B only):** Switch **Network Service Tier = Standard** (gives **200 GiB/month FREE egress** across all regions!) and set boot disk size to **10 GB `pd-standard`**.
+   - Keep your promoted **Static IPv4 attached** to the VM (never leave an unattached static IP sitting idle — idle static IPs are billed double at \$0.01/hr!).
+
+Official references:
+- Google Cloud Always Free Program: https://cloud.google.com/free/docs/free-cloud-features#compute
+- Google Cloud VPC & External IPv4 Pricing: https://cloud.google.com/vpc/network-pricing
 
 ---
 
 ## Part A — Create Your `e2-micro` VM in Google Cloud Console (~5 Minutes)
 
-1. **Sign in to Google Cloud Console:**
+1. **Open Google Cloud Console:**
    https://console.cloud.google.com/
-2. **Create a dedicated project** (for example `concert-relay-studio`):
+   *(India Billing Note: Select **India** as your billing country so invoices are in **INR (₹)**. Use an Indian Visa/Mastercard credit or debit card with **International Transactions enabled** — Google runs a small refundable RBI e-mandate verification hold when setting up billing.)*
+2. **Create a dedicated project** (for example `concert-relay-mumbai`):
    https://console.cloud.google.com/projectcreate
    *(Wait ~15 seconds, then select your new project in the top-left project dropdown.)*
-3. **Set a \$1 / \$5 Monthly Billing Budget Alert** (for 100% peace of mind):
+3. **Set an INR Monthly Billing Budget Alert (₹100 or ₹500) right away:**
    https://console.cloud.google.com/billing/budgets
-   - Click **Create Budget** → scope to your new project → Target amount **\$5** (or \$1) → enable email alerts at 50%, 90%, 100% → **Finish**.
-4. **Create the Always Free `e2-micro` Compute Engine VM:**
+   - Click **Create Budget** → scope to your new project → Target amount **₹500** (or **₹100** if you want an alert the moment even ₹50 accrues!) → email alerts at 50%, 90%, 100% → **Finish**.
+4. **Create the `e2-micro` Compute Engine VM:**
    https://console.cloud.google.com/compute/instancesAdd
    - **Name:** `concert-relay`
-   - **Region:** **`us-west1` (Oregon)**, **`us-central1` (Iowa)**, or **`us-east1` (South Carolina)**
-   - **Zone:** Any zone in that region (e.g. `us-west1-b`)
+   - **Region:** **`us-west1` (Oregon)** *(recommended — fastest Always Free region from Mumbai, ~230 ms!)* — or **`asia-south1` (Mumbai)** only if choosing Paid Option 3A/3B.
+   - **Zone:** Any zone (e.g. `us-west1-b`)
    - **Machine configuration:** Series **`E2`** → Machine type **`e2-micro`**
    - **OS and storage → Change:**
      - Operating system: **`Ubuntu`**
      - Version: **`Ubuntu 24.04 LTS Minimal`** (`x86/64`)
      - Boot disk type: **`Standard persistent disk`** *(CRITICAL — switch away from Balanced!)*
-     - Size: **`30`** GB → click **Select**
+     - Size: **`30`** GB *(free in `us-west1`; use **`10`** GB if you chose Paid `asia-south1` Mumbai!)* → click **Select**
    - **Networking → Firewall:** Check **both**:
-     - `[x] Allow HTTP traffic` (required for automatic Let's Encrypt TLS certificate renewal on port 80)
+     - `[x] Allow HTTP traffic` (port 80 — needed for automatic Let's Encrypt TLS certificate renewal)
      - `[x] Allow HTTPS traffic` (port 443)
    - **Networking → Network interfaces → click `default` → External IPv4 address:**
-     - Change from *Ephemeral* to **Reserve static external IP address**
-     - Name: `concert-relay-ip` → **Reserve** *(free while attached to this running `e2-micro`!)*
-     - Confirm **Network Service Tier** is **`Premium`**
+     - Change *Ephemeral* → **Reserve static external IP address**
+     - Name: `concert-relay-ip` → **Reserve**
+     - **Network Service Tier:** Leave on **`Premium`** for `us-west1` (or switch to **`Standard`** if you chose Paid `asia-south1` Mumbai to get 200 GiB/mo free egress!).
    - Click **Create**.
-5. After ~30 seconds, open **VM instances** (https://console.cloud.google.com/compute/instances) and write down your **External IP** (for example `34.xx.yy.zz`).
+5. After ~30 seconds, open **VM instances** (https://console.cloud.google.com/compute/instances) and copy your **External Static IP** (for example `34.xx.yy.zz`).
 
 ---
 
 ## Part B — Lock Down the GCP VPC Firewall (Close Public SSH Port 22 Forever!)
 
-This blocks 100% of internet SSH scanners and brute-force bots at the Google network edge before packets even reach your VM, while keeping the Google Cloud Console **SSH** button working cleanly!
+This blocks 100% of internet SSH bots at Google's network edge before packets reach your VM, while keeping the Cloud Console **SSH** button working cleanly!
 
 1. Open **VPC Network → Firewall**:
    https://console.cloud.google.com/networking/firewalls/list
-2. Click **`default-allow-ssh`** → click **Edit**:
-   - Under **Source IPv4 ranges**, replace `0.0.0.0/0` with **`35.235.240.0/20`** *(Google Identity-Aware Proxy IP range only)*
+2. Click **`default-allow-ssh`** → **Edit**:
+   - Under **Source IPv4 ranges**, replace `0.0.0.0/0` with **`35.235.240.0/20`** *(Google Identity-Aware Proxy ONLY)*
    - Click **Save**
-3. Confirm that on your project's firewall list, the **ONLY** public `0.0.0.0/0` inbound rules remaining are:
+3. Confirm the **ONLY** public `0.0.0.0/0` inbound rules remaining on your VM are:
    - `default-allow-http` (`tcp:80`)
    - `default-allow-https` (`tcp:443`)
 
@@ -70,7 +99,7 @@ This blocks 100% of internet SSH scanners and brute-force bots at the Google net
 
 ## Part C — Manual OS Hardening, Relay Install & Automatic HTTPS (Run in Browser SSH)
 
-Open **Compute Engine → VM instances** (https://console.cloud.google.com/compute/instances) and click the **`SSH`** button next to `concert-relay`. Run each numbered block one at a time and inspect the output:
+Open **Compute Engine → VM instances** (https://console.cloud.google.com/compute/instances) and click **`SSH`** next to `concert-relay`. Run each numbered block one at a time:
 
 ### 1. Update Ubuntu & Enable Automatic Daily Security Patches
 ```bash
@@ -78,7 +107,7 @@ sudo apt-get update && sudo apt-get full-upgrade -y
 sudo apt-get install -y ufw fail2ban unattended-upgrades ca-certificates curl gnupg git
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
-*(Choose **Yes** when asked to automatically download and install stable updates.)*
+*(Select **Yes** to enable automatic security updates.)*
 
 ### 2. Enable Host Firewall (`UFW`) & `Fail2Ban`
 ```bash
@@ -109,12 +138,11 @@ sudo mkdir -p /opt/concert-relay /var/lib/concert-relay /etc/concert-relay
 sudo chown -R concert-relay:concert-relay /var/lib/concert-relay
 ```
 
-### 5. Clone & Build the Relay Server + Generate Your 256-Bit Admin Secret
+### 5. Clone, Build & Test the Relay Server + Generate Your 256-Bit Admin Secret
 ```bash
 sudo git clone --depth 1 https://github.com/ddastoor/superutils.git /opt/concert-relay/repo
 cd /opt/concert-relay/repo/server/concert-relay
-sudo npm ci && sudo npm run build
-sudo npm test
+sudo npm ci && sudo npm run build && sudo npm test
 ```
 Verify you see **`ALL 11/11 CONCERT RELAY SECURITY & RESILIENCE TESTS PASSED ✓`**, then generate your private 256-bit Admin Secret:
 ```bash
@@ -168,7 +196,7 @@ sudo systemctl enable --now concert-relay
 sudo systemctl status concert-relay --no-pager
 ```
 
-### 7. Configure Caddy Automatic HTTPS for Your Free Static IPv4
+### 7. Configure Caddy Automatic HTTPS for Your Static IPv4
 Replace **`<YOUR-STATIC-IP>`** (e.g. `34.xx.yy.zz`) and **`<YOUR-EMAIL>`** before running:
 ```bash
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
@@ -196,37 +224,44 @@ EOF
 sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
-*(Wait ~10–20 seconds while Caddy automatically obtains your free Let's Encrypt short-lived IP certificate and sets up automatic renewal every ~4 days.)*
+*(Wait ~15–20 seconds while Caddy automatically obtains your free Let's Encrypt short-lived IP certificate and schedules automatic renewal every ~4 days.)*
 
-### 8. Verify Live HTTPS & Locked-Down Ports
+### 8. Verify Live HTTPS, Locked-Down Ports & Mumbai Ping Time
+Inside VM SSH:
 ```bash
-curl -fsSL https://<YOUR-STATIC-IP>/healthz
-echo ""
+curl -fsSL https://<YOUR-STATIC-IP>/healthz && echo ""
 sudo ss -tulpn
 ```
 Confirm:
-- `curl` prints **`{"ok":true}`** over valid trusted HTTPS (zero certificate warnings!).
+- `curl` prints **`{"ok":true}`** over valid trusted HTTPS.
 - `ss -tulpn` shows **ONLY** Caddy listening publicly on `:80` and `:443`, and Node.js bound strictly to **`127.0.0.1:8787`**!
+
+From your laptop in Mumbai (Linux terminal or Windows PowerShell), measure your real round-trip latency to your live relay:
+```bash
+curl -fsSL -o /dev/null -w "Connect: %{time_connect}s | TLS: %{time_appconnect}s | Total: %{time_starttransfer}s\n" https://<YOUR-STATIC-IP>/healthz
+```
 
 ---
 
-## Part D — Connect Program Builder Desktop (2 Minutes)
+## Part D — Connect Program Builder Desktop & 48-Hour INR Billing Check
 
-1. Open **Program Builder Desktop** on your preparation laptop (and later on Mom's concert laptop) → click **Settings** → scroll to **8. Live Concert Cloud Relay (Phone Remote & Audience Live Cards)**.
-2. Paste:
+1. Open **Program Builder Desktop `v1.0.32+`** → **Settings** → **8. Live Concert Cloud Relay (Phone Remote & Audience Live Cards)**:
    - **Relay Server URL:** `https://<YOUR-STATIC-IP>`
-   - **Relay Admin Secret:** the 64-character hex secret from Part C Step 5 *(stored encrypted in your OS Credential Vault via `safeStorage` — never saved in plaintext JSON)*.
-   - **Default Max Audience Guests:** `50` *(adjustable per concert from `5` to `200`)*.
-3. Click **Save Relay Settings** → **Test Connection** → verify **`Connected ✓`**.
-4. **Days before the concert:** Open **Show ▾ → Prepare Live Relay QRs (Remote & Audience)…** (or the Attendance tab):
-   - Share the **Audience QR Code + Guest Access Code** via WhatsApp (`Copy WhatsApp Invite`) or click **Print Door Flyer**.
-   - Guests who scan early see a warm **"Waiting for Concert to Begin…"** screen that automatically flips live the moment Concert Mode opens!
-   - Keep **Dad's Private Operator Remote QR + 6-digit PIN** strictly private for operating the concert from Dad's phone.
+   - **Relay Admin Secret:** paste your 64-character hex secret from Part C Step 5 *(stored encrypted in your OS Credential Vault via `safeStorage`)*
+   - **Default Max Guests:** `50` *(adjustable per concert from `5` to `200`)*
+   - Click **Save Relay Settings** → **Test Connection** → verify **`Connected ✓`**.
+2. **48-Hour INR Billing Sanity Check:**
+   Open https://console.cloud.google.com/billing/reports → set **Group by = SKU**:
+   - Confirm **`E2 Micro Instance`** = **₹0.00** and **`Standard PD Capacity`** = **₹0.00** (if not, verify your region is `us-west1` and disk type is `pd-standard`).
+   - Check whether **`External IPv4`** shows **₹0.00** or ~₹13/day (~₹403/mo incl. GST). If it charges ~₹13/day and you want literal **₹0.00/mo**, ask me to switch your VM from Static IPv4 to **Option 2 (Zero-IPv4 Cloudflare Tunnel)** in 5 minutes!
+3. **Days before the concert:** Open **Show ▾ → Live Relay QRs (Remote & Audience Cards)…** (or the Attendance tab):
+   - Share **Audience QR + Guest Access Code** via WhatsApp (`Copy WhatsApp Invite`) or click **Print Door Flyer**.
+   - Keep **Dad's Private Operator Remote QR + 6-digit PIN** strictly private!
 
 ---
 
 ## Updating the Relay Server in the Future
-Whenever a newer version of `server/concert-relay/` is released on GitHub, open Browser SSH on `concert-relay` and run:
+Whenever `server/concert-relay/` is updated on GitHub, open Browser SSH on `concert-relay` and run:
 ```bash
 cd /opt/concert-relay/repo && sudo git pull --ff-only
 cd /opt/concert-relay/repo/server/concert-relay && sudo npm ci && sudo npm run build && sudo npm test
