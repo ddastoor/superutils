@@ -31,7 +31,15 @@ export function renderDisplayCardsSection(
   onMutate: (reRender?: boolean) => void,
 ): HTMLElement {
   const isVideo = item.kind === 'mp4';
-  const cards = (item.displayCards ||= []);
+  const getLiveItem = (): ProgramItem =>
+    ctx.loaded?.project.items.find((x) => x.id === item.id) || item;
+  const getLiveCards = (): DisplayCard[] => {
+    const live = getLiveItem();
+    return (live.displayCards ||= []);
+  };
+  const getLiveCard = (cardId: string, fallback: DisplayCard): DisplayCard =>
+    getLiveCards().find((c) => c.id === cardId) || fallback;
+  const cards = getLiveCards();
   const projDir = ctx.loaded?.dir || '';
 
   const details = el('details', { class: 'collapsible', 'data-details-key': `${item.id}:cards`, open: cards.length > 0 });
@@ -75,8 +83,10 @@ export function renderDisplayCardsSection(
         type: 'checkbox',
         checked: Boolean(item.showVideoSideCard),
         onchange: (e: Event) => {
-          item.showVideoSideCard = (e.target as HTMLInputElement).checked;
-          if (item.showVideoSideCard && cards.length === 0) cards.push(makeDefaultCard(item, 0));
+          const live = getLiveItem();
+          const liveCards = getLiveCards();
+          live.showVideoSideCard = (e.target as HTMLInputElement).checked;
+          if (live.showVideoSideCard && liveCards.length === 0) liveCards.push(makeDefaultCard(live, 0));
           onMutate(true);
         },
       }),
@@ -90,7 +100,7 @@ export function renderDisplayCardsSection(
         value: item.cardAdvanceMode || 'auto',
         'data-tip': 'Choose whether multiple cards advance evenly across the track, at exact timestamps you pick, or manually when you click Next Card in Concert Mode.',
         onchange: (e: Event) => {
-          item.cardAdvanceMode = (e.target as HTMLSelectElement).value as CardAdvanceMode;
+          getLiveItem().cardAdvanceMode = (e.target as HTMLSelectElement).value as CardAdvanceMode;
           onMutate(true);
         },
       },
@@ -109,24 +119,32 @@ export function renderDisplayCardsSection(
     const headActs = el('div', { class: 'row' },
       !isVideo && cIdx > 0 && el('button', {
         type: 'button', class: 'btn sm', 'data-tip': 'Show this card earlier in the slideshow.', onclick: () => {
-          const [m] = cards.splice(cIdx, 1);
-          cards.splice(cIdx - 1, 0, m);
+          const liveCards = getLiveCards();
+          const idx = liveCards.findIndex((c) => c.id === card.id);
+          if (idx > 0) {
+            const [m] = liveCards.splice(idx, 1);
+            liveCards.splice(idx - 1, 0, m);
+          }
           onMutate(true);
         },
       }, 'Move Up'),
       !isVideo && cIdx < cards.length - 1 && el('button', {
         type: 'button', class: 'btn sm', 'data-tip': 'Show this card later in the slideshow.', onclick: () => {
-          const [m] = cards.splice(cIdx, 1);
-          cards.splice(cIdx + 1, 0, m);
+          const liveCards = getLiveCards();
+          const idx = liveCards.findIndex((c) => c.id === card.id);
+          if (idx >= 0 && idx < liveCards.length - 1) {
+            const [m] = liveCards.splice(idx, 1);
+            liveCards.splice(idx + 1, 0, m);
+          }
           onMutate(true);
         },
       }, 'Move Down'),
       el('button', {
         type: 'button', class: 'btn sm', 'data-tip': 'Copy this card’s headline and notes straight into your overall Program Notes handout.', onclick: () => {
           const proj = ctx.loaded?.project;
-          if (!proj) return;
-          if (!proj.notes) return;
-          proj.notes.bodyHtml += `\n<h3>${card.headline || item.title}</h3>\n${card.bodyHtml || ''}`;
+          if (!proj || !proj.notes) return;
+          const lc = getLiveCard(card.id, card);
+          proj.notes.bodyHtml += `\n<h3>${lc.headline || getLiveItem().title}</h3>\n${lc.bodyHtml || ''}`;
           ctx.toast('Copied this card into Program Notes!', 'ok');
           void ctx.saveProjectNow();
         },
@@ -160,10 +178,11 @@ export function renderDisplayCardsSection(
         placeholder: 'e.g. 1:15',
         value: card.startSec !== undefined ? fmtMinSec(card.startSec) : (cIdx === 0 ? '0:00' : ''),
         onchange: (e: Event) => {
+          const lc = getLiveCard(card.id, card);
           const raw = (e.target as HTMLInputElement).value.trim();
           const parts = raw.split(':').map(Number);
-          if (parts.length === 2 && !parts.some(Number.isNaN)) card.startSec = parts[0] * 60 + parts[1];
-          else if (!Number.isNaN(Number(raw))) card.startSec = Math.max(0, Number(raw));
+          if (parts.length === 2 && !parts.some(Number.isNaN)) lc.startSec = parts[0] * 60 + parts[1];
+          else if (!Number.isNaN(Number(raw))) lc.startSec = Math.max(0, Number(raw));
           onMutate(false);
         },
       });
@@ -178,7 +197,7 @@ export function renderDisplayCardsSection(
           class: `theme-swatch ${card.theme === t.id ? 'on' : ''}`,
           style: `background:${t.bg};color:${t.ink};`,
           'data-tip': `Style this audience screen card with the "${t.name}" concert color theme.`,
-          onclick: () => { card.theme = t.id; onMutate(true); },
+          onclick: () => { getLiveCard(card.id, card).theme = t.id; onMutate(true); },
         }, t.name),
       ),
     );
@@ -200,7 +219,7 @@ export function renderDisplayCardsSection(
               type: 'button',
               class: `btn sm ${card.layout === id ? 'primary' : ''}`,
               'data-tip': `Arrange this display card as "${lbl}".`,
-              onclick: () => { card.layout = id; onMutate(true); },
+              onclick: () => { getLiveCard(card.id, card).layout = id; onMutate(true); },
             }, lbl),
           ),
         ),
@@ -210,17 +229,21 @@ export function renderDisplayCardsSection(
     // Headline + Photo buttons
     const previewIframe = el('iframe', { sandbox: 'allow-same-origin' });
     const updatePreview = () => {
-      const imgUrl = card.imageFile && projDir
-        ? ctx.bridge.getProjectMediaUrl(projDir, `_program_data/card_images/${card.imageFile}`)
+      const live = getLiveItem();
+      const lc = getLiveCard(card.id, card);
+      const liveCards = getLiveCards();
+      const liveIdx = Math.max(0, liveCards.findIndex((c) => c.id === lc.id));
+      const imgUrl = lc.imageFile && projDir
+        ? ctx.bridge.getProjectMediaUrl(projDir, `_program_data/card_images/${lc.imageFile}`)
         : undefined;
-      previewIframe.srcdoc = renderDisplayCardDocument(card, {
+      previewIframe.srcdoc = renderDisplayCardDocument(lc, {
         mode: isVideo ? 'sidepane' : 'fullscreen',
         programTitle: ctx.loaded?.project.title,
-        itemTitle: item.title,
-        artist: item.artist,
+        itemTitle: live.title,
+        artist: live.artist,
         serialLabel,
-        slideIndex: cIdx,
-        slideTotal: cards.length,
+        slideIndex: liveIdx,
+        slideTotal: liveCards.length || cards.length,
         imageSrc: imgUrl,
       });
     };
@@ -231,7 +254,7 @@ export function renderDisplayCardsSection(
       placeholder: 'Card headline (e.g. Ludwig van Beethoven)',
       value: card.headline || '',
       oninput: (e: Event) => {
-        card.headline = (e.target as HTMLInputElement).value;
+        getLiveCard(card.id, card).headline = (e.target as HTMLInputElement).value;
         updatePreview();
         onMutate(false);
       },
@@ -248,8 +271,9 @@ export function renderDisplayCardsSection(
           if (!projDir) return;
           const picked = await ctx.bridge.pickAndStoreImage(projDir, 'card_images');
           if (!picked) return;
-          card.imageFile = picked.relFile;
-          if (card.layout === 'story-only') card.layout = 'photo-left';
+          const lc = getLiveCard(card.id, card);
+          lc.imageFile = picked.relFile;
+          if (lc.layout === 'story-only') lc.layout = 'photo-left';
           onMutate(true);
         },
       }, card.imageFile ? 'Change Photo…' : 'Upload Photo…'),
@@ -261,14 +285,15 @@ export function renderDisplayCardsSection(
           ctx.openWikiModal({
             bucket: 'card_images',
             onInsert: ({ title, extract, relFile }) => {
-              if (!card.headline.trim()) card.headline = title;
+              const lc = getLiveCard(card.id, card);
+              if (!lc.headline.trim()) lc.headline = title;
               if (relFile) {
-                card.imageFile = relFile;
-                card.imageCaption = title;
-                if (card.layout === 'story-only') card.layout = 'photo-left';
+                lc.imageFile = relFile;
+                lc.imageCaption = title;
+                if (lc.layout === 'story-only') lc.layout = 'photo-left';
               }
-              if (extract && (!card.bodyHtml || card.bodyHtml.includes('Write a short'))) {
-                card.bodyHtml = `<p>${extract.slice(0, 340)}${extract.length > 340 ? '…' : ''}</p>`;
+              if (extract && (!lc.bodyHtml || lc.bodyHtml.includes('Write a short'))) {
+                lc.bodyHtml = `<p>${extract.slice(0, 340)}${extract.length > 340 ? '…' : ''}</p>`;
               }
               onMutate(true);
             },
@@ -299,7 +324,7 @@ export function renderDisplayCardsSection(
           placeholder: 'Optional photo caption (e.g. Portrait of Beethoven, 1820)',
           value: card.imageCaption || '',
           oninput: (e: Event) => {
-            card.imageCaption = (e.target as HTMLInputElement).value;
+            getLiveCard(card.id, card).imageCaption = (e.target as HTMLInputElement).value;
             updatePreview();
             onMutate(false);
           },
@@ -314,7 +339,7 @@ export function renderDisplayCardsSection(
       style: 'min-height:110px',
       html: card.bodyHtml || '',
       oninput: () => {
-        card.bodyHtml = rte.innerHTML;
+        getLiveCard(card.id, card).bodyHtml = rte.innerHTML;
         updatePreview();
         onMutate(false);
       },
@@ -322,7 +347,7 @@ export function renderDisplayCardsSection(
     const cmd = (c: string, v?: string) => {
       rte.focus();
       document.execCommand(c, false, v);
-      card.bodyHtml = rte.innerHTML;
+      getLiveCard(card.id, card).bodyHtml = rte.innerHTML;
       updatePreview();
       onMutate(false);
     };
@@ -373,9 +398,11 @@ export function renderDisplayCardsSection(
           ? 'Add an optional colorful story card shown on the right side of this video (then click Build Segment at the top to apply).'
           : 'Add another colorful TV display card to show during this audio piece (then click Build Segment at the top to bake into .mp4).',
         onclick: () => {
-          if (isVideo && cards.length >= 1) return;
-          cards.push(makeDefaultCard(item, cards.length));
-          if (isVideo) item.showVideoSideCard = true;
+          const live = getLiveItem();
+          const liveCards = getLiveCards();
+          if (isVideo && liveCards.length >= 1) return;
+          liveCards.push(makeDefaultCard(live, liveCards.length));
+          if (isVideo) live.showVideoSideCard = true;
           onMutate(true);
         },
       }, isVideo ? '+ Add Colorful Side Card' : (cards.length ? `+ Add Card ${cards.length + 1} to Slideshow` : '+ Add First Colorful Card')),

@@ -1829,6 +1829,101 @@ try {
     await win.locator('article.panel-card.active [data-local-clip-end="0"]').fill('0:04');
     await win.waitForTimeout(200);
     ok((await win.locator('article.panel-card.active [data-panel-status]').innerText()).includes('Ready ✓'), 'reverting local clip End time immediately restored Ready ✓');
+
+    // ------------------------------------------------------------------ 16. v1.0.29: 2-Card Slideshow Build (Real Photo on Dark-Blue Card #1 + Burgundy Card #2 on 14s Audio) -> Non-Blank Frame Verification for BOTH Halves + Concert Mode!
+    const carolsMp3 = join(upDir, 'Christmas_Carols_14s.mp3');
+    const cardImgsDir = join(granDir, '_program_data/card_images');
+    mkdirSync(cardImgsDir, { recursive: true });
+    const beethovenJpg = join(cardImgsDir, 'beethoven_portrait.jpg');
+    execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=523:duration=14', '-c:a', 'libmp3lame', '-b:a', '128k', carolsMp3], { stdio: 'ignore' });
+    execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'mandelbrot=size=1200x1200:rate=1', '-frames:v', '1', '-q:v', '2', beethovenJpg], { stdio: 'ignore' });
+
+    await addSegmentFromMenu(win, 'audio', 'mp3:upload');
+    await win.locator('article.panel-card.active input[placeholder*="Name after the number"]').fill('Christmas Carols Two-Slide');
+    await win.waitForTimeout(550);
+
+    await win.evaluate(async (pDir) => {
+      const st = await window.programDesktop.openProject(pDir);
+      const it = st.project.items.find((x) => x.title === 'Christmas Carols Two-Slide');
+      if (!it) return;
+      it.artist = 'Concert Choir';
+      it.uploadedMediaFile = 'Christmas_Carols_14s.mp3';
+      it.localClips = undefined;
+      it.cardAdvanceMode = 'auto';
+      it.displayCards = [
+        {
+          id: 'dc_v29_1',
+          theme: 'navy',
+          layout: 'photo-left',
+          headline: 'Slide 1 — Ludwig van Beethoven',
+          bodyHtml: '<p>Born in Bonn in 1770, Beethoven transformed classical music forever.</p>',
+          imageFile: 'beethoven_portrait.jpg',
+          imageCaption: 'Beethoven Portrait',
+        },
+        {
+          id: 'dc_v29_2',
+          theme: 'burgundy',
+          layout: 'story-only',
+          headline: 'Slide 2 — Joyful Concert Finale',
+          bodyHtml: '<p>Our festive choral finale with full orchestra.</p>',
+        },
+      ];
+      await window.programDesktop.saveProject(pDir, st.project, 'Seeded v1.0.29 2-slide presentation test');
+    }, granDir);
+    await win.reload({ waitUntil: 'domcontentloaded' });
+    await win.waitForSelector('.rail .rail-item', { timeout: 10000 });
+    await win.locator('.rail .rail-item', { hasText: 'Christmas_Carols_Two-Slide' }).click();
+    await win.waitForSelector('article.panel-card.active [data-build-segment-btn]', { timeout: 6000 });
+
+    // Build 14s 2-card slideshow MP4 (real offscreen BrowserWindow renderHtmlToPng + real Hybrid Stream-Copy FFmpeg!)
+    const tSlide0 = Date.now();
+    await win.locator('article.panel-card.active [data-build-segment-btn]').click();
+    await waitForSegmentBuildDone(win, 45000);
+    const slideBuildMs = Date.now() - tSlide0;
+    const bakedTwoSlide = readdirSync(granDir).find((f) => /Christmas_Carols_Two-Slide\.mp4$/i.test(f));
+    ok(Boolean(bakedTwoSlide), `built 14s 2-slide presentation MP4 in ${(slideBuildMs / 1000).toFixed(2)}s (${bakedTwoSlide})`);
+
+    // Extract ACTUAL decoded frames at t=3.0s (first half -> Slide 1!) and t=11.0s (second half -> Slide 2!)
+    const bakedTwoSlideAbs = join(granDir, bakedTwoSlide);
+    const frame1Png = join(shotsDir, 'desktop-v1029-slide1-frame.png');
+    const frame2Png = join(shotsDir, 'desktop-v1029-slide2-frame.png');
+    execFileSync(ffmpegBin, ['-y', '-ss', '3.0', '-i', bakedTwoSlideAbs, '-frames:v', '1', frame1Png], { stdio: 'ignore' });
+    execFileSync(ffmpegBin, ['-y', '-ss', '11.0', '-i', bakedTwoSlideAbs, '-frames:v', '1', frame2Png], { stdio: 'ignore' });
+    const analyzeFrame = (sec) => {
+      const raw = execFileSync(ffmpegBin, ['-v', 'error', '-ss', String(sec), '-i', bakedTwoSlideAbs, '-frames:v', '1', '-vf', 'scale=320:180', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 8 * 1024 * 1024 });
+      const r0 = raw[0], g0 = raw[1], b0 = raw[2];
+      let diff = 0;
+      for (let i = 0; i < raw.length; i += 3 * 12) {
+        if (Math.abs(raw[i] - r0) + Math.abs(raw[i + 1] - g0) + Math.abs(raw[i + 2] - b0) > 16) diff++;
+      }
+      return { cornerRGB: [r0, g0, b0], diffSamples: diff };
+    };
+    const f1Stats = analyzeFrame(3.0);
+    const f2Stats = analyzeFrame(11.0);
+    ok(
+      f1Stats.diffSamples > 100 && f1Stats.cornerRGB[2] > f1Stats.cornerRGB[0],
+      `first half (t=3.0s) renders REAL non-blank dark-blue Slide #1 with photo & text (diff=${f1Stats.diffSamples}, cornerRGB=${f1Stats.cornerRGB.join(',')})`,
+    );
+    ok(
+      f2Stats.diffSamples > 100 && f2Stats.cornerRGB[0] > f2Stats.cornerRGB[2],
+      `second half (t=11.0s) renders REAL non-blank burgundy Slide #2 (diff=${f2Stats.diffSamples}, cornerRGB=${f2Stats.cornerRGB.join(',')})`,
+    );
+
+    // Open Concert Mode, jump straight to Christmas Carols Two-Slide, verify <video> loads 1920x1080 cleanly!
+    await win.getByRole('button', { name: '▶ Concert Mode' }).click();
+    await win.waitForTimeout(250);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
+    await win.waitForSelector('.stage-overlay', { timeout: 8000 });
+    await win.locator('.stage-side-notes button').last().click();
+    await win.waitForFunction(() => {
+      const v = document.querySelector('.stage-viewport video');
+      return Boolean(v && v.videoWidth === 1920 && v.videoHeight === 1080);
+    }, null, { timeout: 10000 });
+    ok(true, 'Concert Mode loaded baked 2-slide 1920×1080 video cleanly for playback');
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(200);
   }
 
   // Final zero-errors audit

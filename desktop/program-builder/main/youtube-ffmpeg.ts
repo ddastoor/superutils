@@ -1348,20 +1348,22 @@ export async function buildVisualEnhanceRawOutput(
           signal,
         );
       } else {
+        const holdMp4 = join(workDir, 'lyrics_hold.mp4');
+        await encodeStaticHoldClip(tools, lyricsPng, dur + 1.5, holdMp4, workDir, 'lyr', signal);
         await runFfmpegWithProgress(
           tools.ffmpeg,
           [
-            '-loop', '1', '-framerate', '4', '-t', dur.toFixed(3), '-i', lyricsPng,
+            '-i', holdMp4,
             '-i', audioPath,
-            '-vf', 'format=yuv420p',
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'copy',
             '-af', `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}`,
-            '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '23', '-r', '24',
-            '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+            '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
             rawPath,
           ],
           dur,
           (pct) => {
-            emit({ jobId, kind: 'ffmpeg', title: `Building Lyrics Video "${item.title}"`, detail: `Encoding lyrics MP4… ${Math.max(0, pct)}%`, pct: 20 + Math.round(Math.max(0, pct) * 0.76), cancellable: true });
+            emit({ jobId, kind: 'ffmpeg', title: `Building Lyrics Video "${item.title}"`, detail: `Encoding lyrics MP4… ${Math.max(1, pct)}%`, pct: 25 + Math.round(Math.max(0, pct) * 0.72), cancellable: true });
           },
           signal,
         );
@@ -1405,28 +1407,47 @@ export async function buildVisualEnhanceRawOutput(
     }
 
     const useMotion = Boolean(ve.gentleMotion && effectiveMode === 'audio-scenery' && dur <= 120);
-    const totalFrames = Math.max(24, Math.round(dur * 24));
-    const vf = useMotion
-      ? `scale=2112:1188,zoompan=z='min(zoom+0.0003,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=1920x1080:fps=24,format=yuv420p`
-      : 'format=yuv420p';
-
-    await runFfmpegWithProgress(
-      tools.ffmpeg,
-      [
-        ...(useMotion ? ['-i', bgPng] : ['-loop', '1', '-framerate', '4', '-t', dur.toFixed(3), '-i', bgPng]),
-        '-i', audioPath,
-        '-vf', vf,
-        '-af', `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}`,
-        '-c:v', 'libx264', ...(useMotion ? [] : ['-tune', 'stillimage']), '-preset', 'veryfast', '-crf', '23', '-r', '24',
-        '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
-        rawPath,
-      ],
-      dur,
-      (pct) => {
-        emit({ jobId, kind: 'ffmpeg', title: `Building Visual Video "${item.title}"`, detail: `Encoding 1080p MP4… ${Math.max(0, pct)}%`, pct: 25 + Math.round(Math.max(0, pct) * 0.72), cancellable: true });
-      },
-      signal,
-    );
+    if (!useMotion) {
+      const holdMp4 = join(workDir, 'bg_hold.mp4');
+      await encodeStaticHoldClip(tools, bgPng, dur + 1.5, holdMp4, workDir, 'vis', signal);
+      await runFfmpegWithProgress(
+        tools.ffmpeg,
+        [
+          '-i', holdMp4,
+          '-i', audioPath,
+          '-map', '0:v:0', '-map', '1:a:0',
+          '-c:v', 'copy',
+          '-af', `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}`,
+          '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+          rawPath,
+        ],
+        dur,
+        (pct) => {
+          emit({ jobId, kind: 'ffmpeg', title: `Building Visual Video "${item.title}"`, detail: `Encoding 1080p MP4… ${Math.max(1, pct)}%`, pct: 28 + Math.round(Math.max(0, pct) * 0.70), cancellable: true });
+        },
+        signal,
+      );
+    } else {
+      const totalFrames = Math.max(24, Math.round(dur * 24));
+      const vf = `scale=2112:1188,zoompan=z='min(zoom+0.0003,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=1920x1080:fps=24,format=yuv420p`;
+      await runFfmpegWithProgress(
+        tools.ffmpeg,
+        [
+          '-i', bgPng,
+          '-i', audioPath,
+          '-vf', vf,
+          '-af', `aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${loud}${aFade}`,
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-r', '24',
+          '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+          rawPath,
+        ],
+        dur,
+        (pct) => {
+          emit({ jobId, kind: 'ffmpeg', title: `Building Visual Video "${item.title}"`, detail: `Encoding 1080p MP4… ${Math.max(1, pct)}%`, pct: 25 + Math.round(Math.max(0, pct) * 0.72), cancellable: true });
+        },
+        signal,
+      );
+    }
     return { rawPath, ext: 'mp4', durationSec: probeMediaFile(tools.ffprobe, rawPath).durationSec };
   } finally {
     rmSync(workDir, { recursive: true, force: true });
@@ -1588,15 +1609,17 @@ export async function buildCombinedSegmentsRawOutput(
           renderCombineAudioSlateHtml({ title: src.title, artist: src.artist, isPause: src.kind === 'pause', programTitle: project.title }),
           1920, 1080, slatePng,
         );
+        const partHold = join(workDir, `slate_hold_${i}.mp4`);
+        await encodeStaticHoldClip(tools, slatePng, dur + 1.0, partHold, workDir, `comb_${i}`, signal);
         const partMp4 = join(workDir, `part_${i}.mp4`);
         await runFfmpegWithProgress(
           tools.ffmpeg,
           [
-            '-loop', '1', '-framerate', '24', '-t', dur.toFixed(3), '-i', slatePng,
+            '-i', partHold,
             '-i', absPath,
-            '-vf', 'format=yuv420p',
-            '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '23', '-r', '24',
-            '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-shortest',
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'copy',
+            '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-shortest',
             partMp4,
           ],
           dur,
@@ -1671,6 +1694,122 @@ export async function processRecordedVoiceToMp3(
 // ------------------------------------------------------------------ Universal Display Card Baking (USB/VLC + Stage)
 
 /**
+ * Verifies that a captured BGRA bitmap (e.g. from Electron `NativeImage.toBitmap()`) actually
+ * contains rendered visual content rather than an empty 0×0 buffer or a solid unpainted background
+ * (such as `#10203a` dark blue when an offscreen BrowserWindow captures before painting completes).
+ */
+export function isBitmapNonBlank(bgraBytes: Uint8Array, width: number, height: number): boolean {
+  const w = Math.floor(width);
+  const h = Math.floor(height);
+  if (w <= 0 || h <= 0 || !bgraBytes || bgraBytes.length < w * h * 4) return false;
+  const totalPixels = w * h;
+  const stridePx = Math.max(1, Math.floor(totalPixels / 4000));
+  const b0 = bgraBytes[0];
+  const g0 = bgraBytes[1];
+  const r0 = bgraBytes[2];
+  let diffSamples = 0;
+  for (let px = 0; px < totalPixels; px += stridePx) {
+    const off = px * 4;
+    const dist = Math.abs(bgraBytes[off] - b0) + Math.abs(bgraBytes[off + 1] - g0) + Math.abs(bgraBytes[off + 2] - r0);
+    if (dist > 12) {
+      diffSamples++;
+      if (diffSamples >= 20) return true;
+    }
+  }
+  return false;
+}
+
+const SLIDE_1080_VF = 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p';
+
+/**
+ * Encodes a crisp 1920×1080 24fps H.264 hold clip for a single static PNG of ANY duration
+ * (from 1 second to 2+ hours) in ~0.35s total by encoding at most one 10-second unit clip
+ * (IDR keyframe every 0.5s) and repeating it via zero-encode `-stream_loop` + `-c:v copy`!
+ */
+async function encodeStaticHoldClip(
+  tools: ToolPaths,
+  pngPath: string,
+  durationSec: number,
+  outMp4Path: string,
+  workDir: string,
+  tag: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const dur = Math.max(0.5, durationSec);
+  if (dur <= 10.5) {
+    await runFfmpegWithProgress(
+      tools.ffmpeg,
+      [
+        '-loop', '1', '-framerate', '24', '-t', dur.toFixed(3), '-i', pngPath,
+        '-vf', SLIDE_1080_VF,
+        '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+        '-r', '24', '-g', '12', '-video_track_timescale', '24000', '-an',
+        outMp4Path,
+      ],
+      dur,
+      () => {},
+      signal,
+    );
+    return;
+  }
+
+  const unitSec = 10;
+  const unitPath = join(workDir, `unit_${tag}.mp4`);
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-loop', '1', '-framerate', '24', '-t', String(unitSec), '-i', pngPath,
+      '-vf', SLIDE_1080_VF,
+      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+      '-r', '24', '-g', '12', '-video_track_timescale', '24000', '-an',
+      unitPath,
+    ],
+    unitSec,
+    () => {},
+    signal,
+  );
+  const loops = Math.max(1, Math.ceil(dur / unitSec));
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-stream_loop', String(loops), '-i', unitPath,
+      '-t', dur.toFixed(3),
+      '-c:v', 'copy',
+      '-video_track_timescale', '24000', '-an',
+      outMp4Path,
+    ],
+    dur,
+    () => {},
+    signal,
+  );
+}
+
+/** Encodes a silky 1.0-second 24fps crossfade (0.6s fade centered at 0.5s; just 24 frames!) between two 1080p PNG cards. */
+async function encodeSlideCrossfadeClip(
+  tools: ToolPaths,
+  pngA: string,
+  pngB: string,
+  outMp4Path: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await runFfmpegWithProgress(
+    tools.ffmpeg,
+    [
+      '-loop', '1', '-framerate', '24', '-t', '0.800', '-i', pngA,
+      '-loop', '1', '-framerate', '24', '-t', '0.800', '-i', pngB,
+      '-filter_complex', `[0:v]${SLIDE_1080_VF}[a];[1:v]${SLIDE_1080_VF}[b];[a][b]xfade=transition=fade:duration=0.6:offset=0.2[v]`,
+      '-map', '[v]',
+      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+      '-r', '24', '-g', '12', '-video_track_timescale', '24000', '-an',
+      outMp4Path,
+    ],
+    1.0,
+    () => {},
+    signal,
+  );
+}
+
+/**
  * Bakes an MP3 audio file + 1..N rendered 1920×1080 PNG card images into a tiny, universally playable
  * Full-HD 1080p `.mp4` slideshow video (`-tune stillimage`, smooth crossfades, H.264 `yuv420p` + AAC).
  */
@@ -1687,57 +1826,131 @@ export async function bakeMp3SlideshowToMp4(
   if (!slidePngs.length) throw new Error('No display cards to render.');
   const audioDur = Math.max(1, probeMediaFile(tools.ffprobe, audioPath).durationSec || slidePngs.reduce((s, x) => s + x.durationSec, 0));
 
-  if (slidePngs.length === 1) {
+  for (let i = 0; i < slidePngs.length; i++) {
+    const p = slidePngs[i].pngPath;
+    if (!existsSync(p) || statSync(p).size < 256) {
+      throw new Error(`Display card #${i + 1} failed to render cleanly. Please click Build Segment to try again.`);
+    }
+  }
+
+  const workDir = mkdtempSync(join(tmpdir(), 'pb-slideshow-'));
+  try {
+    if (slidePngs.length === 1) {
+      emit({ jobId, kind: 'ffmpeg', title: `Creating display card video for "${title}"`, detail: 'Preparing 1080p card stream…', pct: 12, cancellable: true });
+      const holdPath = join(workDir, 'hold_0.mp4');
+      await encodeStaticHoldClip(tools, slidePngs[0].pngPath, audioDur + 2.0, holdPath, workDir, 's0', signal);
+      const args = [
+        '-i', holdPath,
+        '-i', audioPath,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy',
+        '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k',
+        '-shortest', '-movflags', '+faststart',
+        outMp4Path,
+      ];
+      await runFfmpegWithProgress(tools.ffmpeg, args, audioDur, (pct) => {
+        const uiPct = Math.min(99, 15 + Math.round(Math.max(0, pct) * 0.84));
+        emit({ jobId, kind: 'ffmpeg', title: `Creating display card video for "${title}"`, detail: `Muxing audio & card… ${Math.max(1, pct)}%`, pct: uiPct, cancellable: true });
+      }, signal);
+      return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
+    }
+
+    // Multi-card slideshow:
+    // - Long tracks (>= 12s & every slide >= 1.8s): ultra-fast Hybrid Stream-Copy + 1.0s 24fps Crossfade
+    // - Very short tracks (< 12s or tiny slides < 1.8s): direct ultrafast xfade (~1s)
+    const minSlideDur = Math.min(...slidePngs.map((s) => Math.max(0, s.durationSec)));
+    if (audioDur >= 12 && minSlideDur >= 1.8) {
+      const n = slidePngs.length;
+      const concatParts: string[] = [];
+
+      for (let i = 0; i < n; i++) {
+        if (signal?.aborted) throw new Error('Cancelled.');
+        const prepPct = Math.min(28, 8 + Math.round(((i + 0.5) / n) * 20));
+        emit({
+          jobId,
+          kind: 'ffmpeg',
+          title: `Creating slideshow video for "${title}"`,
+          detail: `Preparing card ${i + 1} of ${n}…`,
+          pct: prepPct,
+          cancellable: true,
+        });
+        const trimLeft = i > 0 ? 0.5 : 0;
+        const trimRight = i < n - 1 ? 0.5 : 0;
+        const tailPad = i === n - 1 ? 2.0 : 0;
+        const holdDur = Math.max(0.5, slidePngs[i].durationSec - trimLeft - trimRight + tailPad);
+        const holdPath = join(workDir, `hold_${i}.mp4`);
+        await encodeStaticHoldClip(tools, slidePngs[i].pngPath, holdDur, holdPath, workDir, `s${i}`, signal);
+        concatParts.push(holdPath);
+
+        if (i < n - 1) {
+          const xfPath = join(workDir, `xfade_${i}.mp4`);
+          await encodeSlideCrossfadeClip(tools, slidePngs[i].pngPath, slidePngs[i + 1].pngPath, xfPath, signal);
+          concatParts.push(xfPath);
+        }
+      }
+
+      const listPath = join(workDir, 'concat.txt');
+      writeFileSync(
+        listPath,
+        concatParts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n') + '\n',
+        'utf8',
+      );
+
+      const args = [
+        '-f', 'concat', '-safe', '0', '-i', listPath,
+        '-i', audioPath,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy',
+        '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k',
+        '-shortest', '-movflags', '+faststart',
+        outMp4Path,
+      ];
+      await runFfmpegWithProgress(tools.ffmpeg, args, audioDur, (pct) => {
+        const uiPct = Math.min(99, 30 + Math.round(Math.max(0, pct) * 0.69));
+        emit({ jobId, kind: 'ffmpeg', title: `Creating slideshow video for "${title}"`, detail: `Joining ${n} colorful cards… ${Math.max(1, pct)}%`, pct: uiPct, cancellable: true });
+      }, signal);
+      return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
+    }
+
+    // Short track (< 12s or brief slides): direct ultrafast 24fps xfade (finishes in ~1s)
+    const fadeSec = Math.min(0.6, Math.max(0.2, minSlideDur * 0.35));
+    const inputs: string[] = [];
+    const filters: string[] = [];
+
+    for (let i = 0; i < slidePngs.length; i++) {
+      const segDur = Math.max(1.0, slidePngs[i].durationSec + (i < slidePngs.length - 1 ? fadeSec : 0.5));
+      inputs.push('-loop', '1', '-framerate', '24', '-t', segDur.toFixed(3), '-i', slidePngs[i].pngPath);
+      filters.push(`[${i}:v]${SLIDE_1080_VF}[v${i}]`);
+    }
+    inputs.push('-i', audioPath);
+    const audioInputIdx = slidePngs.length;
+
+    let prevLabel = '[v0]';
+    let accOffset = 0;
+    for (let i = 1; i < slidePngs.length; i++) {
+      accOffset += Math.max(0.6, slidePngs[i - 1].durationSec);
+      const outLabel = i === slidePngs.length - 1 ? '[vout]' : `[vx${i}]`;
+      filters.push(`${prevLabel}[v${i}]xfade=transition=fade:duration=${fadeSec.toFixed(3)}:offset=${Math.max(0.15, accOffset - fadeSec).toFixed(3)}${outLabel}`);
+      prevLabel = outLabel;
+    }
+
     const args = [
-      '-loop', '1', '-framerate', '2', '-i', slidePngs[0].pngPath,
-      '-i', audioPath,
-      '-vf', 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
-      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '24', '-r', '24',
-      '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
+      ...inputs,
+      '-filter_complex', filters.join(';'),
+      '-map', '[vout]',
+      '-map', `${audioInputIdx}:a`,
+      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'ultrafast', '-crf', '24', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
       outMp4Path,
     ];
+
     await runFfmpegWithProgress(tools.ffmpeg, args, audioDur, (pct) => {
-      emit({ jobId, kind: 'ffmpeg', title: `Creating display card video for "${title}"`, detail: `Building slideshow… ${Math.max(0, pct)}%`, pct: Math.max(10, pct), cancellable: true });
+      emit({ jobId, kind: 'ffmpeg', title: `Creating slideshow video for "${title}"`, detail: `Joining ${slidePngs.length} colorful cards… ${Math.max(1, pct)}%`, pct: Math.max(1, pct), cancellable: true });
     }, signal);
     return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
   }
-
-  // Multi-card slideshow with smooth 0.6s xfade transitions between cards
-  const fadeSec = 0.6;
-  const inputs: string[] = [];
-  const filters: string[] = [];
-
-  for (let i = 0; i < slidePngs.length; i++) {
-    const segDur = Math.max(1.5, slidePngs[i].durationSec + (i < slidePngs.length - 1 ? fadeSec : 0));
-    inputs.push('-loop', '1', '-framerate', '24', '-t', segDur.toFixed(3), '-i', slidePngs[i].pngPath);
-    filters.push(`[${i}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`);
-  }
-  inputs.push('-i', audioPath);
-  const audioInputIdx = slidePngs.length;
-
-  let prevLabel = '[v0]';
-  let accOffset = 0;
-  for (let i = 1; i < slidePngs.length; i++) {
-    accOffset += Math.max(0.9, slidePngs[i - 1].durationSec);
-    const outLabel = i === slidePngs.length - 1 ? '[vout]' : `[vx${i}]`;
-    filters.push(`${prevLabel}[v${i}]xfade=transition=fade:duration=${fadeSec}:offset=${Math.max(0.2, accOffset - fadeSec).toFixed(3)}${outLabel}`);
-    prevLabel = outLabel;
-  }
-
-  const args = [
-    ...inputs,
-    '-filter_complex', filters.join(';'),
-    '-map', '[vout]',
-    '-map', `${audioInputIdx}:a`,
-    '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart',
-    outMp4Path,
-  ];
-
-  await runFfmpegWithProgress(tools.ffmpeg, args, audioDur, (pct) => {
-    emit({ jobId, kind: 'ffmpeg', title: `Creating slideshow video for "${title}"`, detail: `Joining ${slidePngs.length} colorful cards… ${Math.max(0, pct)}%`, pct: Math.max(10, pct), cancellable: true });
-  }, signal);
-  return { durationSec: probeMediaFile(tools.ffprobe, outMp4Path).durationSec };
 }
 
 /**

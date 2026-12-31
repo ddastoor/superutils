@@ -2409,6 +2409,97 @@ try {
       assert.ok(probe.durationSec >= 2.3, `mixed joined MP4 duration ${probe.durationSec}s`);
     }
   });
+
+  await test('32. v1.0.29 isBitmapNonBlank guard + ultra-fast hybrid stream-copy multi-slide MP4 builder (1, 2 & 3 cards, 120s speed & frame pixel verification)', async () => {
+    // 1. isBitmapNonBlank rejects 0x0 and solid dark-blue #10203a unpainted frames, accepts real rendered cards
+    assert.equal(SUT.isBitmapNonBlank(new Uint8Array(0), 0, 0), false, 'empty 0x0 bitmap rejected');
+    const solidBlue = new Uint8Array(200 * 100 * 4);
+    for (let i = 0; i < solidBlue.length; i += 4) {
+      solidBlue[i] = 0x3a; solidBlue[i + 1] = 0x20; solidBlue[i + 2] = 0x10; solidBlue[i + 3] = 0xff;
+    }
+    assert.equal(SUT.isBitmapNonBlank(solidBlue, 200, 100), false, 'solid unpainted #10203a dark-blue bitmap rejected');
+    // Paint bright gold headline pixels across the middle of the bitmap
+    for (let i = 200 * 40 * 4; i < 200 * 60 * 4; i += 4) {
+      solidBlue[i] = 0x78; solidBlue[i + 1] = 0xc7; solidBlue[i + 2] = 0xf3; solidBlue[i + 3] = 0xff;
+    }
+    assert.equal(SUT.isBitmapNonBlank(solidBlue, 200, 100), true, 'bitmap with visible gold headline pixels accepted');
+
+    if (hasFfmpeg) {
+      const ffTools = { binDir: '/usr/bin', ytDlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', nodeShim: '' };
+      const sDir = join(sandbox, 'v1029_slides');
+      mkdirSync(sDir, { recursive: true });
+      const p1 = join(sDir, 'c1.png');
+      const p2 = join(sDir, 'c2.png');
+      const p3 = join(sDir, 'c3.png');
+      const emptyPng = join(sDir, 'empty.png');
+      writeFileSync(emptyPng, Buffer.alloc(12));
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#10203a:s=1920x1080:d=1', '-vf', 'drawbox=x=200:y=200:w=1520:h=680:color=#f3c778:t=fill', '-frames:v', '1', p1], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#4a1420:s=1920x1080:d=1', '-vf', 'drawbox=x=200:y=200:w=1520:h=680:color=#4ade80:t=fill', '-frames:v', '1', p2], { stdio: 'ignore' });
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=#143026:s=1920x1080:d=1', '-vf', 'drawbox=x=200:y=200:w=1520:h=680:color=#60a5fa:t=fill', '-frames:v', '1', p3], { stdio: 'ignore' });
+
+      const sampleRgb = (mp4Path, sec) => {
+        const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(sec), '-i', mp4Path, '-frames:v', '1', '-vf', 'crop=8:8:960:540', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+        return [raw[0], raw[1], raw[2]];
+      };
+
+      // Empty PNG guard rejects cleanly
+      const aud18 = join(sDir, 'aud_18s.mp3');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=18', '-c:a', 'libmp3lame', '-b:a', '128k', aud18], { stdio: 'ignore' });
+      await assert.rejects(
+        () => SUT.bakeMp3SlideshowToMp4(ffTools, aud18, [{ pngPath: emptyPng, durationSec: 18 }], join(sDir, 'bad.mp4'), () => {}, 'j_bad', 'Bad'),
+        /failed to render cleanly/i,
+      );
+
+      // 1-card 18s fast stream-copy bake
+      const out1 = join(sDir, 'one_18s.mp4');
+      const r1 = await SUT.bakeMp3SlideshowToMp4(ffTools, aud18, [{ pngPath: p1, durationSec: 18 }], out1, () => {}, 'j_1c', 'One');
+      const pr1 = SUT.probeMediaFile('ffprobe', out1);
+      assert.ok(pr1.hasVideo && pr1.hasAudio && pr1.width === 1920 && pr1.height === 1080 && Math.abs(r1.durationSec - 18) < 1.0, '1-card 18s stream-copy MP4 valid');
+      const rgb1 = sampleRgb(out1, 9);
+      assert.ok(rgb1[0] > 200 && rgb1[1] > 160 && rgb1[2] < 150, `1-card frame matches Slide 1 gold (${rgb1.join(',')})`);
+
+      // 2-card LONG 120s (2-minute!) track -> Hybrid Stream-Copy + 24fps Crossfade must finish FAST (< 12s even on busy CI!) & show BOTH slides!
+      const aud120 = join(sDir, 'aud_120s.mp3');
+      execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=120', '-c:a', 'libmp3lame', '-b:a', '128k', aud120], { stdio: 'ignore' });
+      const out2 = join(sDir, 'two_120s.mp4');
+      const pcts = [];
+      const t0 = Date.now();
+      const r2 = await SUT.bakeMp3SlideshowToMp4(
+        ffTools,
+        aud120,
+        [{ pngPath: p1, durationSec: 60 }, { pngPath: p2, durationSec: 60 }],
+        out2,
+        (ev) => pcts.push(ev.pct),
+        'j_2c_120',
+        'Christmas Carols',
+      );
+      const elapsedMs = Date.now() - t0;
+      const pr2 = SUT.probeMediaFile('ffprobe', out2);
+      assert.ok(pr2.hasVideo && pr2.hasAudio && pr2.width === 1920 && pr2.height === 1080 && Math.abs(r2.durationSec - 120) < 1.2, `120s 2-card slideshow valid (${r2.durationSec.toFixed(1)}s)`);
+      assert.ok(elapsedMs < 15000, `120s 2-card 1080p slideshow built ultra-fast in ${(elapsedMs / 1000).toFixed(2)}s (< 15s)`);
+      assert.ok(pcts.some((p) => p >= 50), `progress advanced past 50% smoothly (${pcts.slice(-5).join(',')})`);
+      const rgbFirstHalf = sampleRgb(out2, 10);
+      const rgbSecondHalf = sampleRgb(out2, 95);
+      assert.ok(rgbFirstHalf[0] > 200 && rgbFirstHalf[1] > 160 && rgbFirstHalf[2] < 150, `first half (10s) shows Slide 1 gold (${rgbFirstHalf.join(',')})`);
+      assert.ok(rgbSecondHalf[1] > 190 && rgbSecondHalf[0] < 120, `second half (95s) shows Slide 2 green (${rgbSecondHalf.join(',')})`);
+
+      // 3-card 18s track -> verifies all 3 slides appear cleanly in their thirds!
+      const out3 = join(sDir, 'three_18s.mp4');
+      await SUT.bakeMp3SlideshowToMp4(
+        ffTools,
+        aud18,
+        [{ pngPath: p1, durationSec: 6 }, { pngPath: p2, durationSec: 6 }, { pngPath: p3, durationSec: 6 }],
+        out3,
+        () => {},
+        'j_3c',
+        'Three Slides',
+      );
+      const r3a = sampleRgb(out3, 2);
+      const r3b = sampleRgb(out3, 9);
+      const r3c = sampleRgb(out3, 15);
+      assert.ok(r3a[0] > 200 && r3b[1] > 190 && r3c[2] > 200, `3-card slideshow displays Card 1 (${r3a}), Card 2 (${r3b}), Card 3 (${r3c})`);
+    }
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

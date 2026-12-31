@@ -149,6 +149,7 @@ import {
   buildYouTubeRawOutput,
   exportWholeShowMovie,
   fetchYouTubeMeta,
+  isBitmapNonBlank,
   mixVoiceWithSoftMusicMp3,
   probeMediaFile,
   processRecordedVoiceToMp3,
@@ -376,35 +377,114 @@ function serveFileWithRange(req: Request, absPath: string): Response {
 
 // ------------------------------------------------------------------ Offscreen Card PNG & PDF / Print Helpers
 
-async function renderHtmlToPng(html: string, width: number, height: number, outPngPath: string): Promise<void> {
-  const safeH = Math.max(100, Math.min(3600, Math.round(height)));
+async function captureHtmlWindowToPng(
+  tmpHtml: string,
+  width: number,
+  height: number,
+  useOffscreen: boolean,
+): Promise<{ png: Buffer; nonBlank: boolean }> {
   const win = new BrowserWindow({
     show: false,
     width,
-    height: safeH,
+    height,
     useContentSize: true,
     enableLargerThanScreen: true,
+    paintWhenInitiallyHidden: true,
     backgroundColor: '#10203a',
     webPreferences: {
-      offscreen: true,
+      offscreen: useOffscreen,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
   try {
-    const tmpHtml = join(tmpdir(), `pb-card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.html`);
-    writeFileSync(tmpHtml, html, 'utf8');
-    try {
-      await win.loadFile(tmpHtml);
-      await new Promise((r) => setTimeout(r, 150));
-      const img = await win.webContents.capturePage({ x: 0, y: 0, width, height: safeH });
-      writeFileSync(outPngPath, img.toPNG());
-    } finally {
-      rmSync(tmpHtml, { force: true });
+    const paintHolder: { img: Electron.NativeImage | null } = { img: null };
+    if (useOffscreen) {
+      win.webContents.setFrameRate(60);
+      win.webContents.on('paint', (_ev, _dirty, image) => {
+        if (image && !image.isEmpty()) paintHolder.img = image;
+      });
     }
+    await win.loadFile(tmpHtml);
+
+    // Wait explicitly for webfonts, every embedded <img> (including large Wikipedia/camera data URIs)
+    // to finish loading & decoding, and two full Chromium compositor animation frames!
+    await win.webContents.executeJavaScript(`
+      (async () => {
+        if (document.fonts && document.fonts.ready) {
+          await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
+        }
+        const imgs = Array.from(document.images || []);
+        await Promise.all(imgs.map((im) => {
+          if (im.complete && im.naturalWidth > 0) {
+            return im.decode ? im.decode().catch(() => {}) : Promise.resolve();
+          }
+          return new Promise((res) => {
+            const finish = () => (im.decode ? im.decode().catch(() => {}).finally(res) : res());
+            im.addEventListener('load', finish, { once: true });
+            im.addEventListener('error', res, { once: true });
+            setTimeout(res, 3000);
+          });
+        }));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      })()
+    `).catch(() => {});
+
+    const checkNonBlank = (im: Electron.NativeImage | null): boolean => {
+      if (!im || im.isEmpty()) return false;
+      const sz = im.getSize();
+      if (sz.width < 16 || sz.height < 16) return false;
+      return isBitmapNonBlank(im.toBitmap(), sz.width, sz.height);
+    };
+
+    let bestImg: Electron.NativeImage | null = null;
+    let bestNonBlank = false;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (useOffscreen) win.webContents.invalidate();
+      await new Promise((r) => setTimeout(r, attempt === 0 ? 120 : 180));
+      const cap = await win.webContents.capturePage({ x: 0, y: 0, width, height });
+      const lp = paintHolder.img;
+      const capOk = checkNonBlank(cap);
+      const paintOk = checkNonBlank(lp);
+      if (capOk) {
+        bestImg = cap;
+        bestNonBlank = true;
+        break;
+      }
+      if (paintOk && lp) {
+        bestImg = lp;
+        bestNonBlank = true;
+        break;
+      }
+      if (cap && !cap.isEmpty()) bestImg = cap;
+      else if (lp && !lp.isEmpty()) bestImg = lp;
+    }
+
+    const png = bestImg && !bestImg.isEmpty() ? bestImg.toPNG() : Buffer.alloc(0);
+    return { png, nonBlank: bestNonBlank && png.length >= 256 };
   } finally {
     if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+async function renderHtmlToPng(html: string, width: number, height: number, outPngPath: string): Promise<void> {
+  const safeH = Math.max(100, Math.min(3600, Math.round(height)));
+  const tmpHtml = join(tmpdir(), `pb-card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.html`);
+  writeFileSync(tmpHtml, html, 'utf8');
+  try {
+    let res = await captureHtmlWindowToPng(tmpHtml, width, safeH, true);
+    if (!res.nonBlank) {
+      // Fallback: retry once on a hidden non-offscreen compositor window if GPU offscreen surface returned blank!
+      const retry = await captureHtmlWindowToPng(tmpHtml, width, safeH, false);
+      if (retry.nonBlank || retry.png.length > res.png.length) res = retry;
+    }
+    if (!res.png || res.png.length < 256) {
+      throw new Error('Could not capture display card image cleanly. Please retry Build Segment.');
+    }
+    writeFileSync(outPngPath, res.png);
+  } finally {
+    rmSync(tmpHtml, { force: true });
   }
 }
 
