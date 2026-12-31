@@ -72,10 +72,8 @@ import { createSyncedPaceControl, el, svgIcon, type AppCtx, type TabViewParts } 
 import { hasOpenModal, positionPopoverMenu } from './modals';
 import { hideTooltipNow } from './tooltips';
 import {
-  buildTimelineBlocks,
   renderAudioJoinSelect,
   renderBgMusicBedBox,
-  renderClipTimelineStrip,
   renderCombineSegmentsEditor,
   renderCountdownEditor,
   renderLocalMediaClipWorkspace,
@@ -1962,7 +1960,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
 
       const activeBadgeEl = el('strong', { style: 'color:var(--accent);font-size:0.95em', 'data-yt-active-badge': '1' });
       const timeReadout = el('span', { class: 'badge ok', 'data-yt-time-readout': '1' }, `Current time: ${fmtSecClock(liveTimeSec)}`);
-      const timelineHost = el('div');
       const activeSummaryHost = el('div');
 
       const setStartBtn = el('button', {
@@ -1994,41 +1991,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         onclick: () => runUndoLastMark(),
       }, '↺ Undo Last Action') as HTMLButtonElement;
 
-      const refreshTimeline = () => {
-        const liveClips = ensureClips();
-        const curIdx = getActiveClipIdx();
-        const curUrl = (curIdx >= 0 ? effectiveClipUrl(liveClips, curIdx) : '') || getPrimaryUrl();
-        const curVid = getVideoIdForClip(curIdx) || mountedVidId;
-        const dur = getKnownDurForUrl(curUrl) || (curVid ? ytVideoDurCache.get(curVid) || 0 : 0);
-        if (!dur || dur <= 0 || !curVid) {
-          timelineHost.replaceChildren();
-          return;
-        }
-        const blocks = buildTimelineBlocks(
-          liveClips,
-          curVid,
-          dur,
-          curIdx,
-          ytPipReviewIdx.get(item.id) ?? null,
-          (_c, i) => getVideoIdForClip(i),
-        );
-        if (!blocks.length) {
-          timelineHost.replaceChildren();
-          return;
-        }
-        timelineHost.replaceChildren(
-          renderClipTimelineStrip({
-            durationSec: dur,
-            currentTimeSec: liveTimeSec,
-            blocks,
-            onSelectClip: (ci) => selectClipRow(ci, { seekToStart: true }),
-            onSeekTo: (s) => {
-              playerSeekTo?.(s, false);
-            },
-          }),
-        );
-      };
-
       const renderActiveSummary = () => {
         const liveClips = ensureClips();
         const idx = getActiveClipIdx();
@@ -2048,7 +2010,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           setEndBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first to create a clip, then mark its End time here.');
           splitHereBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first before splitting a clip.');
           activeBadgeEl.textContent = 'Clip List is empty — click "+ Add Clip" below to start marking';
-          refreshTimeline();
           activeSummaryHost.replaceChildren(
             el('div', { class: 'yt-picker-summary', 'data-clip-summary': '1', 'data-clip-empty-notice': '1' },
               el('div', { class: 'yt-mark-chips' },
@@ -2079,8 +2040,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           ? 'Main video'
           : (clipVid && clipVid === firstVid ? 'Same video as Clip #1' : (clipVid ? `Video ${clipVid}` : 'Paste link below'));
         activeBadgeEl.textContent = `Picking for Clip #${idx + 1} of ${liveClips.length} · ${srcNote}`;
-
-        refreshTimeline();
 
         const isHardInvalid = !chk.valid && !chk.unmarked;
         const summaryBox = el('div', {
@@ -2180,12 +2139,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         setStartBtn.textContent = startMatchesNow ? `✓ Unmark Start (${lbl})` : `Mark Start Here (${lbl})`;
         setEndBtn.textContent = endMatchesNow ? `✓ Unmark End (${lbl})` : `Mark End Here (${lbl})`;
         splitHereBtn.textContent = `✂ Split Here (${lbl})`;
-
-        const head = timelineHost.querySelector('[data-clip-timeline-playhead]') as HTMLElement | null;
-        const curDur = getKnownDurForUrl((aIdx >= 0 ? effectiveClipUrl(liveClips, aIdx) : '') || getPrimaryUrl()) || ytVideoDurCache.get(mountedVidId) || 0;
-        if (head && curDur > 0) {
-          head.style.left = `${Math.max(0, Math.min(100, (liveTimeSec / curDur) * 100)).toFixed(2)}%`;
-        }
       };
 
       const playerHost = el('div', { class: 'yt-embed-wrap' });
@@ -2196,7 +2149,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
         v.addEventListener('loadedmetadata', () => {
           if (Number.isFinite(v.duration) && v.duration > 0) {
             ytVideoDurCache.set(vidId, v.duration);
-            refreshTimeline();
             refreshClipListHeaderDom();
           }
           if (initialSeek > 0) {
@@ -2234,7 +2186,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
             const d = msg?.info?.duration;
             if (typeof d === 'number' && Number.isFinite(d) && d > 0 && !ytVideoDurCache.has(vidId)) {
               ytVideoDurCache.set(vidId, d);
-              refreshTimeline();
               refreshClipListHeaderDom();
             }
             const t = msg?.info?.currentTime;
@@ -2349,7 +2300,6 @@ export function renderAudioVideoTab(ctx: AppCtx): TabViewParts {
           el('span', { class: 'muted', style: 'font-size:0.84em' }, 'Stays parked while you open ▶ Review below'),
         ),
         playerHost,
-        timelineHost,
         el('div', { class: 'row' },
           timeReadout,
           el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Jump back 5 seconds in the video.', onclick: () => seekBy(-5) }, '−5s'),

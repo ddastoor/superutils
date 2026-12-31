@@ -53,110 +53,6 @@ const localCopyNotesChoice = new Map<string, boolean>();
 const localSplitBetweenMode = new Map<string, MultiClipBetweenMode>();
 const localFileDurCache = new Map<string, number>(); // `${dir}::${file}` -> durationSec
 
-export interface TimelineBlockSpec {
-  clipIdx: number;
-  startSec: number;
-  endSec: number;
-  label: string;
-  isActive: boolean;
-  isSeqPlaying: boolean;
-}
-
-/**
- * Shared Slim Visual Timeline Strip (~26px) used beneath BOTH the YouTube and Local PC-File players!
- * Shows every marked clip from the currently loaded source as labeled clickable blocks (#1, #2, #3)
- * plus a crisp moving playhead needle.
- */
-export function renderClipTimelineStrip(opts: {
-  durationSec: number;
-  currentTimeSec: number;
-  blocks: readonly TimelineBlockSpec[];
-  onSelectClip: (clipIdx: number) => void;
-  onSeekTo: (sec: number) => void;
-}): HTMLElement {
-  const dur = Math.max(1, opts.durationSec);
-  const headPct = Math.max(0, Math.min(100, (Math.max(0, opts.currentTimeSec) / dur) * 100));
-  const playhead = el('div', {
-    class: 'clip-timeline-playhead',
-    'data-clip-timeline-playhead': '1',
-    style: `left:${headPct.toFixed(2)}%`,
-  });
-
-  const track = el('div', {
-    class: 'clip-timeline-track',
-    'data-clip-timeline': '1',
-    'data-tip': 'Visual map of all clips from this source: click any numbered block to select & jump to that clip, or click anywhere on the bar to jump to that moment.',
-    onclick: (e: MouseEvent) => {
-      if ((e.target as HTMLElement)?.closest('[data-timeline-block]')) return;
-      const rect = track.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      opts.onSeekTo(frac * dur);
-    },
-  },
-    ...opts.blocks.map((b) => {
-      const leftPct = Math.max(0, Math.min(98, (b.startSec / dur) * 100));
-      const rightPct = Math.max(leftPct + 1.5, Math.min(100, (b.endSec / dur) * 100));
-      const widthPct = Math.max(1.5, rightPct - leftPct);
-      const cls = `clip-timeline-block${b.isActive ? ' is-active' : ''}${b.isSeqPlaying ? ' is-seq-playing' : ''}`;
-      return el('button', {
-        type: 'button',
-        class: cls,
-        'data-timeline-block': String(b.clipIdx),
-        style: `left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%`,
-        'data-tip': `Clip #${b.clipIdx + 1}${b.label ? ` (${b.label})` : ''}: ${formatClipClock(b.startSec)} → ${formatClipClock(b.endSec)}. Click to select and jump straight to its Start.`,
-        onclick: (e: MouseEvent) => {
-          e.stopPropagation();
-          opts.onSelectClip(b.clipIdx);
-        },
-      }, `#${b.clipIdx + 1}`);
-    }),
-    playhead,
-  );
-
-  return el('div', { class: 'clip-timeline-wrap', 'data-clip-timeline-wrap': '1' },
-    el('div', { class: 'clip-timeline-meta' },
-      el('span', null, '0:00'),
-      el('span', null, `${opts.blocks.length} clip${opts.blocks.length === 1 ? '' : 's'} shown on this source`),
-      el('span', null, formatClipClock(dur)),
-    ),
-    track,
-  );
-}
-
-/** Builds timeline block descriptors for all valid clips sharing `activeSourceKey`. */
-export function buildTimelineBlocks<T extends MediaClipBase>(
-  clips: readonly T[],
-  activeSourceKey: string,
-  sourceDurSec: number,
-  activeClipIdx: number,
-  seqPlayingIdx: number | null,
-  getSourceKey: (clip: T, idx: number) => string,
-): TimelineBlockSpec[] {
-  if (!activeSourceKey || !Number.isFinite(sourceDurSec) || sourceDurSec <= 0) return [];
-  const blocks: TimelineBlockSpec[] = [];
-  for (let i = 0; i < clips.length; i++) {
-    if (getSourceKey(clips[i], i) !== activeSourceKey) continue;
-    const chk = validateYouTubeClip(clips[i]);
-    if (!chk.valid) continue;
-    const s = clips[i].mode === 'range' ? (chk.startSec ?? 0) : 0;
-    const e = clips[i].mode === 'range'
-      ? (chk.endSec ?? sourceDurSec)
-      : (clips[i].mode === 'from-start' ? Math.min(sourceDurSec, chk.endSec ?? sourceDurSec) : sourceDurSec);
-    if (e > s) {
-      blocks.push({
-        clipIdx: i,
-        startSec: s,
-        endSec: Math.min(sourceDurSec, e),
-        label: clips[i].label || '',
-        isActive: i === activeClipIdx,
-        isSeqPlaying: seqPlayingIdx === i,
-      });
-    }
-  }
-  return blocks;
-}
-
 /** Renders the clean, plain-English popover listing all dedicated segment types inside one of the 5 toolbar groups. */
 export function renderSegmentGroupMenu(
   groupId: SegmentGroupId,
@@ -220,12 +116,11 @@ export function renderSegmentIoBanner(ctx: AppCtx, item: ProgramItem): HTMLEleme
 /**
  * Unified Single-Player Interactive Clip List Workspace across ALL 10 Local PC-File Segment Types
  * (6 Primary Audio-Input + 4 Primary Video-Input types)!
- * Identical mistake-proof UX to the YouTube Clip List, plus all 5 Studio Upgrades:
+ * Identical mistake-proof UX to the YouTube Clip List, plus Studio Helpers:
  *   1. ▶ Preview Sequence (All N Clips) / ■ Stop Sequence
  *   2. ✂ Split Clip Here (M:SS)
- *   3. Slim Visual Timeline Strip (clickable #1/#2/#3 blocks + live playhead)
- *   4. Live Total Combined Length + Gentle Overlap Whisper
- *   5. ⧉ Duplicate Clip button
+ *   3. Live Total Combined Length + Gentle Overlap Whisper
+ *   4. ⧉ Duplicate Clip button
  * Every edit stays strictly wired to the Super Makefile DAG!
  */
 export function renderLocalMediaClipWorkspace(
@@ -676,7 +571,6 @@ export function renderLocalMediaClipWorkspace(
   // ---- Dynamic Hosts (zero-reload DOM updates!) ----
   const activeBadgeEl = el('strong', { style: 'color:var(--accent);font-size:0.95em', 'data-local-active-badge': '1' });
   const timeReadout = el('span', { class: 'badge ok', 'data-local-time-readout': '1' }, 'Current time: 0:00');
-  const timelineHost = el('div');
   const activeSummaryHost = el('div');
   const clipListHeaderHost = el('div');
   const clipListHost = el('div', { class: 'col', style: 'gap:10px' });
@@ -732,12 +626,6 @@ export function renderLocalMediaClipWorkspace(
     setStartBtn.textContent = startMatchesNow ? `✓ Unmark Start (${lbl})` : `Mark Start Here (${lbl})`;
     setEndBtn.textContent = endMatchesNow ? `✓ Unmark End (${lbl})` : `Mark End Here (${lbl})`;
     splitHereBtn.textContent = `✂ Split Here (${lbl})`;
-
-    const dur = activeFile ? getKnownDur(activeFile) : null;
-    const head = timelineHost.querySelector('[data-clip-timeline-playhead]') as HTMLElement | null;
-    if (head && dur && dur > 0) {
-      head.style.left = `${Math.max(0, Math.min(100, (liveTimeSec / dur) * 100)).toFixed(2)}%`;
-    }
   };
 
   mediaEl.addEventListener('loadedmetadata', () => {
@@ -781,7 +669,6 @@ export function renderLocalMediaClipWorkspace(
       splitHereBtn.setAttribute('data-tip', 'Click "+ Add Clip" below first before splitting a clip.');
       activeBadgeEl.textContent = `Clip List is empty · ${activeFile || getPrimaryLocalFile()}`;
       updatePlayheadUi();
-      timelineHost.replaceChildren();
       activeSummaryHost.replaceChildren(
         el('div', { class: 'yt-picker-summary', 'data-local-clip-summary': '1', 'data-clip-empty-notice': '1' },
           el('div', { class: 'yt-mark-chips' },
@@ -807,34 +694,6 @@ export function renderLocalMediaClipWorkspace(
       : (row.file === firstFile ? `Same file (${row.file})` : row.file);
     activeBadgeEl.textContent = `Picking for Clip #${idx + 1} of ${liveClips.length} · ${srcNote}`;
     updatePlayheadUi();
-
-    // Visual Timeline Strip whenever active file's duration is known!
-    const dur = getKnownDur(activeFile || row.file);
-    if (dur && dur > 0) {
-      const blocks = buildTimelineBlocks(
-        liveClips,
-        activeFile || row.file,
-        dur,
-        idx,
-        seqPlayingIdx,
-        (c) => c.file,
-      );
-      timelineHost.replaceChildren(
-        renderClipTimelineStrip({
-          durationSec: dur,
-          currentTimeSec: liveTimeSec,
-          blocks,
-          onSelectClip: (ci) => selectClipRow(ci, { seekToStart: true }),
-          onSeekTo: (sec) => {
-            try { mediaEl.currentTime = Math.max(0, sec); } catch { /* ignore */ }
-            liveTimeSec = Math.max(0, sec);
-            updatePlayheadUi();
-          },
-        }),
-      );
-    } else {
-      timelineHost.replaceChildren();
-    }
 
     // Active clip mistake-proof summary chip bar
     const isHardInvalid = !chk.valid && !chk.unmarked;
@@ -1803,7 +1662,6 @@ export function renderLocalMediaClipWorkspace(
       el('span', { class: 'muted', style: 'font-size:0.86em' }, mediaKind === 'audio' ? 'Main player stays parked while you review clips below' : 'Main player stays parked while you open floating ▶ Review'),
     ),
     mediaEl,
-    timelineHost,
     el('div', { class: 'row', style: 'gap:6px' },
       timeReadout,
       el('button', { type: 'button', class: 'btn sm', 'data-tip': 'Jump back 5 seconds in this file.', onclick: () => seekBy(-5) }, '−5s'),

@@ -1535,7 +1535,11 @@ try {
     'Mark Start, Mark End & Split Here stay calmly disabled while Clip List has 0 clips',
   );
   ok((await win.locator('article.panel-card.active [data-yt-meta-strip="1"]').count()) === 1 && (await win.locator('article.panel-card.active .yt-preview-box').count()) === 0, 'YouTube metadata renders as sleek 1-line strip (zero bulky thumbnail card)');
-  ok((await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 0, 'Slim Visual Timeline Strip stays cleanly hidden while 0 clips exist');
+  ok(
+    (await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 0
+      && (await win.locator('article.panel-card.active [data-clip-timeline-wrap="1"]').count()) === 0,
+    'cramped visual clip timeline strip is completely removed from YouTube workspace (0 clips)',
+  );
   await win.evaluate(() => { const f = document.querySelector('article.panel-card.active .yt-picker-box iframe'); if (f) f.setAttribute('data-v18-alive', 'yes'); });
 
   // Build Segment guard on 0 clips -> calm reminder toast (never downloads whole video unexpectedly!)
@@ -1543,15 +1547,15 @@ try {
   await win.waitForTimeout(220);
   ok(await win.locator('.toast:has-text("Clip List is empty")').isVisible(), 'Build Segment calmly guards against 0-clip YouTube segment');
 
-  // Verify "+ Use Whole Video" adds Whole Clip #1 cleanly & lights up Slim Visual Timeline Strip -> Remove Clip returns back to 0 clips while keeping live iframe & URL!
+  // Verify "+ Use Whole Video" adds Whole Clip #1 cleanly (with zero visual timeline strip bar!) -> Remove Clip returns back to 0 clips while keeping live iframe & URL!
   await win.locator('article.panel-card.active [data-yt-use-whole="1"]').click();
   await win.waitForTimeout(180);
   ok(
     (await win.locator('article.panel-card.active [data-yt-clip-row]').count()) === 1
       && (await win.locator('article.panel-card.active [data-yt-clip-mode="0"]').inputValue()) === 'whole'
-      && (await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 1
+      && (await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 0
       && !(await win.locator('article.panel-card.active [data-yt-mark-start="1"]').isDisabled()),
-    '+ Use Whole Video created Clip #1 in Whole mode, rendered Slim Visual Timeline Strip & enabled Mark Start/End immediately',
+    '+ Use Whole Video created Clip #1 in Whole mode, kept visual timeline strip completely absent & enabled Mark Start/End immediately',
   );
   await win.locator('article.panel-card.active [data-yt-clip-remove="0"]').click();
   await win.waitForTimeout(180);
@@ -1911,6 +1915,8 @@ try {
         && (await win.locator('article.panel-card.active [data-local-shared-player]').count()) === 1,
       'Remove Clip on last Local clip returns cleanly to 0 clips while keeping loaded PC file & <audio> player open',
     );
+    // Let Remove Clip's 500ms debounced autosave flush to disk before seeding the 3-clip fixture!
+    await win.waitForTimeout(650);
 
     // Now seed 3 localClips, a Concert Card, and a Printable Note Card onto that segment via program.json & reload cleanly!
     const seedLocInfo = await win.evaluate(async (pDir) => {
@@ -1937,9 +1943,18 @@ try {
     await win.locator('.rail .rail-item', { hasText: 'Evening_Raga_Live' }).click();
     await win.waitForTimeout(500);
 
-    // Wait for shared HTML5 <audio> metadata to load so Slim Visual Timeline Strip & Per-Clip Mini Audio Players render!
+    // Wait for shared HTML5 <audio> & Per-Clip Mini Audio Players to render — and confirm visual timeline strip is completely absent!
     await win.waitForSelector('article.panel-card.active [data-local-shared-player]', { timeout: 6000 });
-    await win.waitForSelector('article.panel-card.active [data-clip-timeline="1"]', { timeout: 6000 });
+    await win.waitForSelector('article.panel-card.active [data-local-mini-player]', { timeout: 6000 });
+    await win.waitForFunction(() => {
+      const a = document.querySelector('article.panel-card.active [data-local-shared-player]');
+      return Boolean(a && Number.isFinite(a.duration) && a.duration > 0);
+    }, null, { timeout: 6000 });
+    ok(
+      (await win.locator('article.panel-card.active [data-clip-timeline="1"]').count()) === 0
+        && (await win.locator('article.panel-card.active [data-clip-timeline-wrap="1"]').count()) === 0,
+      'cramped visual clip timeline strip is completely removed from Local PC Audio/Video workspace',
+    );
     ok((await win.locator('article.panel-card.active [data-local-shared-player]').count()) === 1, 'Local PC-File workspace mounts exact 1 main working <audio> player');
     ok((await win.locator('article.panel-card.active [data-seg-io-banner="mp3:upload"]').count()) === 1, '3-clip local audio keeps chosen mp3:upload type calm & intact');
     ok((await win.locator('article.panel-card.active [data-local-add-other-file="1"]').count()) === 0, 'strict purity: single-source mp3:upload hides "+ Add Clip from Another Audio File…"');

@@ -404,11 +404,11 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp3:upload': {
-    how: 'Pick an MP3, WAV, or M4A file from your computer to open your main audio player and visual timeline bar. Mark one or more Start and End clips from this file, split, duplicate, and reorder up or down. Every clip row includes its own inline mini audio player with Play, Restart, and a scrub slider so you can review each clip independently without ever moving the main player. All clips join into one clean numbered MP3 — or check clips to extract them into separate segments!',
+    how: 'Pick an MP3, WAV, or M4A file from your computer to open your main audio player. Click Add Clip to mark Start and End clips from this file, split, duplicate, and reorder up or down. Every clip row includes its own inline mini audio player with Play, Restart, and a scrub slider so you can review each clip independently without ever moving the main player. All clips join into one clean numbered MP3 — or check clips to extract them into separate segments!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp3:video-extract': {
-    how: 'Pick any MP4, MOV, or MKV video from your computer whose music you want as pure audio. Use the built-in main video player and timeline bar to mark one or more Start and End clips from this video, split, duplicate, reorder up or down, and click Review on any clip to check it in a separate floating mini video player. Build Segment extracts crystal-clear sound and joins all clips into one MP3 — or check clips to extract separate MP3 segments!',
+    how: 'Pick any MP4, MOV, or MKV video from your computer whose music you want as pure audio. Use the built-in main video player and click Add Clip to mark Start and End clips from this video, split, duplicate, reorder up or down, and click Review on any clip to check it in a separate floating mini video player. Build Segment extracts crystal-clear sound and joins all clips into one MP3 — or check clips to extract separate MP3 segments!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:youtube': {
@@ -423,7 +423,7 @@ const SEGMENT_GUIDE_SPECS = {
     focusSel: 'article.panel-card.active [data-yt-clip-list="1"]',
   },
   'mp4:upload': {
-    how: 'Choose any MP4, MOV, or MKV video stored on your computer. Inside this main video player and visual timeline strip, mark exact Start and End ranges from this video, split at the playhead, duplicate, reorder up or down, and click Review on any clip to open a separate floating mini video player without disturbing your main player. Build Segment saves one numbered MP4 — or check clips to extract them into separate numbered segments anytime!',
+    how: 'Choose any MP4, MOV, or MKV video stored on your computer. Inside this main video player, click Add Clip to mark exact Start and End ranges from this video, split at the playhead, duplicate, reorder up or down, and click Review on any clip to open a separate floating mini video player without disturbing your main player. Build Segment saves one numbered MP4 — or check clips to extract them into separate numbered segments anytime!',
     focusSel: 'article.panel-card.active [data-local-clip-workspace]',
   },
   'mp4:photos': {
