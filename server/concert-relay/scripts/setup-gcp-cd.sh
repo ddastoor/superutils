@@ -74,7 +74,7 @@ if ! gcloud iam workload-identity-pools providers describe "$WIF_PROVIDER" \
     --workload-identity-pool="$WIF_POOL" \
     --location=global \
     --project="$GCP_PROJECT" \
-    --display-name="GitHub Actions OIDC (${GH_REPO})" \
+    --display-name="GitHub Actions OIDC" \
     --issuer-uri="https://token.actions.githubusercontent.com" \
     --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
     --attribute-condition="$ATTR_COND" \
@@ -95,7 +95,7 @@ DEPLOYER_SA="${SA_NAME}@${GCP_PROJECT}.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$DEPLOYER_SA" --project="$GCP_PROJECT" >/dev/null 2>&1; then
   gcloud iam service-accounts create "$SA_NAME" \
     --project="$GCP_PROJECT" \
-    --display-name="Concert Relay GitHub Actions Deployer" \
+    --display-name="Concert Relay GH Deployer" \
     --quiet
   sleep 4
 fi
@@ -185,7 +185,7 @@ gcloud compute instances add-metadata "$GCP_VM" \
   --zone="$GCP_ZONE" \
   --metadata=enable-oslogin=TRUE \
   --quiet
-sleep 3
+sleep 5
 
 # Verify your interactive OS Login IAP SSH works immediately
 gcloud compute ssh "$GCP_VM" \
