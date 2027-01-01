@@ -577,24 +577,74 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         type: 'button',
         class: 'btn ok',
         disabled: !gd?.configured,
-        'data-tip': 'Sign in with your Google account so all your concerts back up safely to Google Drive and stay synced across computers.',
-        onclick: async () => {
+        'data-gdrive-signin-btn': '1',
+        'data-tip': 'Sign in with your Google account so all your concerts back up safely to Google Drive and sync automatically across computers.',
+        onclick: async (e: Event) => {
+          const btn = e.currentTarget as HTMLButtonElement;
+          btn.disabled = true;
           ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign in with Google in your browser…', detail: 'Complete sign-in in the browser tab that just opened', pct: -1 });
           try {
             cachedGDrive = await ctx.bridge.signInGDrive();
             ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Connected to Google Drive!', detail: cachedGDrive.accountEmail || '', pct: 100, done: true });
-            ctx.toast(`Connected to Google Drive (${cachedGDrive.accountEmail || 'ready'})!`, 'ok');
+            void ctx.refreshGDriveHeaderState();
+
+            if (s.gdriveAutoSync) {
+              const prog = renderInlineProgress({ jobId: 'gd_sync', kind: 'gdrive', title: 'Syncing your concerts with Google Drive…', detail: 'Checking changed files…', pct: -1, cancellable: true }, () => ctx.cancelActiveJob());
+              btn.closest('.card')?.append(prog);
+              try {
+                const res = await ctx.bridge.syncGDriveNow('post-signin');
+                cachedGDrive = await ctx.bridge.getGDriveStatus();
+                if (res.conflicts.length) {
+                  for (const cf of res.conflicts) {
+                    const useLocal = await ctx.confirm(
+                      `Sync Conflict: "${cf.projectTitle}"`,
+                      `This program was edited on BOTH this computer and "${cf.remoteDevice}" before syncing.\n\nClick "Keep Both Copies" (safest — keeps both!) or Cancel to keep Google Drive's copy.`,
+                      'Keep Both Separate Copies',
+                    );
+                    await ctx.bridge.resolveGDriveConflict(cf.projectFolderName, useLocal ? 'keep-both' : 'keep-remote');
+                  }
+                }
+                if (res.downloaded > 0 || res.newProjectsPulled.length > 0) {
+                  try {
+                    if (ctx.loaded) {
+                      ctx.loaded = await ctx.bridge.openProject(ctx.loaded.dir);
+                    } else {
+                      const all = (await ctx.bridge.listProjects()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+                      if (all.length > 0) {
+                        ctx.loaded = await ctx.bridge.openProject(all[0].dir);
+                        ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                        ctx.activeTab = 'program';
+                      }
+                    }
+                  } catch { /* non-fatal */ }
+                }
+                ctx.toast(
+                  res.uploaded === 0 && res.downloaded === 0
+                    ? `Connected to Google Drive (${cachedGDrive.accountEmail || 'ready'}) — all programs up to date ✓`
+                    : `Connected & synced! ${res.uploaded} uploaded, ${res.downloaded} downloaded.`,
+                  'ok',
+                );
+              } catch (syncErr: any) {
+                ctx.toast(`Connected to Google Drive, but initial sync paused: ${syncErr?.message || 'try Sync Now'}`, 'info');
+              } finally {
+                prog.remove();
+              }
+            } else {
+              ctx.toast(`Connected to Google Drive (${cachedGDrive.accountEmail || 'ready'})!`, 'ok');
+            }
             void ctx.refreshGDriveHeaderState();
             ctx.render();
-          } catch (e: any) {
-            ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign-in did not complete', detail: e?.message || '', pct: 100, done: true, error: e?.message });
-            ctx.toast(e?.message || 'Sign-in did not complete.', 'err');
+          } catch (err: any) {
+            btn.disabled = false;
+            ctx.setLocalProgress({ jobId: 'gd_signin', kind: 'gdrive', title: 'Sign-in did not complete', detail: err?.message || '', pct: 100, done: true, error: err?.message });
+            ctx.toast(err?.message || 'Sign-in did not complete.', 'err');
           }
         },
       }, hasBuiltIn ? 'Sign in with Google' : '2. Sign in with Google'),
       gd?.signedIn && el('button', {
         type: 'button',
         class: 'btn ok',
+        'data-gdrive-sync-now-btn': '1',
         'data-tip': 'Upload any new changes to Google Drive and download any updates made on your other computer right now.',
         onclick: async (e: Event) => {
           const btn = e.currentTarget as HTMLButtonElement;
@@ -620,10 +670,11 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
                 if (ctx.loaded) {
                   ctx.loaded = await ctx.bridge.openProject(ctx.loaded.dir);
                 } else {
-                  const all = await ctx.bridge.listProjects();
+                  const all = (await ctx.bridge.listProjects()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
                   if (all.length > 0) {
                     ctx.loaded = await ctx.bridge.openProject(all[0].dir);
                     ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                    ctx.activeTab = 'program';
                   }
                 }
               } catch { /* non-fatal */ }

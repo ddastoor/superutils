@@ -2815,6 +2815,224 @@ try {
       rmSync(dadDataDir, { recursive: true, force: true });
     }
   });
+
+  // ------------------------------------------------------------------ 36. v1.0.38: Fast Tree-Cached Concurrent GDrive Sync, 429/503 Retry, MD5 Resume, Windows Sanitizer & Zero Relay Leakage
+  await test('36. v1.0.38 GDrive sync: single-pass tree cache, 429/503 backoff retry, interrupt-safe MD5 resume, Windows filename sanitizer & zero Relay leakage', async () => {
+    // 1. Pure cross-OS sanitizer & path-traversal tests
+    assert.equal(SUT.sanitizeSyncRelPath('../escape.txt', true), null);
+    assert.equal(SUT.sanitizeSyncRelPath('/etc/passwd', false), null);
+    assert.equal(SUT.sanitizeSyncRelPath('a//b.mp3', true), null);
+    assert.equal(SUT.sanitizeSyncRelPath('01_Bach: Part 1?.mp3', true), '01_Bach_ Part 1_.mp3');
+    assert.equal(SUT.sanitizeSyncRelPath('_program_data/uploads/CON.mp3', true), '_program_data/uploads/_CON.mp3');
+    assert.equal(SUT.sanitizeSyncRelPath('folder./track.. ', true), 'folder/track');
+    assert.equal(SUT.sanitizeProjectFolderName('2027: Mozart? *Gala* ', true), '2027_ Mozart_ _Gala_');
+
+    // 2. Instrumented mock Google Drive v3 server with md5Checksum, GET /files counter, and injected 429/503 blips!
+    let nextId = 1;
+    let listCalls = 0;
+    let injectedListBlips = 2;   // fail first 2 GET /drive/files with 429 then 503
+    let injectedUploadBlips = 2; // fail first 2 upload chunk PUTs with 429 then 503
+    const files = new Map();
+    const uploadSessions = new Map();
+
+    const mockDrive = http.createServer((req, res) => {
+      const u = new URL(req.url || '/', 'http://127.0.0.1');
+      if (u.pathname === '/oauth/token' && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'mock-tok', refresh_token: 'mock-ref', expires_in: 3600 }));
+        return;
+      }
+      if (u.pathname.startsWith('/upload/session/')) {
+        const sid = u.pathname.split('/').pop();
+        const sess = uploadSessions.get(sid);
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          if (injectedUploadBlips > 0) {
+            const st = injectedUploadBlips === 2 ? 429 : 503;
+            injectedUploadBlips--;
+            res.writeHead(st, st === 429 ? { 'Retry-After': '0' } : {});
+            res.end('transient blip');
+            return;
+          }
+          const buf = Buffer.concat(chunks);
+          sess.chunks.push(buf);
+          const full = Buffer.concat(sess.chunks);
+          const md5 = createHash('md5').update(full).digest('hex');
+          let id = sess.fileId;
+          if (!id) {
+            id = `f_${nextId++}`;
+            files.set(id, { id, name: sess.name, mimeType: 'application/octet-stream', parents: sess.parents || [], data: full, md5Checksum: md5 });
+          } else {
+            const f = files.get(id);
+            f.data = full;
+            f.md5Checksum = md5;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ id }));
+        });
+        return;
+      }
+      if (u.pathname.startsWith('/upload/files')) {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const meta = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const mPatch = u.pathname.match(/^\/upload\/files\/([^/]+)$/);
+          const sid = `s_${nextId++}`;
+          uploadSessions.set(sid, { fileId: mPatch ? mPatch[1] : null, name: meta.name, parents: meta.parents || [], chunks: [] });
+          res.writeHead(200, { Location: `http://127.0.0.1:${mockDrive.address().port}/upload/session/${sid}` });
+          res.end();
+        });
+        return;
+      }
+      if (u.pathname === '/drive/files' && req.method === 'GET') {
+        if (injectedListBlips > 0) {
+          const st = injectedListBlips === 2 ? 429 : 503;
+          injectedListBlips--;
+          res.writeHead(st, st === 429 ? { 'Retry-After': '0' } : {});
+          res.end('rate limited');
+          return;
+        }
+        listCalls++;
+        const q = u.searchParams.get('q') || '';
+        const parentMatch = q.match(/'([^']+)' in parents/);
+        const nameMatch = q.match(/name = '([^']+)'/);
+        const folderOnly = q.includes('application/vnd.google-apps.folder');
+        const list = [...files.values()].filter((f) => {
+          if (parentMatch && !f.parents.includes(parentMatch[1])) return false;
+          if (nameMatch && f.name !== nameMatch[1]) return false;
+          if (folderOnly && f.mimeType !== 'application/vnd.google-apps.folder') return false;
+          return true;
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          files: list.map(({ id, name, mimeType, data, md5Checksum }) => ({
+            id, name, mimeType, size: String(data?.length || 0), ...(md5Checksum ? { md5Checksum } : {}),
+          })),
+        }));
+        return;
+      }
+      if (u.pathname === '/drive/files' && req.method === 'POST') {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const meta = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const id = `d_${nextId++}`;
+          files.set(id, { id, name: meta.name, mimeType: meta.mimeType, parents: meta.parents || [], data: Buffer.alloc(0) });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ id }));
+        });
+        return;
+      }
+      const mFile = u.pathname.match(/^\/drive\/files\/([^/]+)$/);
+      if (mFile && req.method === 'GET' && u.searchParams.get('alt') === 'media') {
+        const f = files.get(mFile[1]);
+        if (!f) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200); res.end(f.data);
+        return;
+      }
+      if (mFile && req.method === 'DELETE') {
+        files.delete(mFile[1]);
+        res.writeHead(204); res.end();
+        return;
+      }
+      res.writeHead(404); res.end();
+    });
+
+    await new Promise((r) => mockDrive.listen(0, '127.0.0.1', r));
+    const port = mockDrive.address().port;
+    const baseCfg = {
+      oauthTokenUrl: `http://127.0.0.1:${port}/oauth/token`,
+      driveApiBase: `http://127.0.0.1:${port}/drive`,
+      driveUploadBase: `http://127.0.0.1:${port}/upload`,
+      retryDelayMs: 5,
+    };
+
+    try {
+      const pc1User = join(sandbox, 'gd38-pc1-user');
+      const pc1Projs = join(sandbox, 'gd38-pc1-projs');
+      const s1 = SUT.defaultDesktopSettings(pc1Projs);
+      const show = SUT.createNewProject(s1, { title: 'Big Symphony Gala', eventDate: '2027-02-14' });
+
+      // Populate 14 files across nested folders + secret .pbrelay & relay-config.enc that MUST be excluded!
+      for (let i = 1; i <= 6; i++) {
+        writeFileSync(join(show.dir, `0${i}_Movement_${i}.mp3`), `AUDIO_DATA_${i}`.repeat(400));
+        writeFileSync(join(show.dir, `_program_data/card_images/img_${i}.jpg`), `JPG_BYTES_${i}`.repeat(200));
+      }
+      writeFileSync(join(show.dir, '_program_data/uploads/raw_solo.mp3'), 'RAW_SOLO'.repeat(300));
+      writeFileSync(join(show.dir, '_program_data/notes_images/cover.png'), 'COVER_PNG'.repeat(200));
+      writeFileSync(join(show.dir, 'relay_backup.pbrelay'), 'PBRELAY1.MUST_NEVER_UPLOAD');
+      writeFileSync(join(show.dir, '_program_data/relay-config.enc'), 'SECRET_MUST_NEVER_UPLOAD');
+
+      const gd1 = new SUT.GDriveSyncService({ userDataDir: pc1User, ...baseCfg });
+      gd1.saveCredentials('12345.apps.googleusercontent.com', 'sec123');
+      gd1.setTokensForTest({ accessToken: 'tok1' });
+
+      const progressEvs = [];
+      const r1 = await gd1.syncAll(s1, (ev) => progressEvs.push(ev), 'g38_push');
+      assert.equal(injectedListBlips, 0, 'recovered cleanly from both 429 & 503 list blips');
+      assert.equal(injectedUploadBlips, 0, 'recovered cleanly from both 429 & 503 upload chunk blips');
+      assert.ok(r1.uploaded >= 15, `uploaded all 15+ nested concert files (${r1.uploaded})`);
+      assert.ok(progressEvs.some((e) => typeof e.totalBytes === 'number' && e.totalBytes > 0), 'emitted live byte progress');
+      assert.ok(![...files.values()].some((f) => f.name.endsWith('.pbrelay') || f.name === 'relay-config.enc'), 'ZERO .pbrelay or relay-config.enc files uploaded to Drive');
+
+      // Simulate an interrupted upload (delete ONLY _sync_manifest.json on Drive + local _last_sync.json) -> next sync MUST resume via MD5 & skip ALL 15 already-uploaded files!
+      for (const [fid, f] of [...files.entries()]) {
+        if (f.name === '_sync_manifest.json') files.delete(fid);
+      }
+      rmSync(join(show.dir, '_program_data/_last_sync.json'), { force: true });
+      const rResume = await gd1.syncAll(s1, () => {}, 'g38_resume');
+      assert.equal(rResume.uploaded, 0, 'interrupt-safe MD5 resume skipped ALL already-uploaded files');
+      assert.ok(rResume.skipped >= 15, `MD5 resume verified & skipped ${rResume.skipped} intact remote files`);
+
+      // PC 2 (Windows mode!) pulls all 15+ files using single-pass BFS tree cache -> bounded list calls (<= 8, NOT 45+)!
+      listCalls = 0;
+      const pc2User = join(sandbox, 'gd38-pc2-user');
+      const pc2Projs = join(sandbox, 'gd38-pc2-projs');
+      mkdirSync(pc2Projs, { recursive: true });
+      const s2 = SUT.defaultDesktopSettings(pc2Projs);
+      const gd2 = new SUT.GDriveSyncService({ userDataDir: pc2User, sanitizeForWindows: true, ...baseCfg });
+      gd2.saveCredentials('12345.apps.googleusercontent.com', 'sec123');
+      gd2.setTokensForTest({ accessToken: 'tok2' });
+
+      const rPull = await gd2.syncAll(s2, () => {}, 'g38_pull');
+      assert.equal(rPull.newProjectsPulled.length, 1);
+      assert.ok(rPull.downloaded >= 15, `PC2 downloaded all ${rPull.downloaded} files concurrently`);
+      assert.ok(listCalls <= 8, `single-pass BFS tree cache used only ${listCalls} Drive list calls for 15+ nested files (5x-10x speedup!)`);
+      const pulledDir = join(pc2Projs, rPull.newProjectsPulled[0]);
+      assert.equal(readFileSync(join(pulledDir, '06_Movement_6.mp3'), 'utf8'), 'AUDIO_DATA_6'.repeat(400));
+      assert.equal(readFileSync(join(pulledDir, '_program_data/card_images/img_6.jpg'), 'utf8'), 'JPG_BYTES_6'.repeat(200));
+
+      // Verify Linux-named remote folder/file with ':' & '?' sanitizes cleanly on Windows pull!
+      const rootFolder = [...files.values()].find((f) => f.name === 'Program Builder');
+      const dirtyFolderId = `d_${nextId++}`;
+      files.set(dirtyFolderId, { id: dirtyFolderId, name: '2027: Bach? Gala', mimeType: 'application/vnd.google-apps.folder', parents: [rootFolder.id], data: Buffer.alloc(0) });
+      const dirtyTrackBuf = Buffer.from('BACH_AUDIO');
+      const dirtyTrackId = `f_${nextId++}`;
+      files.set(dirtyTrackId, { id: dirtyTrackId, name: '01_Partita: No.1?.mp3', mimeType: 'application/octet-stream', parents: [dirtyFolderId], data: dirtyTrackBuf, md5Checksum: createHash('md5').update(dirtyTrackBuf).digest('hex') });
+      const dirtyManifest = {
+        version: 1,
+        projectTitle: 'Bach Gala',
+        folderName: '2027: Bach? Gala',
+        updatedAt: new Date().toISOString(),
+        deviceName: 'kubuntu',
+        files: {
+          '01_Partita: No.1?.mp3': { relPath: '01_Partita: No.1?.mp3', sha256: createHash('sha256').update(dirtyTrackBuf).digest('hex'), size: dirtyTrackBuf.length, mtimeMs: Date.now() },
+          '../evil_traversal.txt': { relPath: '../evil_traversal.txt', sha256: 'deadbeef', size: 4, mtimeMs: Date.now() },
+        },
+      };
+      const dirtyManBuf = Buffer.from(JSON.stringify(dirtyManifest));
+      files.set(`f_${nextId++}`, { id: `f_${nextId - 1}`, name: '_sync_manifest.json', mimeType: 'application/json', parents: [dirtyFolderId], data: dirtyManBuf });
+
+      const rWin = await gd2.syncAll(s2, () => {}, 'g38_win');
+      assert.ok(rWin.newProjectsPulled.includes('2027_ Bach_ Gala'), 'sanitized Windows-illegal project folder name cleanly');
+      assert.equal(readFileSync(join(pc2Projs, '2027_ Bach_ Gala', '01_Partita_ No.1_.mp3'), 'utf8'), 'BACH_AUDIO');
+      assert.equal(existsSync(join(pc2Projs, 'evil_traversal.txt')), false, 'blocked path traversal cleanly');
+    } finally {
+      mockDrive.close();
+    }
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

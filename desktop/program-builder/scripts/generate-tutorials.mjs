@@ -1085,12 +1085,12 @@ try {
     await win.waitForTimeout(160);
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 5: Menus, Sync & App Updates',
-      caption: 'File ▾ has My Programs & Cloud Sync, Show ▾ has Pre-Show Check & Balance Volume, and Help ▾ has all 33 Tutorials & About / Updates!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 5: Menus, Fast Cloud Sync & Updates',
+      caption: 'Sign in with Google once in Settings to auto-sync all concerts cleanly across Linux & Windows (with automatic retry & resume), or check Help ▾ for Updates!',
       spotlightSelector: '[data-top-menu-pop="help"] [data-about-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Use the slim top menus anytime: File for My Programs and Google Drive Cloud Sync, Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-three video tutorials and one-click app updates.' });
+    beats.push({ png: p4, narration: 'Use the slim top menus anytime: File for My Programs and fast Google Drive Cloud Sync—which starts syncing automatically the moment you sign in on a new computer, resumes cleanly after Wi-Fi drops, and opens your newest concert automatically—Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-three video tutorials and one-click app updates.' });
     await win.keyboard.press('Escape');
     await win.waitForTimeout(140);
 

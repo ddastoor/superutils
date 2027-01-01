@@ -51,6 +51,13 @@ export interface SyncFileEntry {
   sha256: string;
   size: number;
   mtimeMs: number;
+  driveFileId?: string;
+}
+
+export interface RemoteTreeIndex {
+  files: Map<string, { id: string; size: number; md5Checksum?: string }>;
+  folders: Map<string, string>;
+  manifestFileId: string | null;
 }
 
 export interface SyncManifest {
@@ -74,6 +81,10 @@ export interface GDriveConfigOpts {
   /** Override Google Drive v3 API base URL (used by unit tests with local mock server). */
   driveApiBase?: string;
   driveUploadBase?: string;
+  /** Base retry delay in ms for transient 429/5xx/network backoff (default 600ms; lower in tests). */
+  retryDelayMs?: number;
+  /** Override Windows filename sanitization target (defaults to process.platform === 'win32'). */
+  sanitizeForWindows?: boolean;
   openBrowser?: (url: string) => void;
 }
 
@@ -90,6 +101,89 @@ export function sha256File(absPath: string): string {
   const hash = createHash('sha256');
   hash.update(readFileSync(absPath));
   return hash.digest('hex');
+}
+
+export function md5File(absPath: string): string {
+  const hash = createHash('md5');
+  hash.update(readFileSync(absPath));
+  return hash.digest('hex');
+}
+
+const WIN_RESERVED_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+function sanitizePathSegment(seg: string, forWindows: boolean): string {
+  let out = seg;
+  if (forWindows) {
+    out = out.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '');
+    if (!out) out = '_';
+    const stem = out.split('.')[0];
+    if (WIN_RESERVED_RE.test(stem)) out = `_${out}`;
+  } else {
+    out = out.replace(/\x00/g, '_');
+  }
+  return out;
+}
+
+/**
+ * Validates and normalizes a manifest relative path (blocking path traversal) and cleans
+ * Windows-illegal NTFS characters when pulling Linux-authored shows onto Windows.
+ */
+export function sanitizeSyncRelPath(relPath: string, forWindows = process.platform === 'win32'): string | null {
+  const raw = String(relPath || '').replace(/\\/g, '/');
+  if (!raw || raw.startsWith('/')) return null;
+  const parts = raw.split('/');
+  const clean: string[] = [];
+  for (const part of parts) {
+    if (!part || part === '.' || part === '..') return null;
+    clean.push(sanitizePathSegment(part, forWindows));
+  }
+  return clean.length ? clean.join('/') : null;
+}
+
+/** Sanitizes a top-level remote project folder name safely for the local OS filesystem. */
+export function sanitizeProjectFolderName(name: string, forWindows = process.platform === 'win32'): string {
+  const cleaned = String(name || '').replace(/[\\/]+/g, '_').trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') return 'Concert Program';
+  return sanitizePathSegment(cleaned, forWindows) || 'Concert Program';
+}
+
+const RETRYABLE_HTTP = new Set([429, 500, 502, 503, 504]);
+const SMALL_TRANSFER_CONCURRENCY = 3;
+
+async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return;
+  if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
+  await new Promise<void>((resolveP, rejectP) => {
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolveP();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      rejectP(new Error('Google Drive sync cancelled.'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function runPool<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, idx: number) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!items.length) return;
+  let nextIdx = 0;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const workers = Array.from({ length: limit }, async () => {
+    while (true) {
+      if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
+      const i = nextIdx++;
+      if (i >= items.length) return;
+      await worker(items[i], i);
+    }
+  });
+  await Promise.all(workers);
 }
 
 /** Parses Google Cloud Console downloaded `client_secret_*.json` (Desktop app credentials). */
@@ -119,6 +213,13 @@ export function scanProjectSyncFiles(dir: string, includeClipCache = false): Rec
       const full = join(cur, ent.name);
       const rel = relative(dir, full).split('\\').join('/');
       if (ent.name.startsWith('__su_tmp_') || ent.name.endsWith('.tmp') || ent.name.endsWith('.part')) continue;
+      // Strict security boundary: never sync Relay credentials, encrypted Setup Packs, or OAuth stores to Drive
+      if (
+        ent.name.endsWith('.pbrelay')
+        || ent.name === 'relay-config.enc'
+        || ent.name === 'relay-setup-pass.enc'
+        || ent.name === 'gdrive-auth.enc'
+      ) continue;
       if (rel === `${DATA_DIR}/trash` || rel.startsWith(`${DATA_DIR}/trash/`)) continue;
       if (!includeClipCache && (rel === `${DATA_DIR}/clips` || rel.startsWith(`${DATA_DIR}/clips/`))) continue;
       if (rel === `${DATA_DIR}/${LAST_SYNC_FILE}` || rel === MANIFEST_NAME) continue;
@@ -157,7 +258,7 @@ export class GDriveSyncService {
   private defaultClientSecret: string;
   private storePath: string;
   private syncing = false;
-  private pendingConflicts = new Map<string, { conflict: GDriveConflict; localDir: string; remoteFolderId: string; remoteManifest: SyncManifest }>();
+  private pendingConflicts = new Map<string, { conflict: GDriveConflict; localDir: string; remoteFolderId: string; remoteManifest: SyncManifest; remoteTree?: RemoteTreeIndex }>();
 
   constructor(opts: GDriveConfigOpts) {
     const bakedId = typeof __PB_GDRIVE_CLIENT_ID__ !== 'undefined' ? String(__PB_GDRIVE_CLIENT_ID__ || '').trim() : '';
@@ -171,6 +272,8 @@ export class GDriveSyncService {
       oauthTokenUrl: opts.oauthTokenUrl || 'https://oauth2.googleapis.com/token',
       driveApiBase: opts.driveApiBase || 'https://www.googleapis.com/drive/v3',
       driveUploadBase: opts.driveUploadBase || 'https://www.googleapis.com/upload/drive/v3',
+      retryDelayMs: opts.retryDelayMs ?? 600,
+      sanitizeForWindows: opts.sanitizeForWindows ?? (process.platform === 'win32'),
       openBrowser: opts.openBrowser,
     };
     this.storePath = join(opts.userDataDir, 'gdrive-auth.enc');
@@ -360,12 +463,43 @@ export class GDriveSyncService {
     return String(tok.access_token || '');
   }
 
+  private async fetchWithRetry(url: string, init: RequestInit = {}): Promise<Response> {
+    const maxAttempts = 3;
+    const baseMs = Math.max(0, this.opts.retryDelayMs);
+    let lastErr: any;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (init.signal?.aborted) throw new Error('Google Drive sync cancelled.');
+      try {
+        const res = await fetch(url, init);
+        if (RETRYABLE_HTTP.has(res.status) && attempt < maxAttempts - 1) {
+          const ra = Number(res.headers.get('retry-after') || '0');
+          const waitMs = ra > 0 && Number.isFinite(ra)
+            ? Math.min(baseMs < 100 ? baseMs * 2 : 5000, ra * 1000)
+            : baseMs * Math.pow(3, attempt);
+          try { await res.arrayBuffer(); } catch { /* drain body */ }
+          await sleepAbortable(waitMs, init.signal ?? undefined);
+          continue;
+        }
+        return res;
+      } catch (err: any) {
+        if (init.signal?.aborted) throw new Error('Google Drive sync cancelled.');
+        lastErr = err;
+        if (attempt < maxAttempts - 1) {
+          await sleepAbortable(baseMs * Math.pow(3, attempt), init.signal ?? undefined);
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr || new Error('Google Drive request failed after retries.');
+  }
+
   private async driveFetch(pathAndQuery: string, init: RequestInit = {}, base = this.opts.driveApiBase): Promise<Response> {
     const token = await this.getValidToken();
     const headers = new Headers(init.headers || {});
     headers.set('Authorization', `Bearer ${token}`);
     const url = pathAndQuery.startsWith('http') ? pathAndQuery : `${base}${pathAndQuery}`;
-    const res = await fetch(url, { ...init, headers });
+    const res = await this.fetchWithRetry(url, { ...init, headers });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       throw new Error(`Google Drive error ${res.status}: ${txt.slice(0, 180)}`);
@@ -397,17 +531,49 @@ export class GDriveSyncService {
     return created.id;
   }
 
-  private async listFolderChildren(folderId: string): Promise<Array<{ id: string; name: string; mimeType: string; size?: string }>> {
+  private async listFolderChildren(
+    folderId: string,
+    signal?: AbortSignal,
+  ): Promise<Array<{ id: string; name: string; mimeType: string; size?: string; md5Checksum?: string }>> {
     const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
-    const out: Array<{ id: string; name: string; mimeType: string; size?: string }> = [];
+    const out: Array<{ id: string; name: string; mimeType: string; size?: string; md5Checksum?: string }> = [];
     let pageToken = '';
     do {
-      const url = `/files?q=${q}&fields=nextPageToken,files(id,name,mimeType,size)&pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-      const res = await this.driveJson<{ files?: any[]; nextPageToken?: string }>(url);
+      const url = `/files?q=${q}&fields=nextPageToken,files(id,name,mimeType,size,md5Checksum)&pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+      const res = await this.driveJson<{ files?: any[]; nextPageToken?: string }>(url, { signal });
       if (res.files) out.push(...res.files);
       pageToken = res.nextPageToken || '';
     } while (pageToken);
     return out;
+  }
+
+  /** Indexes an entire remote project folder in ONE BFS pass (folder count calls instead of 2-3x per file!). */
+  private async indexRemoteTree(projectFolderId: string, signal?: AbortSignal): Promise<RemoteTreeIndex> {
+    const files = new Map<string, { id: string; size: number; md5Checksum?: string }>();
+    const folders = new Map<string, string>();
+    let manifestFileId: string | null = null;
+    const queue: Array<{ id: string; prefix: string }> = [{ id: projectFolderId, prefix: '' }];
+    while (queue.length > 0) {
+      if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
+      const cur = queue.shift()!;
+      const children = await this.listFolderChildren(cur.id, signal);
+      for (const c of children) {
+        const rel = cur.prefix ? `${cur.prefix}/${c.name}` : c.name;
+        if (c.mimeType === 'application/vnd.google-apps.folder') {
+          folders.set(rel, c.id);
+          queue.push({ id: c.id, prefix: rel });
+        } else if (!cur.prefix && c.name === MANIFEST_NAME) {
+          manifestFileId = c.id;
+        } else {
+          files.set(rel, {
+            id: c.id,
+            size: Number(c.size || 0) || 0,
+            md5Checksum: c.md5Checksum ? String(c.md5Checksum).toLowerCase() : undefined,
+          });
+        }
+      }
+    }
+    return { files, folders, manifestFileId };
   }
 
   private async findFileByPath(rootFolderId: string, relPath: string): Promise<string | null> {
@@ -476,7 +642,7 @@ export class GDriveSyncService {
     }
 
     if (total === 0) {
-      const r = await fetch(sessionUri, { method: 'PUT', headers: { 'Content-Length': '0' }, signal });
+      const r = await this.fetchWithRetry(sessionUri, { method: 'PUT', headers: { 'Content-Length': '0' }, signal });
       const j: any = await r.json();
       onBytes(0, 0);
       return String(j.id);
@@ -487,7 +653,7 @@ export class GDriveSyncService {
       if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
       const end = Math.min(total, offset + CHUNK_SIZE);
       const chunk = data.subarray(offset, end);
-      const r = await fetch(sessionUri, {
+      const r = await this.fetchWithRetry(sessionUri, {
         method: 'PUT',
         headers: {
           'Content-Length': String(chunk.length),
@@ -522,20 +688,28 @@ export class GDriveSyncService {
     }
   }
 
-  private async downloadDriveFile(fileId: string, destPath: string, signal?: AbortSignal): Promise<void> {
+  private async downloadDriveFile(fileId: string, destPath: string, signal?: AbortSignal): Promise<number> {
     const res = await this.driveFetch(`/files/${fileId}?alt=media`, { signal });
     const bytes = new Uint8Array(await res.arrayBuffer());
     mkdirSync(dirname(destPath), { recursive: true });
     atomicWriteFile(destPath, bytes);
+    return bytes.byteLength;
   }
 
-  private async readRemoteManifest(folderId: string, signal?: AbortSignal): Promise<{ fileId: string; manifest: SyncManifest } | null> {
-    const children = await this.listFolderChildren(folderId);
-    const hit = children.find((c) => c.name === MANIFEST_NAME);
-    if (!hit) return null;
-    const res = await this.driveFetch(`/files/${hit.id}?alt=media`, { signal });
+  private async readRemoteManifest(
+    folderId: string,
+    signal?: AbortSignal,
+    knownManifestId?: string | null,
+  ): Promise<{ fileId: string; manifest: SyncManifest } | null> {
+    let fid = knownManifestId ?? null;
+    if (fid === null && knownManifestId === undefined) {
+      const children = await this.listFolderChildren(folderId, signal);
+      fid = children.find((c) => c.name === MANIFEST_NAME)?.id ?? null;
+    }
+    if (!fid) return null;
+    const res = await this.driveFetch(`/files/${fid}?alt=media`, { signal });
     const manifest = (await res.json()) as SyncManifest;
-    return { fileId: hit.id, manifest };
+    return { fileId: fid, manifest };
   }
 
   private readBaseManifest(dir: string): Record<string, SyncFileEntry> | null {
@@ -564,52 +738,99 @@ export class GDriveSyncService {
     emit: (ev: ProgressEvent) => void,
     jobId: string,
     signal?: AbortSignal,
+    remoteTree?: RemoteTreeIndex,
   ): Promise<{ uploaded: number; skipped: number }> {
     let uploaded = 0;
     let skipped = 0;
-    const folderCache = new Map<string, string>();
+    const tree = remoteTree || { files: new Map(), folders: new Map(), manifestFileId: remoteManifestId };
+    const folderCache = new Map<string, string>(tree.folders);
 
-    const entries = Object.values(localFiles);
-    for (let i = 0; i < entries.length; i++) {
-      if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
-      const e = entries[i];
+    const toUpload: SyncFileEntry[] = [];
+    const manifestEntries: Record<string, SyncFileEntry> = {};
+
+    for (const e of Object.values(localFiles)) {
       if (remoteFiles[e.relPath]?.sha256 === e.sha256) {
         skipped++;
+        manifestEntries[e.relPath] = { ...e, driveFileId: remoteFiles[e.relPath].driveFileId || tree.files.get(e.relPath)?.id };
         continue;
       }
+      // Interrupt-safe resume: if an earlier upload wrote this exact file before saving _sync_manifest.json, MD5 matches -> skip!
+      const remoteObj = tree.files.get(e.relPath);
+      if (remoteObj?.md5Checksum) {
+        try {
+          if (remoteObj.md5Checksum === md5File(join(localDir, e.relPath))) {
+            skipped++;
+            manifestEntries[e.relPath] = { ...e, driveFileId: remoteObj.id };
+            continue;
+          }
+        } catch { /* fallback to normal upload */ }
+      }
+      toUpload.push(e);
+    }
+
+    // Pre-create all needed parent folders sequentially so concurrent workers never race creating duplicate folders!
+    const prepared: Array<{ entry: SyncFileEntry; parentId: string; fileName: string; existingId: string | null }> = [];
+    for (const e of toUpload) {
+      if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
       const { parentId, fileName } = await this.ensureParentForRelPath(remoteFolderId, e.relPath, folderCache);
-      const existingId = await this.findFileByPath(remoteFolderId, e.relPath);
-      await this.uploadFileResumable(
-        parentId,
-        fileName,
-        existingId,
-        join(localDir, e.relPath),
-        (sent, total) => {
-          emit({
-            jobId,
-            kind: 'gdrive',
-            title: `Backing up "${projectTitle}" to Google Drive`,
-            detail: `${e.relPath} (${(sent / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB)`,
-            pct: Math.round(((i + (total ? sent / total : 1)) / Math.max(1, entries.length)) * 90),
-            loadedBytes: sent,
-            totalBytes: total,
-            cancellable: true,
-          });
+      const existingId = tree.files.get(e.relPath)?.id || remoteFiles[e.relPath]?.driveFileId || null;
+      prepared.push({ entry: e, parentId, fileName, existingId });
+    }
+
+    const totalBytesAll = prepared.reduce((acc, p) => acc + Math.max(0, p.entry.size), 0);
+    const inFlightBytes = new Map<string, number>();
+    let doneCount = 0;
+
+    const emitUploadProgress = (activeRel: string) => {
+      let sentAll = 0;
+      for (const v of inFlightBytes.values()) sentAll += v;
+      const pct = totalBytesAll > 0
+        ? Math.min(92, Math.round((sentAll / totalBytesAll) * 90))
+        : Math.min(92, Math.round((doneCount / Math.max(1, prepared.length)) * 90));
+      emit({
+        jobId,
+        kind: 'gdrive',
+        title: `Backing up "${projectTitle}" to Google Drive`,
+        detail: `${doneCount}/${prepared.length} files · ${(sentAll / 1048576).toFixed(1)} / ${(totalBytesAll / 1048576).toFixed(1)} MB · ${activeRel}`,
+        pct,
+        loadedBytes: sentAll,
+        totalBytes: totalBytesAll,
+        cancellable: true,
+      });
+    };
+
+    const uploadOne = async (item: typeof prepared[number]) => {
+      const fid = await this.uploadFileResumable(
+        item.parentId,
+        item.fileName,
+        item.existingId,
+        join(localDir, item.entry.relPath),
+        (sent) => {
+          inFlightBytes.set(item.entry.relPath, sent);
+          emitUploadProgress(item.entry.relPath);
         },
         signal,
       );
+      inFlightBytes.set(item.entry.relPath, item.entry.size);
+      manifestEntries[item.entry.relPath] = { ...item.entry, driveFileId: fid };
       uploaded++;
-    }
+      doneCount++;
+      emitUploadProgress(item.entry.relPath);
+    };
 
-    // Delete files on Drive that were intentionally removed locally (e.g. old serial filenames!)
-    for (const rel of Object.keys(remoteFiles)) {
-      if (!localFiles[rel]) {
-        const oldId = await this.findFileByPath(remoteFolderId, rel);
-        if (oldId) {
-          try { await this.driveFetch(`/files/${oldId}`, { method: 'DELETE', signal }); } catch { /* ignore */ }
-        }
+    const smallItems = prepared.filter((p) => p.entry.size <= CHUNK_SIZE);
+    const largeItems = prepared.filter((p) => p.entry.size > CHUNK_SIZE);
+    await runPool(smallItems, SMALL_TRANSFER_CONCURRENCY, uploadOne, signal);
+    await runPool(largeItems, 1, uploadOne, signal);
+
+    // Delete files on Drive that were intentionally removed locally (using cached remote file IDs!)
+    const staleRelPaths = Object.keys(remoteFiles).filter((rel) => !localFiles[rel]);
+    await runPool(staleRelPaths, SMALL_TRANSFER_CONCURRENCY, async (rel) => {
+      const oldId = tree.files.get(rel)?.id || remoteFiles[rel]?.driveFileId || (await this.findFileByPath(remoteFolderId, rel));
+      if (oldId) {
+        try { await this.driveFetch(`/files/${oldId}`, { method: 'DELETE', signal }); } catch { /* ignore */ }
       }
-    }
+    }, signal);
 
     const newManifest: SyncManifest = {
       version: 1,
@@ -617,10 +838,10 @@ export class GDriveSyncService {
       folderName: basename(localDir),
       updatedAt: new Date().toISOString(),
       deviceName: os.hostname(),
-      files: localFiles,
+      files: manifestEntries,
     };
-    await this.uploadJsonBuffer(remoteFolderId, MANIFEST_NAME, remoteManifestId, newManifest, signal);
-    this.writeBaseManifest(localDir, localFiles);
+    await this.uploadJsonBuffer(remoteFolderId, MANIFEST_NAME, remoteManifestId ?? tree.manifestFileId, newManifest, signal);
+    this.writeBaseManifest(localDir, manifestEntries);
     return { uploaded, skipped };
   }
 
@@ -632,42 +853,67 @@ export class GDriveSyncService {
     emit: (ev: ProgressEvent) => void,
     jobId: string,
     signal?: AbortSignal,
+    remoteTree?: RemoteTreeIndex,
   ): Promise<{ downloaded: number; skipped: number }> {
     ensureProgramScaffold(localDir);
     let downloaded = 0;
     let skipped = 0;
-    const entries = Object.values(remoteManifest.files);
+    const tree = remoteTree || (await this.indexRemoteTree(remoteFolderId, signal));
+    const toDownload: Array<{ entry: SyncFileEntry; safeRel: string; fid: string }> = [];
+    const safeKeepSet = new Set<string>();
 
-    for (let i = 0; i < entries.length; i++) {
-      if (signal?.aborted) throw new Error('Google Drive sync cancelled.');
-      const e = entries[i];
-      if (localFiles[e.relPath]?.sha256 === e.sha256) {
+    for (const e of Object.values(remoteManifest.files)) {
+      const safeRel = sanitizeSyncRelPath(e.relPath, this.opts.sanitizeForWindows);
+      if (!safeRel) continue;
+      safeKeepSet.add(safeRel);
+      if (localFiles[safeRel]?.sha256 === e.sha256) {
         skipped++;
         continue;
       }
-      const fid = await this.findFileByPath(remoteFolderId, e.relPath);
+      const fid = tree.files.get(e.relPath)?.id || e.driveFileId || (await this.findFileByPath(remoteFolderId, e.relPath));
       if (!fid) continue;
+      toDownload.push({ entry: e, safeRel, fid });
+    }
+
+    const totalBytesAll = toDownload.reduce((acc, d) => acc + Math.max(0, d.entry.size), 0);
+    let loadedBytes = 0;
+    let doneCount = 0;
+
+    await runPool(toDownload, SMALL_TRANSFER_CONCURRENCY, async (item) => {
+      const got = await this.downloadDriveFile(item.fid, join(localDir, item.safeRel), signal);
+      loadedBytes += Math.max(got, item.entry.size);
+      downloaded++;
+      doneCount++;
+      const pct = totalBytesAll > 0
+        ? Math.min(92, Math.round((loadedBytes / totalBytesAll) * 90))
+        : Math.min(92, Math.round((doneCount / Math.max(1, toDownload.length)) * 90));
       emit({
         jobId,
         kind: 'gdrive',
         title: `Downloading "${remoteManifest.projectTitle}" from Google Drive`,
-        detail: `${i + 1} of ${entries.length}: ${e.relPath}`,
-        pct: Math.round(((i + 1) / Math.max(1, entries.length)) * 90),
+        detail: `${doneCount}/${toDownload.length} files · ${(loadedBytes / 1048576).toFixed(1)} / ${(totalBytesAll / 1048576).toFixed(1)} MB · ${item.safeRel}`,
+        pct,
+        loadedBytes,
+        totalBytes: totalBytesAll,
         cancellable: true,
       });
-      await this.downloadDriveFile(fid, join(localDir, e.relPath), signal);
-      downloaded++;
-    }
+    }, signal);
 
     // Remove stale local files that were deleted on Drive
     for (const rel of Object.keys(localFiles)) {
-      if (!remoteManifest.files[rel]) {
+      if (!safeKeepSet.has(rel)) {
         const p = join(localDir, rel);
         try { if (existsSync(p)) rmSync(p, { force: true }); } catch { /* ignore */ }
       }
     }
 
-    this.writeBaseManifest(localDir, remoteManifest.files);
+    // Record base manifest keyed by sanitized local relPaths so subsequent incremental syncs match cleanly
+    const baseEntries: Record<string, SyncFileEntry> = {};
+    for (const e of Object.values(remoteManifest.files)) {
+      const safeRel = sanitizeSyncRelPath(e.relPath, this.opts.sanitizeForWindows);
+      if (safeRel) baseEntries[safeRel] = { ...e, relPath: safeRel };
+    }
+    this.writeBaseManifest(localDir, baseEntries);
     return { downloaded, skipped };
   }
 
@@ -695,7 +941,7 @@ export class GDriveSyncService {
       // Discover local & remote program folders
       const localDirs = discoverAllProjectDirs(settings);
       const localByFolder = new Map<string, string>(localDirs.map((d) => [basename(d), d]));
-      const remoteChildren = await this.listFolderChildren(rootFolderId);
+      const remoteChildren = await this.listFolderChildren(rootFolderId, signal);
       const remoteFolders = remoteChildren.filter((c) => c.mimeType === 'application/vnd.google-apps.folder');
       const remoteByFolder = new Map(remoteFolders.map((f) => [f.name, f.id]));
 
@@ -718,24 +964,27 @@ export class GDriveSyncService {
 
         // Case 2: Only exists on Google Drive -> Pull brand-new program onto this PC!
         if (!localDir && remoteFolderId) {
-          const remoteInfo = await this.readRemoteManifest(remoteFolderId, signal);
+          const remoteTree = await this.indexRemoteTree(remoteFolderId, signal);
+          const remoteInfo = await this.readRemoteManifest(remoteFolderId, signal, remoteTree.manifestFileId);
           if (!remoteInfo) continue;
-          const targetDir = join(settings.projectsDir, folderName);
-          const r = await this.pullProjectFromDrive(targetDir, remoteFolderId, {}, remoteInfo.manifest, emit, jobId, signal);
+          const safeFolder = sanitizeProjectFolderName(folderName, this.opts.sanitizeForWindows);
+          const targetDir = join(settings.projectsDir, safeFolder);
+          const r = await this.pullProjectFromDrive(targetDir, remoteFolderId, {}, remoteInfo.manifest, emit, jobId, signal, remoteTree);
           downloaded += r.downloaded; skipped += r.skipped;
-          newProjectsPulled.push(folderName);
+          newProjectsPulled.push(safeFolder);
           continue;
         }
 
-        // Case 3: Exists on BOTH local & Drive -> 3-way SHA-256 diff!
+        // Case 3: Exists on BOTH local & Drive -> 3-way SHA-256 diff with single-pass remote tree!
         if (localDir && remoteFolderId) {
           const localFiles = scanProjectSyncFiles(localDir, settings.gdriveIncludeClipCache);
           const baseFiles = this.readBaseManifest(localDir);
-          const remoteInfo = await this.readRemoteManifest(remoteFolderId, signal);
+          const remoteTree = await this.indexRemoteTree(remoteFolderId, signal);
+          const remoteInfo = await this.readRemoteManifest(remoteFolderId, signal, remoteTree.manifestFileId);
           const title = readProjectTitleSafe(localDir) || remoteInfo?.manifest.projectTitle || folderName;
 
           if (!remoteInfo) {
-            const r = await this.pushProjectToDrive(localDir, remoteFolderId, localFiles, {}, null, title, emit, jobId, signal);
+            const r = await this.pushProjectToDrive(localDir, remoteFolderId, localFiles, {}, null, title, emit, jobId, signal, remoteTree);
             uploaded += r.uploaded; skipped += r.skipped;
             continue;
           }
@@ -751,10 +1000,10 @@ export class GDriveSyncService {
           const remoteChanged = !baseFiles || !manifestsEqual(remoteFiles, baseFiles);
 
           if (localChanged && !remoteChanged) {
-            const r = await this.pushProjectToDrive(localDir, remoteFolderId, localFiles, remoteFiles, remoteInfo.fileId, title, emit, jobId, signal);
+            const r = await this.pushProjectToDrive(localDir, remoteFolderId, localFiles, remoteFiles, remoteInfo.fileId, title, emit, jobId, signal, remoteTree);
             uploaded += r.uploaded; skipped += r.skipped;
           } else if (!localChanged && remoteChanged) {
-            const r = await this.pullProjectFromDrive(localDir, remoteFolderId, localFiles, remoteInfo.manifest, emit, jobId, signal);
+            const r = await this.pullProjectFromDrive(localDir, remoteFolderId, localFiles, remoteInfo.manifest, emit, jobId, signal, remoteTree);
             downloaded += r.downloaded; skipped += r.skipped;
           } else {
             // BOTH computers edited since last sync -> surface clean 3-choice conflict!
@@ -769,7 +1018,7 @@ export class GDriveSyncService {
               remoteDevice: remoteInfo.manifest.deviceName || 'Another computer',
             };
             conflicts.push(conflict);
-            this.pendingConflicts.set(folderName, { conflict, localDir, remoteFolderId, remoteManifest: remoteInfo.manifest });
+            this.pendingConflicts.set(folderName, { conflict, localDir, remoteFolderId, remoteManifest: remoteInfo.manifest, remoteTree });
           }
         }
       }

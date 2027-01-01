@@ -773,7 +773,7 @@ const ctx: AppCtx = {
             ctx.loaded = await bridge.openProject(ctx.loaded.dir);
             render();
           } else {
-            const all = await bridge.listProjects();
+            const all = (await bridge.listProjects()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
             if (all.length > 0) {
               ctx.loaded = await bridge.openProject(all[0].dir);
               ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
