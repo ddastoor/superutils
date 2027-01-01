@@ -1085,12 +1085,12 @@ try {
     await win.waitForTimeout(200);
     const p5 = join(lDir, '05.png');
     await captureLiveBeat(p5, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 5 of 5: Live Cloud Relay Health & Auto-Updates',
-      caption: 'Settings Section 8 checks your Concert Relay VM version live — flagging updates with 1-click Copy Update Command & GitHub Actions Deploy!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 5 of 5: Calm Encrypted Cloud Relay Setup',
+      caption: 'In Normal Mode, connect Dad’s or Mom’s laptop in 1 click by dropping an encrypted .pbrelay file, QR image, or WhatsApp code + spoken passcode!',
       spotlightSelector: '[data-relay-settings-card="1"]',
       scrollIntoView: true,
     });
-    beats.push({ png: p5, narration: 'Finally, in Settings Section 8, Test Connection checks your Concert Relay server version live against GitHub so you always know it is up to date before concert night.' });
+    beats.push({ png: p5, narration: 'Finally, in Settings Section 8, Normal Mode keeps cloud setup completely calm. Just click Import Encrypted Relay Setup, choose the file, QR photo, or WhatsApp code from your family admin, and type the spoken passcode once. Developer and Admin Mode sits quietly below whenever needed.' });
     await win.getByRole('tab', { name: 'Audio & Video' }).click();
     await win.waitForTimeout(180);
 

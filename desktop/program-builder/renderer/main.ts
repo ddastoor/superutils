@@ -30,6 +30,8 @@ import {
   showAboutModal,
   showBakeSideCardsMovieModal,
   showConcertHandoffModal,
+  showExportRelaySetupModal,
+  showImportRelaySetupModal,
   showJoinSegmentsModal,
   showModal,
   showMyProgramsModal,
@@ -662,6 +664,8 @@ const ctx: AppCtx = {
   openAudienceQrModal: (opts) => showAudienceQrModal(ctx, opts),
   openOperatorRemoteModal: (opts) => showOperatorRemoteModal(ctx, opts),
   openRelayQrModal: (opts) => showRelayQrsModal(ctx, opts),
+  openExportRelaySetupModal: () => showExportRelaySetupModal(ctx),
+  openImportRelaySetupModal: (opts) => showImportRelaySetupModal(ctx, opts),
 
   openRehearsal(startIndex?: number) {
     if (!ctx.loaded) return;

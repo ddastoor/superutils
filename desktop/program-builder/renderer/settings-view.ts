@@ -22,6 +22,7 @@ let cachedTooling: ToolingStatus | null = null;
 let cachedGDrive: GDriveStatus | null = null;
 let cachedTutorials: TutorialVideoStatus[] | null = null;
 let cachedRelayConfig: RelayConfigSummary | null = null;
+let relayConfigFetching = false;
 let lastRelayTest: RelayTestResult | null = null;
 let relayTesting = false;
 let downloadingAllTutorials = false;
@@ -33,6 +34,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
 
   if (!loadedOnce) {
     loadedOnce = true;
+    relayConfigFetching = true;
     Promise.all([
       ctx.bridge.getToolingStatus(),
       ctx.bridge.getGDriveStatus(),
@@ -44,9 +46,19 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
         cachedGDrive = g;
         cachedTutorials = tuts;
         cachedRelayConfig = rc;
+        relayConfigFetching = false;
         ctx.render();
       })
-      .catch(() => {});
+      .catch(() => { relayConfigFetching = false; });
+  } else if (!cachedRelayConfig && !relayConfigFetching) {
+    relayConfigFetching = true;
+    ctx.bridge.getRelayConfig()
+      .then((rc) => {
+        cachedRelayConfig = rc;
+        relayConfigFetching = false;
+        ctx.render();
+      })
+      .catch(() => { relayConfigFetching = false; });
   }
 
   const update = async (patch: Partial<typeof s>, reRender = false) => {
@@ -696,176 +708,359 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
     'data-tip': 'Default maximum number of audience guests who can follow Live Concert Cards simultaneously (configurable 5–200, default 50).',
   }) as HTMLInputElement;
 
-  const relayStatusBadge = lastRelayTest
-    ? el(
-        'span',
-        {
-          class: `badge ${!lastRelayTest.ok ? 'err' : (lastRelayTest.updateAvailable ? 'warn' : 'ok')}`,
-          'data-relay-status-badge': '1',
-        },
-        lastRelayTest.message,
-      )
-    : (rc.relayUrl && rc.hasAdminSecret
-        ? el('span', { class: 'badge ok', 'data-relay-status-badge': '1' }, 'Configured ✓ — click Test Connection')
-        : el('span', { class: 'badge', 'data-relay-status-badge': '1' }, 'Not configured yet'));
+  const isDev = Boolean(s.developerMode);
+  const isRelayConfigured = Boolean(rc.relayUrl && rc.hasAdminSecret);
 
-  const saveRelayNow = async (silent = false) => {
-    const saved = await ctx.bridge.saveRelayConfig({
-      relayUrl: relayUrlIn.value.trim(),
-      ...(relaySecretIn.value.trim() ? { adminSecret: relaySecretIn.value.trim() } : {}),
-      defaultMaxAudience: Math.max(5, Math.min(200, Math.round(Number(relayMaxIn.value) || 50))),
+  const openImportSetupFromSettings = (reason?: 'unconfigured' | 'rotated401') => {
+    ctx.openImportRelaySetupModal({
+      reason,
+      onImported: () => {
+        cachedRelayConfig = null;
+        lastRelayTest = null;
+        void ctx.bridge.getRelayConfig().then((fresh) => {
+          cachedRelayConfig = fresh;
+          ctx.render();
+        }).catch(() => ctx.render());
+      },
     });
-    cachedRelayConfig = saved;
-    ctx.settings = await ctx.bridge.getSettings();
-    relaySecretIn.value = '';
-    if (!silent) ctx.toast('Saved Live Concert Cloud Relay settings!', 'ok');
-    return saved;
   };
 
-  root.append(
-    el('section', { class: 'card col', 'data-relay-settings-card': '1' },
-      el('div', { class: 'row-between' },
-        el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '8. Live Concert Cloud Relay (Phone Remote & Audience Live Cards)'),
-        relayStatusBadge,
-      ),
-      el('p', { class: 'muted', style: 'margin:0' },
-        'Works over a SIM mobile-data dongle with zero hall Wi-Fi: gives Dad a full 1:1 Operator Phone Remote (QR + private 6-digit PIN) and lets up to 50 guests follow live synchronized Concert Cards on their phones (strictly zero video/audio streaming, < 1.5 MB per concert).',
-      ),
-      lastRelayTest?.ok && lastRelayTest.updateAvailable && el(
-        'div',
-        {
-          class: 'row-between',
-          'data-relay-update-bar': '1',
-          style: 'padding:10px 12px;border-radius:10px;border:1px solid var(--warn);background:var(--warn-bg);gap:10px',
-        },
-        el('div', { style: 'flex:1;min-width:220px;font-size:0.92em' },
-          el('strong', null, 'Relay VM Update Available: '),
-          `Your cloud relay is running v${lastRelayTest.relayVersion || '1.0.0'}${lastRelayTest.relayCommit ? ` (${lastRelayTest.relayCommit})` : ''}`,
-          lastRelayTest.latestRelayVersion
-            ? ` and v${lastRelayTest.latestRelayVersion}${lastRelayTest.latestRelayCommit ? ` (${lastRelayTest.latestRelayCommit})` : ''} is ready on GitHub.`
-            : ' and a newer v2+ release is ready on GitHub.',
+  if (!isDev) {
+    // ---- Normal Mode (Calm, zero-jargon default for Dad & Mom!) ----
+    const normalBadge = lastRelayTest
+      ? el(
+          'span',
+          {
+            class: `badge ${lastRelayTest.ok ? 'ok' : (lastRelayTest.authFailed401 ? 'warn' : 'err')}`,
+            'data-relay-status-badge': '1',
+          },
+          lastRelayTest.ok
+            ? 'Live Concert Relay Connected ✓ · Ready for Concerts'
+            : (lastRelayTest.authFailed401 ? 'Relay Key Updated — Import New Setup' : lastRelayTest.message),
+        )
+      : (isRelayConfigured
+          ? el('span', { class: 'badge ok', 'data-relay-status-badge': '1' }, 'Live Concert Relay Connected ✓')
+          : el('span', { class: 'badge', 'data-relay-status-badge': '1' }, 'Not connected yet'));
+
+    root.append(
+      el('section', { class: 'card col', 'data-relay-settings-card': '1', 'data-relay-normal-mode': '1' },
+        el('div', { class: 'row-between' },
+          el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '8. Live Concert Cloud Relay (Phone Remote & Audience Live Cards)'),
+          normalBadge,
+        ),
+        el('p', { class: 'muted', style: 'margin:0' },
+          isRelayConfigured
+            ? 'This laptop is connected and ready for Dad’s Phone Remote and Audience Live Concert Cards over a SIM mobile-data dongle (zero hall Wi-Fi needed).'
+            : 'Connect once using the Encrypted Setup Pack (.pbrelay file, WhatsApp code, or QR image) and spoken family passcode from your family admin.',
+        ),
+        lastRelayTest?.authFailed401 && el(
+          'div',
+          {
+            class: 'row-between',
+            'data-relay-401-settings-bar': '1',
+            style: 'padding:10px 12px;border-radius:10px;border:1px solid var(--warn);background:var(--warn-bg);gap:10px',
+          },
+          el('div', { style: 'flex:1;min-width:220px;font-size:0.92em' },
+            el('strong', null, 'Security Key Updated: '),
+            'Your family admin rotated the Cloud Relay key. Click Import Updated Setup to reconnect this laptop.',
+          ),
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-relay-401-settings-import': '1',
+            'data-tip': 'Import the updated encrypted .pbrelay file, QR image, or WhatsApp code to reconnect after a key rotation.',
+            onclick: () => openImportSetupFromSettings('rotated401'),
+          }, 'Import Updated Setup…'),
         ),
         el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
           el('button', {
             type: 'button',
-            class: 'btn sm primary',
-            'data-relay-copy-update-cmd': '1',
-            'data-tip': 'Copy the 1-line Linux/Kubuntu relay-ctl update command to your clipboard to upgrade your Google Cloud relay VM safely.',
+            class: isRelayConfigured ? 'btn' : 'btn primary',
+            'data-relay-import-setup-btn': '1',
+            'data-tip': 'Import a private encrypted .pbrelay file, QR code image, or WhatsApp setup code using your spoken family passcode.',
+            onclick: () => openImportSetupFromSettings(isRelayConfigured ? undefined : 'unconfigured'),
+          }, isRelayConfigured ? 'Update Relay Setup…' : 'Import Encrypted Relay Setup…'),
+          isRelayConfigured && el('button', {
+            type: 'button',
+            class: 'btn ok',
+            disabled: relayTesting,
+            'data-relay-test-btn': '1',
+            'data-tip': 'Check that your laptop can reach the Live Concert Cloud Relay cleanly right now.',
             onclick: async () => {
-              const cmd = lastRelayTest?.updateCommand || 'relay-ctl update';
-              await ctx.bridge.writeClipboardText(cmd);
-              ctx.toast(`Copied "${cmd}" to clipboard!`, 'ok');
+              relayTesting = true;
+              ctx.render();
+              try {
+                lastRelayTest = await ctx.bridge.testRelayConnection();
+                ctx.toast(
+                  lastRelayTest.ok ? 'Live Concert Cloud Relay connected ✓ Ready for concerts!' : lastRelayTest.message,
+                  lastRelayTest.ok ? 'ok' : 'err',
+                );
+              } catch (e: any) {
+                lastRelayTest = { ok: false, message: e?.message || 'Connection test failed.' };
+                ctx.toast(lastRelayTest.message, 'err');
+              } finally {
+                relayTesting = false;
+                ctx.render();
+              }
             },
-          }, 'Copy Update Command'),
+          }, relayTesting ? 'Testing…' : 'Test Connection'),
+          ctx.loaded && isRelayConfigured && el('button', {
+            type: 'button',
+            class: 'btn',
+            'data-relay-open-qrs-from-settings': '1',
+            'data-tip': 'Projector-safe! Open ONLY the Audience Live Concert Cards QR & WhatsApp PNG poster card for the currently open concert (never shows Dad’s private PIN).',
+            onclick: () => ctx.openAudienceQrModal(),
+          }, 'Audience Live Cards QR…'),
+          ctx.loaded && isRelayConfigured && el('button', {
+            type: 'button',
+            class: 'btn',
+            'data-relay-open-operator-from-settings': '1',
+            'data-tip': 'Private! Open Dad’s 1:1 Operator Phone Remote QR & 6-digit PIN (starts behind a projector-safety privacy curtain).',
+            onclick: () => ctx.openOperatorRemoteModal(),
+          }, 'Dad’s Private Remote QR…'),
+        ),
+      ),
+    );
+  } else {
+    // ---- Developer / Admin Mode (Full Senior-Dev Control Panel + Provisioning Generator) ----
+    const relayStatusBadge = lastRelayTest
+      ? el(
+          'span',
+          {
+            class: `badge ${!lastRelayTest.ok ? 'err' : (lastRelayTest.updateAvailable ? 'warn' : 'ok')}`,
+            'data-relay-status-badge': '1',
+          },
+          lastRelayTest.message,
+        )
+      : (isRelayConfigured
+          ? el('span', { class: 'badge ok', 'data-relay-status-badge': '1' }, 'Configured ✓ — click Test Connection')
+          : el('span', { class: 'badge', 'data-relay-status-badge': '1' }, 'Not configured yet'));
+
+    const saveRelayNow = async (silent = false) => {
+      const saved = await ctx.bridge.saveRelayConfig({
+        relayUrl: relayUrlIn.value.trim(),
+        ...(relaySecretIn.value.trim() ? { adminSecret: relaySecretIn.value.trim() } : {}),
+        defaultMaxAudience: Math.max(5, Math.min(200, Math.round(Number(relayMaxIn.value) || 50))),
+      });
+      cachedRelayConfig = saved;
+      ctx.settings = await ctx.bridge.getSettings();
+      relaySecretIn.value = '';
+      if (!silent) ctx.toast('Saved Live Concert Cloud Relay settings!', 'ok');
+      return saved;
+    };
+
+    root.append(
+      el('section', { class: 'card col', 'data-relay-settings-card': '1', 'data-relay-dev-mode': '1' },
+        el('div', { class: 'row-between' },
+          el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '8. Live Concert Cloud Relay (Developer / Admin Panel)'),
+          relayStatusBadge,
+        ),
+        el('p', { class: 'muted', style: 'margin:0' },
+          'Works over a SIM mobile-data dongle with zero hall Wi-Fi: gives Dad a full 1:1 Operator Phone Remote (QR + private 6-digit PIN) and lets up to 50 guests follow live synchronized Concert Cards on their phones (strictly zero video/audio streaming, < 1.5 MB per concert).',
+        ),
+        lastRelayTest?.ok && lastRelayTest.updateAvailable && el(
+          'div',
+          {
+            class: 'row-between',
+            'data-relay-update-bar': '1',
+            style: 'padding:10px 12px;border-radius:10px;border:1px solid var(--warn);background:var(--warn-bg);gap:10px',
+          },
+          el('div', { style: 'flex:1;min-width:220px;font-size:0.92em' },
+            el('strong', null, 'Relay VM Update Available: '),
+            `Your cloud relay is running v${lastRelayTest.relayVersion || '1.0.0'}${lastRelayTest.relayCommit ? ` (${lastRelayTest.relayCommit})` : ''}`,
+            lastRelayTest.latestRelayVersion
+              ? ` and v${lastRelayTest.latestRelayVersion}${lastRelayTest.latestRelayCommit ? ` (${lastRelayTest.latestRelayCommit})` : ''} is ready on GitHub.`
+              : ' and a newer v2+ release is ready on GitHub.',
+          ),
+          el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+            el('button', {
+              type: 'button',
+              class: 'btn sm primary',
+              'data-relay-copy-update-cmd': '1',
+              'data-tip': 'Copy the 1-line Linux/Kubuntu relay-ctl update command to your clipboard to upgrade your Google Cloud relay VM safely.',
+              onclick: async () => {
+                const cmd = lastRelayTest?.updateCommand || 'relay-ctl update';
+                await ctx.bridge.writeClipboardText(cmd);
+                ctx.toast(`Copied "${cmd}" to clipboard!`, 'ok');
+              },
+            }, 'Copy Update Command'),
+            el('button', {
+              type: 'button',
+              class: 'btn sm',
+              'data-relay-open-actions-btn': '1',
+              'data-tip': 'Open the Deploy Concert Relay Server GitHub Actions workflow in your browser to run a 1-click keyless VM update, status check, or rollback.',
+              onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/actions/workflows/concert-relay-deploy.yml'),
+            }, 'Open GitHub Actions Deploy ↗'),
+          ),
+        ),
+        el('div', { class: 'row' },
+          el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
+            el('strong', null, 'Relay Server URL (HTTPS):'),
+            relayUrlIn,
+          ),
+          el('label', { class: 'col', style: 'min-width:170px;gap:5px' },
+            el('strong', null, 'Default Max Guests (5–200):'),
+            relayMaxIn,
+          ),
+        ),
+        el('div', { class: 'row' },
+          el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
+            el('strong', null, 'Relay Admin Secret (Encrypted in OS Vault):'),
+            relaySecretIn,
+          ),
+        ),
+        el('div', { class: 'row' },
+          el('button', {
+            type: 'button',
+            class: 'btn primary',
+            'data-relay-save-btn': '1',
+            'data-tip': 'Save your Cloud Relay URL, encrypted Admin Secret, and default maximum guest limit.',
+            onclick: async () => {
+              try {
+                await saveRelayNow(false);
+                lastRelayTest = null;
+                ctx.render();
+              } catch (e: any) {
+                ctx.toast(e?.message || 'Could not save Relay settings.', 'err');
+              }
+            },
+          }, 'Save Relay Settings'),
+          el('button', {
+            type: 'button',
+            class: 'btn ok',
+            disabled: relayTesting,
+            'data-relay-test-btn': '1',
+            'data-tip': 'Save and test HTTPS reachability + Admin Secret authentication against your Google Cloud e2-micro Concert Relay server.',
+            onclick: async () => {
+              relayTesting = true;
+              ctx.render();
+              try {
+                await saveRelayNow(true);
+                lastRelayTest = await ctx.bridge.testRelayConnection();
+                ctx.toast(lastRelayTest.message, lastRelayTest.ok ? 'ok' : 'err');
+              } catch (e: any) {
+                lastRelayTest = { ok: false, message: e?.message || 'Connection test failed.' };
+                ctx.toast(lastRelayTest.message, 'err');
+              } finally {
+                relayTesting = false;
+                ctx.render();
+              }
+            },
+          }, relayTesting ? 'Testing…' : 'Test Connection'),
+          ctx.loaded && isRelayConfigured && el('button', {
+            type: 'button',
+            class: 'btn',
+            'data-relay-open-qrs-from-settings': '1',
+            'data-tip': 'Projector-safe! Open ONLY the Audience Live Concert Cards QR & WhatsApp PNG poster card for the currently open concert (never shows Dad’s private PIN).',
+            onclick: () => ctx.openAudienceQrModal(),
+          }, 'Audience Live Cards QR…'),
+          ctx.loaded && isRelayConfigured && el('button', {
+            type: 'button',
+            class: 'btn',
+            'data-relay-open-operator-from-settings': '1',
+            'data-tip': 'Private! Open Dad’s 1:1 Operator Phone Remote QR & 6-digit PIN (starts behind a projector-safety privacy curtain).',
+            onclick: () => ctx.openOperatorRemoteModal(),
+          }, 'Dad’s Private Remote QR…'),
+          rc.hasAdminSecret && el('button', {
+            type: 'button',
+            class: 'btn sm danger',
+            'data-relay-clear-secret-btn': '1',
+            'data-tip': 'Remove the saved encrypted Relay Admin Secret from this computer.',
+            onclick: async () => {
+              cachedRelayConfig = await ctx.bridge.saveRelayConfig({ clearAdminSecret: true });
+              lastRelayTest = null;
+              ctx.toast('Cleared saved Relay Admin Secret.', 'info');
+              ctx.render();
+            },
+          }, 'Clear Secret'),
           el('button', {
             type: 'button',
             class: 'btn sm',
-            'data-relay-open-actions-btn': '1',
-            'data-tip': 'Open the Deploy Concert Relay Server GitHub Actions workflow in your browser to run a 1-click keyless VM update, status check, or rollback.',
-            onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/actions/workflows/concert-relay-deploy.yml'),
-          }, 'Open GitHub Actions Deploy ↗'),
+            'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & security hardening guide in your browser.',
+            onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
+          }, 'Step-by-Step GCP e2-micro Setup Guide ↗'),
         ),
-      ),
-      el('div', { class: 'row' },
-        el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
-          el('strong', null, 'Relay Server URL (HTTPS):'),
-          relayUrlIn,
-        ),
-        el('label', { class: 'col', style: 'min-width:170px;gap:5px' },
-          el('strong', null, 'Default Max Guests (5–200):'),
-          relayMaxIn,
-        ),
-      ),
-      el('div', { class: 'row' },
-        el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
-          el('strong', null, 'Relay Admin Secret (Encrypted in OS Vault):'),
-          relaySecretIn,
-        ),
-      ),
-      el('div', { class: 'row' },
-        el('button', {
-          type: 'button',
-          class: 'btn primary',
-          'data-relay-save-btn': '1',
-          'data-tip': 'Save your Cloud Relay URL, encrypted Admin Secret, and default maximum guest limit.',
-          onclick: async () => {
-            try {
-              await saveRelayNow(false);
-              lastRelayTest = null;
-              ctx.render();
-            } catch (e: any) {
-              ctx.toast(e?.message || 'Could not save Relay settings.', 'err');
-            }
-          },
-        }, 'Save Relay Settings'),
-        el('button', {
-          type: 'button',
-          class: 'btn ok',
-          disabled: relayTesting,
-          'data-relay-test-btn': '1',
-          'data-tip': 'Save and test HTTPS reachability + Admin Secret authentication against your Google Cloud e2-micro Concert Relay server.',
-          onclick: async () => {
-            relayTesting = true;
-            ctx.render();
-            try {
-              await saveRelayNow(true);
-              lastRelayTest = await ctx.bridge.testRelayConnection();
-              ctx.toast(lastRelayTest.message, lastRelayTest.ok ? 'ok' : 'err');
-            } catch (e: any) {
-              lastRelayTest = { ok: false, message: e?.message || 'Connection test failed.' };
-              ctx.toast(lastRelayTest.message, 'err');
-            } finally {
-              relayTesting = false;
-              ctx.render();
-            }
-          },
-        }, relayTesting ? 'Testing…' : 'Test Connection'),
-        ctx.loaded && rc.relayUrl && rc.hasAdminSecret && el('button', {
-          type: 'button',
-          class: 'btn',
-          'data-relay-open-qrs-from-settings': '1',
-          'data-tip': 'Projector-safe! Open ONLY the Audience Live Concert Cards QR & WhatsApp PNG poster card for the currently open concert (never shows Dad’s private PIN).',
-          onclick: () => ctx.openAudienceQrModal(),
-        }, 'Audience Live Cards QR…'),
-        ctx.loaded && rc.relayUrl && rc.hasAdminSecret && el('button', {
-          type: 'button',
-          class: 'btn',
-          'data-relay-open-operator-from-settings': '1',
-          'data-tip': 'Private! Open Dad’s 1:1 Operator Phone Remote QR & 6-digit PIN (starts behind a projector-safety privacy curtain).',
-          onclick: () => ctx.openOperatorRemoteModal(),
-        }, 'Dad’s Private Remote QR…'),
-        rc.hasAdminSecret && el('button', {
-          type: 'button',
-          class: 'btn sm danger',
-          'data-tip': 'Remove the saved encrypted Relay Admin Secret from this computer.',
-          onclick: async () => {
-            cachedRelayConfig = await ctx.bridge.saveRelayConfig({ clearAdminSecret: true });
-            lastRelayTest = null;
-            ctx.toast('Cleared saved Relay Admin Secret.', 'info');
-            ctx.render();
-          },
-        }, 'Clear Secret'),
-        el('button', {
-          type: 'button',
-          class: 'btn sm',
-          'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & security hardening guide in your browser.',
-          onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
-        }, 'Step-by-Step GCP e2-micro Setup Guide ↗'),
-      ),
-      el('details', { class: 'collapsible' },
-        el('summary', { 'data-tip': 'View the 4 Always Free Tier guardrails for running your e2-micro Concert Relay at $0/month.' },
-          el('span', null, 'Quick $0/Month Google Cloud Always Free e2-micro Checklist'),
-          el('span', { class: 'muted' }, 'Click to open'),
-        ),
-        el('div', { class: 'collapsible-body' },
-          el('ol', { style: 'margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px' },
-            el('li', null, 'Region MUST be ', el('strong', null, 'us-west1'), ', ', el('strong', null, 'us-central1'), ', or ', el('strong', null, 'us-east1'), ' with machine type ', el('strong', null, 'e2-micro'), '.'),
-            el('li', null, 'Boot disk MUST be ', el('strong', null, 'Standard persistent disk (pd-standard)'), ', ≤ 30 GB (not Balanced or SSD).'),
-            el('li', null, 'Reserve a ', el('strong', null, 'Static IPv4'), ' attached to the running VM, keep Network Tier on ', el('strong', null, 'Premium'), ', and lock ', el('code', null, 'default-allow-ssh'), ' strictly to ', el('code', null, '35.235.240.0/20'), ' (Google IAP only).'),
-            el('li', null, 'Caddy automatically obtains free Let’s Encrypt HTTPS directly for your Static IPv4 — no custom domain or DNS account needed!'),
-            el('li', null, 'Run ', el('code', null, 'setup-gcp-cd.sh'), ' once from Linux to enable keyless GitHub Actions auto-deploy (~45 s updates, zero VM RAM compilation, active-concert guard & instant rollback).'),
+        // Provision Dad's & Mom's Laptops sub-card
+        el('div', {
+          class: 'card col',
+          style: 'background:var(--surface-2);gap:8px;padding:12px 14px',
+          'data-relay-dev-provision-card': '1',
+        },
+          el('div', { class: 'row-between' },
+            el('strong', { style: 'font-family:var(--font-serif);font-size:1.02em' }, 'Provision Dad’s & Mom’s Laptops (Encrypted Setup Pack)'),
+            rc.hasSavedSetupPassphrase
+              ? el('span', { class: 'badge ok' }, 'Family Passcode Saved ✓')
+              : el('span', { class: 'badge' }, 'Private WhatsApp / USB'),
+          ),
+          el('p', { class: 'muted', style: 'margin:0;font-size:0.9em' },
+            'Encrypt your Relay URL & 256-bit Admin Secret into a private .pbrelay file, 1-line WhatsApp code, and scannable QR PNG protected by a spoken family passcode. Regenerate anytime after rotating secrets or changing IPs!',
+          ),
+          el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+            el('button', {
+              type: 'button',
+              class: 'btn primary',
+              disabled: !isRelayConfigured,
+              'data-relay-export-setup-btn': '1',
+              'data-tip': 'Generate or regenerate a private AES-256-GCM encrypted .pbrelay file, 1-line WhatsApp code, and QR PNG poster for Dad’s and Mom’s laptops.',
+              onclick: () => ctx.openExportRelaySetupModal(),
+            }, 'Create / Regenerate Encrypted Setup Pack…'),
+            el('button', {
+              type: 'button',
+              class: 'btn',
+              'data-relay-import-setup-btn': '1',
+              'data-tip': 'Import an encrypted .pbrelay file, QR code image, or WhatsApp setup code onto this laptop using the spoken passcode.',
+              onclick: () => openImportSetupFromSettings(),
+            }, 'Import Encrypted Setup Pack…'),
           ),
         ),
+        el('details', { class: 'collapsible' },
+          el('summary', { 'data-tip': 'View the 4 Always Free Tier guardrails for running your e2-micro Concert Relay at $0/month.' },
+            el('span', null, 'Quick $0/Month Google Cloud Always Free e2-micro Checklist'),
+            el('span', { class: 'muted' }, 'Click to open'),
+          ),
+          el('div', { class: 'collapsible-body' },
+            el('ol', { style: 'margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px' },
+              el('li', null, 'Region MUST be ', el('strong', null, 'us-west1'), ', ', el('strong', null, 'us-central1'), ', or ', el('strong', null, 'us-east1'), ' with machine type ', el('strong', null, 'e2-micro'), '.'),
+              el('li', null, 'Boot disk MUST be ', el('strong', null, 'Standard persistent disk (pd-standard)'), ', ≤ 30 GB (not Balanced or SSD).'),
+              el('li', null, 'Reserve a ', el('strong', null, 'Static IPv4'), ' attached to the running VM, keep Network Tier on ', el('strong', null, 'Premium'), ', and lock ', el('code', null, 'default-allow-ssh'), ' strictly to ', el('code', null, '35.235.240.0/20'), ' (Google IAP only).'),
+              el('li', null, 'Caddy automatically obtains free Let’s Encrypt HTTPS directly for your Static IPv4 — no custom domain or DNS account needed!'),
+              el('li', null, 'Run ', el('code', null, 'setup-gcp-cd.sh'), ' once from Linux to enable keyless GitHub Actions auto-deploy (~45 s updates, zero VM RAM compilation, active-concert guard & instant rollback).'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---- Card 9: App Mode (Normal Mode vs. Developer / Admin Mode) ----
+  root.append(
+    el('section', { class: 'card col', 'data-developer-mode-card': '1' },
+      el('div', { class: 'row-between' },
+        el('h2', { style: 'margin:0;font-family:var(--font-serif)' }, '9. App Mode — Normal vs. Developer / Admin Mode'),
+        el('span', { class: `badge ${isDev ? 'warn' : 'ok'}`, 'data-developer-mode-badge': '1' },
+          isDev ? 'Developer / Admin Mode Active' : 'Normal Mode (Calm Default for Dad & Mom)',
+        ),
+      ),
+      el('p', { class: 'muted', style: 'margin:0' },
+        'Normal Mode keeps cloud server URLs, 64-character keys, and VM deployment tools tucked away so Dad and Mom see only calm everyday controls. Turn on Developer / Admin Mode on your own maintenance laptop to configure the relay server and generate encrypted setup packs.',
+      ),
+      el('label', {
+        class: 'row',
+        style: 'cursor:pointer;font-weight:700;gap:10px;align-self:flex-start',
+        'data-tip': 'Switch between calm Normal Mode (for Dad and Mom) and Developer / Admin Mode (shows raw Relay URL/Secret, VM update checks, and Encrypted Setup Pack Generator).',
+      },
+        el('input', {
+          type: 'checkbox',
+          checked: isDev,
+          'data-developer-mode-toggle': '1',
+          onchange: async (e: Event) => {
+            const next = (e.target as HTMLInputElement).checked;
+            cachedRelayConfig = null;
+            await update({ developerMode: next }, true);
+            ctx.toast(next ? 'Developer / Admin Mode enabled.' : 'Switched back to calm Normal Mode.', 'info');
+          },
+        }),
+        'Enable Developer / Admin Mode (Server Setup & Encrypted Pack Generator)',
       ),
     ),
   );

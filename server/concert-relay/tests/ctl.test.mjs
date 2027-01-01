@@ -424,6 +424,29 @@ try {
     assert.equal(ah.commit, COMMIT_D);
   });
 
+  await test('9. rotate-secret atomically rotates RELAY_ADMIN_SECRET, revokes old secret (401) & passes live health with new secret', async () => {
+    const rot = await runCtl(ctlEnv, ['rotate-secret']);
+    assert.equal(rot.status, 0, `rotate-secret failed:\n${rot.stdout}\n${rot.stderr}`);
+    assert.match(rot.stdout, /Rotated RELAY_ADMIN_SECRET cleanly/);
+
+    const envAfter = readFileSync(envFile, 'utf8');
+    const m = envAfter.match(/^RELAY_ADMIN_SECRET=([a-f0-9]{64})$/m);
+    assert.ok(m, 'env file must contain new 64-char hex RELAY_ADMIN_SECRET');
+    const newSecret = m[1];
+    assert.notEqual(newSecret, secret, 'New rotated secret must differ from original secret');
+
+    const oldAuth = await fetch(`http://127.0.0.1:${relayPort}/api/admin/health`, {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+    assert.equal(oldAuth.status, 401, 'Old secret must be rejected with HTTP 401 after rotation');
+
+    const newAuth = await fetch(`http://127.0.0.1:${relayPort}/api/admin/health`, {
+      headers: { Authorization: `Bearer ${newSecret}` },
+    });
+    assert.equal(newAuth.status, 200, 'New rotated secret must authenticate cleanly');
+    assert.equal((await newAuth.json()).ok, true);
+  });
+
   console.log(`\nALL ${passed}/${passed} CONCERT-RELAY-CTL SANDBOX TESTS PASSED ✓`);
 } finally {
   if (liveWs && liveWs.readyState === WebSocket.OPEN) {

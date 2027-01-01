@@ -394,11 +394,17 @@ This idempotent script:
 - **Automatic:** Every push to `main` touching `server/concert-relay/**` builds, tests, publishes, and updates the VM in ~45 seconds (automatically deferring if a live concert or rehearsal is connected, then catching up automatically once idle).
 - **From Kubuntu (`relay-ctl`):**
   ```bash
-  relay-ctl status          # Active version, live rooms/guests & GitHub update check
-  relay-ctl doctor          # Full SRE check: RAM/swap, daemons, TLS cert expiry, HTTPS speed
-  relay-ctl logs            # Recent concert-relay logs
-  relay-ctl update          # Manual atomic update (add --force only to override active-show guard)
-  relay-ctl rollback        # Instant 2-second rollback to previous release
-  relay-ctl ssh             # Interactive IAP SSH shell
+  relay-ctl status                        # Active version, live rooms/guests & GitHub update status
+  relay-ctl doctor                        # Full SRE check: RAM/swap, daemons, TLS cert expiry, HTTPS speed
+  relay-ctl logs                          # Recent concert-relay logs
+  relay-ctl update                        # Manual atomic update (add --force only to override active-show guard)
+  relay-ctl rollback                      # Instant 2-second rollback to previous release
+  relay-ctl rotate-secret                 # Rotate VM's 256-bit RELAY_ADMIN_SECRET safely & generate a fresh .pbrelay pack
+  relay-ctl export-setup                  # Export AES-256-GCM encrypted .pbrelay + 1-line WhatsApp code locally
+  relay-ctl ssh                           # Interactive IAP SSH shell
   ```
+- **Provisioning Dad’s & Mom’s Laptops (Normal Mode vs. Developer / Admin Mode):**
+  - Brand-new installs on Dad’s and Mom’s laptops open in calm **Normal Mode** (no IP fields, 64-char secrets, or GCP jargon).
+  - Toggle **Developer / Admin Mode** ON at the bottom of Settings on your laptop to open **Create / Regenerate Encrypted Setup Pack…** — produces a private `.pbrelay` file, 1-line `PBRELAY1....` WhatsApp text, and crisp 840×1080 QR Code PNG encrypted with `AES-256-GCM` + 64 MiB `scrypt` (fresh random salt & IV on every export, optional OS Keyring passphrase reuse).
+  - On Dad’s or Mom’s laptop, click **Import Encrypted Relay Setup…** (or drop the `.pbrelay` file / QR PNG image / WhatsApp code), enter the spoken family passcode you tell them over the phone, and Program Builder unlocks, saves encrypted in Windows Credential Vault, and verifies the connection automatically!
 - **From Any Browser:** Open **GitHub Actions → Deploy Concert Relay Server → Run workflow** to trigger `deploy`, `rollback`, `status`, or `doctor` with one click.

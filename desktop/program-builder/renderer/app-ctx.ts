@@ -88,6 +88,8 @@ export interface AppCtx {
   openAudienceQrModal(opts?: { onPrepared?: (prep: any) => void }): void;
   openOperatorRemoteModal(opts?: { onPrepared?: (prep: any) => void }): void;
   openRelayQrModal(opts?: { onPrepared?: () => void }): void;
+  openExportRelaySetupModal(): void;
+  openImportRelaySetupModal(opts?: { reason?: 'unconfigured' | 'rotated401'; onImported?: () => void }): void;
   openRehearsal(startIndex?: number): void;
   openConcertMode(startIndex?: number): void;
   triggerAutoGDriveBackup(reason: string): void;

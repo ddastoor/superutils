@@ -444,6 +444,65 @@ cmd_rollback() {
   log "Rollback complete ✓ Concert Relay v${target_ver} (${target_commit:0:7}) is live."
 }
 
+cmd_rotate_secret() {
+  require_root
+  local force=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --force) force=1 ;;
+      *) err "Unknown option for rotate-secret: $1"; exit 2 ;;
+    esac
+    shift
+  done
+
+  if [[ ! -f "$ENV_FILE" ]]; then
+    err "Environment file ${ENV_FILE} does not exist."
+    exit 1
+  fi
+
+  mkdir -p "$RELAY_ROOT" "$(dirname "$LOCK_FILE")"
+  exec 9>"$LOCK_FILE"
+  if ! flock -w 30 9; then
+    err "Another concert-relay-ctl operation is already running."
+    exit 1
+  fi
+
+  check_active_concert_guard "$force"
+
+  local new_secret
+  new_secret=$("$NODE_BIN" -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+  if [[ ! "$new_secret" =~ ^[a-f0-9]{64}$ ]]; then
+    err "Failed to generate 256-bit Admin Secret."
+    exit 1
+  fi
+
+  local bak_file="${ENV_FILE}.bak.$$"
+  local tmp_file="${ENV_FILE}.tmp.$$"
+  cp -p "$ENV_FILE" "$bak_file"
+
+  if grep -q '^RELAY_ADMIN_SECRET=' "$ENV_FILE"; then
+    sed "s/^RELAY_ADMIN_SECRET=.*/RELAY_ADMIN_SECRET=${new_secret}/" "$ENV_FILE" > "$tmp_file"
+  else
+    cat "$ENV_FILE" > "$tmp_file"
+    printf '\nRELAY_ADMIN_SECRET=%s\n' "$new_secret" >> "$tmp_file"
+  fi
+  chmod 0640 "$tmp_file"
+  if [[ "$SKIP_CHOWN" != "1" ]]; then
+    chown root:concert-relay "$tmp_file" 2>/dev/null || chown root:root "$tmp_file"
+  fi
+  mv -f "$tmp_file" "$ENV_FILE"
+
+  "$SYSTEMCTL_BIN" restart concert-relay.service || true
+  if ! wait_for_healthy_commit ""; then
+    err "Health verification failed after rotating RELAY_ADMIN_SECRET — restoring previous env!"
+    mv -f "$bak_file" "$ENV_FILE"
+    "$SYSTEMCTL_BIN" restart concert-relay.service || true
+    exit 1
+  fi
+  rm -f "$bak_file"
+  log "Rotated RELAY_ADMIN_SECRET cleanly ✓ (older admin tokens revoked; generate a fresh .pbrelay pack for Dad & Mom)."
+}
+
 cmd_timer_tick() {
   require_root
   local manifest_json
@@ -586,6 +645,7 @@ Commands:
   health                       Verify local /healthz + authenticated /api/admin/health (JSON output)
   logs [lines]                 Print recent concert-relay journald logs (default 60, max 500)
   doctor                       Full SRE report: status, RAM/swap, disk, daemons, TLS cert expiry & ports
+  rotate-secret [--force]      Rotate 256-bit RELAY_ADMIN_SECRET atomically (root-only, active-concert guarded)
   timer-tick                   Lightweight 10-min catch-up check (deferred silently while concerts are live)
 EOF
 }
@@ -593,9 +653,10 @@ EOF
 CMD="${1:-}"
 shift || true
 case "$CMD" in
-  update)     cmd_update "$@" ;;
-  rollback)   cmd_rollback "$@" ;;
-  status)     cmd_status ;;
+  update)        cmd_update "$@" ;;
+  rollback)      cmd_rollback "$@" ;;
+  rotate-secret) cmd_rotate_secret "$@" ;;
+  status)        cmd_status ;;
   health)     cmd_health ;;
   logs)       cmd_logs "$@" ;;
   doctor)     cmd_doctor ;;

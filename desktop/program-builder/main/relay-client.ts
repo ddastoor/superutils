@@ -15,10 +15,18 @@ import {
   type RelayConfigSummary,
   type RelayLiveStatus,
   type RelayRoomPrepared,
+  type RelaySetupExportOptions,
+  type RelaySetupExportResult,
+  type RelaySetupImportResult,
   type RelayTestResult,
 } from '../../../src/lib/program-desktop';
 import type { SecretCodec } from './gdrive-sync';
 import { atomicWriteFile, DATA_DIR, loadSettings, saveSettings } from './projects';
+import {
+  decryptRelaySetupPack,
+  encryptRelaySetupPack,
+  generateSpokenPassphrase,
+} from './relay-setup-pack';
 
 export interface RelayClientDeps {
   userDataDir: () => string;
@@ -116,6 +124,10 @@ export class ConcertRelayClient {
     return join(this.deps.userDataDir(), 'relay-secret.enc');
   }
 
+  private setupPassFilePath(): string {
+    return join(this.deps.userDataDir(), 'relay-setup-pass.enc');
+  }
+
   private readAdminSecret(): string {
     const p = this.secretFilePath();
     if (!existsSync(p)) return '';
@@ -137,13 +149,141 @@ export class ConcertRelayClient {
     atomicWriteFile(p, this.deps.secretCodec.encrypt(clean));
   }
 
+  private readSavedSetupPassphrase(): string {
+    const p = this.setupPassFilePath();
+    if (!existsSync(p)) return '';
+    try {
+      return this.deps.secretCodec.decrypt(readFileSync(p, 'utf8').trim()).trim();
+    } catch {
+      return '';
+    }
+  }
+
+  private writeSavedSetupPassphrase(passphrase: string): void {
+    const p = this.setupPassFilePath();
+    const clean = String(passphrase || '').trim();
+    if (!clean) {
+      if (existsSync(p)) rmSync(p, { force: true });
+      return;
+    }
+    mkdirSync(this.deps.userDataDir(), { recursive: true });
+    atomicWriteFile(p, this.deps.secretCodec.encrypt(clean));
+  }
+
+  clearSavedSetupPassphrase(): RelayConfigSummary {
+    this.writeSavedSetupPassphrase('');
+    return this.getConfig();
+  }
+
   getConfig(): RelayConfigSummary {
     const s = loadSettings(this.deps.userDataDir(), this.deps.defaultProjectsRoot());
     return {
       relayUrl: (s.relayUrl || '').trim(),
       hasAdminSecret: Boolean(this.readAdminSecret()),
       defaultMaxAudience: Math.max(5, Math.min(200, Math.round(Number(s.relayDefaultMaxAudience) || 50))),
+      hasSavedSetupPassphrase: Boolean(this.readSavedSetupPassphrase()),
     };
+  }
+
+  exportSetupPack(opts: RelaySetupExportOptions): RelaySetupExportResult {
+    const s = loadSettings(this.deps.userDataDir(), this.deps.defaultProjectsRoot());
+    const relayUrl = (s.relayUrl || '').trim();
+    const adminSecret = this.readAdminSecret();
+    if (!relayUrl) {
+      throw new Error('Save your Relay Server URL in Developer Mode before creating an encrypted setup pack.');
+    }
+    if (!adminSecret) {
+      throw new Error('Save your 256-bit Relay Admin Secret before creating an encrypted setup pack.');
+    }
+    const defaultMaxAudience = Math.max(5, Math.min(200, Math.round(Number(s.relayDefaultMaxAudience) || 50)));
+    let pass = String(opts?.passphrase || '').trim();
+    if (!pass && opts?.useSavedPassphrase) {
+      pass = this.readSavedSetupPassphrase();
+    }
+    if (!pass) {
+      throw new Error('Enter a spoken family passcode (or click Generate New Spoken Passcode).');
+    }
+
+    const includeVenueAndPresenter = Boolean(opts?.includeVenueAndPresenter);
+    const enc = encryptRelaySetupPack(
+      {
+        relayUrl,
+        adminSecret,
+        defaultMaxAudience,
+        ...(includeVenueAndPresenter && s.defaultVenue?.trim() ? { defaultVenue: s.defaultVenue.trim() } : {}),
+        ...(includeVenueAndPresenter && s.defaultPresenterName?.trim() ? { defaultPresenterName: s.defaultPresenterName.trim() } : {}),
+      },
+      pass,
+    );
+
+    if (opts?.rememberPassphrase) {
+      this.writeSavedSetupPassphrase(pass);
+    }
+
+    const qrSvg = makeQrSvg(enc.payloadToken);
+    const whatsappMessage = [
+      'Program Builder — Encrypted Concert Relay Setup',
+      '',
+      'Open Program Builder -> Settings -> 8. Live Concert Cloud Relay -> Import Encrypted Relay Setup, paste this whole message (or import the attached .pbrelay / QR image), and enter the spoken passcode I tell you over the phone:',
+      '',
+      enc.payloadToken,
+    ].join('\n');
+
+    return {
+      payloadToken: enc.payloadToken,
+      fileJson: enc.fileJson,
+      suggestedFileName: 'Program_Builder_Relay_Setup.pbrelay',
+      qrSvg,
+      whatsappMessage,
+      hasSavedPassphrase: Boolean(this.readSavedSetupPassphrase()),
+      includedVenueAndPresenter: Boolean(
+        includeVenueAndPresenter && (s.defaultVenue?.trim() || s.defaultPresenterName?.trim()),
+      ),
+      relayUrl,
+      defaultMaxAudience,
+    };
+  }
+
+  async importSetupPack(rawInput: string, passphrase: string): Promise<RelaySetupImportResult> {
+    const plain = decryptRelaySetupPack(rawInput, passphrase);
+    const settingsPatch: Record<string, any> = {
+      relayUrl: plain.relayUrl,
+      relayDefaultMaxAudience: plain.defaultMaxAudience,
+    };
+    if (plain.defaultVenue) settingsPatch.defaultVenue = plain.defaultVenue;
+    if (plain.defaultPresenterName) settingsPatch.defaultPresenterName = plain.defaultPresenterName;
+    saveSettings(this.deps.userDataDir(), this.deps.defaultProjectsRoot(), settingsPatch);
+    this.writeAdminSecret(plain.adminSecret);
+
+    const testResult = await this.testConnection();
+    const extras: string[] = [];
+    if (plain.defaultVenue) extras.push(`Venue: ${plain.defaultVenue}`);
+    if (plain.defaultPresenterName) extras.push(`Presenter: ${plain.defaultPresenterName}`);
+    const extraNote = extras.length ? ` (${extras.join(' · ')})` : '';
+    if (testResult.ok) {
+      return {
+        ok: true,
+        message: `Unlocked & connected ✓${extraNote}`,
+        relayUrl: plain.relayUrl,
+        defaultMaxAudience: plain.defaultMaxAudience,
+        appliedVenue: plain.defaultVenue,
+        appliedPresenter: plain.defaultPresenterName,
+        testResult,
+      };
+    }
+    return {
+      ok: true,
+      message: `Unlocked & saved${extraNote} — note: ${testResult.message}`,
+      relayUrl: plain.relayUrl,
+      defaultMaxAudience: plain.defaultMaxAudience,
+      appliedVenue: plain.defaultVenue,
+      appliedPresenter: plain.defaultPresenterName,
+      testResult,
+    };
+  }
+
+  static generateSpokenPassphrase(): string {
+    return generateSpokenPassphrase();
   }
 
   saveConfig(patch: {
@@ -209,7 +349,11 @@ export class ConcertRelayClient {
       ]);
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
-        return { ok: false, message: 'Server reached, but Admin Secret was rejected (401). Double-check the secret from your VM.' };
+        return {
+          ok: false,
+          authFailed401: true,
+          message: 'Server reached, but Admin Secret was rejected (401). If the relay secret was rotated, import the updated Encrypted Setup Pack.',
+        };
       }
       if (!res.ok || !data?.ok) {
         return { ok: false, message: data?.error || `Relay returned HTTP ${res.status}.` };
@@ -382,6 +526,9 @@ export class ConcertRelayClient {
       operatorPin = generateOperatorPin();
       while (guestCode === operatorPin) operatorPin = generateOperatorPin();
       ({ res, data: created } = await postRoom(roomId));
+    }
+    if (res.status === 401) {
+      throw new Error('RELAY_401: Your Concert Relay security key was updated on the server. Import the updated Encrypted Setup Pack to reconnect.');
     }
     if (!res.ok || !created?.ok) {
       throw new Error(created?.error || `Could not reserve relay room (HTTP ${res.status}).`);

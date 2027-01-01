@@ -2369,9 +2369,33 @@ try {
     const startedRelay = await relaySrv.start();
     let mobileBrowser = null;
     try {
-      // 1. Settings -> Card 8: Configure Relay URL + Encrypted Admin Secret + Test Connection (Update Available -> Up to Date)!
+      // 1. Settings -> Card 8: Verify calm Normal Mode default (NO raw URL/secret inputs or GCP jargon!),
+      //    then switch ON Developer / Admin Mode -> configure Relay + test Update Available & Up-to-date,
+      //    export Encrypted Setup Pack (.pbrelay + QR PNG), switch back to Normal Mode, import via REAL QR PNG (zxing-wasm!)
+      //    AND test HTTP 401 rotated-secret auto-recovery!
       await win.getByRole('tab', { name: 'Settings' }).click();
       await win.waitForSelector('[data-relay-settings-card="1"]', { timeout: 6000 });
+      const normalModeCheck = await win.evaluate(() => ({
+        isNormalCard: Boolean(document.querySelector('[data-relay-normal-mode="1"]')),
+        hasRawUrlInput: Boolean(document.querySelector('[data-relay-url-input="1"]')),
+        hasRawSecretInput: Boolean(document.querySelector('[data-relay-secret-input="1"]')),
+        hasImportBtn: Boolean(document.querySelector('[data-relay-import-setup-btn="1"]')),
+        hasDevToggle: Boolean(document.querySelector('[data-developer-mode-toggle="1"]')),
+      }));
+      ok(
+        normalModeCheck.isNormalCard && !normalModeCheck.hasRawUrlInput && !normalModeCheck.hasRawSecretInput && normalModeCheck.hasImportBtn && normalModeCheck.hasDevToggle,
+        'Settings opens in calm Normal Mode by default (zero raw URL/secret inputs or GCP jargon; Import Setup + bottom Developer toggle visible)',
+      );
+      await assertAllVisibleButtonsHaveTooltips(win, 'Settings Section 8 Normal Mode');
+      await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
+      await win.screenshot({ path: join(shotsDir, '19c_relay_settings_normal_mode.png') });
+
+      // Enable Developer / Admin Mode via bottom Settings toggle
+      await win.locator('[data-developer-mode-toggle="1"]').scrollIntoViewIfNeeded();
+      await win.locator('[data-developer-mode-toggle="1"]').check();
+      await win.waitForSelector('[data-relay-dev-mode="1"] [data-relay-url-input="1"]', { timeout: 6000 });
+      ok(true, 'Toggling Developer / Admin Mode ON unlocks manual Relay settings, VM version checks & Encrypted Setup Pack Generator');
+
       await win.locator('[data-relay-url-input="1"]').fill(startedRelay.url);
       await win.locator('[data-relay-secret-input="1"]').fill(relaySecret);
       await win.locator('[data-relay-max-audience-input="1"]').fill('50');
@@ -2383,8 +2407,8 @@ try {
       );
       const hasUpdateBar = await win.locator('[data-relay-update-bar="1"]').isVisible();
       const badgeHasWarn = await win.evaluate(() => document.querySelector('[data-relay-status-badge="1"]')?.classList.contains('warn'));
-      ok(hasUpdateBar && badgeHasWarn, 'Settings -> Section 8 shows amber Update Available badge & update bar when VM lags behind GitHub release');
-      await assertAllVisibleButtonsHaveTooltips(win, 'Settings Section 8 Live Concert Cloud Relay (Update Available)');
+      ok(hasUpdateBar && badgeHasWarn, 'Settings -> Section 8 (Dev Mode) shows amber Update Available badge & update bar when VM lags behind GitHub release');
+      await assertAllVisibleButtonsHaveTooltips(win, 'Settings Section 8 Developer Mode (Update Available)');
       await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
       await win.screenshot({ path: join(shotsDir, '19b_relay_settings_update_available.png') });
 
@@ -2395,7 +2419,7 @@ try {
       ok(copiedCmd === 'relay-ctl update', `Copy Update Command copied "${copiedCmd}" to OS clipboard`);
 
       // Now simulate VM caught up to latest version -> badge switches to green "Up to date" and update bar disappears!
-      mockRelayLatestPayload = { version: '2.1.0', protocolVersion: 2, commit: 'local', shortCommit: 'local' };
+      mockRelayLatestPayload = { version: '2.2.0', protocolVersion: 2, commit: 'local', shortCommit: 'local' };
       await win.locator('[data-relay-test-btn="1"]').click();
       await win.waitForFunction(
         () => (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Up to date'),
@@ -2403,9 +2427,106 @@ try {
         { timeout: 8000 },
       );
       const barHiddenNow = !(await win.locator('[data-relay-update-bar="1"]').isVisible().catch(() => false));
-      ok(barHiddenNow, 'Settings -> Section 8 switches to green Connected ✓ · Up to date and hides update bar when VM is current');
+      ok(barHiddenNow, 'Settings -> Section 8 (Dev Mode) switches to green Connected ✓ · Up to date and hides update bar when VM is current');
       await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
       await win.screenshot({ path: join(shotsDir, '19_relay_settings.png') });
+
+      // Developer Mode: Generate Encrypted Setup Pack -> Copy 840x1080 QR PNG to clipboard -> Verify 1-click OS Keyring reuse!
+      await win.locator('[data-relay-export-setup-btn="1"]').click();
+      await win.waitForSelector('[data-relay-export-modal="1"] [data-relay-export-pass="1"]', { timeout: 6000 });
+      await win.locator('[data-relay-export-pass="1"]').fill('beethoven-4829');
+      await win.locator('[data-relay-generate-pack-btn="1"]').click();
+      await win.waitForSelector('[data-relay-export-result="1"] [data-relay-export-qr="1"] svg', { timeout: 8000 });
+      const token1 = (await win.locator('[data-relay-export-token="1"]').inputValue()).trim();
+      ok(token1.startsWith('PBRELAY1.') && token1.length > 120, `Developer Mode generated AES-256-GCM encrypted PBRELAY1 pack (${token1.length} chars) + QR SVG`);
+      await assertAllVisibleButtonsHaveTooltips(win, 'Developer Encrypted Setup Pack Export Modal');
+      await win.screenshot({ path: join(shotsDir, '19d_relay_export_setup_modal.png') });
+
+      // Copy the real 840x1080 Encrypted Setup QR Poster PNG via clipboard & save to disk for offline zxing-wasm import test!
+      await win.locator('[data-relay-export-copy-qr="1"]').click();
+      await win.waitForTimeout(350);
+      const setupQrPngB64 = await app.evaluate(({ clipboard }) => {
+        const img = clipboard.readImage();
+        return img.isEmpty() ? '' : img.toPNG().toString('base64');
+      });
+      ok(setupQrPngB64.length > 2000, 'Copy QR Image for WhatsApp produced real non-empty 840×1080 Setup QR Poster PNG on clipboard');
+      const setupQrPngPath = join(relayDataDir, 'exported_setup_qr.png');
+      writeFileSync(setupQrPngPath, Buffer.from(setupQrPngB64, 'base64'));
+
+      // Close & reopen Export modal -> assert Saved in OS Keyring ✓ & 1-click regeneration produces fresh distinct token!
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(200);
+      await win.locator('[data-relay-export-setup-btn="1"]').click();
+      await win.waitForSelector('[data-relay-saved-pass-badge="1"]', { timeout: 6000 });
+      await win.locator('[data-relay-generate-pack-btn="1"]').click();
+      await win.waitForSelector('[data-relay-export-token="1"]', { timeout: 8000 });
+      const token2 = (await win.locator('[data-relay-export-token="1"]').inputValue()).trim();
+      ok(token2.startsWith('PBRELAY1.') && token2 !== token1, '1-click OS Keyring reuse regenerated a fresh distinct PBRELAY1 ciphertext (fresh random salt+IV)');
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(200);
+
+      // Clear secret + switch back to calm Normal Mode (simulating Dad's clean Windows laptop!)
+      await win.locator('[data-relay-clear-secret-btn="1"]').click();
+      await win.waitForTimeout(200);
+      await win.locator('[data-developer-mode-toggle="1"]').scrollIntoViewIfNeeded();
+      await win.locator('[data-developer-mode-toggle="1"]').uncheck();
+      await win.waitForSelector('[data-relay-normal-mode="1"]', { timeout: 6000 });
+
+      // Normal Mode Import via REAL 840x1080 QR PNG decoded 100% offline by zxing-wasm/reader!
+      await win.locator('[data-relay-import-setup-btn="1"]').click();
+      await win.waitForSelector('[data-relay-import-modal="1"]', { timeout: 6000 });
+      await win.locator('[data-relay-import-file="1"]').setInputFiles(setupQrPngPath);
+      await win.waitForFunction(
+        () => (document.querySelector('[data-relay-import-dropzone="1"]')?.textContent || '').includes('QR image decoded ✓'),
+        undefined,
+        { timeout: 10000 },
+      );
+      ok(true, 'Normal Mode decoded real 840×1080 Encrypted Setup QR PNG 100% offline via zxing-wasm/reader');
+      await assertAllVisibleButtonsHaveTooltips(win, 'Normal Mode Encrypted Relay Setup Import Modal');
+      await win.screenshot({ path: join(shotsDir, '19e_relay_import_setup_modal.png') });
+
+      // Wrong spoken passcode rejected cleanly before unlocking with real passcode
+      await win.locator('[data-relay-import-passphrase="1"]').fill('wrong-pass-0000');
+      await win.locator('[data-relay-import-submit="1"]').click();
+      await win.waitForFunction(
+        () => /incorrect spoken passcode/i.test(document.querySelector('[data-relay-import-status="1"]')?.textContent || ''),
+        undefined,
+        { timeout: 8000 },
+      );
+      ok(true, 'Wrong spoken passcode rejected cleanly by AES-256-GCM auth tag');
+
+      // Correct spoken passcode unlocks, saves encrypted in OS Vault, tests connection & closes modal cleanly!
+      await win.locator('[data-relay-import-passphrase="1"]').fill('beethoven-4829');
+      await win.locator('[data-relay-import-submit="1"]').click();
+      await win.waitForFunction(
+        () => !document.querySelector('[data-relay-import-modal="1"]') &&
+          (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Connected ✓'),
+        undefined,
+        { timeout: 10000 },
+      );
+      ok(true, 'Normal Mode unlocked QR Setup Pack with spoken passcode, saved encrypted secret & verified Connected ✓');
+
+      // Simulate rotated VM secret (HTTP 401): overwrite local secret with a stale one, open Audience QR -> assert 401 recovery shortcut!
+      await win.evaluate(async () => {
+        await window.programDesktop.saveRelayConfig({ adminSecret: 'stale0000000000000000000000000000000000000000000000000000000000' });
+      });
+      await win.getByRole('tab', { name: 'Audio & Video' }).click();
+      await win.waitForTimeout(180);
+      await win.locator('[data-top-menu-btn="show"]').click();
+      await win.waitForSelector('[data-menu-item="relay-qrs"]', { timeout: 4000 });
+      await win.locator('[data-menu-item="relay-qrs"]').click();
+      await win.waitForSelector('[data-relay-401-panel="1"] [data-relay-401-import-btn="1"]', { timeout: 8000 });
+      ok(true, 'HTTP 401 (rotated VM secret) automatically displays calm 1-click "Import Updated Relay Setup…" recovery panel');
+      await win.locator('[data-relay-401-import-btn="1"]').click();
+      await win.waitForSelector('[data-relay-import-modal="1"] [data-relay-import-paste="1"]', { timeout: 6000 });
+      await win.locator('[data-relay-import-paste="1"]').fill(`Hi Dad, updated code: ${token2}`);
+      await win.locator('[data-relay-import-passphrase="1"]').fill('beethoven-4829');
+      await win.locator('[data-relay-import-submit="1"]').click();
+      // Auto-retries and opens the real projector-safe Audience Live Cards QR modal seamlessly!
+      await win.waitForSelector('[data-audience-qr-modal="1"] [data-relay-audience-qr="1"] svg', { timeout: 10000 });
+      ok(true, 'Pasting WhatsApp PBRELAY1 code on HTTP 401 recovery reconnected & automatically opened Audience Live Cards QR!');
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(200);
 
       // 2. Open Show ▾ -> Audience Live Cards QR (Projector-Safe)… -> Verify Audience QR ONLY (ZERO Dad PIN/URL in DOM!) & WhatsApp PNG Clipboard Copy!
       await win.getByRole('tab', { name: 'Audio & Video' }).click();

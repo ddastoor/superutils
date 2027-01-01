@@ -22,6 +22,7 @@ import {
   type ProjectBuildEval,
   type ProjectSummary,
   type RelayRoomPrepared,
+  type RelaySetupExportResult,
   type RemovableDrive,
   type RepertoireArchiveReport,
   type ToolingStatus,
@@ -32,6 +33,7 @@ import {
 import { getBuildingBlockSourceIds, supportsOnScreenDisplayCards, type ProgramItem, type VideoTransition } from '../../../src/lib/program';
 import { fmtHumanDuration, fmtMinSec, renderQuickGuideHtml } from '../../../src/lib/program-notes';
 import { el, renderInlineProgress, type AppCtx } from './app-ctx';
+import { decodeQrFromImageBlob } from './qr-image-decode';
 import { hideTooltipNow } from './tooltips';
 
 const modalStack: Array<{ backdrop: HTMLElement; close: () => void }> = [];
@@ -2720,30 +2722,663 @@ async function renderAudienceQrPosterPngDataUrl(
   return canvas.toDataURL('image/png');
 }
 
-function renderRelayNotConfiguredPanel(ctx: AppCtx, close: () => void): HTMLElement {
-  return el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
-    el('strong', { style: 'font-family:var(--font-serif);font-size:1.12em' }, 'Connect Your Concert Relay Server First'),
+function renderRelayNotConfiguredPanel(
+  ctx: AppCtx,
+  close: () => void,
+  opts?: { onImported?: () => void },
+): HTMLElement {
+  const isDev = Boolean(ctx.settings.developerMode);
+  return el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px', 'data-relay-not-configured-panel': '1' },
+    el('strong', { style: 'font-family:var(--font-serif);font-size:1.12em' }, 'Connect Your Live Concert Cloud Relay First'),
     el('p', { class: 'muted', style: 'margin:0' },
-      'Program Builder’s Live Concert Cloud Relay runs over a SIM mobile-data dongle (no hall Wi-Fi needed) to give Dad a private Phone Remote and let up to 50 audience guests follow synced Concert Cards (zero video/audio streaming).',
+      isDev
+        ? 'Live Concert Cloud Relay is not configured on this laptop yet. Import an Encrypted Setup Pack or configure your e2-micro HTTPS URL & Admin Secret in Settings.'
+        : 'Ready to use the Phone Remote and Audience Live Cards? Ask your family admin for your Encrypted Setup Pack (.pbrelay file, WhatsApp code, or QR image) and spoken passcode, then click below.',
     ),
-    el('div', { class: 'row' },
+    el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
       el('button', {
         type: 'button',
         class: 'btn primary',
-        'data-tip': 'Jump directly to Settings → 8. Live Concert Cloud Relay to paste your e2-micro HTTPS URL and encrypted Admin Secret.',
+        'data-relay-not-cfg-import-btn': '1',
+        'data-tip': 'Import an encrypted .pbrelay file, QR image, or WhatsApp code using the spoken family passcode to connect this laptop in one step.',
+        onclick: () => {
+          close();
+          ctx.openImportRelaySetupModal({
+            reason: 'unconfigured',
+            onImported: opts?.onImported,
+          });
+        },
+      }, 'Import Encrypted Relay Setup…'),
+      el('button', {
+        type: 'button',
+        class: 'btn',
+        'data-tip': 'Open Settings → 8. Live Concert Cloud Relay.',
         onclick: () => {
           close();
           ctx.activeTab = 'settings';
           ctx.render();
         },
-      }, 'Open Settings → Live Concert Cloud Relay'),
-      el('button', {
+      }, 'Open Settings'),
+      isDev && el('button', {
         type: 'button',
-        class: 'btn',
+        class: 'btn sm',
         'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & hardening guide in your browser.',
         onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
       }, 'Step-by-Step GCP Setup Guide ↗'),
     ),
+  );
+}
+
+function renderRelay401Panel(
+  ctx: AppCtx,
+  close: () => void,
+  onImported: () => void,
+): HTMLElement {
+  return el('div', {
+    class: 'card col',
+    style: 'background:var(--warn-bg);border:1.5px solid var(--warn);gap:10px',
+    'data-relay-401-panel': '1',
+  },
+    el('strong', { style: 'font-family:var(--font-serif);font-size:1.1em' }, 'Cloud Relay Security Key Was Updated'),
+    el('p', { class: 'muted', style: 'margin:0' },
+      'The relay server rejected this laptop’s older saved key (HTTP 401). Import the updated Encrypted Setup Pack from your family admin to reconnect automatically.',
+    ),
+    el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+      el('button', {
+        type: 'button',
+        class: 'btn primary',
+        'data-relay-401-import-btn': '1',
+        'data-tip': 'Import the updated encrypted .pbrelay file, QR image, or WhatsApp code to reconnect after a secret rotation.',
+        onclick: () => {
+          close();
+          ctx.openImportRelaySetupModal({ reason: 'rotated401', onImported });
+        },
+      }, 'Import Updated Relay Setup…'),
+      el('button', {
+        type: 'button',
+        class: 'btn',
+        'data-tip': 'Open Settings → 8. Live Concert Cloud Relay.',
+        onclick: () => {
+          close();
+          ctx.activeTab = 'settings';
+          ctx.render();
+        },
+      }, 'Open Settings'),
+    ),
+  );
+}
+
+async function renderSetupPackQrPosterPngDataUrl(qrSvg: string, includedVenueAndPresenter: boolean): Promise<string> {
+  const W = 840;
+  const H = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const c = canvas.getContext('2d');
+  if (!c) throw new Error('Canvas 2D unavailable.');
+
+  c.fillStyle = '#fbf6ec';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = '#a07234';
+  c.lineWidth = 8;
+  c.strokeRect(26, 26, W - 52, H - 52);
+
+  c.fillStyle = '#2d1c12';
+  c.fillRect(26, 26, W - 52, 160);
+  c.fillStyle = '#e7c68c';
+  c.font = '700 22px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.fillText('PROGRAM BUILDER · PRIVATE FAMILY SETUP', W / 2, 82);
+
+  c.fillStyle = '#fff9ee';
+  c.font = '700 38px Georgia, "Times New Roman", serif';
+  c.fillText('Encrypted Cloud Relay Setup QR', W / 2, 142);
+
+  // Generous pure-white quiet zone so zxing-wasm decodes reliably even after WhatsApp JPEG compression
+  const qrBoxSize = 540;
+  const qrX = Math.round((W - qrBoxSize) / 2);
+  const qrY = 230;
+  c.fillStyle = '#ffffff';
+  c.fillRect(qrX, qrY, qrBoxSize, qrBoxSize);
+  c.strokeStyle = '#c5a265';
+  c.lineWidth = 4;
+  c.strokeRect(qrX, qrY, qrBoxSize, qrBoxSize);
+
+  const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`;
+  await new Promise<void>((resolveImg, rejectImg) => {
+    const img = new Image();
+    img.onload = () => {
+      c.drawImage(img, qrX + 26, qrY + 26, qrBoxSize - 52, qrBoxSize - 52);
+      resolveImg();
+    };
+    img.onerror = () => rejectImg(new Error('Could not render encrypted setup QR SVG.'));
+    img.src = svgUrl;
+  });
+
+  c.fillStyle = '#2d1c12';
+  c.font = '700 26px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText('How to Import on Dad’s or Mom’s Laptop:', W / 2, 838);
+
+  c.fillStyle = '#4a3a2d';
+  c.font = '600 22px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText('1. Open Program Builder → Settings → Live Concert Cloud Relay', W / 2, 886);
+  c.fillText('2. Click “Import Encrypted Relay Setup…” and choose this image', W / 2, 924);
+  c.fillText('3. Enter the spoken family passcode told over the phone', W / 2, 962);
+
+  c.fillStyle = '#7a6450';
+  c.font = '600 18px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText(
+    includedVenueAndPresenter
+      ? 'AES-256-GCM + scrypt encrypted · Includes Relay URL, Key & Hall Defaults'
+      : 'AES-256-GCM + scrypt encrypted · Safe to share privately via WhatsApp or USB',
+    W / 2,
+    1022,
+  );
+
+  return canvas.toDataURL('image/png');
+}
+
+/**
+ * Developer / Admin Mode Provisioning Modal:
+ * Encrypts Relay URL + 256-bit Admin Secret + Max Guests (+ optional Venue/Presenter)
+ * with AES-256-GCM + scrypt (fresh random salt+IV on every export) into:
+ *   1. `.pbrelay` file
+ *   2. 1-line `PBRELAY1....` WhatsApp text code
+ *   3. Crisp 840×1080 QR Code PNG poster
+ */
+export function showExportRelaySetupModal(ctx: AppCtx): void {
+  if (document.querySelector('[data-relay-export-modal="1"]')) return;
+  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-relay-export-modal': '1' },
+    el('span', { class: 'muted' }, 'Loading Cloud Relay configuration…'),
+  );
+  let close: () => void = () => {};
+  let hasSavedPass = false;
+  let showPass = true;
+  let passValue = '';
+  let rememberPass = true;
+  let includeVenuePresenter = false;
+  let generated: RelaySetupExportResult | null = null;
+  let busy = false;
+  let errText = '';
+
+  const renderBody = () => {
+    const passIn = el('input', {
+      class: 'input',
+      type: showPass ? 'text' : 'password',
+      style: 'flex:1;min-width:210px;font-weight:700;letter-spacing:0.03em',
+      value: passValue,
+      placeholder: hasSavedPass
+        ? 'Leave blank to reuse your saved family passcode (or type a new one)'
+        : 'e.g. beethoven-4829 (easy to speak over the phone)',
+      'data-relay-export-pass': '1',
+      'data-tip': 'Spoken family passcode you tell Dad or Mom verbally. Every export uses a fresh random salt & IV so reusing the same family passcode for routine updates is cryptographically safe.',
+      oninput: (e: Event) => { passValue = (e.target as HTMLInputElement).value; },
+    }) as HTMLInputElement;
+
+    const venuePreview = [ctx.settings.defaultVenue?.trim(), ctx.settings.defaultPresenterName?.trim()].filter(Boolean).join(' · ');
+
+    const doGenerate = async () => {
+      if (busy) return;
+      busy = true;
+      errText = '';
+      renderBody();
+      try {
+        const useSaved = !passValue.trim() && hasSavedPass;
+        const res = await ctx.bridge.exportRelaySetupPack({
+          passphrase: passValue.trim() || undefined,
+          useSavedPassphrase: useSaved,
+          rememberPassphrase: rememberPass && Boolean(passValue.trim()),
+          includeVenueAndPresenter: includeVenuePresenter,
+        });
+        generated = res;
+        hasSavedPass = res.hasSavedPassphrase;
+        ctx.toast('Generated fresh AES-256-GCM encrypted relay setup pack ✓', 'ok');
+      } catch (e: any) {
+        errText = e?.message || 'Could not generate encrypted setup pack.';
+        ctx.toast(errText, 'err');
+      } finally {
+        busy = false;
+        renderBody();
+      }
+    };
+
+    const formCard = el('section', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
+      el('div', { class: 'row-between' },
+        el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, '1. Spoken Family Passcode'),
+        hasSavedPass
+          ? el('span', { class: 'badge ok', 'data-relay-saved-pass-badge': '1' }, 'Saved in OS Keyring ✓ (1-click reuse)')
+          : el('span', { class: 'badge' }, 'Private WhatsApp / USB only'),
+      ),
+      el('p', { class: 'muted', style: 'margin:0;font-size:0.9em' },
+        'Encrypted locally with AES-256-GCM + 64 MiB scrypt and a brand-new random salt + IV every time. Keep your familiar family passcode for routine IP/secret updates, or type a brand-new one if a secret was ever compromised.',
+      ),
+      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        passIn,
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-relay-export-toggle-pass': '1',
+          'data-tip': 'Show or hide the spoken passcode on your screen.',
+          onclick: () => { showPass = !showPass; renderBody(); },
+        }, showPass ? 'Hide' : 'Show'),
+        el('button', {
+          type: 'button',
+          class: 'btn sm',
+          'data-relay-gen-pass': '1',
+          'data-tip': 'Generate an easy-to-speak classical music family passcode (for example beethoven-4829).',
+          onclick: async () => {
+            passValue = await ctx.bridge.generateSpokenPassphrase();
+            showPass = true;
+            renderBody();
+          },
+        }, 'Generate Spoken Passcode'),
+      ),
+      el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap' },
+        el('label', {
+          class: 'row',
+          style: 'cursor:pointer;font-size:0.92em;gap:7px',
+          'data-tip': 'Save this passcode encrypted in YOUR laptop’s OS Keyring so future regenerations take 1 click without re-typing.',
+        },
+          el('input', {
+            type: 'checkbox',
+            checked: rememberPass,
+            'data-relay-remember-pass': '1',
+            onchange: (e: Event) => { rememberPass = (e.target as HTMLInputElement).checked; },
+          }),
+          'Remember this passcode in my OS Keyring (1-click future reuse)',
+        ),
+        hasSavedPass && el('button', {
+          type: 'button',
+          class: 'btn sm danger',
+          'data-relay-forget-pass': '1',
+          'data-tip': 'Remove the remembered setup passcode from your OS Keyring.',
+          onclick: async () => {
+            const cfg = await ctx.bridge.clearSavedSetupPassphrase();
+            hasSavedPass = Boolean(cfg.hasSavedSetupPassphrase);
+            ctx.toast('Removed remembered setup passcode from OS Keyring.', 'info');
+            renderBody();
+          },
+        }, 'Forget Saved Passcode'),
+      ),
+      el('label', {
+        class: 'row',
+        style: 'cursor:pointer;font-size:0.92em;gap:7px',
+        'data-tip': 'Also bundle your Default Venue and Presenter Name so Dad’s and Mom’s laptops pre-fill concert hall details automatically.',
+      },
+        el('input', {
+          type: 'checkbox',
+          checked: includeVenuePresenter,
+          'data-relay-include-venue': '1',
+          onchange: (e: Event) => { includeVenuePresenter = (e.target as HTMLInputElement).checked; },
+        }),
+        venuePreview
+          ? `Also include Default Venue & Presenter Name (${venuePreview})`
+          : 'Also include Default Venue & Presenter Name (set in Settings → Concert Defaults)',
+      ),
+      errText && el('div', { class: 'badge err', style: 'align-self:flex-start' }, errText),
+      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        el('button', {
+          type: 'button',
+          class: 'btn primary',
+          disabled: busy,
+          'data-relay-generate-pack-btn': '1',
+          'data-tip': 'Encrypt your saved Relay URL and Admin Secret into a private .pbrelay file, 1-line WhatsApp code, and scannable QR PNG.',
+          onclick: () => void doGenerate(),
+        }, busy ? 'Encrypting…' : (generated ? 'Regenerate Fresh Encrypted Pack' : 'Generate Encrypted Setup Pack')),
+      ),
+    );
+
+    const outNodes: HTMLElement[] = [formCard];
+    if (generated) {
+      const pack = generated;
+      const qrBox = el('div', {
+        style: 'width:200px;height:200px;background:#fff;padding:10px;border-radius:12px;border:2px solid var(--oak-brass);flex-shrink:0',
+        'data-relay-export-qr': '1',
+      });
+      qrBox.innerHTML = pack.qrSvg;
+
+      outNodes.push(
+        el('section', { class: 'card col', style: 'gap:12px;border:2px solid var(--ok)', 'data-relay-export-result': '1' },
+          el('div', { class: 'row-between' },
+            el('strong', { style: 'font-family:var(--font-serif);font-size:1.08em' }, '2. Send Privately to Dad or Mom (Tell Passcode Verbally!)'),
+            el('span', { class: 'badge ok' }, `${pack.payloadToken.length} chars · AES-256-GCM ✓`),
+          ),
+          el('div', { class: 'row', style: 'gap:16px;align-items:center;flex-wrap:wrap' },
+            qrBox,
+            el('div', { class: 'col', style: 'flex:1;min-width:240px;gap:8px' },
+              el('p', { class: 'muted', style: 'margin:0;font-size:0.9em' },
+                'Send ANY ONE of these privately via WhatsApp or USB — and tell Dad/Mom the spoken passcode over a phone call (never in the same text message!):',
+              ),
+              el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+                el('button', {
+                  type: 'button',
+                  class: 'btn primary',
+                  'data-relay-export-save-file': '1',
+                  'data-tip': 'Save a tiny ~450-byte encrypted .pbrelay file to send as a WhatsApp document or copy onto a USB stick.',
+                  onclick: async () => {
+                    const res = await ctx.bridge.saveRelaySetupPackFile(pack.fileJson, pack.suggestedFileName);
+                    if (res.savedPath) ctx.toast(`Saved encrypted setup file: ${res.savedPath}`, 'ok');
+                  },
+                }, 'Save Setup File (.pbrelay)…'),
+                el('button', {
+                  type: 'button',
+                  class: 'btn ok',
+                  'data-relay-export-copy-qr': '1',
+                  'data-tip': 'Copy a crisp 840×1080 Encrypted Setup QR Poster PNG straight to your clipboard — press Ctrl+V directly inside WhatsApp!',
+                  onclick: async () => {
+                    const dataUrl = await renderSetupPackQrPosterPngDataUrl(pack.qrSvg, pack.includedVenueAndPresenter);
+                    await ctx.bridge.copyPngDataUrlToClipboard(dataUrl);
+                    ctx.toast('Copied Encrypted Setup QR image — press Ctrl+V in WhatsApp!', 'ok');
+                  },
+                }, 'Copy QR Image for WhatsApp'),
+                el('button', {
+                  type: 'button',
+                  class: 'btn sm',
+                  'data-relay-export-save-qr': '1',
+                  'data-tip': 'Save the 840×1080 Encrypted Setup QR Poster as a .png image file.',
+                  onclick: async () => {
+                    const dataUrl = await renderSetupPackQrPosterPngDataUrl(pack.qrSvg, pack.includedVenueAndPresenter);
+                    const saved = await ctx.bridge.savePngDataUrlImage(dataUrl, 'Program_Builder_Relay_Setup_QR.png');
+                    if (saved) ctx.toast(`Saved Encrypted Setup QR PNG: ${saved}`, 'ok');
+                  },
+                }, 'Save QR Image (.png)'),
+                el('button', {
+                  type: 'button',
+                  class: 'btn sm',
+                  'data-relay-export-copy-code': '1',
+                  'data-tip': 'Copy the friendly WhatsApp message containing the 1-line PBRELAY1 encrypted code to paste directly into WhatsApp chat.',
+                  onclick: async () => {
+                    await ctx.bridge.writeClipboardText(pack.whatsappMessage);
+                    ctx.toast('Copied encrypted WhatsApp setup message!', 'ok');
+                  },
+                }, 'Copy Encrypted WhatsApp Code'),
+              ),
+              el('textarea', {
+                class: 'input',
+                readonly: true,
+                rows: 2,
+                style: 'width:100%;font-family:monospace;font-size:0.78em;resize:none',
+                value: pack.payloadToken,
+                'data-relay-export-token': '1',
+                'data-tip': 'The raw 1-line encrypted PBRELAY1 code (safe to share privately; useless without your spoken passcode).',
+              }),
+            ),
+          ),
+        ),
+      );
+    }
+
+    slot.replaceChildren(...outNodes);
+  };
+
+  void ctx.bridge.getRelayConfig().then(async (cfg) => {
+    hasSavedPass = Boolean(cfg.hasSavedSetupPassphrase);
+    if (!cfg.relayUrl || !cfg.hasAdminSecret) {
+      slot.replaceChildren(
+        el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
+          el('strong', null, 'Save Your Relay Server Settings First'),
+          el('p', { class: 'muted', style: 'margin:0' }, 'Enter and save your HTTPS Relay Server URL and 256-bit Admin Secret in Settings Section 8 before generating an encrypted setup pack for Dad or Mom.'),
+        ),
+      );
+      return;
+    }
+    if (!hasSavedPass) {
+      passValue = await ctx.bridge.generateSpokenPassphrase();
+    }
+    renderBody();
+  });
+
+  const closeBtn = el('button', {
+    type: 'button',
+    class: 'btn',
+    'data-tip': 'Close the Encrypted Relay Setup Pack Generator.',
+    onclick: () => close(),
+  }, 'Done');
+  close = showModal('Create / Regenerate Encrypted Relay Setup Pack (Developer Mode)', slot, [closeBtn]);
+}
+
+/**
+ * Calm Normal-Mode (and Developer-Mode) Encrypted Relay Setup Import Modal:
+ * Accepts .pbrelay file (click or drag-and-drop), saved QR PNG/JPG image (decoded offline via zxing-wasm),
+ * OR pasted WhatsApp PBRELAY1.... text code, unlocks with the spoken family passcode, saves encrypted
+ * in Windows DPAPI / OS Credential Vault, and auto-runs Test Connection!
+ */
+export function showImportRelaySetupModal(
+  ctx: AppCtx,
+  opts?: { reason?: 'unconfigured' | 'rotated401'; onImported?: () => void },
+): void {
+  if (document.querySelector('[data-relay-import-modal="1"]')) return;
+  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-relay-import-modal': '1' });
+  let close: () => void = () => {};
+  let rawPayload = '';
+  let sourceLabel = '';
+  let passphrase = '';
+  let showPass = false;
+  let busy = false;
+  let decodingImg = false;
+  let statusKind: '' | 'ok' | 'err' | 'info' = '';
+  let statusText = '';
+
+  const ingestFile = async (file: File) => {
+    statusKind = '';
+    statusText = '';
+    const lower = (file.name || '').toLowerCase();
+    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(lower);
+    if (isImage) {
+      decodingImg = true;
+      sourceLabel = `Reading QR code from ${file.name}…`;
+      renderBody();
+      try {
+        const decoded = await decodeQrFromImageBlob(file);
+        if (!decoded || !decoded.includes('PBRELAY1.')) {
+          rawPayload = '';
+          sourceLabel = '';
+          statusKind = 'err';
+          statusText = `No Program Builder Encrypted Relay QR code was found inside "${file.name}". Make sure you selected the full QR image.`;
+        } else {
+          rawPayload = decoded;
+          sourceLabel = `QR image decoded ✓ (${file.name})`;
+          statusKind = 'ok';
+          statusText = 'Encrypted setup QR read cleanly! Now enter the spoken family passcode below.';
+        }
+      } catch (e: any) {
+        rawPayload = '';
+        sourceLabel = '';
+        statusKind = 'err';
+        statusText = `Could not decode QR image: ${e?.message || 'unsupported image'}`;
+      } finally {
+        decodingImg = false;
+        renderBody();
+      }
+      return;
+    }
+
+    try {
+      const txt = await file.text();
+      if (!txt.includes('PBRELAY1.')) {
+        rawPayload = '';
+        sourceLabel = '';
+        statusKind = 'err';
+        statusText = `"${file.name}" does not contain a valid Program Builder (.pbrelay) encrypted setup code.`;
+      } else {
+        rawPayload = txt;
+        sourceLabel = `Setup file loaded ✓ (${file.name})`;
+        statusKind = 'ok';
+        statusText = 'Encrypted setup file loaded! Now enter the spoken family passcode below.';
+      }
+    } catch (e: any) {
+      statusKind = 'err';
+      statusText = `Could not read "${file.name}": ${e?.message || 'read error'}`;
+    }
+    renderBody();
+  };
+
+  const doUnlock = async () => {
+    if (busy || decodingImg) return;
+    if (!rawPayload.trim()) {
+      statusKind = 'err';
+      statusText = 'First choose a .pbrelay file, drop a QR image, or paste the encrypted WhatsApp code.';
+      renderBody();
+      return;
+    }
+    if (!passphrase.trim()) {
+      statusKind = 'err';
+      statusText = 'Enter the spoken family passcode you were told over the phone.';
+      renderBody();
+      return;
+    }
+    busy = true;
+    statusKind = 'info';
+    statusText = 'Unlocking encrypted setup & testing Live Concert Relay connection…';
+    renderBody();
+    try {
+      const res = await ctx.bridge.importRelaySetupPack(rawPayload, passphrase);
+      ctx.settings = await ctx.bridge.getSettings();
+      statusKind = res.testResult?.ok ? 'ok' : 'info';
+      statusText = res.message;
+      ctx.toast(res.message, res.testResult?.ok ? 'ok' : 'info');
+      ctx.render();
+      if (res.testResult?.ok) {
+        close();
+        opts?.onImported?.();
+        return;
+      }
+    } catch (e: any) {
+      statusKind = 'err';
+      statusText = e?.message || 'Could not unlock setup pack.';
+      ctx.toast(statusText, 'err');
+    } finally {
+      busy = false;
+      renderBody();
+    }
+  };
+
+  const renderBody = () => {
+    const fileInput = el('input', {
+      type: 'file',
+      accept: '.pbrelay,.txt,.json,image/png,image/jpeg,image/webp',
+      style: 'display:none',
+      'data-relay-import-file': '1',
+      onchange: (e: Event) => {
+        const f = (e.target as HTMLInputElement).files?.[0];
+        if (f) void ingestFile(f);
+      },
+    }) as HTMLInputElement;
+
+    const dropZone = el('div', {
+      class: 'card col',
+      style: 'background:var(--surface-2);border:2px dashed var(--oak-brass);align-items:center;text-align:center;padding:18px 16px;gap:8px;cursor:pointer',
+      'data-relay-import-dropzone': '1',
+      'data-tip': 'Click or drag-and-drop either a .pbrelay setup file OR a QR Code PNG/JPG image saved from WhatsApp.',
+      onclick: () => fileInput.click(),
+      ondragover: (e: DragEvent) => { e.preventDefault(); dropZone.style.borderColor = 'var(--ok)'; },
+      ondragleave: () => { dropZone.style.borderColor = 'var(--oak-brass)'; },
+      ondrop: (e: DragEvent) => {
+        e.preventDefault();
+        dropZone.style.borderColor = 'var(--oak-brass)';
+        const f = e.dataTransfer?.files?.[0];
+        if (f) void ingestFile(f);
+      },
+    },
+      el('strong', { style: 'font-family:var(--font-serif);font-size:1.06em' },
+        decodingImg ? 'Reading QR Code Image…' : (sourceLabel || 'Step 1: Drop or Choose Setup File (.pbrelay) or QR Image (.png / .jpg)'),
+      ),
+      el('span', { class: 'muted', style: 'font-size:0.9em' },
+        'Works 100% offline — choose the .pbrelay file or QR photo your son sent via WhatsApp or USB.',
+      ),
+      el('button', {
+        type: 'button',
+        class: 'btn sm',
+        'data-relay-import-browse-btn': '1',
+        'data-tip': 'Browse your computer to select a .pbrelay encrypted setup file or a saved QR code image.',
+        onclick: (e: Event) => { e.stopPropagation(); fileInput.click(); },
+      }, 'Choose .pbrelay File or QR Image…'),
+      fileInput,
+    );
+
+    const pasteBox = el('textarea', {
+      class: 'input',
+      rows: 2,
+      style: 'width:100%;font-family:monospace;font-size:0.84em;resize:vertical',
+      placeholder: '…or paste the WhatsApp message containing PBRELAY1.… right here',
+      value: sourceLabel ? '' : rawPayload,
+      'data-relay-import-paste': '1',
+      'data-tip': 'Paste the encrypted WhatsApp setup message (starting with or containing PBRELAY1.…) directly here.',
+      oninput: (e: Event) => {
+        rawPayload = (e.target as HTMLTextAreaElement).value;
+        sourceLabel = '';
+      },
+    }) as HTMLTextAreaElement;
+
+    const passInput = el('input', {
+      class: 'input',
+      type: showPass ? 'text' : 'password',
+      style: 'flex:1;min-width:200px;font-size:1.05em;font-weight:700',
+      placeholder: 'Enter the spoken family passcode',
+      value: passphrase,
+      'data-relay-import-passphrase': '1',
+      'data-tip': 'Type the spoken family passcode your son told you over the phone to decrypt and activate your Cloud Relay.',
+      oninput: (e: Event) => { passphrase = (e.target as HTMLInputElement).value; },
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') void doUnlock(); },
+    }) as HTMLInputElement;
+
+    slot.replaceChildren(
+      ...(opts?.reason === 'rotated401'
+        ? [el('div', {
+            class: 'card',
+            style: 'background:var(--warn-bg);border:1.5px solid var(--warn);padding:10px 12px',
+          }, el('strong', null, 'Security Key Updated: '), 'Import the new Setup Pack from your family admin to reconnect automatically.')]
+        : []),
+      dropZone,
+      el('label', { class: 'col', style: 'gap:4px' },
+        el('strong', { style: 'font-size:0.92em' }, 'Or Paste Encrypted WhatsApp Code:'),
+        pasteBox,
+      ),
+      el('div', { class: 'col', style: 'gap:6px' },
+        el('strong', { style: 'font-size:0.96em' }, 'Step 2: Enter Spoken Family Passcode'),
+        el('div', { class: 'row', style: 'gap:8px' },
+          passInput,
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-relay-import-toggle-pass': '1',
+            'data-tip': 'Show or hide the passcode characters while typing.',
+            onclick: () => { showPass = !showPass; renderBody(); },
+          }, showPass ? 'Hide' : 'Show'),
+        ),
+      ),
+      ...(statusText
+        ? [el('div', {
+            class: `badge ${statusKind === 'ok' ? 'ok' : statusKind === 'err' ? 'err' : ''}`,
+            style: 'align-self:flex-start;white-space:normal;border-radius:10px;padding:7px 12px',
+            'data-relay-import-status': '1',
+          }, statusText)]
+        : []),
+      el('div', { class: 'row-between', style: 'margin-top:4px;gap:10px' },
+        el('span', { class: 'muted', style: 'font-size:0.86em' }, 'Saved encrypted in your laptop’s Credential Vault — only needed once!'),
+        el('button', {
+          type: 'button',
+          class: 'btn ok',
+          disabled: busy || decodingImg,
+          'data-relay-import-submit': '1',
+          'data-tip': 'Decrypt the setup pack with your spoken passcode, save securely on this laptop, and verify the live relay connection.',
+          onclick: () => void doUnlock(),
+        }, busy ? 'Unlocking & Testing…' : 'Unlock & Connect Relay'),
+      ),
+    );
+  };
+
+  renderBody();
+  const cancelBtn = el('button', {
+    type: 'button',
+    class: 'btn',
+    'data-tip': 'Close without changing saved relay settings.',
+    onclick: () => close(),
+  }, 'Cancel');
+  close = showModal(
+    opts?.reason === 'rotated401' ? 'Update Encrypted Cloud Relay Setup' : 'Import Encrypted Cloud Relay Setup',
+    slot,
+    [cancelBtn],
   );
 }
 
@@ -3013,7 +3648,11 @@ export function showAudienceQrModal(ctx: AppCtx, opts?: { onPrepared?: (prep: Re
 
   void ctx.bridge.getRelayConfig().then(async (cfg) => {
     if (!cfg.relayUrl || !cfg.hasAdminSecret) {
-      slot.replaceChildren(renderRelayNotConfiguredPanel(ctx, close));
+      slot.replaceChildren(
+        renderRelayNotConfiguredPanel(ctx, close, {
+          onImported: () => ctx.openAudienceQrModal(opts),
+        }),
+      );
       return;
     }
     renderAudienceView(cfg.defaultMaxAudience);
@@ -3025,8 +3664,15 @@ export function showAudienceQrModal(ctx: AppCtx, opts?: { onPrepared?: (prep: Re
       ctx.render();
       renderAudienceView(cfg.defaultMaxAudience);
     } catch (e: any) {
+      const msg = String(e?.message || '');
+      if (/RELAY_401|401/i.test(msg)) {
+        slot.replaceChildren(
+          renderRelay401Panel(ctx, close, () => ctx.openAudienceQrModal(opts)),
+        );
+        return;
+      }
       const s = slot.querySelector('[data-relay-sync-summary]') as HTMLElement | null;
-      if (s) s.textContent = e?.message || 'Could not reach Concert Relay server — click Prepare Audience QR Now to retry.';
+      if (s) s.textContent = msg || 'Could not reach Concert Relay server — click Prepare Audience QR Now to retry.';
     }
   });
 
@@ -3187,7 +3833,11 @@ export function showOperatorRemoteModal(ctx: AppCtx, opts?: { onPrepared?: (prep
 
   void ctx.bridge.getRelayConfig().then(async (cfg) => {
     if (!cfg.relayUrl || !cfg.hasAdminSecret) {
-      slot.replaceChildren(renderRelayNotConfiguredPanel(ctx, close));
+      slot.replaceChildren(
+        renderRelayNotConfiguredPanel(ctx, close, {
+          onImported: () => ctx.openOperatorRemoteModal(opts),
+        }),
+      );
       return;
     }
     renderOperatorView();
@@ -3199,7 +3849,14 @@ export function showOperatorRemoteModal(ctx: AppCtx, opts?: { onPrepared?: (prep
       ctx.render();
       if (revealed) renderOperatorView();
     } catch (e: any) {
-      ctx.toast(e?.message || 'Could not reach Concert Relay server.', 'err');
+      const msg = String(e?.message || '');
+      if (/RELAY_401|401/i.test(msg)) {
+        slot.replaceChildren(
+          renderRelay401Panel(ctx, close, () => ctx.openOperatorRemoteModal(opts)),
+        );
+        return;
+      }
+      ctx.toast(msg || 'Could not reach Concert Relay server.', 'err');
     }
   });
 

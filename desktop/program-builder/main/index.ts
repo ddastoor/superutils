@@ -3010,6 +3010,23 @@ function registerIpcHandlers(): void {
   ipcMain.handle('pb:getRelayConfig', () => concertRelay.getConfig());
   ipcMain.handle('pb:saveRelayConfig', (_e, patch) => concertRelay.saveConfig(patch || {}));
   ipcMain.handle('pb:testRelayConnection', (_e, override) => concertRelay.testConnection(override));
+  ipcMain.handle('pb:exportRelaySetupPack', (_e, opts) => concertRelay.exportSetupPack(opts || {}));
+  ipcMain.handle('pb:importRelaySetupPack', (_e, rawInput: string, passphrase: string) =>
+    concertRelay.importSetupPack(String(rawInput || ''), String(passphrase || '')),
+  );
+  ipcMain.handle('pb:saveRelaySetupPackFile', async (_e, fileJson: string, suggestedFileName: string) => {
+    const res = await dialog.showSaveDialog(mainWin!, {
+      title: 'Save Encrypted Concert Relay Setup File',
+      defaultPath: join(app.getPath('documents'), suggestedFileName || 'Program_Builder_Relay_Setup.pbrelay'),
+      filters: [{ name: 'Program Builder Relay Setup (*.pbrelay)', extensions: ['pbrelay'] }],
+    });
+    if (res.canceled || !res.filePath) return {};
+    const outPath = res.filePath.toLowerCase().endsWith('.pbrelay') ? res.filePath : `${res.filePath}.pbrelay`;
+    writeFileSync(outPath, String(fileJson || ''), { encoding: 'utf8', mode: 0o600 });
+    return { savedPath: outPath };
+  });
+  ipcMain.handle('pb:clearSavedSetupPassphrase', () => concertRelay.clearSavedSetupPassphrase());
+  ipcMain.handle('pb:generateSpokenPassphrase', () => ConcertRelayClient.generateSpokenPassphrase());
   ipcMain.handle('pb:prepareRelayRoom', async (_e, dir: string, project: ProgramProject, opts?: any) => {
     const prepared = await concertRelay.prepareRoom(dir, project, opts);
     const state = saveExistingProject(dir, project, 'Reserved Live Concert Relay QRs');

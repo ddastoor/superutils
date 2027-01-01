@@ -121,6 +121,8 @@ export interface DesktopSettings {
   folderNaming: 'date-name' | 'name-only';
   lastProjectDir: string;
   simpleMode: boolean;
+  /** Developer / Admin Mode (false by default for Dad & Mom — reveals raw Relay URL/Secret, VM version/CD tools & Encrypted Setup Pack Generator). */
+  developerMode: boolean;
   theme: AppTheme;
   textScale: TextScale;
   showTooltips: boolean;
@@ -422,11 +424,42 @@ export interface RelayConfigSummary {
   relayUrl: string;
   hasAdminSecret: boolean;
   defaultMaxAudience: number;
+  hasSavedSetupPassphrase?: boolean;
+}
+
+export interface RelaySetupExportOptions {
+  passphrase?: string;
+  useSavedPassphrase?: boolean;
+  rememberPassphrase?: boolean;
+  includeVenueAndPresenter?: boolean;
+}
+
+export interface RelaySetupExportResult {
+  payloadToken: string;
+  fileJson: string;
+  suggestedFileName: string;
+  qrSvg: string;
+  whatsappMessage: string;
+  hasSavedPassphrase: boolean;
+  includedVenueAndPresenter: boolean;
+  relayUrl: string;
+  defaultMaxAudience: number;
+}
+
+export interface RelaySetupImportResult {
+  ok: boolean;
+  message: string;
+  relayUrl?: string;
+  defaultMaxAudience?: number;
+  appliedVenue?: string;
+  appliedPresenter?: string;
+  testResult?: RelayTestResult;
 }
 
 export interface RelayTestResult {
   ok: boolean;
   message: string;
+  authFailed401?: boolean;
   activeRooms?: number;
   memoryMb?: number;
   uptimeSec?: number;
@@ -1372,11 +1405,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '08_usb_transfer_sync_updates',
     number: 6,
-    rev: 7,
+    rev: 8,
     category: 'core',
     title: 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates',
-    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu (For Another Laptop .zip vs For Any Laptop/TV One Long .mp4 & USB), Single Concert Package (.zip) handoff, Cloud Sync, Live Cloud Relay version & update checks in Settings, Tooltips, About & 1-click Updates.',
-    durationLabel: '1:45',
+    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu (For Another Laptop .zip vs For Any Laptop/TV One Long .mp4 & USB), Single Concert Package (.zip) handoff, Cloud Sync, calm Normal-Mode Encrypted Relay Setup Import & Developer/Admin Mode, Tooltips, About & 1-click Updates.',
+    durationLabel: '1:55',
     fileName: '08_usb_transfer_sync_updates.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
   },
@@ -1922,6 +1955,7 @@ export function defaultDesktopSettings(defaultProjectsDir = ''): DesktopSettings
     folderNaming: 'date-name',
     lastProjectDir: '',
     simpleMode: true,
+    developerMode: false,
     theme: 'light',
     textScale: 'normal',
     showTooltips: true,
@@ -3339,6 +3373,11 @@ export interface DesktopBridge {
   getRelayConfig(): Promise<RelayConfigSummary>;
   saveRelayConfig(patch: { relayUrl?: string; adminSecret?: string; clearAdminSecret?: boolean; defaultMaxAudience?: number }): Promise<RelayConfigSummary>;
   testRelayConnection(override?: { relayUrl?: string; adminSecret?: string }): Promise<RelayTestResult>;
+  exportRelaySetupPack(opts: RelaySetupExportOptions): Promise<RelaySetupExportResult>;
+  importRelaySetupPack(rawInput: string, passphrase: string): Promise<RelaySetupImportResult>;
+  saveRelaySetupPackFile(fileJson: string, suggestedFileName: string): Promise<{ savedPath?: string }>;
+  clearSavedSetupPassphrase(): Promise<RelayConfigSummary>;
+  generateSpokenPassphrase(): Promise<string>;
   prepareRelayRoom(
     dir: string,
     project: ProgramProject,

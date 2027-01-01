@@ -1,6 +1,6 @@
 {
   "name": "superutils-concert-relay",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Security-hardened, ultra-low-bandwidth Concert Relay server for Program Builder Desktop (Dad's Operator Remote + Live Audience Concert Cards).",
   "private": true,
   "type": "module",

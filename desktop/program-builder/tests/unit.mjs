@@ -30,6 +30,7 @@ await build({
       export * from './main/downloader.ts';
       export * from './main/booklet-pdf.ts';
       export * from './main/relay-client.ts';
+      export * from './main/relay-setup-pack.ts';
       export * from './main/updater.ts';
       export * from './main/gdrive-sync.ts';
       export * from './main/linux-desktop.ts';
@@ -2718,6 +2719,100 @@ try {
       await srv.stop();
       rmSync(relayDataDir, { recursive: true, force: true });
       rmSync(clientDataDir, { recursive: true, force: true });
+    }
+  });
+
+  // ------------------------------------------------------------------ 35. v1.0.36: Private PBRELAY1 Encrypted Setup Pack (AES-256-GCM + scrypt, fresh salt+IV, Keyring reuse & 2nd-laptop import)
+  await test('35. v1.0.36 PBRELAY1 encrypted setup pack round-trips cleanly with fresh salt+IV, WhatsApp extraction, GCM tamper rejection & 2nd-laptop import', async () => {
+    const relayMod = await import(pathToFileURL(resolve(desktopRoot, '../../server/concert-relay/dist/relay-core.js')).href);
+    const relayDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-pack-relay-'));
+    const devDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-pack-dev-'));
+    const dadDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-pack-dad-'));
+    const secret = 'f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0f';
+    const srv = relayMod.createRelayServer({ dataDir: relayDataDir, adminSecret: secret, host: '127.0.0.1', port: 0 });
+    const started = await srv.start();
+    const prevLatestEnv = process.env.PB_RELAY_LATEST_URL;
+    process.env.PB_RELAY_LATEST_URL = 'off';
+
+    const makeCodec = () => ({
+      encrypt: (p) => 'mockenc:' + Buffer.from(p, 'utf8').toString('base64'),
+      decrypt: (c) => Buffer.from(c.replace(/^mockenc:/, ''), 'base64').toString('utf8'),
+    });
+
+    try {
+      // Pure crypto: fresh random salt+IV produce distinct ciphertexts even for the EXACT same spoken passcode!
+      const spoken = SUT.generateSpokenPassphrase();
+      assert.match(spoken, /^[a-z]+-\d{4}$/, `spoken passphrase looks clean (${spoken})`);
+      const enc1 = SUT.encryptRelaySetupPack({ relayUrl: started.url, adminSecret: secret, defaultMaxAudience: 60, defaultVenue: 'Mumbai Oak Hall', defaultPresenterName: 'Dastoor Family' }, spoken);
+      const enc2 = SUT.encryptRelaySetupPack({ relayUrl: started.url, adminSecret: secret, defaultMaxAudience: 60, defaultVenue: 'Mumbai Oak Hall', defaultPresenterName: 'Dastoor Family' }, spoken);
+      assert.notEqual(enc1.payloadToken, enc2.payloadToken, 'reusing spoken passphrase MUST generate fresh salt+IV and distinct ciphertext');
+      assert.ok(enc1.payloadToken.length < 360, `payload compact enough for crisp QR code (${enc1.payloadToken.length} chars)`);
+
+      // Smart extraction handles .pbrelay JSON AND WhatsApp chat prose
+      const decFromFile = SUT.decryptRelaySetupPack(enc1.fileJson, spoken);
+      assert.equal(decFromFile.relayUrl, started.url);
+      assert.equal(decFromFile.adminSecret, secret);
+      assert.equal(decFromFile.defaultMaxAudience, 60);
+      assert.equal(decFromFile.defaultVenue, 'Mumbai Oak Hall');
+      assert.equal(decFromFile.defaultPresenterName, 'Dastoor Family');
+
+      const decFromProse = SUT.decryptRelaySetupPack(`Hi Dad, paste this: ${enc2.payloadToken} — call me for passcode!`, spoken);
+      assert.equal(decFromProse.adminSecret, secret);
+
+      // Wrong passcode & tampered ciphertext rejected cleanly by AES-256-GCM auth tag
+      assert.throws(() => SUT.decryptRelaySetupPack(enc1.fileJson, 'wrong-pass-9999'), /Incorrect spoken passcode/i);
+      const tampered = enc1.payloadToken.slice(0, -4) + (enc1.payloadToken.endsWith('AAAA') ? 'BBBB' : 'AAAA');
+      assert.throws(() => SUT.decryptRelaySetupPack(tampered, spoken), /Incorrect spoken passcode|damaged/i);
+
+      // Full Developer Laptop -> Dad Laptop round-trip with OS Keyring passphrase reuse + forget!
+      SUT.saveSettings(devDataDir, devDataDir, { defaultVenue: 'Royal Music Room', defaultPresenterName: 'Dad', developerMode: true });
+      const devClient = new SUT.ConcertRelayClient({
+        userDataDir: () => devDataDir,
+        defaultProjectsRoot: () => devDataDir,
+        secretCodec: makeCodec(),
+        onStatus: () => {},
+        onCommand: () => {},
+      });
+      devClient.saveConfig({ relayUrl: started.url, adminSecret: secret, defaultMaxAudience: 50 });
+
+      const pack1 = devClient.exportSetupPack({ passphrase: spoken, rememberPassphrase: true, includeVenueAndPresenter: true });
+      assert.equal(pack1.hasSavedPassphrase, true);
+      assert.equal(pack1.includedVenueAndPresenter, true);
+      assert.ok(pack1.qrSvg.includes('<svg'));
+
+      // 1-click reuse from OS Keyring without passing passphrase again -> fresh distinct ciphertext!
+      const pack2 = devClient.exportSetupPack({ useSavedPassphrase: true, includeVenueAndPresenter: true });
+      assert.notEqual(pack2.payloadToken, pack1.payloadToken);
+
+      // Forget saved passphrase cleanly
+      const cleared = devClient.clearSavedSetupPassphrase();
+      assert.equal(cleared.hasSavedSetupPassphrase, false);
+
+      // Dad's clean Normal-Mode laptop imports pack2 with spoken passcode -> auto-tests & applies Venue/Presenter!
+      const dadClient = new SUT.ConcertRelayClient({
+        userDataDir: () => dadDataDir,
+        defaultProjectsRoot: () => dadDataDir,
+        secretCodec: makeCodec(),
+        onStatus: () => {},
+        onCommand: () => {},
+      });
+      const imp = await dadClient.importSetupPack(pack2.whatsappMessage, spoken);
+      assert.equal(imp.ok, true);
+      assert.equal(imp.testResult?.ok, true);
+      assert.equal(imp.appliedVenue, 'Royal Music Room');
+      assert.equal(imp.appliedPresenter, 'Dad');
+      const dadSettings = SUT.loadSettings(dadDataDir, dadDataDir);
+      assert.equal(dadSettings.developerMode, false, 'Dad laptop stays in calm Normal Mode by default');
+      assert.equal(dadSettings.defaultVenue, 'Royal Music Room');
+      assert.equal(dadSettings.defaultPresenterName, 'Dad');
+      assert.equal(dadClient.getConfig().hasAdminSecret, true);
+    } finally {
+      if (prevLatestEnv === undefined) delete process.env.PB_RELAY_LATEST_URL;
+      else process.env.PB_RELAY_LATEST_URL = prevLatestEnv;
+      await srv.stop();
+      rmSync(relayDataDir, { recursive: true, force: true });
+      rmSync(devDataDir, { recursive: true, force: true });
+      rmSync(dadDataDir, { recursive: true, force: true });
     }
   });
 } finally {
