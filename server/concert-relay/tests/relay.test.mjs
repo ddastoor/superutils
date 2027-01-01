@@ -736,6 +736,22 @@ try {
     await waitClose(seatedWs);
   });
 
+  await test('17. Authenticated /api/admin/health exposes version/commit metadata while public /healthz stays strictly minimal', async () => {
+    const hz = await fetch(`${baseUrl}/healthz`).then((r) => r.json());
+    assert.deepEqual(Object.keys(hz), ['ok']);
+    assert.equal(hz.ok, true);
+
+    const ah = await fetch(`${baseUrl}/api/admin/health`, {
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
+    }).then((r) => r.json());
+    assert.equal(ah.ok, true);
+    assert.equal(ah.protocolVersion, 2);
+    assert.match(String(ah.version), /^\d+\.\d+\.\d+/);
+    assert.equal(typeof ah.commit, 'string');
+    assert.equal(typeof ah.shortCommit, 'string');
+    assert.equal(typeof ah.builtAt, 'string');
+  });
+
   console.log(`\nALL ${passed}/${passed} CONCERT RELAY SECURITY & RESILIENCE TESTS PASSED ✓`);
 } finally {
   await relay.stop();

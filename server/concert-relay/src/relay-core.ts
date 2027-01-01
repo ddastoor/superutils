@@ -13,7 +13,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   renderAudienceConcludedPage,
@@ -48,6 +49,13 @@ import {
   type RelayRoomRecord,
 } from './types.js';
 
+export interface RelayBuildInfo {
+  version: string;
+  commit: string;
+  shortCommit: string;
+  builtAt: string;
+}
+
 export interface RelayServerOptions {
   dataDir: string;
   adminSecret: string;
@@ -65,6 +73,38 @@ export interface RelayServerOptions {
   maxAuthFailures?: number;
   /** Auth lockout window ms (default 15 minutes). */
   authLockoutMs?: number;
+  /** Optional build metadata override (used by tests); otherwise loaded from ../release.json or ../package.json. */
+  buildInfo?: Partial<RelayBuildInfo>;
+}
+
+function loadDefaultBuildInfo(): RelayBuildInfo {
+  const baseDir = dirname(dirname(fileURLToPath(import.meta.url)));
+  let version = '2.1.0';
+  let commit = 'local';
+  let shortCommit = 'local';
+  let builtAt = '';
+  try {
+    const pkgPath = join(baseDir, 'package.json');
+    if (existsSync(pkgPath)) {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      if (typeof pkg?.version === 'string' && pkg.version.trim()) version = pkg.version.trim();
+    }
+  } catch { /* ignore */ }
+  try {
+    const relPath = join(baseDir, 'release.json');
+    if (existsSync(relPath)) {
+      const rel = JSON.parse(readFileSync(relPath, 'utf8'));
+      if (typeof rel?.version === 'string' && rel.version.trim()) version = rel.version.trim();
+      if (typeof rel?.commit === 'string' && rel.commit.trim()) {
+        commit = rel.commit.trim();
+        shortCommit = typeof rel?.shortCommit === 'string' && rel.shortCommit.trim()
+          ? rel.shortCommit.trim()
+          : commit.slice(0, 7);
+      }
+      if (typeof rel?.builtAt === 'string') builtAt = rel.builtAt.trim();
+    }
+  } catch { /* ignore */ }
+  return { version, commit, shortCommit, builtAt };
 }
 
 interface AssetEntry {
@@ -163,6 +203,13 @@ export function createRelayServer(opts: RelayServerOptions) {
     .digest();
 
   const startedAt = nowFn();
+  const baseBuild = loadDefaultBuildInfo();
+  const buildInfo: RelayBuildInfo = {
+    version: opts.buildInfo?.version || baseBuild.version,
+    commit: opts.buildInfo?.commit || baseBuild.commit,
+    shortCommit: opts.buildInfo?.shortCommit || (opts.buildInfo?.commit ? opts.buildInfo.commit.slice(0, 7) : baseBuild.shortCommit),
+    builtAt: opts.buildInfo?.builtAt ?? baseBuild.builtAt,
+  };
   const rooms = new Map<string, LiveRoomState>();
   const concludedRooms = new Map<string, ConcludedRoomRecord>();
   const authFails = new Map<string, AuthFailBucket>();
@@ -949,7 +996,10 @@ export function createRelayServer(opts: RelayServerOptions) {
           }
           sendJson(res, 200, {
             ok: true,
-            version: '2.0.0',
+            version: buildInfo.version,
+            commit: buildInfo.commit,
+            shortCommit: buildInfo.shortCommit,
+            builtAt: buildInfo.builtAt,
             protocolVersion: 2,
             uptimeSec: Math.round((nowFn() - startedAt) / 1000),
             activeRooms: rooms.size,

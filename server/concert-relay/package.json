@@ -1,6 +1,6 @@
 {
   "name": "superutils-concert-relay",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "Security-hardened, ultra-low-bandwidth Concert Relay server for Program Builder Desktop (Dad's Operator Remote + Live Audience Concert Cards).",
   "private": true,
   "type": "module",
@@ -8,7 +8,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "npm run build && node tests/relay.test.mjs"
+    "test": "npm run build && node tests/relay.test.mjs",
+    "test:ctl": "npm run build && node tests/ctl.test.mjs",
+    "pack:release": "npm run build && node scripts/pack-release.mjs"
   },
   "engines": {
     "node": ">=22.0.0"

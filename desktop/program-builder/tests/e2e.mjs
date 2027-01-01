@@ -30,6 +30,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -67,6 +68,19 @@ if (existsSync(localPiperOnnx) && existsSync(localPiperJson)) {
 const ffmpegBin = '/home/dastoor/.local/bin/ffmpeg';
 const ffprobeBin = '/home/dastoor/.local/bin/ffprobe';
 
+let mockRelayLatestPayload = {
+  version: '2.9.0',
+  protocolVersion: 2,
+  commit: 'abcdef1234567890abcdef1234567890abcdef12',
+  shortCommit: 'abcdef1',
+};
+const mockRelayLatestSrv = http.createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(mockRelayLatestPayload));
+});
+await new Promise((r) => mockRelayLatestSrv.listen(0, '127.0.0.1', r));
+const mockRelayLatestUrl = `http://127.0.0.1:${mockRelayLatestSrv.address().port}/relay-latest.json`;
+
 console.log('\nProgram Builder Desktop — Exhaustive Playwright Electron QA Suite\n');
 
 const app = await electron.launch({
@@ -79,6 +93,7 @@ const app = await electron.launch({
     PROGRAM_BUILDER_NO_SINGLE_LOCK: '1',
     PROGRAM_BUILDER_E2E: '1',
     PROGRAM_BUILDER_E2E_READY: '1',
+    PB_RELAY_LATEST_URL: mockRelayLatestUrl,
     ...(existsSync(ffmpegBin) ? { PROGRAM_BUILDER_FFMPEG: ffmpegBin, PROGRAM_BUILDER_FFPROBE: ffprobeBin } : {}),
   },
 });
@@ -2354,7 +2369,7 @@ try {
     const startedRelay = await relaySrv.start();
     let mobileBrowser = null;
     try {
-      // 1. Settings -> Card 8: Configure Relay URL + Encrypted Admin Secret + Test Connection!
+      // 1. Settings -> Card 8: Configure Relay URL + Encrypted Admin Secret + Test Connection (Update Available -> Up to Date)!
       await win.getByRole('tab', { name: 'Settings' }).click();
       await win.waitForSelector('[data-relay-settings-card="1"]', { timeout: 6000 });
       await win.locator('[data-relay-url-input="1"]').fill(startedRelay.url);
@@ -2362,12 +2377,33 @@ try {
       await win.locator('[data-relay-max-audience-input="1"]').fill('50');
       await win.locator('[data-relay-test-btn="1"]').click();
       await win.waitForFunction(
-        () => (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Connected ✓'),
+        () => (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Update available'),
         undefined,
         { timeout: 8000 },
       );
-      ok(true, 'Settings -> Section 8 Live Concert Cloud Relay saved encrypted secret & passed Test Connection (Connected ✓)');
-      await assertAllVisibleButtonsHaveTooltips(win, 'Settings Section 8 Live Concert Cloud Relay');
+      const hasUpdateBar = await win.locator('[data-relay-update-bar="1"]').isVisible();
+      const badgeHasWarn = await win.evaluate(() => document.querySelector('[data-relay-status-badge="1"]')?.classList.contains('warn'));
+      ok(hasUpdateBar && badgeHasWarn, 'Settings -> Section 8 shows amber Update Available badge & update bar when VM lags behind GitHub release');
+      await assertAllVisibleButtonsHaveTooltips(win, 'Settings Section 8 Live Concert Cloud Relay (Update Available)');
+      await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
+      await win.screenshot({ path: join(shotsDir, '19b_relay_settings_update_available.png') });
+
+      // Click Copy Update Command and assert clipboard received exact `relay-ctl update` command
+      await win.locator('[data-relay-copy-update-cmd="1"]').click();
+      await win.waitForTimeout(180);
+      const copiedCmd = await app.evaluate(({ clipboard }) => clipboard.readText());
+      ok(copiedCmd === 'relay-ctl update', `Copy Update Command copied "${copiedCmd}" to OS clipboard`);
+
+      // Now simulate VM caught up to latest version -> badge switches to green "Up to date" and update bar disappears!
+      mockRelayLatestPayload = { version: '2.1.0', protocolVersion: 2, commit: 'local', shortCommit: 'local' };
+      await win.locator('[data-relay-test-btn="1"]').click();
+      await win.waitForFunction(
+        () => (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Up to date'),
+        undefined,
+        { timeout: 8000 },
+      );
+      const barHiddenNow = !(await win.locator('[data-relay-update-bar="1"]').isVisible().catch(() => false));
+      ok(barHiddenNow, 'Settings -> Section 8 switches to green Connected ✓ · Up to date and hides update bar when VM is current');
       await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
       await win.screenshot({ path: join(shotsDir, '19_relay_settings.png') });
 
@@ -2680,6 +2716,7 @@ try {
 
   console.log(`\nExhaustive Desktop Electron QA Result: ${checks}/${checks} checks passed! Screenshots in ${shotsDir}\n`);
 } finally {
+  mockRelayLatestSrv.close();
   await app.close();
   rmSync(sandbox, { recursive: true, force: true });
 }

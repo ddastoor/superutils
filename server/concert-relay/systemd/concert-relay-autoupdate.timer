@@ -1,0 +1,12 @@
+[Unit]
+Description=Check every 10 minutes for deferred Concert Relay updates once active concerts end
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60s
+Persistent=true
+Unit=concert-relay-autoupdate.service
+
+[Install]
+WantedBy=timers.target

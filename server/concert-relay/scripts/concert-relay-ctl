@@ -1,0 +1,605 @@
+#!/usr/bin/env bash
+# Program Builder Concert Relay — Atomic VM Release Manager & Diagnostics CLI
+# Installed at /usr/local/bin/concert-relay-ctl (root:root 0755).
+#
+# Production defaults (all env overrides ignored unless CTL_TEST_MODE=1 with non-prod CTL_ROOT):
+#   /opt/concert-relay/releases/<ver>-<sha>-<epoch>/
+#   /opt/concert-relay/current -> active release directory (atomic symlink)
+#   /etc/concert-relay/env     (NEVER modified)
+#   /etc/caddy/Caddyfile       (NEVER modified)
+#   /var/lib/concert-relay     (NEVER modified)
+set -euo pipefail
+
+PROD_ROOT="/opt/concert-relay"
+if [[ "${CTL_TEST_MODE:-0}" == "1" && -n "${CTL_ROOT:-}" && "${CTL_ROOT}" != "${PROD_ROOT}" ]]; then
+  RELAY_ROOT="${CTL_ROOT}"
+  ENV_FILE="${CTL_ENV_FILE:-${RELAY_ROOT}/env}"
+  RELEASE_BASE_URL="${CTL_RELEASE_BASE_URL:-https://github.com/ddastoor/superutils/releases/download/concert-relay-server}"
+  SYSTEMD_DIR="${CTL_SYSTEMD_DIR:-${RELAY_ROOT}/systemd}"
+  BIN_PATH="${CTL_BIN_PATH:-${RELAY_ROOT}/bin/concert-relay-ctl}"
+  LOCK_FILE="${RELAY_ROOT}/.ctl.lock"
+  SYSTEMCTL_BIN="${CTL_SYSTEMCTL_BIN:-systemctl}"
+  NODE_BIN="${CTL_NODE_BIN:-$(command -v node || echo /usr/bin/node)}"
+  SKIP_CHOWN="1"
+  TEST_MODE="1"
+else
+  RELAY_ROOT="/opt/concert-relay"
+  ENV_FILE="/etc/concert-relay/env"
+  RELEASE_BASE_URL="https://github.com/ddastoor/superutils/releases/download/concert-relay-server"
+  SYSTEMD_DIR="/etc/systemd/system"
+  BIN_PATH="/usr/local/bin/concert-relay-ctl"
+  LOCK_FILE="/run/concert-relay-ctl.lock"
+  SYSTEMCTL_BIN="systemctl"
+  NODE_BIN="/usr/bin/node"
+  SKIP_CHOWN="0"
+  TEST_MODE="0"
+fi
+
+RELEASES_DIR="${RELAY_ROOT}/releases"
+CURRENT_LINK="${RELAY_ROOT}/current"
+LEGACY_REPO_DIR="${RELAY_ROOT}/repo"
+KEEP_RELEASES=3
+DEFER_EXIT_CODE=75
+QUIET=0
+STAGE_DIR=""
+
+cleanup_staging() {
+  if [[ -n "${STAGE_DIR:-}" && -d "$STAGE_DIR" ]]; then
+    rm -rf "$STAGE_DIR"
+  fi
+}
+trap cleanup_staging EXIT
+
+log()  { [[ "$QUIET" == "1" ]] && return 0; printf '[concert-relay-ctl] %s\n' "$*"; }
+warn() { printf '[concert-relay-ctl] WARN: %s\n' "$*" >&2; }
+err()  { printf '[concert-relay-ctl] ERROR: %s\n' "$*" >&2; }
+
+require_root() {
+  if [[ "$TEST_MODE" == "1" ]]; then return 0; fi
+  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    err "This command must be run as root (use: sudo /usr/local/bin/concert-relay-ctl ...)."
+    exit 1
+  fi
+}
+
+read_env_var() {
+  local key="$1"
+  local default_val="${2:-}"
+  if [[ ! -r "$ENV_FILE" ]]; then
+    printf '%s' "$default_val"
+    return 0
+  fi
+  local line
+  line=$(grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -n 1 || true)
+  if [[ -z "$line" ]]; then
+    printf '%s' "$default_val"
+    return 0
+  fi
+  local val="${line#*=}"
+  val="${val%$'\r'}"
+  printf '%s' "$val"
+}
+
+json_get() {
+  local json="$1"
+  local expr="$2"
+  "$NODE_BIN" -e '
+    try {
+      const data = JSON.parse(process.argv[1]);
+      const path = process.argv[2].split(".");
+      let cur = data;
+      for (const k of path) {
+        if (cur == null || typeof cur !== "object") { cur = ""; break; }
+        cur = cur[k];
+      }
+      if (cur === undefined || cur === null) process.stdout.write("");
+      else if (typeof cur === "object") process.stdout.write(JSON.stringify(cur));
+      else process.stdout.write(String(cur));
+    } catch { process.stdout.write(""); }
+  ' "$json" "$expr"
+}
+
+json_file_get() {
+  local file="$1"
+  local expr="$2"
+  if [[ ! -r "$file" ]]; then printf ''; return 0; fi
+  json_get "$(cat "$file")" "$expr"
+}
+
+fetch_local_health() {
+  local port secret
+  port=$(read_env_var "PORT" "8787")
+  secret=$(read_env_var "RELAY_ADMIN_SECRET" "")
+  if [[ -z "$secret" ]]; then
+    return 1
+  fi
+  curl -fsS --max-time 3 -H "Authorization: Bearer ${secret}" "http://127.0.0.1:${port}/api/admin/health" 2>/dev/null
+}
+
+check_active_concert_guard() {
+  local force_flag="${1:-0}"
+  if [[ "$force_flag" == "1" ]]; then
+    return 0
+  fi
+  local health_json
+  if ! health_json=$(fetch_local_health); then
+    # Service is stopped or unreachable — safe to update/recover!
+    return 0
+  fi
+  local hosts ops guests rooms total
+  hosts=$(json_get "$health_json" "totalHosts"); hosts="${hosts:-0}"
+  ops=$(json_get "$health_json" "totalOperators"); ops="${ops:-0}"
+  guests=$(json_get "$health_json" "totalGuests"); guests="${guests:-0}"
+  rooms=$(json_get "$health_json" "activeRooms"); rooms="${rooms:-0}"
+  total=$(( hosts + ops + guests ))
+  if [[ "$total" -gt 0 ]]; then
+    warn "DEFERRED: Concert currently active (hosts=${hosts}, operators=${ops}, guests=${guests}, activeRooms=${rooms})."
+    warn "Skipping restart to protect live show. Re-run with --force to override, or wait for the 10-minute catch-up timer once connections drop to 0."
+    exit "$DEFER_EXIT_CODE"
+  fi
+}
+
+wait_for_healthy_commit() {
+  local expected_commit="${1:-}"
+  local port secret
+  port=$(read_env_var "PORT" "8787")
+  secret=$(read_env_var "RELAY_ADMIN_SECRET" "")
+
+  local attempt hz_body ah_body live_ok live_commit live_ver live_proto
+  for attempt in $(seq 1 24); do
+    hz_body=$(curl -fsS --max-time 2 "http://127.0.0.1:${port}/healthz" 2>/dev/null || true)
+    if [[ "$hz_body" == *'"ok":true'* ]]; then
+      if [[ -n "$secret" ]]; then
+        ah_body=$(curl -fsS --max-time 2 -H "Authorization: Bearer ${secret}" "http://127.0.0.1:${port}/api/admin/health" 2>/dev/null || true)
+        live_ok=$(json_get "$ah_body" "ok")
+        live_commit=$(json_get "$ah_body" "commit")
+        live_ver=$(json_get "$ah_body" "version")
+        live_proto=$(json_get "$ah_body" "protocolVersion")
+        if [[ "$live_ok" == "true" ]]; then
+          if [[ -z "$expected_commit" || "$live_commit" == "$expected_commit" ]]; then
+            log "Health verified ✓ (v${live_ver:-?} @ ${live_commit:0:7}, protocol v${live_proto:-?})"
+            return 0
+          fi
+        fi
+      else
+        log "Local /healthz verified ✓"
+        return 0
+      fi
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+atomic_symlink() {
+  local target="$1"
+  local link_path="$2"
+  local tmp_link="${RELAY_ROOT}/.current.tmp.$$"
+  rm -f "$tmp_link"
+  ln -sfnT "$target" "$tmp_link"
+  mv -Tf "$tmp_link" "$link_path"
+}
+
+sync_systemd_units() {
+  local release_dir="$1"
+  local src_dir="${release_dir}/systemd"
+  if [[ ! -d "$src_dir" ]]; then return 0; fi
+  mkdir -p "$SYSTEMD_DIR"
+  local changed=0 unit src dst
+  for unit in concert-relay.service concert-relay-autoupdate.service concert-relay-autoupdate.timer; do
+    src="${src_dir}/${unit}"
+    dst="${SYSTEMD_DIR}/${unit}"
+    if [[ -f "$src" ]]; then
+      if [[ ! -f "$dst" ]] || ! cmp -s "$src" "$dst"; then
+        cp "$src" "${dst}.tmp.$$"
+        chmod 0644 "${dst}.tmp.$$"
+        mv -f "${dst}.tmp.$$" "$dst"
+        changed=1
+      fi
+    fi
+  done
+  if [[ "$changed" == "1" ]]; then
+    "$SYSTEMCTL_BIN" daemon-reload
+  fi
+  "$SYSTEMCTL_BIN" enable concert-relay.service >/dev/null 2>&1 || true
+  "$SYSTEMCTL_BIN" enable --now concert-relay-autoupdate.timer >/dev/null 2>&1 || true
+}
+
+self_update_ctl() {
+  local release_dir="$1"
+  local src="${release_dir}/bin/concert-relay-ctl"
+  if [[ ! -f "$src" ]]; then return 0; fi
+  mkdir -p "$(dirname "$BIN_PATH")"
+  if [[ ! -f "$BIN_PATH" ]] || ! cmp -s "$src" "$BIN_PATH"; then
+    local tmp="${BIN_PATH}.new.$$"
+    cp "$src" "$tmp"
+    chmod 0755 "$tmp"
+    if [[ "$SKIP_CHOWN" != "1" ]]; then chown root:root "$tmp"; fi
+    mv -f "$tmp" "$BIN_PATH"
+    log "Updated ${BIN_PATH} to match release."
+  fi
+}
+
+prune_old_releases() {
+  if [[ ! -d "$RELEASES_DIR" ]]; then return 0; fi
+  local active_real
+  active_real=$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)
+  local kept=0 d real_d
+  while IFS= read -r d; do
+    [[ -n "$d" && -d "$d" ]] || continue
+    real_d=$(readlink -f "$d" 2>/dev/null || echo "$d")
+    if [[ "$real_d" == "$active_real" ]]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    if [[ "$kept" -lt "$KEEP_RELEASES" ]]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    log "Pruning old release: $(basename "$d")"
+    rm -rf "$d"
+  done < <(ls -1dt "${RELEASES_DIR}"/*/ 2>/dev/null || true)
+}
+
+cmd_update() {
+  require_root
+  local force=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --force) force=1 ;;
+      --quiet) QUIET=1 ;;
+      *) err "Unknown option for update: $1"; exit 2 ;;
+    esac
+    shift
+  done
+
+  mkdir -p "$RELAY_ROOT" "$RELEASES_DIR" "$(dirname "$LOCK_FILE")"
+  exec 9>"$LOCK_FILE"
+  if ! flock -w 30 9; then
+    err "Another concert-relay-ctl operation is already running."
+    exit 1
+  fi
+
+  local manifest_json
+  if ! manifest_json=$(curl -fsSL --retry 3 --retry-delay 2 --max-time 20 "${RELEASE_BASE_URL}/relay-latest.json"); then
+    err "Failed to fetch ${RELEASE_BASE_URL}/relay-latest.json"
+    exit 1
+  fi
+
+  local target_ver target_commit target_short target_sha target_asset
+  target_ver=$(json_get "$manifest_json" "version")
+  target_commit=$(json_get "$manifest_json" "commit")
+  target_short=$(json_get "$manifest_json" "shortCommit")
+  target_sha=$(json_get "$manifest_json" "sha256")
+  target_asset=$(json_get "$manifest_json" "asset")
+  target_asset="${target_asset:-concert-relay-linux.tar.gz}"
+
+  if [[ -z "$target_ver" || -z "$target_commit" || ! "$target_sha" =~ ^[a-f0-9]{64}$ ]]; then
+    err "Invalid relay-latest.json manifest received from GitHub Releases."
+    exit 1
+  fi
+
+  local cur_commit="" cur_sha="" cur_ver=""
+  if [[ -L "$CURRENT_LINK" && -f "${CURRENT_LINK}/release.json" ]]; then
+    cur_commit=$(json_file_get "${CURRENT_LINK}/release.json" "commit")
+    cur_ver=$(json_file_get "${CURRENT_LINK}/release.json" "version")
+    cur_sha=$(cat "${CURRENT_LINK}/.tarball.sha256" 2>/dev/null || true)
+  fi
+
+  if [[ -n "$cur_commit" && "$cur_commit" == "$target_commit" && "$cur_sha" == "$target_sha" ]]; then
+    if "$SYSTEMCTL_BIN" is-active --quiet concert-relay.service 2>/dev/null && fetch_local_health >/dev/null 2>&1; then
+      log "Already up to date: v${cur_ver} (${cur_commit:0:7})."
+      return 0
+    fi
+    log "Same release (v${cur_ver} @ ${cur_commit:0:7}) installed, but service is not healthy — repairing…"
+  fi
+
+  # Active-concert protection BEFORE downloading or touching anything
+  check_active_concert_guard "$force"
+
+  log "Deploying Concert Relay v${target_ver} (${target_short:-${target_commit:0:7}}) [current: ${cur_ver:-legacy-v1} @ ${cur_commit:0:7}]…"
+
+  STAGE_DIR=$(mktemp -d "${RELAY_ROOT}/.staging.XXXXXX")
+
+  local tar_path="${STAGE_DIR}/${target_asset}"
+  local sums_path="${STAGE_DIR}/SHA256SUMS.txt"
+  curl -fsSL --retry 3 --retry-delay 2 --max-time 60 "${RELEASE_BASE_URL}/${target_asset}" -o "$tar_path"
+  curl -fsSL --retry 3 --retry-delay 2 --max-time 20 "${RELEASE_BASE_URL}/SHA256SUMS.txt" -o "$sums_path"
+
+  # Dual SHA-256 verification: against SHA256SUMS.txt AND against relay-latest.json
+  local actual_sha expected_from_sums
+  actual_sha=$(sha256sum "$tar_path" | awk '{print $1}')
+  expected_from_sums=$(awk -v f="$target_asset" '$2 == f {print $1}' "$sums_path" | head -n 1)
+  if [[ "$actual_sha" != "$target_sha" || -z "$expected_from_sums" || "$actual_sha" != "$expected_from_sums" ]]; then
+    err "SHA-256 checksum verification FAILED! Aborting before touching live server."
+    err "  actual:   ${actual_sha}"
+    err "  manifest: ${target_sha}"
+    err "  sumsfile: ${expected_from_sums:-missing}"
+    exit 1
+  fi
+  log "SHA-256 verified ✓ (${actual_sha:0:12}…)"
+
+  local rel_name="${target_ver}-${target_short:-${target_commit:0:7}}-$(date -u +%Y%m%d%H%M%S)"
+  local rel_dir="${RELEASES_DIR}/${rel_name}"
+  mkdir -p "$rel_dir"
+  tar -xzf "$tar_path" -C "$rel_dir"
+  printf '%s\n' "$actual_sha" > "${rel_dir}/.tarball.sha256"
+
+  # Pre-flight validation on extracted bundle
+  if [[ ! -f "${rel_dir}/dist/index.js" || ! -f "${rel_dir}/node_modules/ws/package.json" ]]; then
+    err "Extracted release bundle is incomplete (missing dist/index.js or ws). Aborting."
+    rm -rf "$rel_dir"
+    exit 1
+  fi
+  "$NODE_BIN" --check "${rel_dir}/dist/index.js"
+  if [[ "$SKIP_CHOWN" != "1" ]]; then
+    chown -R root:root "$rel_dir"
+  fi
+  chmod -R a+rX "$rel_dir"
+
+  # Backup previous symlink & systemd unit for instant auto-rollback
+  local prev_target="" legacy_unit_bak=""
+  if [[ -L "$CURRENT_LINK" ]]; then
+    prev_target=$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)
+  elif [[ -f "${SYSTEMD_DIR}/concert-relay.service" ]]; then
+    legacy_unit_bak="${STAGE_DIR}/concert-relay.service.bak"
+    cp "${SYSTEMD_DIR}/concert-relay.service" "$legacy_unit_bak"
+  fi
+
+  # Atomic symlink swap + canonical systemd sync + service restart
+  atomic_symlink "$rel_dir" "$CURRENT_LINK"
+  sync_systemd_units "$rel_dir"
+  "$SYSTEMCTL_BIN" restart concert-relay.service || true
+
+  if ! wait_for_healthy_commit "$target_commit"; then
+    err "NEW RELEASE FAILED HEALTH CHECK! Initiating automatic rollback…"
+    if [[ -n "$prev_target" && -d "$prev_target" ]]; then
+      atomic_symlink "$prev_target" "$CURRENT_LINK"
+      sync_systemd_units "$prev_target"
+      "$SYSTEMCTL_BIN" restart concert-relay.service || true
+      if wait_for_healthy_commit ""; then
+        warn "Auto-rollback succeeded — restored $(basename "$prev_target")."
+      else
+        err "Rollback service check also failed! Inspect logs immediately."
+      fi
+    elif [[ -n "$legacy_unit_bak" && -f "$legacy_unit_bak" ]]; then
+      rm -f "$CURRENT_LINK"
+      cp "$legacy_unit_bak" "${SYSTEMD_DIR}/concert-relay.service"
+      "$SYSTEMCTL_BIN" daemon-reload || true
+      "$SYSTEMCTL_BIN" restart concert-relay.service || true
+      warn "Auto-rollback restored legacy v1 systemd unit."
+    fi
+    if [[ "$TEST_MODE" != "1" ]]; then
+      journalctl -u concert-relay -n 25 --no-pager >&2 || true
+    fi
+    rm -rf "$rel_dir"
+    exit 1
+  fi
+
+  # Self-update /usr/local/bin/concert-relay-ctl ONLY after the new release is confirmed healthy
+  self_update_ctl "$rel_dir"
+
+  # Prune releases beyond KEEP_RELEASES
+  prune_old_releases
+
+  # Clean up legacy 121 MB git clone once migrated onto healthy pre-built tarball
+  if [[ -d "${LEGACY_REPO_DIR}/.git" ]]; then
+    log "Removing legacy 121 MB git clone at ${LEGACY_REPO_DIR} (migrated cleanly to pre-built tarballs)…"
+    rm -rf "$LEGACY_REPO_DIR"
+  fi
+
+  log "Deployment complete ✓ Concert Relay v${target_ver} (${target_short:-${target_commit:0:7}}) is live."
+}
+
+cmd_rollback() {
+  require_root
+  local force=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --force) force=1 ;;
+      *) err "Unknown option for rollback: $1"; exit 2 ;;
+    esac
+    shift
+  done
+
+  mkdir -p "$RELAY_ROOT" "$(dirname "$LOCK_FILE")"
+  exec 9>"$LOCK_FILE"
+  flock -w 30 9
+
+  check_active_concert_guard "$force"
+
+  local active_real="" prev_candidate="" d real_d
+  active_real=$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)
+  while IFS= read -r d; do
+    [[ -n "$d" && -d "$d" ]] || continue
+    real_d=$(readlink -f "$d" 2>/dev/null || echo "$d")
+    if [[ "$real_d" != "$active_real" && -f "${real_d}/dist/index.js" ]]; then
+      prev_candidate="$real_d"
+      break
+    fi
+  done < <(ls -1dt "${RELEASES_DIR}"/*/ 2>/dev/null || true)
+
+  if [[ -z "$prev_candidate" ]]; then
+    err "No previous release found in ${RELEASES_DIR} to roll back to."
+    exit 1
+  fi
+
+  local target_commit target_ver
+  target_commit=$(json_file_get "${prev_candidate}/release.json" "commit")
+  target_ver=$(json_file_get "${prev_candidate}/release.json" "version")
+  log "Rolling back from $(basename "${active_real:-none}") -> $(basename "$prev_candidate") (v${target_ver} @ ${target_commit:0:7})…"
+
+  atomic_symlink "$prev_candidate" "$CURRENT_LINK"
+  sync_systemd_units "$prev_candidate"
+  "$SYSTEMCTL_BIN" restart concert-relay.service || true
+
+  if ! wait_for_healthy_commit "$target_commit"; then
+    err "Rollback target failed health check — restoring previous active release!"
+    if [[ -n "$active_real" && -d "$active_real" ]]; then
+      atomic_symlink "$active_real" "$CURRENT_LINK"
+      "$SYSTEMCTL_BIN" restart concert-relay.service || true
+    fi
+    exit 1
+  fi
+  log "Rollback complete ✓ Concert Relay v${target_ver} (${target_commit:0:7}) is live."
+}
+
+cmd_timer_tick() {
+  require_root
+  local manifest_json
+  if ! manifest_json=$(curl -fsSL --max-time 10 "${RELEASE_BASE_URL}/relay-latest.json" 2>/dev/null); then
+    # Transient network hiccup; stay silent and retry on next 10-min tick
+    return 0
+  fi
+  local target_commit target_sha cur_commit cur_sha
+  target_commit=$(json_get "$manifest_json" "commit")
+  target_sha=$(json_get "$manifest_json" "sha256")
+  cur_commit=$(json_file_get "${CURRENT_LINK}/release.json" "commit")
+  cur_sha=$(cat "${CURRENT_LINK}/.tarball.sha256" 2>/dev/null || true)
+
+  if [[ -n "$cur_commit" && "$cur_commit" == "$target_commit" && "$cur_sha" == "$target_sha" ]]; then
+    return 0
+  fi
+
+  local rc=0
+  "$0" update --quiet || rc=$?
+  if [[ "$rc" -eq "$DEFER_EXIT_CODE" ]]; then
+    log "Deferred auto-update while concert is live; will retry automatically when idle."
+    return 0
+  fi
+  return "$rc"
+}
+
+cmd_status() {
+  local cur_ver cur_commit cur_built svc_state timer_state
+  cur_ver=$(json_file_get "${CURRENT_LINK}/release.json" "version")
+  cur_commit=$(json_file_get "${CURRENT_LINK}/release.json" "commit")
+  cur_built=$(json_file_get "${CURRENT_LINK}/release.json" "builtAt")
+  svc_state=$("$SYSTEMCTL_BIN" is-active concert-relay.service 2>/dev/null || echo "inactive")
+  timer_state=$("$SYSTEMCTL_BIN" is-active concert-relay-autoupdate.timer 2>/dev/null || echo "inactive")
+
+  printf '=== Concert Relay Status ===\n'
+  printf 'Service:         %s\n' "$svc_state"
+  printf 'Catch-Up Timer:  %s\n' "$timer_state"
+  printf 'Active Release:  v%s (%s) [built %s]\n' "${cur_ver:-legacy}" "${cur_commit:0:7}" "${cur_built:-n/a}"
+  printf 'Symlink:         %s -> %s\n' "$CURRENT_LINK" "$(readlink -f "$CURRENT_LINK" 2>/dev/null || echo 'not migrated')"
+
+  local ah_json
+  if ah_json=$(fetch_local_health); then
+    printf 'Live Health:     ok=%s | protocol=v%s | rooms=%s (concluded=%s) | hosts=%s ops=%s guests=%s | mem=%sMB | uptime=%ss\n' \
+      "$(json_get "$ah_json" "ok")" \
+      "$(json_get "$ah_json" "protocolVersion")" \
+      "$(json_get "$ah_json" "activeRooms")" \
+      "$(json_get "$ah_json" "concludedRooms")" \
+      "$(json_get "$ah_json" "totalHosts")" \
+      "$(json_get "$ah_json" "totalOperators")" \
+      "$(json_get "$ah_json" "totalGuests")" \
+      "$(json_get "$ah_json" "memoryMb")" \
+      "$(json_get "$ah_json" "uptimeSec")"
+  else
+    printf 'Live Health:     UNREACHABLE on 127.0.0.1:%s\n' "$(read_env_var "PORT" "8787")"
+  fi
+
+  local gh_json gh_ver gh_commit
+  if gh_json=$(curl -fsSL --max-time 6 "${RELEASE_BASE_URL}/relay-latest.json" 2>/dev/null); then
+    gh_ver=$(json_get "$gh_json" "version")
+    gh_commit=$(json_get "$gh_json" "commit")
+    if [[ -n "$cur_commit" && "$cur_commit" == "$gh_commit" ]]; then
+      printf 'GitHub Latest:   v%s (%s) — Up to date ✓\n' "$gh_ver" "${gh_commit:0:7}"
+    else
+      printf 'GitHub Latest:   v%s (%s) — UPDATE AVAILABLE\n' "$gh_ver" "${gh_commit:0:7}"
+    fi
+  else
+    printf 'GitHub Latest:   (offline / unreachable)\n'
+  fi
+
+  printf 'Stored Releases:\n'
+  local d
+  while IFS= read -r d; do
+    [[ -n "$d" && -d "$d" ]] || continue
+    local marker="  "
+    [[ "$(readlink -f "$d")" == "$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)" ]] && marker="* "
+    printf '  %s%s\n' "$marker" "$(basename "$d")"
+  done < <(ls -1dt "${RELEASES_DIR}"/*/ 2>/dev/null || true)
+}
+
+cmd_health() {
+  local port hz ah
+  port=$(read_env_var "PORT" "8787")
+  hz=$(curl -fsS --max-time 4 "http://127.0.0.1:${port}/healthz")
+  if [[ "$hz" != *'"ok":true'* ]]; then
+    err "Local /healthz failed: $hz"
+    exit 1
+  fi
+  ah=$(fetch_local_health)
+  if [[ "$(json_get "$ah" "ok")" != "true" ]]; then
+    err "Local /api/admin/health failed"
+    exit 1
+  fi
+  printf '%s\n' "$ah"
+}
+
+cmd_logs() {
+  local lines="${1:-60}"
+  if [[ ! "$lines" =~ ^[0-9]+$ ]] || [[ "$lines" -lt 1 || "$lines" -gt 500 ]]; then
+    err "Invalid log line count (1..500): $lines"
+    exit 2
+  fi
+  journalctl -u concert-relay -n "$lines" --no-pager
+}
+
+cmd_doctor() {
+  cmd_status
+  printf '\n=== System Resources ===\n'
+  free -h 2>/dev/null || true
+  printf '\n=== Disk Usage ===\n'
+  df -h / 2>/dev/null || true
+  printf '\n=== Core Daemons ===\n'
+  local svc
+  for svc in concert-relay caddy fail2ban google-guest-agent concert-relay-autoupdate.timer; do
+    printf '  %-34s %s\n' "$svc" "$("$SYSTEMCTL_BIN" is-active "$svc" 2>/dev/null || echo "inactive")"
+  done
+  if [[ -r /etc/caddy/Caddyfile ]] && command -v openssl >/dev/null 2>&1; then
+    local pub_ip
+    pub_ip=$(grep -Eo 'default_sni[[:space:]]+[0-9.]+' /etc/caddy/Caddyfile 2>/dev/null | awk '{print $2}' | head -n 1 || true)
+    if [[ -n "$pub_ip" ]]; then
+      printf '\n=== TLS Certificate (%s) ===\n' "$pub_ip"
+      echo | openssl s_client -connect 127.0.0.1:443 2>/dev/null | openssl x509 -noout -subject -issuer -dates 2>/dev/null || echo "  (unable to read TLS cert)"
+      printf '\n=== Public HTTPS Probe ===\n'
+      curl -fsSL --max-time 6 -w "\n  Connect: %{time_connect}s | TLS: %{time_appconnect}s | Total: %{time_starttransfer}s\n" "https://${pub_ip}/healthz" 2>/dev/null || echo "  (public HTTPS probe failed)"
+    fi
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    printf '\n=== Listening TCP/UDP Ports ===\n'
+    ss -tulpn 2>/dev/null | head -n 25 || true
+  fi
+}
+
+usage() {
+  cat <<'EOF'
+Usage: concert-relay-ctl <command> [options]
+
+Commands:
+  update [--force] [--quiet]   Fetch verified GitHub Release tarball, swap atomically, auto-rollback on error
+  rollback [--force]           Switch atomically to the previous stored release
+  status                       Show active version, live rooms/guests, stored releases & GitHub update status
+  health                       Verify local /healthz + authenticated /api/admin/health (JSON output)
+  logs [lines]                 Print recent concert-relay journald logs (default 60, max 500)
+  doctor                       Full SRE report: status, RAM/swap, disk, daemons, TLS cert expiry & ports
+  timer-tick                   Lightweight 10-min catch-up check (deferred silently while concerts are live)
+EOF
+}
+
+CMD="${1:-}"
+shift || true
+case "$CMD" in
+  update)     cmd_update "$@" ;;
+  rollback)   cmd_rollback "$@" ;;
+  status)     cmd_status ;;
+  health)     cmd_health ;;
+  logs)       cmd_logs "$@" ;;
+  doctor)     cmd_doctor ;;
+  timer-tick) cmd_timer_tick ;;
+  -h|--help|"") usage ;;
+  *) err "Unknown command: $CMD"; usage; exit 2 ;;
+esac

@@ -1,0 +1,36 @@
+[Unit]
+Description=Program Builder Concert Relay Server
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=concert-relay
+Group=concert-relay
+Environment=NODE_OPTIONS=--max-old-space-size=320
+EnvironmentFile=/etc/concert-relay/env
+WorkingDirectory=/opt/concert-relay/current
+ExecStart=/usr/bin/node /opt/concert-relay/current/dist/index.js
+Restart=always
+RestartSec=3
+OOMScoreAdjust=-500
+MemoryHigh=384M
+MemoryMax=512M
+CPUQuota=80%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/concert-relay
+
+[Install]
+WantedBy=multi-user.target

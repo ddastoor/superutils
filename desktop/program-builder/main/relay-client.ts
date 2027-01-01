@@ -189,10 +189,24 @@ export class ConcertRelayClient {
       return { ok: false, message: e?.message || 'Invalid Relay Server URL.' };
     }
     try {
-      const res = await fetchWithTimeout(`${origin}/api/admin/health`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${secret}` },
-      }, 9000);
+      const latestUrl = (process.env.PB_RELAY_LATEST_URL || 'https://github.com/ddastoor/superutils/releases/download/concert-relay-server/relay-latest.json').trim();
+      const [res, latestManifest] = await Promise.all([
+        fetchWithTimeout(`${origin}/api/admin/health`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${secret}` },
+        }, 9000),
+        (async () => {
+          if (!latestUrl || latestUrl === 'off' || latestUrl === 'disabled') return null;
+          try {
+            const lr = await fetchWithTimeout(latestUrl, { method: 'GET', headers: { Accept: 'application/json' } }, 4000);
+            if (!lr.ok) return null;
+            const lj = await lr.json().catch(() => null);
+            return lj && typeof lj === 'object' ? lj : null;
+          } catch {
+            return null;
+          }
+        })(),
+      ]);
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         return { ok: false, message: 'Server reached, but Admin Secret was rejected (401). Double-check the secret from your VM.' };
@@ -201,16 +215,73 @@ export class ConcertRelayClient {
         return { ok: false, message: data?.error || `Relay returned HTTP ${res.status}.` };
       }
       const protoVer = Number(data.protocolVersion) || 1;
-      const upgradeHint = protoVer < 2
-        ? ' · Relay VM update available (run git pull + rebuild on VM for v2 Concluded/Lock features)'
-        : '';
+      const relayVersion = typeof data.version === 'string' && data.version.trim()
+        ? data.version.trim()
+        : (protoVer >= 2 ? '2.0.0' : '1.0.0');
+      const rawCommit = typeof data.commit === 'string' ? data.commit.trim() : '';
+      const relayCommit = typeof data.shortCommit === 'string' && data.shortCommit.trim()
+        ? data.shortCommit.trim()
+        : (rawCommit && rawCommit !== 'local' ? rawCommit.slice(0, 7) : '');
+
+      const latestRelayVersion = typeof latestManifest?.version === 'string' ? latestManifest.version.trim() : '';
+      const latestRawCommit = typeof latestManifest?.commit === 'string' ? latestManifest.commit.trim() : '';
+      const latestRelayCommit = typeof latestManifest?.shortCommit === 'string' && latestManifest.shortCommit.trim()
+        ? latestManifest.shortCommit.trim()
+        : (latestRawCommit ? latestRawCommit.slice(0, 7) : '');
+      const latestProtoVer = Number(latestManifest?.protocolVersion) || 2;
+
+      const parseSemver = (v: string): [number, number, number] => {
+        const m = v.trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+      };
+      const semverLt = (a: string, b: string): boolean => {
+        const pa = parseSemver(a);
+        const pb = parseSemver(b);
+        for (let i = 0; i < 3; i++) {
+          if (pa[i] !== pb[i]) return pa[i] < pb[i];
+        }
+        return false;
+      };
+      const isHexCommit = (c: string) => /^[a-f0-9]{7,40}$/i.test(c);
+
+      let updateAvailable = protoVer < 2;
+      if (!updateAvailable && latestManifest) {
+        if (latestProtoVer > protoVer) updateAvailable = true;
+        else if (latestRelayVersion && semverLt(relayVersion, latestRelayVersion)) updateAvailable = true;
+        else if (
+          isHexCommit(rawCommit) &&
+          isHexCommit(latestRawCommit) &&
+          rawCommit.slice(0, 7).toLowerCase() !== latestRawCommit.slice(0, 7).toLowerCase()
+        ) {
+          updateAvailable = true;
+        }
+      }
+
+      const verTag = `Relay v${relayVersion}${relayCommit && relayCommit !== 'local' ? ` (${relayCommit})` : ''}`;
+      const roomsStr = `${data.activeRooms ?? 0} active room${data.activeRooms === 1 ? '' : 's'}, ${data.memoryMb ?? 0} MB RAM`;
+      let statusSuffix = '';
+      if (updateAvailable) {
+        const targetLabel = latestRelayVersion
+          ? `v${latestRelayVersion}${latestRelayCommit ? ` (${latestRelayCommit})` : ''}`
+          : 'v2+';
+        statusSuffix = ` · Update available → ${targetLabel}`;
+      } else if (latestRelayVersion) {
+        statusSuffix = ' · Up to date';
+      }
+
       return {
         ok: true,
-        message: `Connected ✓ (${data.activeRooms ?? 0} active room${data.activeRooms === 1 ? '' : 's'}, ${data.memoryMb ?? 0} MB RAM)${upgradeHint}`,
+        message: `Connected ✓ · ${verTag} (${roomsStr})${statusSuffix}`,
         activeRooms: Number(data.activeRooms) || 0,
         memoryMb: Number(data.memoryMb) || 0,
         uptimeSec: Number(data.uptimeSec) || 0,
         protocolVersion: protoVer,
+        relayVersion,
+        relayCommit: (relayCommit && relayCommit !== 'local') ? relayCommit : undefined,
+        latestRelayVersion: latestRelayVersion || undefined,
+        latestRelayCommit: latestRelayCommit || undefined,
+        updateAvailable,
+        updateCommand: 'relay-ctl update',
       };
     } catch (e: any) {
       const msg = e?.name === 'AbortError'

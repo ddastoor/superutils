@@ -697,7 +697,14 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
   }) as HTMLInputElement;
 
   const relayStatusBadge = lastRelayTest
-    ? el('span', { class: `badge ${lastRelayTest.ok ? 'ok' : 'err'}`, 'data-relay-status-badge': '1' }, lastRelayTest.message)
+    ? el(
+        'span',
+        {
+          class: `badge ${!lastRelayTest.ok ? 'err' : (lastRelayTest.updateAvailable ? 'warn' : 'ok')}`,
+          'data-relay-status-badge': '1',
+        },
+        lastRelayTest.message,
+      )
     : (rc.relayUrl && rc.hasAdminSecret
         ? el('span', { class: 'badge ok', 'data-relay-status-badge': '1' }, 'Configured ✓ — click Test Connection')
         : el('span', { class: 'badge', 'data-relay-status-badge': '1' }, 'Not configured yet'));
@@ -723,6 +730,41 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
       ),
       el('p', { class: 'muted', style: 'margin:0' },
         'Works over a SIM mobile-data dongle with zero hall Wi-Fi: gives Dad a full 1:1 Operator Phone Remote (QR + private 6-digit PIN) and lets up to 50 guests follow live synchronized Concert Cards on their phones (strictly zero video/audio streaming, < 1.5 MB per concert).',
+      ),
+      lastRelayTest?.ok && lastRelayTest.updateAvailable && el(
+        'div',
+        {
+          class: 'row-between',
+          'data-relay-update-bar': '1',
+          style: 'padding:10px 12px;border-radius:10px;border:1px solid var(--warn);background:var(--warn-bg);gap:10px',
+        },
+        el('div', { style: 'flex:1;min-width:220px;font-size:0.92em' },
+          el('strong', null, 'Relay VM Update Available: '),
+          `Your cloud relay is running v${lastRelayTest.relayVersion || '1.0.0'}${lastRelayTest.relayCommit ? ` (${lastRelayTest.relayCommit})` : ''}`,
+          lastRelayTest.latestRelayVersion
+            ? ` and v${lastRelayTest.latestRelayVersion}${lastRelayTest.latestRelayCommit ? ` (${lastRelayTest.latestRelayCommit})` : ''} is ready on GitHub.`
+            : ' and a newer v2+ release is ready on GitHub.',
+        ),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-relay-copy-update-cmd': '1',
+            'data-tip': 'Copy the 1-line Linux/Kubuntu relay-ctl update command to your clipboard to upgrade your Google Cloud relay VM safely.',
+            onclick: async () => {
+              const cmd = lastRelayTest?.updateCommand || 'relay-ctl update';
+              await ctx.bridge.writeClipboardText(cmd);
+              ctx.toast(`Copied "${cmd}" to clipboard!`, 'ok');
+            },
+          }, 'Copy Update Command'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-relay-open-actions-btn': '1',
+            'data-tip': 'Open the Deploy Concert Relay Server GitHub Actions workflow in your browser to run a 1-click keyless VM update, status check, or rollback.',
+            onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/actions/workflows/concert-relay-deploy.yml'),
+          }, 'Open GitHub Actions Deploy ↗'),
+        ),
       ),
       el('div', { class: 'row' },
         el('label', { class: 'col', style: 'flex:1;min-width:260px;gap:5px' },
@@ -821,6 +863,7 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
             el('li', null, 'Boot disk MUST be ', el('strong', null, 'Standard persistent disk (pd-standard)'), ', ≤ 30 GB (not Balanced or SSD).'),
             el('li', null, 'Reserve a ', el('strong', null, 'Static IPv4'), ' attached to the running VM, keep Network Tier on ', el('strong', null, 'Premium'), ', and lock ', el('code', null, 'default-allow-ssh'), ' strictly to ', el('code', null, '35.235.240.0/20'), ' (Google IAP only).'),
             el('li', null, 'Caddy automatically obtains free Let’s Encrypt HTTPS directly for your Static IPv4 — no custom domain or DNS account needed!'),
+            el('li', null, 'Run ', el('code', null, 'setup-gcp-cd.sh'), ' once from Linux to enable keyless GitHub Actions auto-deploy (~45 s updates, zero VM RAM compilation, active-concert guard & instant rollback).'),
           ),
         ),
       ),

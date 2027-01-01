@@ -1070,14 +1070,29 @@ try {
     await win.waitForTimeout(160);
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 4: Menus, Sync & Updates',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 5: Menus, Sync & App Updates',
       caption: 'File ▾ has My Programs & Cloud Sync, Show ▾ has Pre-Show Check & Balance Volume, and Help ▾ has all 33 Tutorials & About / Updates!',
       spotlightSelector: '[data-top-menu-pop="help"] [data-about-btn="1"]',
       scrollIntoView: false,
     });
-    beats.push({ png: p4, narration: 'Finally, use the slim top menus anytime: File for My Programs and Google Drive Cloud Sync, Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-three video tutorials and one-click updates.' });
+    beats.push({ png: p4, narration: 'Use the slim top menus anytime: File for My Programs and Google Drive Cloud Sync, Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-three video tutorials and one-click app updates.' });
     await win.keyboard.press('Escape');
     await win.waitForTimeout(140);
+
+    await win.getByRole('tab', { name: 'Settings' }).click();
+    await win.waitForSelector('[data-relay-settings-card="1"]', { timeout: 6000 });
+    await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
+    await win.waitForTimeout(200);
+    const p5 = join(lDir, '05.png');
+    await captureLiveBeat(p5, {
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 5 of 5: Live Cloud Relay Health & Auto-Updates',
+      caption: 'Settings Section 8 checks your Concert Relay VM version live — flagging updates with 1-click Copy Update Command & GitHub Actions Deploy!',
+      spotlightSelector: '[data-relay-settings-card="1"]',
+      scrollIntoView: true,
+    });
+    beats.push({ png: p5, narration: 'Finally, in Settings Section 8, Test Connection checks your Concert Relay server version live against GitHub so you always know it is up to date before concert night.' });
+    await win.getByRole('tab', { name: 'Audio & Video' }).click();
+    await win.waitForTimeout(180);
 
     const pEnd = join(lDir, '99.png');
     await captureTitleCard(pEnd, {

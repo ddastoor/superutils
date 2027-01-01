@@ -1,0 +1,13 @@
+[Unit]
+Description=Program Builder Concert Relay Safe Catch-Up Auto-Updater (runs only when 0 concerts active)
+After=network-online.target concert-relay.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Nice=15
+IOSchedulingClass=best-effort
+OOMScoreAdjust=300
+MemoryMax=96M
+ExecStart=/usr/local/bin/concert-relay-ctl timer-tick

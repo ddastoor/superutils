@@ -376,10 +376,29 @@ curl -fsSL -o /dev/null -w "Connect: %{time_connect}s | TLS: %{time_appconnect}s
 
 ---
 
-## Updating the Relay Server in the Future
-Whenever `server/concert-relay/` is updated on GitHub, open Browser SSH on `concert-relay` and run:
+## Updating the Relay Server (Keyless Auto-Deploy + Atomic Rollback)
+
+Starting with **Relay Server `v2.1.0`** / **Program Builder Desktop `v1.0.35`**, updates no longer compile on your 1 GB RAM `e2-micro` VM. Instead, GitHub Actions builds, tests, and publishes a signed ~200 KB production tarball (`concert-relay-server` release tag) and deploys it automatically over GCP IAP using keyless Workload Identity Federation + non-root OS Login.
+
+### One-Time Setup & Migration (Run Once from Kubuntu / Linux)
 ```bash
-cd /opt/concert-relay/repo && sudo git pull --ff-only
-cd /opt/concert-relay/repo/server/concert-relay && sudo npm ci && sudo npm run build && sudo npm test
-sudo systemctl restart concert-relay
+curl -fsSL https://raw.githubusercontent.com/ddastoor/superutils/main/server/concert-relay/scripts/setup-gcp-cd.sh | bash
 ```
+This idempotent script:
+1. Configures GCP Workload Identity Federation locked strictly to `ddastoor/superutils` on `refs/heads/main`.
+2. Creates a non-root deployer service account (`roles/compute.osLogin` scoped to `concert-relay`, zero-wildcard `sudoers` restricted exclusively to `/usr/local/bin/concert-relay-ctl`).
+3. Migrates your VM to `/opt/concert-relay/current` atomic symlink releases, removes the old 121 MB `/opt/concert-relay/repo` clone, enables the 10-minute post-concert catch-up timer (`concert-relay-autoupdate.timer`), and installs `~/.local/bin/relay-ctl` locally.
+4. Sets (or prints) the 5 non-secret GitHub Actions variables (`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_PROJECT`, `GCP_ZONE`, `GCP_VM_NAME`).
+
+### Day-to-Day Commands (From Kubuntu or Inside VM)
+- **Automatic:** Every push to `main` touching `server/concert-relay/**` builds, tests, publishes, and updates the VM in ~45 seconds (automatically deferring if a live concert or rehearsal is connected, then catching up automatically once idle).
+- **From Kubuntu (`relay-ctl`):**
+  ```bash
+  relay-ctl status          # Active version, live rooms/guests & GitHub update check
+  relay-ctl doctor          # Full SRE check: RAM/swap, daemons, TLS cert expiry, HTTPS speed
+  relay-ctl logs            # Recent concert-relay logs
+  relay-ctl update          # Manual atomic update (add --force only to override active-show guard)
+  relay-ctl rollback        # Instant 2-second rollback to previous release
+  relay-ctl ssh             # Interactive IAP SSH shell
+  ```
+- **From Any Browser:** Open **GitHub Actions → Deploy Concert Relay Server → Run workflow** to trigger `deploy`, `rollback`, `status`, or `doctor` with one click.

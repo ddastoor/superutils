@@ -431,6 +431,12 @@ export interface RelayTestResult {
   memoryMb?: number;
   uptimeSec?: number;
   protocolVersion?: number;
+  relayVersion?: string;
+  relayCommit?: string;
+  latestRelayVersion?: string;
+  latestRelayCommit?: string;
+  updateAvailable?: boolean;
+  updateCommand?: string;
 }
 
 export interface RelayRoomPrepared {
@@ -1366,11 +1372,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '08_usb_transfer_sync_updates',
     number: 6,
-    rev: 6,
+    rev: 7,
     category: 'core',
     title: 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates',
-    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu (For Another Laptop .zip vs For Any Laptop/TV One Long .mp4 & USB), Single Concert Package (.zip) handoff, Cloud Sync, Tooltips, About & 1-click Updates.',
-    durationLabel: '1:27',
+    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu (For Another Laptop .zip vs For Any Laptop/TV One Long .mp4 & USB), Single Concert Package (.zip) handoff, Cloud Sync, Live Cloud Relay version & update checks in Settings, Tooltips, About & 1-click Updates.',
+    durationLabel: '1:45',
     fileName: '08_usb_transfer_sync_updates.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
   },

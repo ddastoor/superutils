@@ -2654,6 +2654,72 @@ try {
     assert.ok(movRight1[0] > 190 && movRight1[1] > 150, `One Long Movie with override displays Side Card 1 gold on right (${movRight1.join(',')})`);
     assert.ok(movRight2[1] > 160 && movRight2[0] < 100, `One Long Movie with override transitions to Side Card 2 green on right (${movRight2.join(',')})`);
   });
+
+  // ------------------------------------------------------------------ 34. v1.0.35: Live Relay Version & Update Detection via relay-latest.json
+  await test('34. v1.0.35 ConcertRelayClient.testConnection detects live relay version, commit mismatch & up-to-date state', async () => {
+    const relayMod = await import(pathToFileURL(resolve(desktopRoot, '../../server/concert-relay/dist/relay-core.js')).href);
+    const relayDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-relay-ver-'));
+    const clientDataDir = mkdtempSync(join(tmpdir(), 'pb-unit-relay-ver-cli-'));
+    const secret = 'b1c2d3e4f5a60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const srv = relayMod.createRelayServer({
+      dataDir: relayDataDir,
+      adminSecret: secret,
+      host: '127.0.0.1',
+      port: 0,
+      buildInfo: { version: '2.1.0', commit: '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', shortCommit: '1111111', builtAt: '2027-01-01T09:00:00Z' },
+    });
+    let latestPayload = { version: '2.2.0', protocolVersion: 2, commit: '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', shortCommit: '2222222' };
+    const latestSrv = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(latestPayload));
+    });
+    await new Promise((r) => latestSrv.listen(0, '127.0.0.1', r));
+    const prevLatestEnv = process.env.PB_RELAY_LATEST_URL;
+    process.env.PB_RELAY_LATEST_URL = `http://127.0.0.1:${latestSrv.address().port}/relay-latest.json`;
+    const started = await srv.start();
+    const client = new SUT.ConcertRelayClient({
+      userDataDir: () => clientDataDir,
+      defaultProjectsRoot: () => clientDataDir,
+      secretCodec: {
+        encrypt: (p) => 'mockenc:' + Buffer.from(p, 'utf8').toString('base64'),
+        decrypt: (c) => Buffer.from(c.replace(/^mockenc:/, ''), 'base64').toString('utf8'),
+      },
+      onStatus: () => {},
+      onCommand: () => {},
+    });
+    try {
+      client.saveConfig({ relayUrl: started.url, adminSecret: secret, defaultMaxAudience: 50 });
+
+      // 1. Newer semver available -> updateAvailable=true
+      const rBehind = await client.testConnection();
+      assert.equal(rBehind.ok, true);
+      assert.equal(rBehind.relayVersion, '2.1.0');
+      assert.equal(rBehind.relayCommit, '1111111');
+      assert.equal(rBehind.latestRelayVersion, '2.2.0');
+      assert.equal(rBehind.updateAvailable, true);
+      assert.equal(rBehind.updateCommand, 'relay-ctl update');
+      assert.match(rBehind.message, /Update available → v2\.2\.0/);
+
+      // 2. Same semver but newer commit -> updateAvailable=true
+      latestPayload = { version: '2.1.0', protocolVersion: 2, commit: '3333333ccccccccccccccccccccccccccccccccc', shortCommit: '3333333' };
+      const rDiffSha = await client.testConnection();
+      assert.equal(rDiffSha.updateAvailable, true);
+
+      // 3. Exact version & commit match -> Up to date
+      latestPayload = { version: '2.1.0', protocolVersion: 2, commit: '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', shortCommit: '1111111' };
+      const rCurrent = await client.testConnection();
+      assert.equal(rCurrent.ok, true);
+      assert.equal(rCurrent.updateAvailable, false);
+      assert.match(rCurrent.message, /Up to date/);
+    } finally {
+      if (prevLatestEnv === undefined) delete process.env.PB_RELAY_LATEST_URL;
+      else process.env.PB_RELAY_LATEST_URL = prevLatestEnv;
+      latestSrv.close();
+      await srv.stop();
+      rmSync(relayDataDir, { recursive: true, force: true });
+      rmSync(clientDataDir, { recursive: true, force: true });
+    }
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

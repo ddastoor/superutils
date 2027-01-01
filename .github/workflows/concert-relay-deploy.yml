@@ -1,0 +1,206 @@
+name: Deploy Concert Relay Server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/concert-relay/**'
+      - '.github/workflows/concert-relay-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Operation to execute on the Concert Relay VM'
+        required: true
+        default: 'deploy'
+        type: choice
+        options:
+          - deploy
+          - rollback
+          - status
+          - doctor
+      force_restart:
+        description: 'Override active-concert safety guard (use ONLY if you intend to restart during a live show)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: concert-relay-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    if: github.event_name == 'push' || inputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      short_commit: ${{ steps.meta.outputs.short_commit }}
+      size_kb: ${{ steps.meta.outputs.size_kb }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/concert-relay/package-lock.json
+
+      - name: Install dependencies & run Concert Relay security/resilience suite
+        working-directory: server/concert-relay
+        run: npm ci --no-audit --no-fund && npm test
+
+      - name: Run concert-relay-ctl atomic swap, active-concert guard & rollback tests
+        working-directory: server/concert-relay
+        run: npm run test:ctl
+
+      - name: Pack verified production tarball & run isolated smoke test
+        working-directory: server/concert-relay
+        run: npm run pack:release
+
+      - name: Read packaged manifest metadata
+        id: meta
+        working-directory: server/concert-relay/release-dist
+        run: |
+          VER=$(node -p "require('./relay-latest.json').version")
+          SHORT=$(node -p "require('./relay-latest.json').shortCommit")
+          SIZE_KB=$(node -p "(require('./relay-latest.json').sizeBytes / 1024).toFixed(1)")
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "short_commit=${SHORT}" >> "$GITHUB_OUTPUT"
+          echo "size_kb=${SIZE_KB}" >> "$GITHUB_OUTPUT"
+          ls -lh
+
+      - name: Publish signed tarball to rolling GitHub Release concert-relay-server
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="concert-relay-server"
+          VER="${{ steps.meta.outputs.version }}"
+          SHORT="${{ steps.meta.outputs.short_commit }}"
+          NOTES="### Program Builder Concert Relay Server v${VER} (\`${SHORT}\`)
+
+          Pre-built, production-only Linux bundle for Google Cloud \`e2-micro\` (zero compilation on VM, SHA-256 verified, atomic symlink swap + automatic rollback).
+          - **\`concert-relay-linux.tar.gz\`**: Compiled \`dist/\`, production \`ws\` dependency only, \`release.json\`, \`concert-relay-ctl\`, and hardened \`systemd\` units.
+          - **\`relay-latest.json\`**: Machine-readable manifest checked by both \`concert-relay-ctl\` and Program Builder Desktop Settings.
+          - **\`SHA256SUMS.txt\`**: Verified before extraction on the VM."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --target main --title "Concert Relay Server v${VER} (${SHORT})" --notes "$NOTES"
+          else
+            gh release create "$TAG" --target main --title "Concert Relay Server v${VER} (${SHORT})" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" \
+            server/concert-relay/release-dist/concert-relay-linux.tar.gz \
+            server/concert-relay/release-dist/relay-latest.json \
+            server/concert-relay/release-dist/SHA256SUMS.txt \
+            --clobber
+
+  deploy-to-vm:
+    needs: [build-and-publish]
+    if: always() && (needs.build-and-publish.result == 'success' || needs.build-and-publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check whether GCP Workload Identity CD variables are configured
+        id: check-cfg
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          GCP_ZONE: ${{ vars.GCP_ZONE }}
+          GCP_VM_NAME: ${{ vars.GCP_VM_NAME }}
+        run: |
+          if [ -z "$WIF_PROVIDER" ] || [ -z "$DEPLOY_SA" ] || [ -z "$GCP_PROJECT" ] || [ -z "$GCP_ZONE" ] || [ -z "$GCP_VM_NAME" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Concert Relay Release Published (VM Auto-Deploy Not Yet Linked)"
+              echo ""
+              echo "- **Release:** \`v${{ needs.build-and-publish.outputs.version }}\` (\`${{ needs.build-and-publish.outputs.short_commit }}\`, ${{ needs.build-and-publish.outputs.size_kb }} KB)"
+              echo "- **Next step:** Run \`server/concert-relay/scripts/setup-gcp-cd.sh\` once from Kubuntu and set the 5 non-secret Actions variables (\`GCP_WIF_PROVIDER\`, \`GCP_DEPLOY_SA\`, \`GCP_PROJECT\`, \`GCP_ZONE\`, \`GCP_VM_NAME\`) to activate automatic ~45 s VM deploys."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Authenticate to Google Cloud via keyless OIDC (Workload Identity Federation)
+        if: steps.check-cfg.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - name: Set up Google Cloud SDK
+        if: steps.check-cfg.outputs.configured == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Execute allowlisted concert-relay-ctl command over GCP IAP SSH (OS Login)
+        if: steps.check-cfg.outputs.configured == 'true'
+        id: vm-exec
+        env:
+          ACTION: ${{ inputs.action || 'deploy' }}
+          FORCE_RESTART: ${{ inputs.force_restart && 'true' || 'false' }}
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          GCP_ZONE: ${{ vars.GCP_ZONE }}
+          GCP_VM_NAME: ${{ vars.GCP_VM_NAME }}
+        run: |
+          set +e
+          case "$ACTION" in
+            deploy)
+              if [ "$FORCE_RESTART" = "true" ]; then
+                REMOTE_CMD="sudo /usr/local/bin/concert-relay-ctl update --force"
+              else
+                REMOTE_CMD="sudo /usr/local/bin/concert-relay-ctl update"
+              fi
+              ;;
+            rollback)
+              if [ "$FORCE_RESTART" = "true" ]; then
+                REMOTE_CMD="sudo /usr/local/bin/concert-relay-ctl rollback --force"
+              else
+                REMOTE_CMD="sudo /usr/local/bin/concert-relay-ctl rollback"
+              fi
+              ;;
+            status) REMOTE_CMD="sudo /usr/local/bin/concert-relay-ctl status" ;;
+            doctor) REMOTE_CMD="sudo /usr/local/bin/concert-relay-ctl doctor" ;;
+            *) echo "Unsupported action: $ACTION" >&2; exit 2 ;;
+          esac
+
+          echo "Running on ${GCP_VM_NAME} (${GCP_ZONE}): ${REMOTE_CMD}"
+          gcloud compute ssh "$GCP_VM_NAME" \
+            --project="$GCP_PROJECT" \
+            --zone="$GCP_ZONE" \
+            --tunnel-through-iap \
+            --ssh-key-expire-after=5m \
+            --quiet \
+            --command="$REMOTE_CMD"
+          RC=$?
+          set -e
+
+          if [ "$RC" -eq 75 ]; then
+            echo "::warning title=Concert Active — VM Restart Deferred::New release is published on GitHub. VM restart was safely skipped because a concert/rehearsal is currently connected; the VM 10-minute catch-up timer will apply it automatically once idle."
+            {
+              echo "### Concert Relay Auto-Deploy Deferred (Live Show Protected)"
+              echo ""
+              echo "- **Published Release:** \`v${{ needs.build-and-publish.outputs.version }}\` (\`${{ needs.build-and-publish.outputs.short_commit }}\`)"
+              echo "- **Status:** Safely deferred because host/operator/audience connections are currently active on \`${GCP_VM_NAME}\`."
+              echo "- **Auto-Apply:** \`concert-relay-autoupdate.timer\` on the VM will automatically install the release once active connections reach \`0\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$RC" -ne 0 ]; then
+            echo "::error title=Concert Relay VM Operation Failed::Command exited with code ${RC}. Note: concert-relay-ctl automatically rolls back to the previous healthy release if a health check fails."
+            exit "$RC"
+          fi
+
+          {
+            echo "### Concert Relay VM Operation Succeeded"
+            echo ""
+            echo "- **Action:** \`${ACTION}\` (force=\`${FORCE_RESTART}\`)"
+            echo "- **VM:** \`${GCP_VM_NAME}\` (\`${GCP_ZONE}\`)"
+            if [ -n "${{ needs.build-and-publish.outputs.version }}" ]; then
+              echo "- **Release:** \`v${{ needs.build-and-publish.outputs.version }}\` (\`${{ needs.build-and-publish.outputs.short_commit }}\`, ${{ needs.build-and-publish.outputs.size_kb }} KB)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
