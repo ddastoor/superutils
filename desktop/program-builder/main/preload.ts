@@ -161,6 +161,8 @@ const bridge: DesktopBridge = {
   saveRelayConfig: (patch) => ipcRenderer.invoke('pb:saveRelayConfig', patch),
   testRelayConnection: (override) => ipcRenderer.invoke('pb:testRelayConnection', override),
   prepareRelayRoom: (dir, project, opts) => ipcRenderer.invoke('pb:prepareRelayRoom', dir, project, opts),
+  concludeRelayRoom: (dir, project) => ipcRenderer.invoke('pb:concludeRelayRoom', dir, project),
+  setRelayJoinLock: (dir, project, lockedNewJoins) => ipcRenderer.invoke('pb:setRelayJoinLock', dir, project, lockedNewJoins),
   endRelayRoom: (dir, project) => ipcRenderer.invoke('pb:endRelayRoom', dir, project),
   connectRelayHost: (dir, project) => ipcRenderer.invoke('pb:connectRelayHost', dir, project),
   disconnectRelayHost: () => ipcRenderer.invoke('pb:disconnectRelayHost'),
@@ -176,6 +178,8 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener('pb:relayCmd', listener);
   },
   ackRelayCommand: (cmdId, ok, error) => ipcRenderer.invoke('pb:ackRelayCommand', cmdId, ok, error),
+  copyPngDataUrlToClipboard: (pngDataUrl) => ipcRenderer.invoke('pb:copyPngDataUrlToClipboard', pngDataUrl),
+  savePngDataUrlImage: (pngDataUrl, suggestedName) => ipcRenderer.invoke('pb:savePngDataUrlImage', pngDataUrl, suggestedName),
   saveQrSvgImage: (svgMarkup, suggestedName) => ipcRenderer.invoke('pb:saveQrSvgImage', svgMarkup, suggestedName),
   printAudienceRelayFlyer: (dir, project, prepared) => ipcRenderer.invoke('pb:printAudienceRelayFlyer', dir, project, prepared),
 

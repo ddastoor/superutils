@@ -130,6 +130,7 @@
       const isFirst = !lastSideHtml;
       lastSideHtml = html;
       if (isFirst) {
+        sideIframes[0].onload = () => { try { fitCardDoc(sideIframes?.[0]?.contentDocument); } catch {} };
         sideIframes[0].srcdoc = html;
         sideIframes[0].classList.add('is-front');
         sideIframes[1].classList.remove('is-front');
@@ -141,6 +142,7 @@
       const front = sideIframes[sideFront];
       back.onload = () => {
         back.onload = null;
+        try { fitCardDoc(back.contentDocument); } catch {}
         back.classList.add('is-front');
         front.classList.remove('is-front');
         sideFront = nextIdx;
@@ -188,18 +190,93 @@
         }
 
         if (st.mode === 'lobby' || st.mode === 'slide' || st.mode === 'curtain' || st.mode === 'mp3-title') {
-          const k = `${st.mode}|${st.kicker}|${st.title}|${st.subtitle}|${st.meta}|${st.imageUrl}`;
+          const qr = st.mode === 'lobby' && st.lobbyAudienceQr ? st.lobbyAudienceQr : null;
+          const k = `${st.mode}|${st.kicker}|${st.title}|${st.subtitle}|${st.meta}|${st.imageUrl}|${qr ? qr.guestCode : ''}`;
           if (lastRenderKey === k) return;
           lastRenderKey = k;
           clearVideoRefs();
-          stage.innerHTML = '<div class="banner">'
-            + (st.kicker ? '<div class="kicker">' + esc(st.kicker) + '</div>' : '')
-            + (st.imageUrl ? '<img src="' + esc(st.imageUrl) + '" alt="" />' : '')
-            + '<h1>' + esc(st.title || '') + '</h1>'
-            + (st.subtitle ? '<div class="sub">' + esc(st.subtitle) + '</div>' : '')
-            + (st.meta ? '<div class="meta">' + esc(st.meta) + '</div>' : '')
-            + '</div>';
+          const qrBlock = qr
+            ? '<div style="display:flex;flex-direction:column;align-items:center;gap:12px;background:#261a12;border:2.5px solid #e3b863;border-radius:20px;padding:20px 26px;flex-shrink:0">'
+              + '<div style="font-family:system-ui,sans-serif;font-size:16px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f3c778">Scan for Live Concert Cards</div>'
+              + '<div style="width:260px;height:260px;background:#fff;padding:10px;border-radius:14px">' + qr.audienceQrSvg + '</div>'
+              + '<div style="font-family:system-ui,sans-serif;font-size:15px;color:#d6c4ae;text-transform:uppercase;letter-spacing:0.1em">Access Code</div>'
+              + '<div style="font-family:system-ui,sans-serif;font-size:38px;font-weight:900;letter-spacing:0.2em;color:#fff8ec">' + esc(qr.guestCode || '') + '</div>'
+              + '<div style="font-family:system-ui,sans-serif;font-size:14px;color:#d6c4ae">Silent cards only — no video or audio</div>'
+              + '</div>'
+            : '';
+          stage.innerHTML = qr
+            ? '<div style="display:flex;align-items:center;justify-content:center;gap:56px;padding:48px;width:100%;max-width:1680px">'
+              + '<div class="banner" style="padding:0;text-align:left;align-items:flex-start">'
+              + (st.kicker ? '<div class="kicker">' + esc(st.kicker) + '</div>' : '')
+              + (st.imageUrl ? '<img src="' + esc(st.imageUrl) + '" alt="" style="max-height:28vh" />' : '')
+              + '<h1>' + esc(st.title || '') + '</h1>'
+              + (st.subtitle ? '<div class="sub">' + esc(st.subtitle) + '</div>' : '')
+              + (st.meta ? '<div class="meta">' + esc(st.meta) + '</div>' : '')
+              + '</div>' + qrBlock + '</div>'
+            : '<div class="banner">'
+              + (st.kicker ? '<div class="kicker">' + esc(st.kicker) + '</div>' : '')
+              + (st.imageUrl ? '<img src="' + esc(st.imageUrl) + '" alt="" />' : '')
+              + '<h1>' + esc(st.title || '') + '</h1>'
+              + (st.subtitle ? '<div class="sub">' + esc(st.subtitle) + '</div>' : '')
+              + (st.meta ? '<div class="meta">' + esc(st.meta) + '</div>' : '')
+              + '</div>';
           return;
+        }
+
+        function fitCardDoc(doc) {
+          if (!doc || !doc.documentElement) return;
+          const root = doc.documentElement;
+          const frame = doc.querySelector('.dc-frame');
+          const main = doc.querySelector('.dc-main');
+          const copy = doc.querySelector('.dc-copy');
+          if (!frame || !main || !copy) return;
+          const vw = Math.max(100, root.clientWidth || doc.defaultView?.innerWidth || 0);
+          const vh = Math.max(100, root.clientHeight || doc.defaultView?.innerHeight || 0);
+          const side = root.getAttribute('data-dc-mode') === 'sidepane';
+          const hasBody = root.getAttribute('data-dc-has-body') !== '0';
+          const fig = doc.querySelector('.dc-fig');
+          const artistEl = doc.querySelector('.dc-artist');
+          const titleEl = doc.querySelector('.dc-title');
+          const bodyEl = doc.querySelector('.dc-body');
+          const vpScale = Math.max(0.28, Math.min(1.15, side ? Math.min(vw / 576, vh / 1080) : Math.min(vw / 1920, vh / 1080)));
+          const minBody = Math.max(10, Math.round((side ? 14 : 18) * vpScale));
+          const maxBody = Math.max(minBody + 4, Math.round((side ? 48 : 78) * vpScale));
+          const maxTitle = Math.round((side ? (hasBody ? 64 : 74) : (hasBody ? 106 : 118)) * vpScale);
+          const minArtist = Math.max(11, Math.round((side ? 14 : 18) * vpScale));
+          const maxArtist = Math.round((side ? 28 : 42) * vpScale);
+          const apply = (b) => {
+            const titleRatio = side ? (hasBody ? 1.32 : 1.45) : (hasBody ? 1.38 : 1.52);
+            const titlePx = Math.min(maxTitle, Math.max(b + 2, Math.round(b * titleRatio)));
+            const artistPx = Math.max(minArtist, Math.min(maxArtist, Math.round(b * 0.6)));
+            const gapPx = Math.max(6, Math.min(Math.round((side ? 18 : 28) * vpScale), Math.round(b * 0.32)));
+            const normB = b / vpScale;
+            const lh = side ? (normB >= 34 ? 1.3 : 1.4) : (normB >= 54 ? 1.3 : normB >= 38 ? 1.36 : 1.44);
+            copy.style.gap = gapPx + 'px';
+            if (artistEl) artistEl.style.fontSize = artistPx + 'px';
+            if (titleEl) titleEl.style.fontSize = titlePx + 'px';
+            if (bodyEl) {
+              bodyEl.style.fontSize = b + 'px';
+              bodyEl.style.lineHeight = String(lh);
+            }
+          };
+          const fits = () => {
+            if (frame.scrollHeight > frame.clientHeight + 1 || frame.scrollWidth > frame.clientWidth + 1) return false;
+            if (main.scrollHeight > main.clientHeight + 1 || main.scrollWidth > main.clientWidth + 1) return false;
+            if (copy.scrollHeight > copy.clientHeight + 1 || copy.scrollWidth > copy.clientWidth + 1) return false;
+            if (fig && (fig.scrollHeight > fig.clientHeight + 1 || fig.scrollWidth > fig.clientWidth + 1)) return false;
+            if (titleEl && titleEl.scrollWidth > copy.clientWidth + 1) return false;
+            if (bodyEl && bodyEl.scrollWidth > copy.clientWidth + 1) return false;
+            return true;
+          };
+          let lo = minBody, hi = maxBody, best = minBody;
+          for (let i = 0; i < 11 && lo <= hi; i++) {
+            const mid = Math.floor((lo + hi) / 2);
+            apply(mid);
+            if (fits()) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+          }
+          const finalBody = best > minBody + 2 ? best - 1 : best;
+          apply(finalBody);
+          root.setAttribute('data-dc-fitted-body-px', String(finalBody));
         }
 
         if (st.mode === 'card-html') {
@@ -211,6 +288,8 @@
           const ifr = document.createElement('iframe');
           ifr.className = 'card-frame';
           ifr.setAttribute('sandbox', 'allow-same-origin');
+          ifr.onload = () => { try { fitCardDoc(ifr.contentDocument); } catch {} };
+          if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { try { fitCardDoc(ifr.contentDocument); } catch {} }).observe(ifr);
           ifr.srcdoc = st.html || '';
           stage.appendChild(ifr);
           return;

@@ -26,12 +26,14 @@ import { closeClipPipPreview } from './clip-pip';
 import {
   hasOpenModal,
   positionPopoverMenu,
+  showAudienceQrModal,
   showAboutModal,
   showBakeSideCardsMovieModal,
   showConcertHandoffModal,
   showJoinSegmentsModal,
   showModal,
   showMyProgramsModal,
+  showOperatorRemoteModal,
   showPrintModal,
   showProjectGuardModal,
   showQuickGuideModal,
@@ -657,6 +659,8 @@ const ctx: AppCtx = {
   openConcertHandoffModal: () => showConcertHandoffModal(ctx),
   openQuickGuideModal: (initialLessonId?: string) => showQuickGuideModal(ctx, initialLessonId ? { initialLessonId } : undefined),
   openAboutModal: () => showAboutModal(ctx),
+  openAudienceQrModal: (opts) => showAudienceQrModal(ctx, opts),
+  openOperatorRemoteModal: (opts) => showOperatorRemoteModal(ctx, opts),
   openRelayQrModal: (opts) => showRelayQrsModal(ctx, opts),
 
   openRehearsal(startIndex?: number) {
@@ -1268,9 +1272,14 @@ function renderInner(): void {
     }, el('strong', null, '▶ Launch Concert Mode'), el('span', null, 'Full-screen live presentation with Big PLAY & PAUSE')),
     el('button', {
       type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'relay-qrs',
-      'data-tip': 'Prepare or share the Audience Live Concert Cards QR + Access Code (can be sent days ahead!) and Dad’s private Operator Phone Remote QR + 6-digit PIN.',
-      onclick: () => { openTopMenu = null; render(); ctx.openRelayQrModal(); },
-    }, el('strong', null, 'Live Relay QRs (Remote & Audience Cards)…'), el('span', null, project.relayRoom ? `Reserved · Guest Code ${project.relayRoom.guestCode} (max ${project.relayRoom.maxAudience})` : 'Share Audience Cards QR days ahead & Dad’s Operator Remote over mobile data')),
+      'data-tip': 'Projector-safe! Open ONLY the Audience Live Concert Cards QR & Guest Access Code (with 1-click Copy QR Image for WhatsApp) — never shows Dad’s private PIN.',
+      onclick: () => { openTopMenu = null; render(); ctx.openAudienceQrModal(); },
+    }, el('strong', null, 'Audience Live Cards QR (Projector-Safe)…'), el('span', null, project.relayRoom ? `Guest Code ${project.relayRoom.guestCode} (max ${project.relayRoom.maxAudience}) · Copy PNG for WhatsApp` : 'Share Audience Cards QR days ahead via WhatsApp PNG or Door Flyer')),
+    el('button', {
+      type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'dad-remote-qr',
+      'data-tip': 'Private! Open Dad’s Operator Phone Remote QR & 6-digit PIN (starts behind a projector-safety curtain until you click Reveal).',
+      onclick: () => { openTopMenu = null; render(); ctx.openOperatorRemoteModal(); },
+    }, el('strong', null, 'Dad’s Private Phone Remote QR…'), el('span', null, 'Shielded behind a projector-safety curtain until you click Reveal')),
     el('button', {
       type: 'button', class: 'menu-item', role: 'menuitem', 'data-menu-item': 'show-details',
       'data-tip': 'Edit this concert’s Date, Start Time, Venue / Hall, and Target Length (tracks automatically in the Project Makefile DAG).',

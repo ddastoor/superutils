@@ -553,11 +553,37 @@ try {
         }
         assert.equal(statuses[statuses.length - 1]?.state, 'connected');
         client.pushLiveState({ stateSeq: 1, stageMode: 'lobby', blackout: false, currentIndex: -1, totalItems: 1, playing: false, isAutoPaused: true, fullScreen: false, showVideoTitleBar: true, isVideo: false, hasVideoSideCards: false, showSideCard: false, hasManualCards: false, cardIndex: 0, cardTotal: 0, waitBetween: false, soundCheckActive: false, hasLobbyMusic: false, lobbyMusicPlaying: false, elapsedSec: 0, durationSec: 0, totalElapsedSec: 0, totalShowSec: 0, remainingSec: 0 });
+
+        // v1.0.34: Lock New Guest Joins, Regenerate Both Codes, Duplicate Project relayRoom strip, and Conclude Room tombstone!
+        const lockedNow = await client.setJoinLock(proj, true);
+        assert.equal(lockedNow, true);
+        assert.equal(proj.relayRoom?.lockedNewJoins, true);
+        const prepRot = await client.prepareRoom(projDir, proj, { regenerateBoth: true });
+        assert.notEqual(prepRot.guestCode, prep1.guestCode, 'regenerateBoth rotates Guest Code');
+        assert.notEqual(prepRot.operatorPin, prep1.operatorPin, 'regenerateBoth rotates Operator PIN');
+        assert.notEqual(prepRot.guestCode, prepRot.operatorPin);
+
+        // Save proj and duplicateProject -> MUST strip relayRoom so copied concerts NEVER inherit old QR/PINs!
+        const dupRoot = mkdtempSync(join(tmpdir(), 'pb-dup-iso-'));
+        try {
+          SUT.saveExistingProject(projDir, proj, 'Before dup check');
+          const dup = SUT.duplicateProject(projDir, 'Next Month Concert', '2027-02-20', {
+            ...SUT.DEFAULT_DESKTOP_SETTINGS,
+            projectsDir: dupRoot,
+          });
+          assert.equal(dup.project.relayRoom, undefined, 'duplicateProject MUST strip relayRoom for strict per-concert isolation!');
+        } finally {
+          rmSync(dupRoot, { recursive: true, force: true });
+        }
+
         client.disconnectHost();
 
-        const ended = await client.endRoom(proj);
-        assert.equal(ended, true);
+        const concluded = await client.concludeRoom(proj);
+        assert.equal(concluded, true);
         assert.equal(proj.relayRoom, undefined);
+        const staleResp = await fetch(`${started.url}/a/${prep1.roomId}`);
+        assert.equal(staleResp.status, 410, 'concludeRoom leaves 90-day HTTP 410 tombstone naming the concluded concert');
+        assert.ok((await staleResp.text()).includes('Beethoven Gala'));
       } finally {
         rmSync(projDir, { recursive: true, force: true });
       }

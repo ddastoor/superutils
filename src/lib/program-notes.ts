@@ -149,10 +149,21 @@ export function renderDisplayCardDocument(
   const hasImg = Boolean(opts.imageSrc) && card.layout !== 'story-only';
   const side = opts.mode === 'sidepane';
   const counter = opts.slideTotal && opts.slideTotal > 1 ? `Card ${(opts.slideIndex ?? 0) + 1} of ${opts.slideTotal}` : '';
-  const bodyLen = stripHtmlToPlain(safeBody).length;
-  const bodySize = side
-    ? (bodyLen > 380 ? '21px' : bodyLen > 220 ? '24px' : '27px')
-    : (bodyLen > 520 ? '27px' : bodyLen > 280 ? '31px' : '36px');
+  const bodyPlain = stripHtmlToPlain(safeBody);
+  const bodyLen = bodyPlain.length;
+  // Generous initial fallback sizes (tuned for 6 ft x 4 ft hall projectors); fitDisplayCardDocument()
+  // then binary-searches the exact largest pixel size that fits with ZERO clipping!
+  const initBodyPx = side
+    ? (bodyLen > 380 ? 22 : bodyLen > 200 ? 28 : 36)
+    : (bodyLen > 520 ? 30 : bodyLen > 260 ? 40 : 54);
+  const initTitlePx = side
+    ? Math.min(60, Math.round(initBodyPx * 1.32))
+    : Math.min(96, Math.round(initBodyPx * 1.38));
+  const initArtistPx = side
+    ? Math.round(Math.max(16, Math.min(26, initBodyPx * 0.6)))
+    : Math.round(Math.max(22, Math.min(40, initBodyPx * 0.6)));
+  const initGapPx = side ? 12 : 20;
+  const initLh = side ? 1.38 : 1.38;
 
   const imgBlock = hasImg
     ? `<figure class="dc-fig">
@@ -179,7 +190,7 @@ export function renderDisplayCardDocument(
           : 'dc-grid-left';
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-dc-mode="${side ? 'sidepane' : 'fullscreen'}" data-dc-has-img="${hasImg ? '1' : '0'}" data-dc-has-body="${bodyLen > 0 ? '1' : '0'}">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -192,64 +203,80 @@ export function renderDisplayCardDocument(
   }
   .dc-stage {
     width: 100%; height: 100%;
-    padding: ${side ? '38px 34px' : '56px 76px'};
+    padding: ${side ? '22px 20px' : '32px 46px'};
     display: flex; flex-direction: column; justify-content: space-between;
   }
   .dc-frame {
-    flex: 1; min-height: 0;
+    flex: 1; min-height: 0; overflow: hidden;
     border: 2px solid ${theme.border};
     border-radius: 22px;
     background: ${theme.surface};
-    padding: ${side ? '30px 28px' : '46px 56px'};
+    padding: ${side ? '22px 22px' : '30px 42px'};
     display: flex; flex-direction: column; justify-content: space-between;
-    gap: 22px;
+    gap: ${side ? '14px' : '18px'};
   }
   .dc-head {
+    flex: 0 0 auto;
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
     font-family: 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
-    font-size: ${side ? '16px' : '20px'};
+    font-size: ${side ? '15px' : '20px'};
     font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
     color: ${theme.accent};
   }
-  .dc-main { flex: 1; min-height: 0; display: grid; gap: ${side ? '22px' : '48px'}; align-items: center; }
-  .dc-grid-left { grid-template-columns: 0.85fr 1.15fr; }
-  .dc-grid-right { grid-template-columns: 1.15fr 0.85fr; }
+  .dc-main {
+    flex: 1; min-height: 0; width: 100%; overflow: hidden;
+    display: grid; gap: ${side ? '18px' : '42px'}; align-items: center;
+  }
+  .dc-grid-left { grid-template-columns: 0.82fr 1.18fr; }
+  .dc-grid-right { grid-template-columns: 1.18fr 0.82fr; }
   .dc-grid-right .dc-fig { order: 2; }
-  .dc-grid-top { grid-template-rows: 46% 1fr; align-items: stretch; }
-  .dc-grid-text { grid-template-columns: 1fr; max-width: 1300px; margin: 0 auto; }
-  .dc-grid-side { grid-template-rows: ${hasImg ? 'auto 1fr' : '1fr'}; align-items: start; }
+  .dc-grid-top { grid-template-rows: 44% minmax(0, 1fr); align-items: stretch; }
+  .dc-grid-text { grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 1700px; margin: 0 auto; align-content: center; }
+  .dc-grid-side { grid-template-rows: ${hasImg ? 'minmax(0, 40%) minmax(0, 1fr)' : 'minmax(0, 1fr)'}; align-items: ${hasImg ? 'stretch' : 'center'}; }
   .dc-fig {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 10px; min-height: 0; max-height: 100%;
+    gap: 8px; min-height: 0; min-width: 0; max-height: 100%; overflow: hidden;
   }
   .dc-fig img {
     max-width: 100%;
-    max-height: ${side ? '330px' : card.layout === 'top-banner' ? '340px' : '640px'};
+    max-height: ${side ? 'calc(100% - 28px)' : card.layout === 'top-banner' ? 'calc(100% - 32px)' : '720px'};
     width: auto; height: auto; object-fit: contain;
     border-radius: 16px;
     border: 2px solid ${theme.border};
     box-shadow: 0 18px 42px rgba(0,0,0,0.34);
+    flex-shrink: 1; min-height: 0;
   }
   .dc-fig figcaption {
+    flex: 0 0 auto;
     font-family: 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
-    font-size: ${side ? '15px' : '18px'}; color: ${theme.muted}; text-align: center;
+    font-size: ${side ? '15px' : '19px'}; color: ${theme.muted}; text-align: center;
   }
-  .dc-copy { display: flex; flex-direction: column; gap: ${side ? '12px' : '18px'}; overflow: hidden; }
+  .dc-copy {
+    display: flex; flex-direction: column; justify-content: center;
+    gap: ${initGapPx}px;
+    min-height: 0; min-width: 0; max-height: 100%; width: 100%;
+    overflow: hidden;
+  }
+  .dc-grid-side .dc-copy { justify-content: ${hasImg ? 'flex-start' : 'center'}; }
   .dc-artist {
     font-family: 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
-    font-size: ${side ? '18px' : '24px'}; font-weight: 600; color: ${theme.accent};
+    font-size: ${initArtistPx}px; font-weight: 600; color: ${theme.accent};
+    line-height: 1.25;
   }
   .dc-title {
-    font-size: ${side ? '32px' : '54px'}; line-height: 1.15; font-weight: 700; color: ${theme.ink};
+    font-size: ${initTitlePx}px; line-height: 1.12; font-weight: 700; color: ${theme.ink};
+    overflow-wrap: break-word;
   }
-  .dc-rule { width: 92px; height: 4px; border-radius: 2px; background: ${theme.accent}; }
+  .dc-rule { width: 92px; height: 4px; border-radius: 2px; background: ${theme.accent}; flex-shrink: 0; }
   .dc-body {
-    font-size: ${bodySize}; line-height: 1.55; color: ${theme.ink};
+    font-size: ${initBodyPx}px; line-height: ${initLh}; color: ${theme.ink};
+    overflow-wrap: break-word;
   }
-  .dc-body p + p, .dc-body ul, .dc-body ol, .dc-body blockquote { margin-top: 0.7em; }
+  .dc-body p + p, .dc-body ul, .dc-body ol, .dc-body blockquote { margin-top: 0.55em; }
   .dc-body ul, .dc-body ol { padding-left: 1.3em; }
   .dc-body blockquote { border-left: 4px solid ${theme.accent}; padding-left: 16px; font-style: italic; color: ${theme.muted}; }
   .dc-foot {
+    flex: 0 0 auto;
     display: flex; justify-content: space-between; align-items: center;
     font-family: 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
     font-size: ${side ? '15px' : '19px'}; color: ${theme.muted}; font-weight: 500;
@@ -276,6 +303,87 @@ export function renderDisplayCardDocument(
 </body>
 </html>`;
 }
+
+/**
+ * Deterministic layout binary-search auto-fitter for Concert Display Cards.
+ * Finds the exact largest font size (up to 78px body / 106px title on 1920x1080 hall projectors,
+ * 48px body / 64px title on 576x1080 video side cards) where ZERO text, bullets, quotes,
+ * captions, or photos clip or overflow — runs in ~2-4ms with zero `allow-scripts` needed!
+ */
+export function fitDisplayCardDocument(doc: Document | null | undefined): number {
+  if (!doc || !doc.documentElement) return 0;
+  const root = doc.documentElement;
+  const frame = doc.querySelector('.dc-frame') as HTMLElement | null;
+  const main = doc.querySelector('.dc-main') as HTMLElement | null;
+  const copy = doc.querySelector('.dc-copy') as HTMLElement | null;
+  if (!frame || !main || !copy) return 0;
+
+  const win = doc.defaultView;
+  const vw = Math.max(100, root.clientWidth || win?.innerWidth || 0);
+  const vh = Math.max(100, root.clientHeight || win?.innerHeight || 0);
+  const side = root.getAttribute('data-dc-mode') === 'sidepane';
+  const hasBody = root.getAttribute('data-dc-has-body') !== '0';
+  const fig = doc.querySelector('.dc-fig') as HTMLElement | null;
+  const artistEl = doc.querySelector('.dc-artist') as HTMLElement | null;
+  const titleEl = doc.querySelector('.dc-title') as HTMLElement | null;
+  const bodyEl = doc.querySelector('.dc-body') as HTMLElement | null;
+
+  const vpScale = Math.max(0.28, Math.min(1.15, side ? Math.min(vw / 576, vh / 1080) : Math.min(vw / 1920, vh / 1080)));
+  const minBody = Math.max(10, Math.round((side ? 14 : 18) * vpScale));
+  const maxBody = Math.max(minBody + 4, Math.round((side ? 48 : 78) * vpScale));
+  const maxTitle = Math.round((side ? (hasBody ? 64 : 74) : (hasBody ? 106 : 118)) * vpScale);
+  const minArtist = Math.max(11, Math.round((side ? 14 : 18) * vpScale));
+  const maxArtist = Math.round((side ? 28 : 42) * vpScale);
+
+  const applyCandidate = (b: number) => {
+    const titleRatio = side ? (hasBody ? 1.32 : 1.45) : (hasBody ? 1.38 : 1.52);
+    const titlePx = Math.min(maxTitle, Math.max(b + 2, Math.round(b * titleRatio)));
+    const artistPx = Math.max(minArtist, Math.min(maxArtist, Math.round(b * 0.6)));
+    const gapPx = Math.max(6, Math.min(Math.round((side ? 18 : 28) * vpScale), Math.round(b * 0.32)));
+    const normB = b / vpScale;
+    const lh = side
+      ? (normB >= 34 ? 1.3 : 1.4)
+      : (normB >= 54 ? 1.3 : normB >= 38 ? 1.36 : 1.44);
+    copy.style.gap = `${gapPx}px`;
+    if (artistEl) artistEl.style.fontSize = `${artistPx}px`;
+    if (titleEl) titleEl.style.fontSize = `${titlePx}px`;
+    if (bodyEl) {
+      bodyEl.style.fontSize = `${b}px`;
+      bodyEl.style.lineHeight = String(lh);
+    }
+  };
+
+  const fits = (): boolean => {
+    if (frame.scrollHeight > frame.clientHeight + 1 || frame.scrollWidth > frame.clientWidth + 1) return false;
+    if (main.scrollHeight > main.clientHeight + 1 || main.scrollWidth > main.clientWidth + 1) return false;
+    if (copy.scrollHeight > copy.clientHeight + 1 || copy.scrollWidth > copy.clientWidth + 1) return false;
+    if (fig && (fig.scrollHeight > fig.clientHeight + 1 || fig.scrollWidth > fig.clientWidth + 1)) return false;
+    if (titleEl && titleEl.scrollWidth > copy.clientWidth + 1) return false;
+    if (bodyEl && bodyEl.scrollWidth > copy.clientWidth + 1) return false;
+    return true;
+  };
+
+  let lo = minBody;
+  let hi = maxBody;
+  let best = minBody;
+  for (let i = 0; i < 11 && lo <= hi; i++) {
+    const mid = Math.floor((lo + hi) / 2);
+    applyCandidate(mid);
+    if (fits()) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const finalBody = best > minBody + 2 ? best - 1 : best;
+  applyCandidate(finalBody);
+  root.setAttribute('data-dc-fitted-body-px', String(finalBody));
+  return finalBody;
+}
+
+/** Standalone JS source invoking the exact same binary-search fitter inside Electron captureHtmlWindowToPng & stage.html. */
+export const FIT_DISPLAY_CARD_SCRIPT_SOURCE = `(${fitDisplayCardDocument.toString()})(document)`;
 
 // ------------------------------------------------------------------ 2. Order of Program (Auto-Synced)
 

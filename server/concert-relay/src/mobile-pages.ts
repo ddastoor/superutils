@@ -4,7 +4,7 @@
 // Follows modern-web-guidance: per-request CSP nonce, zero inline event handlers, dvh viewport units,
 // clamp() fluid typography, aspect-ratio image frames, Wake Lock API, and safe DOM rendering only.
 import { escHtml } from './sanitize.js';
-import type { RelayRoomRecord } from './types.js';
+import type { ConcludedRoomRecord, RelayRoomRecord } from './types.js';
 
 function formatFriendlyDateServer(iso: string): string {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
@@ -62,6 +62,72 @@ export function renderNotFoundPage(nonce: string): string {
 </html>`;
 }
 
+export function renderAudienceConcludedPage(tomb: ConcludedRoomRecord, nonce: string): string {
+  const friendlyDate = formatFriendlyDateServer(tomb.eventDate);
+  const metaLine = [friendlyDate, tomb.eventTime, tomb.venue].filter(Boolean).join(' · ');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1a130e" />
+<title>${escHtml(tomb.programTitle)} — Concert Concluded</title>
+<style nonce="${nonce}">
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at top,#2f1f14 0%,#140f0b 75%);color:#f7efe2;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .box{max-width:480px;width:100%;background:#261b14;border:2px solid #c99d52;border-radius:20px;padding:30px 24px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,0.45)}
+  .badge{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(227,184,99,0.16);border:1px solid #e3b863;color:#f3c778;font-size:0.8rem;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;margin-bottom:12px}
+  h1{margin:0 0 10px;font-family:Georgia,serif;color:#fff8ec;font-size:clamp(1.45rem,1.1rem + 2vw,2rem);line-height:1.2}
+  .meta{margin:0 0 16px;color:#e3b863;font-weight:700;font-size:0.96rem;line-height:1.45}
+  p{margin:0 0 12px;color:#d6c4ae;line-height:1.6;font-size:1rem}
+  .foot{margin-top:16px;padding-top:12px;border-top:1px solid rgba(201,157,82,0.28);font-size:0.88rem;color:#bfa991}
+</style>
+</head>
+<body>
+  <main class="box" data-audience-concluded="1">
+    <div class="badge">This Concert Has Concluded</div>
+    <h1>${escHtml(tomb.programTitle)}</h1>
+    ${metaLine ? `<div class="meta">${escHtml(metaLine)}</div>` : ''}
+    <p>Thank you for attending! This QR code belongs to a past concert and is no longer active.</p>
+    <p class="foot">If you are attending a new concert today, please scan tonight’s QR code from your invitation or door flyer.</p>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderOperatorConcludedPage(tomb: ConcludedRoomRecord, nonce: string): string {
+  const friendlyDate = formatFriendlyDateServer(tomb.eventDate);
+  const metaLine = [friendlyDate, tomb.eventTime, tomb.venue].filter(Boolean).join(' · ');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1b1410" />
+<title>Past Concert Remote — ${escHtml(tomb.programTitle)}</title>
+<style nonce="${nonce}">
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#1b1410;color:#f7efe2;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .box{max-width:480px;width:100%;background:#2b1b14;border:2px solid #e39d42;border-radius:20px;padding:30px 24px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,0.45)}
+  .badge{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(227,157,66,0.2);border:1px solid #f5bd5b;color:#ffd88a;font-size:0.8rem;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;margin-bottom:12px}
+  h1{margin:0 0 10px;font-family:Georgia,serif;color:#fff8ec;font-size:clamp(1.4rem,1.1rem + 1.8vw,1.9rem);line-height:1.22}
+  .meta{margin:0 0 16px;color:#f3c778;font-weight:700;font-size:0.96rem}
+  p{margin:0 0 12px;color:#e6d4ba;line-height:1.6;font-size:1rem}
+  .foot{margin-top:16px;padding-top:12px;border-top:1px solid rgba(243,199,120,0.25);font-size:0.9rem;color:#f8dfa4;font-weight:700}
+</style>
+</head>
+<body>
+  <main class="box" data-operator-concluded="1">
+    <div class="badge">Past Concert QR Scanned</div>
+    <h1>${escHtml(tomb.programTitle)} Is Over</h1>
+    ${metaLine ? `<div class="meta">${escHtml(metaLine)}</div>` : ''}
+    <p>This Operator Phone Remote QR code belonged to a finished concert and has been permanently closed.</p>
+    <p class="foot">Please open today’s concert in Program Builder Desktop and click “Dad Remote” to scan tonight’s new QR code &amp; PIN.</p>
+  </main>
+</body>
+</html>`;
+}
+
 // =========================================================================
 // 1. AUDIENCE LIVE CONCERT CARDS PAGE (/a/:roomId) — STRICTLY ZERO VIDEO/AUDIO!
 // =========================================================================
@@ -72,6 +138,7 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
     roomId: room.roomId,
     programTitle: room.programTitle,
     subtitle: room.subtitle,
+    eventDateIso: room.eventDate,
     eventDate: friendlyDate,
     eventTime: room.eventTime,
     venue: room.venue,
@@ -140,6 +207,9 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
   .c-foot{margin-top:16px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.14);font-size:0.85em;color:var(--c-muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
   .theme-cream .c-foot{border-top-color:rgba(92,58,33,0.22)}
   .waiting-badge{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:10px 16px;border-radius:999px;background:rgba(227,184,99,0.14);border:1px solid rgba(227,184,99,0.45);color:#f3c778;font-weight:700;font-size:0.92em}
+  .countdown-pill{display:inline-block;margin:0 0 14px;padding:8px 14px;border-radius:999px;background:rgba(227,184,99,0.16);border:1px solid rgba(227,184,99,0.55);color:#f5d08a;font-weight:800;font-size:0.9rem;line-height:1.35}
+  .countdown-pill.hidden{display:none}
+  .card-frame.short-boost .c-body{font-size:1.18em;line-height:1.58}
   .blackout-screen{position:fixed;inset:0;background:#000;z-index:20;display:none;align-items:center;justify-content:center;padding:24px;text-align:center}
   .blackout-screen.on{display:flex}
   .blackout-screen span{color:rgba(255,255,255,0.18);font-size:0.85rem;letter-spacing:0.1em;text-transform:uppercase}
@@ -149,6 +219,7 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
   <section class="gate" id="gate" data-audience-gate="1">
     <div class="gate-card">
       <div class="kicker">Live Concert Cards</div>
+      <div class="countdown-pill hidden" id="gateCountdown" data-audience-countdown="1"></div>
       <h1 class="gate-title" id="gateTitle">${escHtml(room.programTitle)}</h1>
       <p class="gate-meta" id="gateMeta">${escHtml(metaLine || 'Enter the Concert Access Code from your invitation')}</p>
       <form class="gate-form" id="authForm">
@@ -181,8 +252,10 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
 (function(){
   const BOOT = ${bootstrapJson};
   const SESS_KEY = 'pb_aud_sess_' + BOOT.roomId;
+  const CID_KEY = 'pb_relay_cid';
   const SCALE_KEY = 'pb_aud_scale';
   const gate = document.getElementById('gate');
+  const gateCountdown = document.getElementById('gateCountdown');
   const liveShell = document.getElementById('liveShell');
   const authForm = document.getElementById('authForm');
   const codeInput = document.getElementById('codeInput');
@@ -196,11 +269,48 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
   const btnFontUp = document.getElementById('btnFontUp');
   const btnWake = document.getElementById('btnWake');
 
+  let clientId = '';
+  try {
+    clientId = localStorage.getItem(CID_KEY) || '';
+    if (!clientId) {
+      clientId = 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(CID_KEY, clientId);
+    }
+  } catch { clientId = 'c_' + Math.random().toString(36).slice(2, 12); }
+
   let sessionToken = '';
-  try { sessionToken = sessionStorage.getItem(SESS_KEY) || ''; } catch {}
+  try { sessionToken = localStorage.getItem(SESS_KEY) || sessionStorage.getItem(SESS_KEY) || ''; } catch {}
   let scale = 1;
   try { const s = parseFloat(localStorage.getItem(SCALE_KEY) || '1'); if (s >= 0.85 && s <= 1.55) scale = s; } catch {}
   document.documentElement.style.setProperty('--scale', String(scale));
+
+  // Timezone-safe local calendar day countdown (automatically IST in Mumbai!)
+  function computeConcertCountdown(isoDate, eventTime) {
+    if (!isoDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(isoDate)) return null;
+    const parts = isoDate.split('-').map(Number);
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+    const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+    const timeSuffix = eventTime ? (' at ' + eventTime) : '';
+    if (diffDays > 1) return { diffDays, label: 'Upcoming Concert · Starts in ' + diffDays + ' days' + timeSuffix };
+    if (diffDays === 1) return { diffDays, label: 'Upcoming Concert · Starts Tomorrow' + timeSuffix };
+    if (diffDays === 0) return { diffDays, label: 'Tonight’s Concert · Today' + timeSuffix };
+    return { diffDays, label: '' };
+  }
+  function refreshCountdown() {
+    const cd = computeConcertCountdown(BOOT.eventDateIso, BOOT.eventTime);
+    if (cd && cd.label) {
+      gateCountdown.textContent = cd.label;
+      gateCountdown.classList.remove('hidden');
+    } else {
+      gateCountdown.classList.add('hidden');
+    }
+    const waitCd = document.getElementById('waitCountdownBadge');
+    if (waitCd && cd && cd.label) waitCd.textContent = cd.label;
+  }
+  refreshCountdown();
+  setInterval(refreshCountdown, 60000);
 
   function setScale(next) {
     scale = Math.max(0.85, Math.min(1.55, Math.round(next * 100) / 100));
@@ -305,17 +415,29 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
     lastVisualSig = sig;
 
     const theme = st.stageMode === 'card' && st.card ? ('theme-' + (st.card.theme || 'navy')) : 'theme-oak';
-    cardFrame.className = 'card-frame ' + theme + ' fade';
+    const plainLen = st.stageMode === 'card' && st.card && st.card.bodyHtml
+      ? st.card.bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().length
+      : 999;
+    const shortCls = (st.stageMode === 'card' && plainLen > 0 && plainLen <= 220) ? ' short-boost' : '';
+    cardFrame.className = 'card-frame ' + theme + shortCls + ' fade';
 
     const frag = document.createDocumentFragment();
     if (st.stageMode === 'waiting') {
-      frag.appendChild(mk('div', 'c-kicker', 'Concert Program'));
+      const cd = computeConcertCountdown(BOOT.eventDateIso, BOOT.eventTime);
+      frag.appendChild(mk('div', 'c-kicker', cd && cd.diffDays > 0 ? 'Upcoming Concert' : 'Concert Program'));
+      if (cd && cd.label) {
+        const pill = mk('div', 'countdown-pill', cd.label);
+        pill.id = 'waitCountdownBadge';
+        frag.appendChild(pill);
+      }
       frag.appendChild(mk('h1', 'c-head', st.programTitle || BOOT.programTitle));
       if (st.subtitle) frag.appendChild(mk('p', 'c-sub', st.subtitle));
       const meta = [st.eventDate || BOOT.eventDate, st.eventTime || BOOT.eventTime, st.venue || BOOT.venue].filter(Boolean).join(' · ');
       if (meta) frag.appendChild(mk('p', 'c-body', meta));
       if (st.presenterName) frag.appendChild(mk('p', 'c-caption', 'Presented by ' + st.presenterName));
-      frag.appendChild(mk('div', 'waiting-badge', 'Waiting for concert to begin — cards will appear here automatically'));
+      frag.appendChild(mk('div', 'waiting-badge', cd && cd.diffDays > 0
+        ? 'You’re all set! Keep or bookmark this page — Live Concert Cards will begin automatically on concert evening.'
+        : 'Waiting for concert to begin — cards will appear here automatically'));
     } else if (st.stageMode === 'card' && st.card) {
       const c = st.card;
       const kickerRow = mk('div', 'c-kicker');
@@ -401,8 +523,30 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
     connectWs();
   }
 
+  function showConcludedLive(msg) {
+    try { localStorage.removeItem(SESS_KEY); sessionStorage.removeItem(SESS_KEY); } catch {}
+    sessionToken = '';
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    gate.style.display = 'none';
+    liveShell.classList.add('active');
+    blackoutScreen.classList.remove('on');
+    setConn('ok', 'Concert Concluded');
+    cardFrame.className = 'card-frame theme-oak';
+    const frag = document.createDocumentFragment();
+    frag.appendChild(mk('div', 'c-kicker', 'This Concert Has Concluded'));
+    frag.appendChild(mk('h1', 'c-head', (msg && msg.programTitle) || BOOT.programTitle));
+    const meta = [BOOT.eventDate, BOOT.eventTime, BOOT.venue].filter(Boolean).join(' · ');
+    if (meta) frag.appendChild(mk('p', 'c-sub', meta));
+    frag.appendChild(mk('p', 'c-body', (msg && msg.message) || 'Thank you for attending! This concert has now concluded.'));
+    frag.appendChild(mk('p', 'c-caption', 'This QR code is now closed. Please scan the new QR code at our next concert!'));
+    cardFrame.setAttribute('data-audience-concluded', '1');
+    cardFrame.replaceChildren(frag);
+  }
+
   function backToGate(reason) {
-    try { sessionStorage.removeItem(SESS_KEY); } catch {}
+    try { localStorage.removeItem(SESS_KEY); sessionStorage.removeItem(SESS_KEY); } catch {}
     sessionToken = '';
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
@@ -428,7 +572,7 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
     ws = new WebSocket(proto + '//' + location.host + '/ws');
     ws.addEventListener('open', () => {
       retryAttempt = 0;
-      ws.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: BOOT.roomId, sessionToken }));
+      ws.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: BOOT.roomId, sessionToken, clientId }));
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
@@ -442,6 +586,8 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
       } else if (msg.type === 'state' && msg.state) {
         setConn(msg.state.hostConnected ? 'ok' : 'warn', msg.state.hostConnected ? 'Live Concert Synced' : 'Waiting for Concert');
         renderState(msg.state);
+      } else if (msg.type === 'roomConcluded') {
+        showConcludedLive(msg);
       } else if (msg.type === 'roomEnded') {
         backToGate(msg.message || 'This concert has ended. Thank you for attending!');
       } else if (msg.type === 'error') {
@@ -453,7 +599,7 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
     ws.addEventListener('close', (ev) => {
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
       ws = null;
-      if (ev.code === 4003 || ev.code === 4004 || ev.code === 4008 || ev.code === 4010) return;
+      if (ev.code === 4003 || ev.code === 4004 || ev.code === 4008 || ev.code === 4010 || ev.code === 4012) return;
       scheduleReconnect();
     });
     ws.addEventListener('error', () => {});
@@ -469,15 +615,19 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
       const res = await fetch('/api/auth/guest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId: BOOT.roomId, code }),
+        body: JSON.stringify({ roomId: BOOT.roomId, code, clientId }),
       });
       const data = await res.json();
+      if (res.status === 410 || data.code === 'CONCERT_CONCLUDED') {
+        showConcludedLive({ programTitle: BOOT.programTitle, message: data.error });
+        return;
+      }
       if (!res.ok || !data.ok) {
         showGateError(data.error || 'Could not join concert.');
         return;
       }
       sessionToken = data.sessionToken;
-      try { sessionStorage.setItem(SESS_KEY, sessionToken); } catch {}
+      try { localStorage.setItem(SESS_KEY, sessionToken); } catch {}
       enterLive();
     } catch {
       showGateError('Could not reach concert server. Check your mobile signal and try again.');
@@ -510,9 +660,14 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
 // 2. DAD'S FULL 1:1 OPERATOR PHONE REMOTE (/r/:roomId)
 // =========================================================================
 export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string {
+  const friendlyDate = formatFriendlyDateServer(room.eventDate);
   const bootstrapJson = JSON.stringify({
     roomId: room.roomId,
     programTitle: room.programTitle,
+    eventDateIso: room.eventDate,
+    eventDate: friendlyDate,
+    eventTime: room.eventTime,
+    venue: room.venue,
   }).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
@@ -576,6 +731,10 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
 
   .lock-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;background:#2b1f17;border:1px solid #594333}
   .lock-bar.locked{border-color:#f3c778;background:#3a2815}
+  .banner-amber{padding:10px 12px;border-radius:12px;background:rgba(227,157,66,0.18);border:1.5px solid #e39d42;color:#ffe2a8;font-size:0.88rem;font-weight:700;line-height:1.4;text-align:center}
+  .banner-amber.hidden{display:none}
+  .notice-overlay{min-height:100dvh;display:none;align-items:center;justify-content:center;padding:20px}
+  .notice-overlay.show{display:flex}
   .toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#110c09;border:1.5px solid #e3b863;color:#fff8ec;padding:10px 16px;border-radius:12px;font-weight:700;font-size:0.9rem;z-index:30;display:none;max-width:92vw;text-align:center}
   .toast.show{display:block}
 </style>
@@ -584,6 +743,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   <section class="gate" id="gate" data-operator-gate="1">
     <div class="gate-card">
       <div class="kicker">Private Operator Remote</div>
+      <div class="banner-amber hidden" id="opGateCountdown" data-operator-countdown="1" style="margin-bottom:10px"></div>
       <h1 class="gate-title">${escHtml(room.programTitle)}</h1>
       <p class="sub">Enter your private 6-digit Operator PIN</p>
       <form id="authForm">
@@ -594,11 +754,23 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     </div>
   </section>
 
+  <section class="notice-overlay" id="replacedBox" data-operator-replaced="1">
+    <div class="gate-card">
+      <div class="kicker">Operator Session Transferred</div>
+      <h1 class="gate-title">Another Phone Took Over Control</h1>
+      <p class="sub" id="replacedMsg" style="margin:10px 0 18px">Only 1 Operator phone controls the concert at a time. Another phone just signed in with the 6-digit PIN.</p>
+      <button type="button" class="btn-login" id="btnTakeBack">Take Back Control on This Phone</button>
+    </div>
+  </section>
+
   <main class="app" id="app" data-operator-live="1">
     <div class="status-strip">
       <span class="pill" id="pillHost">Laptop SIM: Checking…</span>
       <span class="pill" id="pillAudience" data-op-audience-count="1">Audience: 0 / ${room.maxAudience}</span>
     </div>
+
+    <div class="banner-amber hidden" id="opLiveCountdown"></div>
+    <div class="banner-amber hidden" id="simDropBanner" data-op-sim-banner="1">Laptop mobile signal is reconnecting — concert playback continues safely offline!</div>
 
     <div class="lock-bar" id="lockBar">
       <span id="lockLabel" style="font-size:0.88rem;font-weight:700">Controls Active</span>
@@ -630,7 +802,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     </div>
 
     <div class="grid2">
-      <button type="button" class="ctrl sm hidden" id="btnSideCard" data-op-cmd="sideCard">Hide Card ›</button>
+      <button type="button" class="ctrl sm hidden" id="btnSideCard" data-op-cmd="sideCard">Side Card: On</button>
       <button type="button" class="ctrl sm hidden" id="btnTitleBar" data-op-cmd="titleBar">Title Bar: On</button>
       <button type="button" class="ctrl sm hidden" id="btnPrevCard" data-op-cmd="prevCard">◀ Prev Card</button>
       <button type="button" class="ctrl sm hidden" id="btnNextCard" data-op-cmd="nextCard">Next Card ▶</button>
@@ -662,7 +834,14 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
 (function(){
   const BOOT = ${bootstrapJson};
   const SESS_KEY = 'pb_op_sess_' + BOOT.roomId;
+  const CID_KEY = 'pb_relay_cid';
   const gate = document.getElementById('gate');
+  const opGateCountdown = document.getElementById('opGateCountdown');
+  const opLiveCountdown = document.getElementById('opLiveCountdown');
+  const simDropBanner = document.getElementById('simDropBanner');
+  const replacedBox = document.getElementById('replacedBox');
+  const replacedMsg = document.getElementById('replacedMsg');
+  const btnTakeBack = document.getElementById('btnTakeBack');
   const app = document.getElementById('app');
   const authForm = document.getElementById('authForm');
   const pinInput = document.getElementById('pinInput');
@@ -698,8 +877,17 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   const jumpList = document.getElementById('jumpList');
   const toastEl = document.getElementById('toast');
 
+  let clientId = '';
+  try {
+    clientId = localStorage.getItem(CID_KEY) || '';
+    if (!clientId) {
+      clientId = 'o_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(CID_KEY, clientId);
+    }
+  } catch { clientId = 'o_' + Math.random().toString(36).slice(2, 12); }
+
   let sessionToken = '';
-  try { sessionToken = sessionStorage.getItem(SESS_KEY) || ''; } catch {}
+  try { sessionToken = localStorage.getItem(SESS_KEY) || sessionStorage.getItem(SESS_KEY) || ''; } catch {}
   let ws = null;
   let retryAttempt = 0;
   let retryTimer = null;
@@ -708,6 +896,50 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   let exitArmedUntil = 0;
   let toastTimer = null;
   let renderedSegmentsSig = '';
+  let lastNavTapKey = '';
+  let lastNavTapAt = 0;
+  const pendingCmdLabels = new Map();
+
+  const CMD_ACK_LABELS = {
+    play: '▶ Playing ✓',
+    pause: '⏸ Paused ✓',
+    toggle: 'Playback Toggled ✓',
+    back5: '↺ Rewound 5s ✓',
+    prev: '⏮ Previous Piece ✓',
+    next: 'Next Piece ⏭ ✓',
+    blackout: '■ Black Screen Toggled ✓',
+    fullscreen: '⤢ Full Screen Toggled ✓',
+    sideCard: 'Side Card Toggled ✓',
+    titleBar: 'Title Bar Toggled ✓',
+    prevCard: '◀ Previous Card ✓',
+    nextCard: 'Next Card ▶ ✓',
+    waitBetween: 'Wait-After-Piece Updated ✓',
+    jump: 'Jumped to Piece ✓',
+    soundCheck: 'Sound Check Toggled ✓',
+    lobbyMusic: 'Lobby Music Toggled ✓',
+    exit: 'Concert Mode Exited ✓',
+  };
+
+  function computeUpcomingBanner() {
+    if (!BOOT.eventDateIso || !/^\\d{4}-\\d{2}-\\d{2}$/.test(BOOT.eventDateIso)) return '';
+    const parts = BOOT.eventDateIso.split('-').map(Number);
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+    const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+    if (diffDays > 1) return 'Upcoming in ' + diffDays + ' days (' + BOOT.eventDate + ') — Rehearsal Preview Ready';
+    if (diffDays === 1) return 'Upcoming Tomorrow (' + BOOT.eventDate + ') — Rehearsal Preview Ready';
+    return '';
+  }
+  function refreshUpcomingBanners() {
+    const txt = computeUpcomingBanner();
+    opGateCountdown.textContent = txt;
+    opGateCountdown.classList.toggle('hidden', !txt);
+    opLiveCountdown.textContent = txt;
+    opLiveCountdown.classList.toggle('hidden', !txt);
+  }
+  refreshUpcomingBanners();
+  setInterval(refreshUpcomingBanners, 60000);
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -735,8 +967,16 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
 
   function sendCmd(action, index) {
     if (locked) return;
+    const now = Date.now();
+    // 450ms per-button double-tap guard on Prev/Next/Card/Jump so shaky hands never double-fire the same button,
+    // while intentional taps on a different segment or opposite button respond immediately!
+    if (action === 'prev' || action === 'next' || action === 'prevCard' || action === 'nextCard' || action === 'jump') {
+      const tapKey = action + ':' + (index !== undefined ? index : '');
+      if (tapKey === lastNavTapKey && now - lastNavTapAt < 450) return;
+      lastNavTapKey = tapKey;
+      lastNavTapAt = now;
+    }
     if (action === 'exit') {
-      const now = Date.now();
       if (now > exitArmedUntil) {
         exitArmedUntil = now + 4500;
         btnExit.textContent = 'Tap Again to Exit!';
@@ -747,12 +987,14 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
       exitArmedUntil = 0;
       btnExit.textContent = 'Exit Concert…';
     }
+    try { if (navigator.vibrate) navigator.vibrate(22); } catch {}
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       showToast('Reconnecting to relay — please tap again in a second.');
       connectWs();
       return;
     }
     const cmdId = 'op_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+    pendingCmdLabels.set(cmdId, CMD_ACK_LABELS[action] || 'Command Sent ✓');
     ws.send(JSON.stringify({ type: 'cmd', cmdId, action, ...(index !== undefined ? { index } : {}) }));
   }
 
@@ -764,7 +1006,9 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   function applyState(st) {
     pillHost.textContent = st.hostConnected ? 'Laptop SIM: Connected ✓' : 'Laptop SIM: Reconnecting…';
     pillHost.className = 'pill ' + (st.hostConnected ? 'ok' : 'warn');
-    pillAudience.textContent = 'Audience: ' + (st.audienceCount || 0) + ' / ' + (st.maxAudience || 50);
+    simDropBanner.classList.toggle('hidden', Boolean(st.hostConnected));
+    const lockTag = st.lockedNewJoins ? ' · 🔒 Locked' : '';
+    pillAudience.textContent = 'Audience: ' + (st.audienceCount || 0) + ' / ' + (st.maxAudience || 50) + lockTag;
 
     nowEl.textContent = (st.serialLabel ? st.serialLabel + '. ' : '') + (st.itemTitle || 'Ready');
     const clockParts = [st.artist, st.durationSec > 0 ? (fmt(st.elapsedSec) + ' / ' + fmt(st.durationSec)) : ''].filter(Boolean);
@@ -793,7 +1037,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
 
     btnSideCard.classList.toggle('hidden', !st.hasVideoSideCards);
     if (st.hasVideoSideCards) {
-      btnSideCard.textContent = st.showSideCard ? 'Hide Card ›' : '‹ Side Card';
+      btnSideCard.textContent = st.showSideCard ? 'Side Card: On' : 'Side Card: Off';
       btnSideCard.classList.toggle('on', Boolean(st.showSideCard));
     }
 
@@ -850,18 +1094,35 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
 
   function enterApp() {
     gate.style.display = 'none';
+    replacedBox.classList.remove('show');
     app.classList.add('active');
     applyLockUi();
     connectWs();
   }
 
+  function showReplacedNotice(reason) {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    app.classList.remove('active');
+    gate.style.display = 'none';
+    replacedMsg.textContent = reason || 'Another Operator phone took over control of this concert.';
+    replacedBox.classList.add('show');
+  }
+
+  btnTakeBack.addEventListener('click', () => {
+    if (sessionToken) enterApp();
+    else backToGate('Enter your 6-digit Operator PIN to resume control.');
+  });
+
   function backToGate(reason) {
-    try { sessionStorage.removeItem(SESS_KEY); } catch {}
+    try { localStorage.removeItem(SESS_KEY); sessionStorage.removeItem(SESS_KEY); } catch {}
     sessionToken = '';
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
     if (ws) { try { ws.close(); } catch {} ws = null; }
     app.classList.remove('active');
+    replacedBox.classList.remove('show');
     gate.style.display = 'flex';
     if (reason) showGateError(reason);
   }
@@ -882,7 +1143,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     ws = new WebSocket(proto + '//' + location.host + '/ws');
     ws.addEventListener('open', () => {
       retryAttempt = 0;
-      ws.send(JSON.stringify({ type: 'auth', role: 'operator', roomId: BOOT.roomId, sessionToken }));
+      ws.send(JSON.stringify({ type: 'auth', role: 'operator', roomId: BOOT.roomId, sessionToken, clientId }));
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
@@ -893,8 +1154,18 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'state' && msg.state) {
         applyState(msg.state);
-      } else if (msg.type === 'cmdAck' && !msg.ok && msg.error) {
-        showToast(msg.error);
+      } else if (msg.type === 'cmdAck') {
+        const lbl = pendingCmdLabels.get(msg.cmdId);
+        pendingCmdLabels.delete(msg.cmdId);
+        if (msg.ok) {
+          if (lbl) showToast(lbl);
+        } else if (msg.error) {
+          showToast(msg.error);
+        }
+      } else if (msg.type === 'operatorReplaced') {
+        showReplacedNotice(msg.message);
+      } else if (msg.type === 'roomConcluded') {
+        backToGate((msg.programTitle || BOOT.programTitle) + ' has concluded — this Operator QR is now permanently closed.');
       } else if (msg.type === 'roomEnded') {
         backToGate(msg.message || 'Concert session ended.');
       } else if (msg.type === 'error') {
@@ -906,7 +1177,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     ws.addEventListener('close', (ev) => {
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
       ws = null;
-      if (ev.code === 4003 || ev.code === 4004 || ev.code === 4010) return;
+      if (ev.code === 4003 || ev.code === 4004 || ev.code === 4010 || ev.code === 4011) return;
       scheduleReconnect();
     });
     ws.addEventListener('error', () => {});
@@ -922,7 +1193,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
       const res = await fetch('/api/auth/operator', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId: BOOT.roomId, pin }),
+        body: JSON.stringify({ roomId: BOOT.roomId, pin, clientId }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -930,7 +1201,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
         return;
       }
       sessionToken = data.sessionToken;
-      try { sessionStorage.setItem(SESS_KEY, sessionToken); } catch {}
+      try { localStorage.setItem(SESS_KEY, sessionToken); } catch {}
       enterApp();
     } catch {
       showGateError('Could not reach concert server. Check mobile signal and try again.');

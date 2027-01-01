@@ -85,6 +85,8 @@ export interface AppCtx {
   openConcertHandoffModal(): void;
   openQuickGuideModal(initialLessonId?: string): void;
   openAboutModal(): void;
+  openAudienceQrModal(opts?: { onPrepared?: (prep: any) => void }): void;
+  openOperatorRemoteModal(opts?: { onPrepared?: (prep: any) => void }): void;
   openRelayQrModal(opts?: { onPrepared?: () => void }): void;
   openRehearsal(startIndex?: number): void;
   openConcertMode(startIndex?: number): void;

@@ -525,6 +525,8 @@ export function duplicateProject(
   copyDirRecursive(sourceDir, targetDir);
   loaded.project.title = newTitle.trim() || `${loaded.project.title} (Copy)`;
   loaded.project.eventDate = eventDate || todayIsoDate();
+  // Strict per-concert QR/PIN isolation: NEVER inherit the previous concert's relayRoom, QR URLs, or PINs!
+  delete loaded.project.relayRoom;
   reconcileSerialFilesOnDisk(targetDir, loaded.project);
   atomicWriteFile(projectJsonPath(targetDir), serializeProject(loaded.project));
   writeCheckpoint(targetDir, loaded.project, `Copied from ${basename(sourceDir)}`);

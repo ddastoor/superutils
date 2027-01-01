@@ -2048,6 +2048,24 @@ try {
     await win.waitForSelector('article.panel-card.active [data-build-segment-btn]', { timeout: 6000 });
 
     // Build 14s 2-card slideshow MP4 (real offscreen BrowserWindow renderHtmlToPng + real Hybrid Stream-Copy FFmpeg!)
+    // First confirm Card Editor 1920x1080 preview auto-fit swells short text-only card (Slide 2) to large projector font with ZERO clipping!
+    await win.locator('article.panel-card.active details summary:has-text("Colorful TV / Projector Display Cards")').click().catch(() => {});
+    await win.waitForTimeout(350);
+    const editorFitCheck = await win.evaluate(() => {
+      const iframes = Array.from(document.querySelectorAll('article.panel-card.active .tv-preview-frame iframe'));
+      return iframes.map((ifr) => {
+        const d = ifr.contentDocument;
+        const px = Number(d?.documentElement?.getAttribute('data-dc-fitted-body-px') || 0);
+        const f = d?.querySelector('.dc-frame');
+        const ov = Boolean(f && (f.scrollHeight > f.clientHeight + 2 || f.scrollWidth > f.clientWidth + 2));
+        return { px, ov };
+      });
+    });
+    ok(
+      editorFitCheck.length >= 2 && editorFitCheck.every((x) => x.px >= 42 && !x.ov),
+      `Card Editor 1920x1080 previews auto-fitted to large concert-hall fonts (${editorFitCheck.map((x) => `${x.px}px`).join(', ')}) with ZERO clipping`,
+    );
+
     const tSlide0 = Date.now();
     await win.locator('article.panel-card.active [data-build-segment-btn]').click();
     await waitForSegmentBuildDone(win, 45000);
@@ -2168,11 +2186,15 @@ try {
     await win.waitForSelector('[data-concert-sidecard-btn="1"]:not([hidden])', { timeout: 8000 });
     await win.waitForTimeout(450);
 
-    const openSnap = await win.evaluate(() => {
+      const openSnap = await win.evaluate(() => {
       const v = document.querySelector('[data-video-sidecard-split="1"] video');
       const pane = document.querySelector('[data-video-sidecard-pane="1"]');
       const btn = document.querySelector('[data-concert-sidecard-btn="1"]');
       const frontIfr = document.querySelector('.stage-sidecard-iframe.is-front');
+      const frontDoc = frontIfr?.contentDocument;
+      const fittedPx = Number(frontDoc?.documentElement?.getAttribute('data-dc-fitted-body-px') || 0);
+      const sideFrame = frontDoc?.querySelector('.dc-frame');
+      const sideOverflow = Boolean(sideFrame && (sideFrame.scrollHeight > sideFrame.clientHeight + 2 || sideFrame.scrollWidth > sideFrame.clientWidth + 2));
       const floatingCount = document.querySelectorAll('.stage-sidecard-tab, [data-sidecard-edge-toggle]').length;
       const vRect = v?.getBoundingClientRect();
       const bRect = btn?.getBoundingClientRect();
@@ -2188,6 +2210,8 @@ try {
         overlapsVideo,
         inConsoleBar: Boolean(btn?.closest('.concert-controls')),
         paneW: pane ? Math.round(pane.getBoundingClientRect().width) : 0,
+        fittedPx,
+        sideOverflow,
         card1Html: frontIfr ? frontIfr.getAttribute('srcdoc') || '' : '',
         paused: v ? v.paused : true,
         t: v ? v.currentTime : -1,
@@ -2199,10 +2223,12 @@ try {
         && !openSnap.overlapsVideo
         && openSnap.btnText === 'Side Card: On (C)'
         && openSnap.paneW > 180
+        && openSnap.fittedPx >= 26
+        && !openSnap.sideOverflow
         && openSnap.card1Html.includes('Evgeny Kissin — Pianist')
         && openSnap.card1Html.includes('Card 1 of 2')
         && !openSnap.paused,
-      `Concert Mode opens video side-card slideshow with clean bottom-bar "${openSnap.btnText}" (zero floating video pill, zero overlap, pane=${openSnap.paneW}px, Card 1 of 2 playing live)`,
+      `Concert Mode opens video side-card slideshow with clean bottom-bar "${openSnap.btnText}" + auto-fitted ${openSnap.fittedPx}px font (zero overflow, zero floating pill, pane=${openSnap.paneW}px)`,
     );
     await win.screenshot({ path: join(shotsDir, 'desktop-v1031-video-sidecard-open.png') });
     ok(existsSync(join(shotsDir, 'desktop-v1031-video-sidecard-open.png')), 'captured desktop-v1031-video-sidecard-open.png');
@@ -2345,25 +2371,63 @@ try {
       await win.locator('[data-relay-settings-card="1"]').scrollIntoViewIfNeeded();
       await win.screenshot({ path: join(shotsDir, '19_relay_settings.png') });
 
-      // 2. Open Show ▾ -> Live Relay QRs (Remote & Audience Cards)… -> Verify BOTH QRs, Guest Code, Operator PIN & WhatsApp Invite!
+      // 2. Open Show ▾ -> Audience Live Cards QR (Projector-Safe)… -> Verify Audience QR ONLY (ZERO Dad PIN/URL in DOM!) & WhatsApp PNG Clipboard Copy!
       await win.getByRole('tab', { name: 'Audio & Video' }).click();
       await win.waitForTimeout(200);
       await win.locator('[data-top-menu-btn="show"]').click();
       await win.waitForSelector('[data-menu-item="relay-qrs"]', { timeout: 4000 });
       await win.locator('[data-menu-item="relay-qrs"]').click();
-      await win.waitForSelector('[data-relay-audience-qr="1"] svg', { timeout: 8000 });
-      await win.waitForSelector('[data-relay-operator-qr="1"] svg', { timeout: 8000 });
+      await win.waitForSelector('[data-audience-qr-modal="1"] [data-relay-audience-qr="1"] svg', { timeout: 8000 });
 
       const audienceUrl = (await win.locator('[data-relay-audience-url="1"]').innerText()).trim();
-      const operatorUrl = (await win.locator('[data-relay-operator-url="1"]').innerText()).trim();
       const guestCode = (await win.locator('[data-relay-guest-code="1"]').innerText()).trim();
+      const audModalLeaks = await win.evaluate(() => {
+        const m = document.querySelector('[data-audience-qr-modal="1"]');
+        const txt = m?.textContent || '';
+        return {
+          hasOpQr: Boolean(m?.querySelector('[data-relay-operator-qr]')),
+          hasOpPin: Boolean(m?.querySelector('[data-relay-operator-pin]')),
+          hasOpUrl: /\/r\/show_/i.test(txt),
+        };
+      });
+      ok(
+        audienceUrl.startsWith(startedRelay.url + '/a/') && guestCode.length >= 4 && !audModalLeaks.hasOpQr && !audModalLeaks.hasOpPin && !audModalLeaks.hasOpUrl,
+        `Projector-safe Audience QR modal shows Audience URL (${audienceUrl}) & Code (${guestCode}) with ZERO Dad PIN/URL anywhere in DOM`,
+      );
+      await assertAllVisibleButtonsHaveTooltips(win, 'Projector-Safe Audience QR Modal');
+      await win.screenshot({ path: join(shotsDir, '20_audience_qr_modal_projector_safe.png') });
+
+      // Click 'Copy QR Image for WhatsApp' -> verifies crisp 840x1080 PNG poster copied to OS clipboard!
+      await win.locator('[data-audience-copy-png="1"]').click();
+      await win.waitForTimeout(350);
+      ok(
+        (await win.locator('.toast-wrap').innerText()).includes('Ctrl+V'),
+        'Clicking "Copy QR Image for WhatsApp" copied ready-to-paste PNG poster image to clipboard',
+      );
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(220);
+
+      // 2b. Open Show ▾ -> Dad’s Private Phone Remote QR… -> MUST open shielded behind Projector-Safety Privacy Curtain!
+      await win.locator('[data-top-menu-btn="show"]').click();
+      await win.waitForSelector('[data-menu-item="dad-remote-qr"]', { timeout: 4000 });
+      await win.locator('[data-menu-item="dad-remote-qr"]').click();
+      await win.waitForSelector('[data-operator-privacy-curtain="1"]', { timeout: 6000 });
+      ok(
+        (await win.locator('[data-relay-operator-pin="1"]').count()) === 0
+          && (await win.locator('[data-relay-operator-qr="1"]').count()) === 0,
+        'Dad Remote modal opens SHIELDED behind Projector-Safety Privacy Curtain (0 PIN/QR in DOM before Reveal)',
+      );
+      await win.screenshot({ path: join(shotsDir, '20b_dad_remote_privacy_curtain.png') });
+      await win.locator('[data-operator-reveal-btn="1"]').click();
+      await win.waitForSelector('[data-relay-operator-qr="1"] svg', { timeout: 6000 });
+      const operatorUrl = (await win.locator('[data-relay-operator-url="1"]').innerText()).trim();
       const operatorPin = (await win.locator('[data-relay-operator-pin="1"]').innerText()).replace(/[^0-9]/g, '');
       ok(
-        audienceUrl.startsWith(startedRelay.url + '/a/') && operatorUrl.startsWith(startedRelay.url + '/r/') && guestCode.length >= 4 && operatorPin.length === 6,
-        `Relay QRs Modal reserved stable Audience URL (${audienceUrl}), Guest Code (${guestCode}), and distinct 6-digit Operator PIN`,
+        operatorUrl.startsWith(startedRelay.url + '/r/') && operatorPin.length === 6 && operatorPin !== guestCode,
+        `Clicking Reveal displays Dad’s private Operator URL & distinct 6-digit PIN (${operatorPin})`,
       );
-      await assertAllVisibleButtonsHaveTooltips(win, 'Live Concert Relay QRs Modal');
-      await win.screenshot({ path: join(shotsDir, '20_relay_qrs_modal.png') });
+      await assertAllVisibleButtonsHaveTooltips(win, 'Private Dad Remote Modal (Revealed)');
+      await win.screenshot({ path: join(shotsDir, '20c_dad_remote_revealed.png') });
       await win.keyboard.press('Escape');
       await win.waitForTimeout(220);
 
@@ -2375,7 +2439,7 @@ try {
         `Attendance tab displays Live Cards QR Ready button with Guest Code (${guestCode})`,
       );
 
-      // 4. Launch Concert Mode -> confirm Relay Live ✓ connects automatically (zero legacy Phone Remote Wi-Fi button)!
+      // 4. Launch Concert Mode -> confirm Relay Live ✓ connects automatically + SEPARATE Audience QR & Dad Remote buttons!
       await win.getByRole('button', { name: '▶ Concert Mode' }).click();
       await win.waitForTimeout(260);
       if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
@@ -2389,13 +2453,26 @@ try {
       );
       ok(
         (await win.locator('button:has-text("Phone Remote (QR)")').count()) === 0
-          && (await win.locator('[data-concert-relay-btn="1"]').isVisible()),
-        'Concert Mode replaced legacy LAN Phone Remote with live Internet Cloud Relay (Relay Live ✓)',
+          && (await win.locator('[data-concert-audience-qr-btn="1"]').isVisible())
+          && (await win.locator('[data-concert-operator-qr-btn="1"]').isVisible()),
+        'Concert Mode displays separate projector-safe "Audience QR" and private "Dad Remote" buttons (Relay Live ✓)',
       );
 
-      // 4b. v1.0.33 regression: clicking 'Relay QRs (0/50)' INSIDE Concert Mode MUST paint the modal ON TOP of .stage-overlay (z-index > 300) AND isolate Concert Mode hotkeys!
-      await win.locator('[data-concert-relay-btn="1"]').click();
-      await win.waitForSelector('[data-relay-qr-modal="1"] [data-relay-audience-qr="1"] svg', { timeout: 10000 });
+      // 4a. v1.0.34: Toggle 'Show Audience QR on Lobby Screen' -> renders large projector-safe Audience QR right on Lobby Screen (ZERO Dad PIN)!
+      await win.locator('[data-lobby-qr-toggle="1"]').click();
+      await win.waitForSelector('[data-lobby-audience-qr="1"] svg', { timeout: 6000 });
+      const lobbyCode = (await win.locator('[data-lobby-audience-code="1"]').innerText()).trim();
+      ok(
+        lobbyCode === guestCode && !(await win.locator('.stage-overlay').innerText()).includes(operatorPin),
+        `Lobby Screen Audience QR displays Guest Code (${lobbyCode}) cleanly with ZERO Dad PIN anywhere on stage`,
+      );
+      await win.screenshot({ path: join(shotsDir, '23_lobby_screen_audience_qr.png') });
+      await win.locator('[data-lobby-qr-toggle="1"]').click();
+      await win.waitForTimeout(200);
+
+      // 4b. v1.0.33/v1.0.34 regression: clicking 'Audience QR (0/50)' INSIDE Concert Mode MUST paint the modal ON TOP of .stage-overlay (z-index > 300) AND isolate Concert Mode hotkeys!
+      await win.locator('[data-concert-audience-qr-btn="1"]').click();
+      await win.waitForSelector('[data-audience-qr-modal="1"] [data-relay-audience-qr="1"] svg', { timeout: 10000 });
       const modalStackCheck = await win.evaluate(() => {
         const modal = document.querySelector('.modal-backdrop .modal');
         const backdrop = document.querySelector('.modal-backdrop');
@@ -2414,23 +2491,23 @@ try {
       });
       ok(
         modalStackCheck.ok,
-        `clicking "Relay QRs" inside Concert Mode renders modal cleanly ABOVE .stage-overlay (z=${modalStackCheck.backdropZ} > ${modalStackCheck.stageZ}, elementFromPoint inside modal)`,
+        `clicking "Audience QR" inside Concert Mode renders modal cleanly ABOVE .stage-overlay (z=${modalStackCheck.backdropZ} > ${modalStackCheck.stageZ}, elementFromPoint inside modal)`,
       );
       await win.screenshot({ path: join(shotsDir, '22_concert_mode_relay_qrs_modal.png') });
       ok(existsSync(join(shotsDir, '22_concert_mode_relay_qrs_modal.png')), 'captured 22_concert_mode_relay_qrs_modal.png');
 
-      // Pressing Space while Relay QRs modal is open MUST NOT start Concert Mode playback; Escape MUST close ONLY the modal (not Concert Mode)!
+      // Pressing Space while Audience QR modal is open MUST NOT start Concert Mode playback; Escape MUST close ONLY the modal (not Concert Mode)!
       await win.keyboard.press('Space');
       await win.waitForTimeout(200);
       ok(
         (await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'true',
-        'Spacebar while Relay QRs modal is open does NOT trigger Concert Mode playback',
+        'Spacebar while Audience QR modal is open does NOT trigger Concert Mode playback',
       );
       await win.keyboard.press('Escape');
       await win.waitForTimeout(200);
       ok(
         (await win.locator('.modal-backdrop').count()) === 0 && (await win.locator('.stage-overlay').isVisible()),
-        'Escape closes ONLY the Relay QRs modal while keeping Concert Mode open seamlessly',
+        'Escape closes ONLY the Audience QR modal while keeping Concert Mode open seamlessly',
       );
 
       // 5. Open REAL Playwright mobile browser contexts (390x844) for BOTH Audience Guest AND Dad Operator Remote!
@@ -2544,7 +2621,48 @@ try {
         { timeout: 6000 },
       );
 
-      // Exit Concert Mode cleanly
+      // 6. v1.0.34: Live 'Lock New Guest Joins' blocks 2nd brand-new mobile guest while keeping seated guest connected + 'End Concert (Mark Concluded)' flips mobile phones to Concluded & stale scans return HTTP 410!
+      await win.locator('[data-concert-audience-qr-btn="1"]').click();
+      await win.waitForSelector('[data-relay-lock-joins="1"]', { timeout: 8000 });
+      await win.locator('[data-relay-lock-joins="1"]').click();
+      await win.waitForFunction(
+        () => (document.querySelector('[data-relay-lock-joins="1"]')?.textContent || '').includes('Unlock'),
+        undefined,
+        { timeout: 6000 },
+      );
+      const guest2Ctx = await mobileBrowser.newContext({ viewport: { width: 390, height: 844 } });
+      const guest2Page = await guest2Ctx.newPage();
+      await guest2Page.goto(audienceUrl);
+      await guest2Page.fill('#codeInput', guestCode);
+      await guest2Page.click('#joinBtn');
+      await guest2Page.waitForSelector('#errMsg.show', { timeout: 6000 });
+      ok(
+        (await guest2Page.locator('#errMsg').innerText()).toLowerCase().includes('locked'),
+        'Lock New Guest Joins blocked 2nd brand-new mobile guest with clear message while seated guest stayed live',
+      );
+      await guest2Ctx.close();
+
+      // Click 'End Concert (Mark Concluded)' -> confirm dialog -> seated Audience mobile phone flips live to Concluded farewell card & stale QR scan returns HTTP 410!
+      await win.locator('[data-relay-conclude-room="1"]').click();
+      await win.waitForTimeout(200);
+      await win.getByRole('button', { name: 'End Concert (Mark Concluded)' }).last().click();
+      await audPage.waitForSelector('[data-audience-concluded="1"]', { timeout: 8000 });
+      ok(
+        /concluded/i.test(await audPage.locator('[data-audience-concluded="1"]').innerText()),
+        'End Concert (Mark Concluded) immediately transitioned live Audience phone to warm Concluded farewell screen',
+      );
+      await audPage.screenshot({ path: join(shotsDir, '24_mobile_concluded_screen.png') });
+
+      const staleAud = await fetch(audienceUrl);
+      const staleOp = await fetch(operatorUrl);
+      ok(
+        staleAud.status === 410 && staleOp.status === 410 && (await staleOp.text()).includes('Past Concert QR Scanned'),
+        'Stale scans of concluded Audience & Dad Operator QRs return HTTP 410 clearly naming the finished concert (zero PIN box)',
+      );
+
+      // Close Audience QR modal & exit Concert Mode cleanly
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(200);
       await win.keyboard.press('Escape');
       await win.waitForTimeout(260);
       await audCtx.close();

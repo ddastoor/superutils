@@ -2590,165 +2590,340 @@ export function showJoinSegmentsModal(
   const close = showModal(`Join ${orderedIds.length} Segments into One ${outKind.toUpperCase()}`, body, [cancelBtn, confirmBtn]);
 }
 
-// ------------------------------------------------------------------ 13. Live Concert Cloud Relay QRs (Audience Live Cards + Dad's Private Operator Remote)
+// ------------------------------------------------------------------ 13. Projector-Safe Audience QR Modal & Private Dad Remote Modal (v1.0.34)
 
-export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void }): void {
-  if (document.querySelector('[data-relay-qr-modal="1"]')) return;
+/** Formats a friendly local-calendar upcoming countdown for the modal status bar. */
+function formatLocalUpcomingCountdown(isoDate?: string, eventTime?: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const diffDays = Math.round((targetUtc - todayUtc) / 86_400_000);
+  const t = eventTime ? ` at ${eventTime}` : '';
+  if (diffDays > 1) return `Upcoming in ${diffDays} days${t}`;
+  if (diffDays === 1) return `Upcoming Tomorrow${t}`;
+  if (diffDays === 0) return `Tonight’s Concert${t}`;
+  return `Past date (${isoDate})`;
+}
+
+/** Renders a crisp 840x1080 PNG WhatsApp poster card (Title + Date/Venue + Audience QR + Bold Access Code) offscreen! */
+async function renderAudienceQrPosterPngDataUrl(
+  project: { title: string; eventDate?: string; eventTime?: string; venue?: string; notes?: { subtitle?: string; presenterName?: string } },
+  prep: Pick<RelayRoomPrepared, 'audienceQrSvg' | 'guestCode' | 'audienceUrl'>,
+): Promise<string> {
+  const W = 840;
+  const H = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const c = canvas.getContext('2d');
+  if (!c) throw new Error('Canvas 2D unavailable.');
+
+  // Warm cream parchment backdrop & antique gold frame
+  c.fillStyle = '#fbf5e9';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = '#c99d52';
+  c.lineWidth = 8;
+  c.strokeRect(24, 24, W - 48, H - 48);
+  c.strokeStyle = 'rgba(140, 98, 57, 0.35)';
+  c.lineWidth = 2;
+  c.strokeRect(38, 38, W - 76, H - 76);
+
+  c.textAlign = 'center';
+  c.fillStyle = '#8c2d38';
+  c.font = '800 22px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText('LIVE CONCERT CARDS ON YOUR PHONE', W / 2, 92);
+
+  // Wrapped Concert Title (up to 2 crisp serif lines)
+  c.fillStyle = '#231913';
+  c.font = '700 44px Literata, Georgia, serif';
+  const titleWords = String(project.title || 'Music Concert').trim().split(/\s+/);
+  const titleLines: string[] = [];
+  let line = '';
+  for (const w of titleWords) {
+    const next = line ? `${line} ${w}` : w;
+    if (c.measureText(next).width > W - 120 && line) {
+      titleLines.push(line);
+      line = w;
+      if (titleLines.length === 1) break;
+    } else {
+      line = next;
+    }
+  }
+  if (line) titleLines.push(line);
+  let y = 148;
+  for (const tl of titleLines.slice(0, 2)) {
+    c.fillText(tl.slice(0, 42), W / 2, y);
+    y += 52;
+  }
+
+  const meta = [project.eventDate, project.eventTime, project.venue].filter(Boolean).join(' · ');
+  if (meta) {
+    c.fillStyle = '#5b4738';
+    c.font = '600 23px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+    c.fillText(meta.slice(0, 62), W / 2, y + 6);
+    y += 38;
+  }
+
+  // Crisp framed Audience QR Code
+  const qrSize = 420;
+  const qrBoxX = Math.round((W - (qrSize + 36)) / 2);
+  const qrBoxY = Math.max(248, y + 12);
+  c.fillStyle = '#ffffff';
+  c.fillRect(qrBoxX, qrBoxY, qrSize + 36, qrSize + 36);
+  c.strokeStyle = '#c99d52';
+  c.lineWidth = 4;
+  c.strokeRect(qrBoxX, qrBoxY, qrSize + 36, qrSize + 36);
+
+  const svgStr = prep.audienceQrSvg.includes('xmlns=')
+    ? prep.audienceQrSvg
+    : prep.audienceQrSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  const svgUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr)}`;
+  await new Promise<void>((resolveImg) => {
+    const img = new Image();
+    img.onload = () => {
+      c.drawImage(img, qrBoxX + 18, qrBoxY + 18, qrSize, qrSize);
+      resolveImg();
+    };
+    img.onerror = () => resolveImg();
+    img.src = svgUri;
+  });
+
+  // Bold Guest Access Code Pill
+  const codeBoxY = qrBoxY + qrSize + 64;
+  const codeBoxW = 460;
+  const codeBoxH = 132;
+  const codeBoxX = Math.round((W - codeBoxW) / 2);
+  c.fillStyle = '#ffffff';
+  c.fillRect(codeBoxX, codeBoxY, codeBoxW, codeBoxH);
+  c.strokeStyle = '#8c2d38';
+  c.lineWidth = 5;
+  c.strokeRect(codeBoxX, codeBoxY, codeBoxW, codeBoxH);
+
+  c.fillStyle = '#5b4738';
+  c.font = '700 20px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText('GUEST ACCESS CODE', W / 2, codeBoxY + 38);
+
+  c.fillStyle = '#8c2d38';
+  c.font = '900 62px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText(String(prep.guestCode || '').split('').join(' '), W / 2, codeBoxY + 106);
+
+  c.fillStyle = '#4a3a2d';
+  c.font = '600 21px "Noto Sans", "Segoe UI", system-ui, sans-serif';
+  c.fillText('Scan QR or open link · Silent composer cards only (zero video/audio)', W / 2, codeBoxY + 174);
+
+  c.fillStyle = '#6c5a4c';
+  c.font = '500 18px monospace';
+  c.fillText(prep.audienceUrl, W / 2, codeBoxY + 208);
+
+  return canvas.toDataURL('image/png');
+}
+
+function renderRelayNotConfiguredPanel(ctx: AppCtx, close: () => void): HTMLElement {
+  return el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
+    el('strong', { style: 'font-family:var(--font-serif);font-size:1.12em' }, 'Connect Your Concert Relay Server First'),
+    el('p', { class: 'muted', style: 'margin:0' },
+      'Program Builder’s Live Concert Cloud Relay runs over a SIM mobile-data dongle (no hall Wi-Fi needed) to give Dad a private Phone Remote and let up to 50 audience guests follow synced Concert Cards (zero video/audio streaming).',
+    ),
+    el('div', { class: 'row' },
+      el('button', {
+        type: 'button',
+        class: 'btn primary',
+        'data-tip': 'Jump directly to Settings → 8. Live Concert Cloud Relay to paste your e2-micro HTTPS URL and encrypted Admin Secret.',
+        onclick: () => {
+          close();
+          ctx.activeTab = 'settings';
+          ctx.render();
+        },
+      }, 'Open Settings → Live Concert Cloud Relay'),
+      el('button', {
+        type: 'button',
+        class: 'btn',
+        'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & hardening guide in your browser.',
+        onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
+      }, 'Step-by-Step GCP Setup Guide ↗'),
+    ),
+  );
+}
+
+/**
+ * 100% PROJECTOR-SAFE Audience Live Cards QR Modal.
+ * NEVER renders Dad's private Operator QR, URL, or 6-digit PIN anywhere in the DOM!
+ */
+export function showAudienceQrModal(ctx: AppCtx, opts?: { onPrepared?: (prep: RelayRoomPrepared) => void }): void {
+  if (document.querySelector('[data-audience-qr-modal="1"]')) return;
   const loaded = ctx.loaded;
   if (!loaded) {
     ctx.toast('Open a concert program first.', 'info');
     return;
   }
 
-  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-relay-qr-modal': '1' },
-    el('span', { class: 'muted' }, 'Checking Live Concert Cloud Relay configuration…'),
+  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-audience-qr-modal': '1', 'data-relay-qr-modal': '1' },
+    el('span', { class: 'muted' }, 'Preparing projector-safe Audience Live Cards QR…'),
   );
   let close: () => void = () => {};
-
-  const renderNotConfigured = () => {
-    slot.replaceChildren(
-      el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
-        el('strong', { style: 'font-family:var(--font-serif);font-size:1.12em' }, 'Connect Your Concert Relay Server First'),
-        el('p', { class: 'muted', style: 'margin:0' },
-          'Program Builder’s Live Concert Cloud Relay runs over a SIM mobile-data dongle (no hall Wi-Fi needed) to give Dad a full 1:1 Phone Remote and let up to 50 audience guests follow synced Concert Cards (zero video/audio streaming).',
-        ),
-        el('div', { class: 'row' },
-          el('button', {
-            type: 'button',
-            class: 'btn primary',
-            'data-tip': 'Jump directly to Settings → 8. Live Concert Cloud Relay to paste your e2-micro HTTPS URL and encrypted Admin Secret.',
-            onclick: () => {
-              close();
-              ctx.activeTab = 'settings';
-              ctx.render();
-            },
-          }, 'Open Settings → Live Concert Cloud Relay'),
-          el('button', {
-            type: 'button',
-            class: 'btn',
-            'data-tip': 'Open the complete step-by-step manual Google Cloud Always Free e2-micro setup & hardening guide in your browser.',
-            onclick: () => void ctx.bridge.openExternalUrl('https://github.com/ddastoor/superutils/blob/main/docs/CONCERT-RELAY-GCP-SETUP.md'),
-          }, 'Step-by-Step GCP Setup Guide ↗'),
-        ),
-      ),
-    );
-  };
-
   let lastPrepared: RelayRoomPrepared | null = null;
   let busy = false;
 
-  const renderConfigured = (defaultMax: number) => {
+  const renderAudienceView = (defaultMax: number) => {
     const project = ctx.loaded!.project;
     const existing = project.relayRoom;
+    const lockedJoins = Boolean(lastPrepared?.lockedNewJoins ?? existing?.lockedNewJoins);
+    const countdownText = formatLocalUpcomingCountdown(project.eventDate, project.eventTime);
+
     const maxIn = el('input', {
       class: 'input',
       type: 'number',
       min: 5,
       max: 200,
-      style: 'width:92px',
+      style: 'width:88px',
       value: String(lastPrepared?.maxAudience ?? existing?.maxAudience ?? defaultMax),
       'data-relay-modal-max': '1',
       'data-tip': 'Maximum simultaneous audience guests allowed to view Live Concert Cards for this concert (5–200, default 50).',
     }) as HTMLInputElement;
     const codeIn = el('input', {
       class: 'input',
-      style: 'width:130px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700',
+      style: 'width:128px;text-transform:uppercase;letter-spacing:0.12em;font-weight:700',
       maxlength: 12,
       placeholder: 'Auto (4 digits)',
       value: lastPrepared?.guestCode ?? existing?.guestCode ?? '',
       'data-relay-modal-code': '1',
-      'data-tip': 'Short 4–12 character Guest Access Code that guests enter after scanning the Audience QR code (cannot match the Operator PIN).',
+      'data-tip': 'Short 4–12 character Guest Access Code that audience members enter after scanning the Audience QR code.',
     }) as HTMLInputElement;
 
-    const statusLine = el('div', { class: 'muted', style: 'font-size:0.92em', 'data-relay-sync-summary': '1' },
+    const statusLine = el('div', { class: 'muted', style: 'font-size:0.9em', 'data-relay-sync-summary': '1' },
       lastPrepared
         ? (lastPrepared.uploadedAssetsCount > 0
-            ? `Room reserved ✓ · Synced ${lastPrepared.uploadedAssetsCount} compressed card photo${lastPrepared.uploadedAssetsCount === 1 ? '' : 's'} (${Math.max(1, Math.round(lastPrepared.uploadedAssetsBytes / 1024))} KB total).`
-            : 'Room reserved ✓ · All Concert Card photos are cached and ready on your relay (0 KB extra data).')
-        : 'Click "Prepare / Sync Concert Room" to reserve your stable QR codes & pre-push compressed Concert Card photos.',
+            ? `Projector-safe Audience QR ready ✓ · Synced ${lastPrepared.uploadedAssetsCount} compressed card photo${lastPrepared.uploadedAssetsCount === 1 ? '' : 's'} (${Math.max(1, Math.round(lastPrepared.uploadedAssetsBytes / 1024))} KB).`
+            : 'Projector-safe Audience QR ready ✓ · All Concert Card photos cached on your relay (0 KB extra data).')
+        : 'Click "Prepare Audience QR Now" to reserve this concert’s unique QR code and push compressed Concert Card photos.',
     );
 
-    const runPrepare = async (extra?: { regenerateOperatorPin?: boolean; regenerateGuestCode?: boolean }) => {
+    const runPrepare = async (extra?: { regenerateGuestCode?: boolean; regenerateBoth?: boolean }) => {
       if (busy || !ctx.loaded) return;
       busy = true;
       statusLine.textContent = 'Reserving concert room & syncing compressed Concert Card photos…';
       try {
         const res = await ctx.bridge.prepareRelayRoom(ctx.loaded.dir, ctx.loaded.project, {
           maxAudience: Math.max(5, Math.min(200, Math.round(Number(maxIn.value) || defaultMax))),
-          ...(codeIn.value.trim() && !extra?.regenerateGuestCode ? { guestCode: codeIn.value.trim() } : {}),
+          ...(codeIn.value.trim() && !extra?.regenerateGuestCode && !extra?.regenerateBoth ? { guestCode: codeIn.value.trim() } : {}),
           ...extra,
         });
         ctx.loaded = res.state;
         lastPrepared = res.prepared;
-        opts?.onPrepared?.();
+        opts?.onPrepared?.(res.prepared);
         ctx.toast(
-          extra?.regenerateOperatorPin
-            ? `Generated new 6-digit Operator PIN (${res.prepared.operatorPin}) — older operator sessions disconnected!`
-            : `Live Concert Relay ready (max ${res.prepared.maxAudience} guests)!`,
+          extra?.regenerateBoth
+            ? `Regenerated BOTH codes (New Audience Code ${res.prepared.guestCode} + new Dad PIN) — older devices disconnected!`
+            : extra?.regenerateGuestCode
+              ? `Generated new Audience Access Code (${res.prepared.guestCode})!`
+              : `Audience Live Cards QR ready (max ${res.prepared.maxAudience} guests)!`,
           'ok',
         );
         ctx.render();
-        renderConfigured(defaultMax);
+        renderAudienceView(defaultMax);
       } catch (e: any) {
         statusLine.textContent = e?.message || 'Could not contact Concert Relay server.';
-        ctx.toast(e?.message || 'Could not prepare Relay room.', 'err');
+        ctx.toast(e?.message || 'Could not prepare Audience QR.', 'err');
       } finally {
         busy = false;
       }
     };
 
-    const cardsRow = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px' });
+    const toggleJoinLock = async () => {
+      if (busy || !ctx.loaded || !ctx.loaded.project.relayRoom) return;
+      busy = true;
+      try {
+        const nextLock = !lockedJoins;
+        const res = await ctx.bridge.setRelayJoinLock(ctx.loaded.dir, ctx.loaded.project, nextLock);
+        ctx.loaded = res.state;
+        if (lastPrepared) lastPrepared = { ...lastPrepared, lockedNewJoins: res.lockedNewJoins };
+        ctx.toast(
+          res.lockedNewJoins
+            ? 'Locked new guest joins — currently seated guests stay connected!'
+            : 'Unlocked guest joins — new guests can scan & join again.',
+          'ok',
+        );
+        ctx.render();
+        renderAudienceView(defaultMax);
+      } catch (e: any) {
+        ctx.toast(e?.message || 'Could not update Lock New Guest Joins.', 'err');
+      } finally {
+        busy = false;
+      }
+    };
 
+    const qrSection = el('div', { class: 'col', style: 'gap:10px' });
     if (lastPrepared) {
       const prep = lastPrepared;
       const audQrHost = el('div', {
-        style: 'width:190px;height:190px;margin:6px auto;background:#fff;padding:8px;border-radius:12px;border:1.5px solid var(--border)',
+        style: 'width:240px;height:240px;margin:4px auto;background:#fff;padding:10px;border-radius:14px;border:2px solid var(--oak-brass)',
         'data-relay-audience-qr': '1',
       });
       audQrHost.innerHTML = prep.audienceQrSvg;
 
-      const opQrHost = el('div', {
-        style: 'width:190px;height:190px;margin:6px auto;background:#fff;padding:8px;border-radius:12px;border:1.5px solid var(--border)',
-        'data-relay-operator-qr': '1',
-      });
-      opQrHost.innerHTML = prep.operatorQrSvg;
-
-      cardsRow.append(
-        // Card 1: Audience Live Cards (Shareable days ahead!)
-        el('section', { class: 'card col', style: 'background:var(--surface-2);gap:8px;align-items:center;text-align:center' },
-          el('span', { class: 'badge ok' }, `Audience Live Cards · Max ${prep.maxAudience} Guests`),
-          el('strong', { style: 'font-family:var(--font-serif);font-size:1.1em' }, 'Share Days Ahead via WhatsApp or Door Flyer'),
-          audQrHost,
-          el('div', { style: 'padding:6px 14px;border-radius:10px;background:var(--surface);border:1.5px solid var(--oak-brass)' },
-            el('div', { class: 'muted', style: 'font-size:0.8em;text-transform:uppercase;letter-spacing:0.08em' }, 'Guest Access Code'),
-            el('strong', { style: 'font-size:1.45em;letter-spacing:0.16em;color:var(--accent)', 'data-relay-guest-code': '1' }, prep.guestCode),
+      qrSection.append(
+        el('section', { class: 'card col', style: 'background:var(--surface-2);gap:10px;align-items:center;text-align:center' },
+          el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:8px' },
+            el('span', { class: 'badge ok' }, `Projector-Safe · Audience ONLY (Max ${prep.maxAudience})`),
+            el('span', { class: 'badge', 'data-relay-live-counts': '1' }, `${prep.audienceCount} / ${prep.maxAudience} Guests · ${prep.operatorCount} Operator`),
+            ...(countdownText ? [el('span', { class: 'badge' }, countdownText)] : []),
+            ...(lockedJoins ? [el('span', { class: 'badge err' }, '🔒 New Joins Locked')] : []),
           ),
-          el('div', { class: 'muted', style: 'font-size:0.82em;word-break:break-all', 'data-relay-audience-url': '1' }, prep.audienceUrl),
-          el('span', { class: 'muted', style: 'font-size:0.84em' }, 'Shows synced Concert Cards ONLY (strictly zero video & zero audio). Early scanners see a waiting screen that flips live automatically!'),
-          el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:6px;margin-top:4px' },
+          el('strong', { style: 'font-family:var(--font-serif);font-size:1.22em' }, 'Scan to Follow Live Concert Cards (Zero Video / Audio)'),
+          audQrHost,
+          el('div', { style: 'padding:8px 22px;border-radius:12px;background:var(--surface);border:2px solid var(--oak-brass)' },
+            el('div', { class: 'muted', style: 'font-size:0.84em;text-transform:uppercase;letter-spacing:0.1em' }, 'Guest Access Code'),
+            el('strong', { style: 'font-size:2em;letter-spacing:0.22em;color:var(--accent)', 'data-relay-guest-code': '1' }, prep.guestCode),
+          ),
+          el('div', { class: 'muted', style: 'font-size:0.88em;word-break:break-all', 'data-relay-audience-url': '1' }, prep.audienceUrl),
+          el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:8px;margin-top:4px' },
             el('button', {
               type: 'button',
-              class: 'btn sm primary',
+              class: 'btn primary',
+              'data-audience-copy-png': '1',
+              'data-tip': 'Copy a ready-to-paste PNG poster image (Concert Title + QR Code + Guest Access Code) straight to your clipboard — press Ctrl+V directly inside WhatsApp!',
+              onclick: async () => {
+                try {
+                  const dataUrl = await renderAudienceQrPosterPngDataUrl(project, prep);
+                  await ctx.bridge.copyPngDataUrlToClipboard(dataUrl);
+                  ctx.toast('Copied Audience QR Poster Image! Press Ctrl+V directly inside WhatsApp to send.', 'ok');
+                } catch (e: any) {
+                  ctx.toast(e?.message || 'Could not copy QR image.', 'err');
+                }
+              },
+            }, 'Copy QR Image for WhatsApp'),
+            el('button', {
+              type: 'button',
+              class: 'btn',
               'data-relay-copy-wa': '1',
-              'data-tip': 'Copy a complete WhatsApp invitation containing the Concert Title, Date, Venue, Audience Live Cards Link, and Guest Access Code.',
+              'data-tip': 'Copy a complete WhatsApp text invitation with the Concert Title, Date, Venue, clickable Live Cards Link, and Guest Access Code.',
               onclick: async () => {
                 await ctx.bridge.writeClipboardText(prep.whatsappInviteText);
-                ctx.toast('Copied WhatsApp Invite with Live Concert Cards link & Access Code!', 'ok');
+                ctx.toast('Copied WhatsApp Text + Link + Access Code!', 'ok');
               },
-            }, 'Copy WhatsApp Invite'),
+            }, 'Copy WhatsApp Text + Link + Code'),
             el('button', {
               type: 'button',
-              class: 'btn sm',
-              'data-tip': 'Save the Audience QR code as a crisp vector image (.svg) to attach in WhatsApp or email.',
+              class: 'btn',
+              'data-audience-save-png': '1',
+              'data-tip': 'Save the Audience QR Poster Card as a universal .png image (ready for WhatsApp, email, or slides).',
               onclick: async () => {
-                const p = await ctx.bridge.saveQrSvgImage(prep.audienceQrSvg, `${project.title}_Audience_QR`);
-                if (p) ctx.toast(`Saved Audience QR image to ${p}`, 'ok');
+                try {
+                  const dataUrl = await renderAudienceQrPosterPngDataUrl(project, prep);
+                  const p = await ctx.bridge.savePngDataUrlImage(dataUrl, `${project.title}_Audience_QR`);
+                  if (p) ctx.toast(`Saved Audience QR PNG to ${p}`, 'ok');
+                } catch (e: any) {
+                  ctx.toast(e?.message || 'Could not save QR PNG.', 'err');
+                }
               },
-            }, 'Save QR Image'),
+            }, 'Save QR Image (.png)'),
             el('button', {
               type: 'button',
-              class: 'btn sm',
-              'data-tip': 'Print a large-print A4 Concert Hall Door Flyer with the Audience QR Code and Guest Access Code (also saves Audience_Live_Cards_QR_Flyer.pdf inside your concert folder).',
+              class: 'btn',
+              'data-audience-print-flyer': '1',
+              'data-tip': 'Print a large-print A4 Concert Hall Door Flyer with the Audience QR Code and Guest Access Code (also saves Audience_Live_Cards_QR_Flyer.pdf).',
               onclick: async () => {
                 const r = await ctx.bridge.printAudienceRelayFlyer(ctx.loaded!.dir, ctx.loaded!.project, prep);
                 if (r.printed) ctx.toast('Sent Audience QR Door Flyer to printer!', 'ok');
@@ -2756,91 +2931,81 @@ export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void 
             }, 'Print Door Flyer'),
           ),
         ),
-        // Card 2: Dad's Private Operator Phone Remote
-        el('section', { class: 'card col', style: 'background:var(--surface-2);gap:8px;align-items:center;text-align:center;border-color:var(--accent)' },
-          el('span', { class: 'badge err' }, 'PRIVATE — DAD / OPERATOR ONLY'),
-          el('strong', { style: 'font-family:var(--font-serif);font-size:1.1em' }, 'Full 1:1 Concert Mode Phone Remote'),
-          opQrHost,
-          el('div', { style: 'padding:6px 14px;border-radius:10px;background:var(--surface);border:1.5px solid var(--accent)' },
-            el('div', { class: 'muted', style: 'font-size:0.8em;text-transform:uppercase;letter-spacing:0.08em' }, 'Private 6-Digit Operator PIN'),
-            el('strong', { style: 'font-size:1.45em;letter-spacing:0.16em;color:var(--ink)', 'data-relay-operator-pin': '1' }, `${prep.operatorPin.slice(0, 3)}-${prep.operatorPin.slice(3)}`),
-          ),
-          el('div', { class: 'muted', style: 'font-size:0.82em;word-break:break-all', 'data-relay-operator-url': '1' }, prep.operatorUrl),
-          el('span', { class: 'muted', style: 'font-size:0.84em' }, 'Controls PLAY, PAUSE, Black Screen, Full Screen, Side Card, Next/Prev, Speaking Notes & Jump — works from mobile data anywhere in the hall!'),
-          el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:6px;margin-top:4px' },
-            el('button', {
-              type: 'button',
-              class: 'btn sm',
-              'data-relay-rotate-pin': '1',
-              'data-tip': 'Generate a brand-new 6-digit Operator PIN and immediately disconnect any phone using the old PIN.',
-              onclick: () => void runPrepare({ regenerateOperatorPin: true }),
-            }, 'Regenerate PIN'),
-            el('button', {
-              type: 'button',
-              class: 'btn sm',
-              'data-tip': 'Copy Dad’s private Operator Remote link to clipboard.',
-              onclick: async () => {
-                await ctx.bridge.writeClipboardText(`${prep.operatorUrl}\nOperator PIN: ${prep.operatorPin}`);
-                ctx.toast('Copied private Operator Remote link & PIN.', 'ok');
-              },
-            }, 'Copy Operator Link'),
-          ),
-        ),
       );
     }
 
     slot.replaceChildren(
+      qrSection,
       el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px' },
         el('div', { class: 'row', style: 'flex-wrap:wrap;gap:10px;align-items:flex-end' },
           el('label', { class: 'col', style: 'gap:4px' },
-            el('strong', { style: 'font-size:0.9em' }, 'Max Audience Guests:'),
+            el('strong', { style: 'font-size:0.88em' }, 'Max Guests:'),
             maxIn,
           ),
           el('label', { class: 'col', style: 'gap:4px' },
-            el('strong', { style: 'font-size:0.9em' }, 'Guest Access Code:'),
+            el('strong', { style: 'font-size:0.88em' }, 'Guest Code:'),
             codeIn,
           ),
           el('button', {
             type: 'button',
-            class: 'btn primary',
+            class: 'btn sm primary',
             'data-relay-prepare-btn': '1',
-            'data-tip': 'Reserve or update this concert’s room on your Google Cloud Relay and push compressed Concert Card photos once.',
+            'data-tip': 'Save updated guest count or access code and re-sync compressed Concert Card photos.',
             onclick: () => void runPrepare(),
-          }, lastPrepared ? 'Update Settings & Re-Sync Cards' : 'Prepare Live Relay QRs Now'),
+          }, lastPrepared ? 'Update & Re-Sync Cards' : 'Prepare Audience QR Now'),
           el('button', {
             type: 'button',
             class: 'btn sm',
-            'data-tip': 'Pick a fresh random 4-digit Guest Access Code (disconnects any guest phones using the previous code).',
+            'data-relay-new-guest-code': '1',
+            'data-tip': 'Generate a fresh 4-digit Guest Access Code (disconnects guest phones using the old code).',
             onclick: () => void runPrepare({ regenerateGuestCode: true }),
           }, 'New Guest Code'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-relay-rotate-both': '1',
+            'data-tip': 'Generate brand-new random codes for BOTH Audience Guests and Dad’s Operator Remote at once, immediately disconnecting all older phones.',
+            onclick: () => void runPrepare({ regenerateBoth: true }),
+          }, 'Regenerate Both Codes'),
+          ...(lastPrepared
+            ? [el('button', {
+                type: 'button',
+                class: `btn sm ${lockedJoins ? 'ok' : ''}`,
+                'data-relay-lock-joins': '1',
+                'data-tip': lockedJoins
+                  ? 'Unlock guest joins so new audience members can scan and join again.'
+                  : 'Emergency freeze: block any brand-new guests from signing in while keeping all currently seated guests connected live!',
+                onclick: () => void toggleJoinLock(),
+              }, lockedJoins ? '🔓 Unlock New Joins' : '🔒 Lock New Guest Joins')]
+            : []),
         ),
         statusLine,
       ),
-      cardsRow,
       ...(lastPrepared
-        ? [el('div', { class: 'row-between', style: 'padding-top:4px' },
-            el('span', { class: 'muted', style: 'font-size:0.86em' }, `Room automatically expires ${new Date(lastPrepared.expiresAt).toLocaleString()} (24h after concert).`),
+        ? [el('div', { class: 'row-between', style: 'padding-top:2px;flex-wrap:wrap;gap:8px' },
+            el('span', { class: 'muted', style: 'font-size:0.85em' }, `Auto-concludes ${new Date(lastPrepared.expiresAt).toLocaleString()} (stale scans show "This Concert Has Concluded" for 90 days).`),
             el('button', {
               type: 'button',
               class: 'btn sm danger',
+              'data-relay-conclude-room': '1',
               'data-relay-end-room': '1',
-              'data-tip': 'Immediately end this concert room on your relay server, disconnect all phones, and delete its cached card photos.',
+              'data-tip': 'Mark this concert Concluded right now: flips all guest phones to "Thank You for Attending!", deletes photos & PINs, and ensures any stale future QR scan explains this concert is over.',
               onclick: async () => {
                 if (!ctx.loaded) return;
                 if (!await ctx.confirm(
-                  'End & Delete Concert Relay Room?',
-                  'This immediately closes the room on your relay server, disconnects all audience & operator phones, and deletes cached card photos.\n\nYou can always reserve a fresh room later.',
-                  'End Room Now',
+                  'End Concert & Mark Concluded?',
+                  `This immediately transitions all connected phones to a warm "Thank you for attending ${ctx.loaded.project.title}!" farewell screen, wipes cached photos and PINs, and marks this concert’s QR codes as Concluded for 90 days so stale scans clearly say the concert is over.`,
+                  'End Concert (Mark Concluded)',
                   true,
                 )) return;
-                const res = await ctx.bridge.endRelayRoom(ctx.loaded.dir, ctx.loaded.project);
+                const res = await ctx.bridge.concludeRelayRoom(ctx.loaded.dir, ctx.loaded.project);
                 ctx.loaded = res.state;
                 lastPrepared = null;
-                ctx.toast('Ended and deleted Concert Relay room.', 'info');
+                ctx.toast('Concert marked Concluded — all phones notified & stale QR codes locked!', 'info');
                 ctx.render();
-                renderConfigured(defaultMax);
+                renderAudienceView(defaultMax);
               },
-            }, 'End & Delete Room'),
+            }, 'End Concert (Mark Concluded)'),
           )]
         : []),
     );
@@ -2848,29 +3013,206 @@ export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void 
 
   void ctx.bridge.getRelayConfig().then(async (cfg) => {
     if (!cfg.relayUrl || !cfg.hasAdminSecret) {
-      renderNotConfigured();
+      slot.replaceChildren(renderRelayNotConfiguredPanel(ctx, close));
       return;
     }
-    renderConfigured(cfg.defaultMaxAudience);
-    // Automatically prepare / refresh room right away so Dad sees both QRs in 1 click!
+    renderAudienceView(cfg.defaultMaxAudience);
     try {
       const res = await ctx.bridge.prepareRelayRoom(loaded.dir, loaded.project);
       ctx.loaded = res.state;
       lastPrepared = res.prepared;
-      opts?.onPrepared?.();
+      opts?.onPrepared?.(res.prepared);
       ctx.render();
-      renderConfigured(cfg.defaultMaxAudience);
+      renderAudienceView(cfg.defaultMaxAudience);
     } catch (e: any) {
       const s = slot.querySelector('[data-relay-sync-summary]') as HTMLElement | null;
-      if (s) s.textContent = e?.message || 'Could not reach Concert Relay server — click Prepare Live Relay QRs Now to retry.';
+      if (s) s.textContent = e?.message || 'Could not reach Concert Relay server — click Prepare Audience QR Now to retry.';
     }
   });
 
   const closeBtn = el('button', {
     type: 'button',
     class: 'btn primary',
-    'data-tip': 'Close the Live Concert Relay QRs dialog.',
+    'data-tip': 'Close the Audience Live Cards QR window.',
     onclick: () => close(),
   }, 'Done');
-  close = showModal(`Live Concert Relay QRs — ${loaded.project.title}`, slot, [closeBtn]);
+  close = showModal(`Audience Live Cards QR — ${loaded.project.title}`, slot, [closeBtn]);
+}
+
+/**
+ * STRICTLY PRIVATE Dad / Operator Phone Remote Modal.
+ * Opens shielded behind a Projector-Safety Privacy Curtain so accidental clicks while mirroring
+ * to a concert-hall projector NEVER expose Dad's Operator QR or 6-digit PIN!
+ */
+export function showOperatorRemoteModal(ctx: AppCtx, opts?: { onPrepared?: (prep: RelayRoomPrepared) => void }): void {
+  if (document.querySelector('[data-operator-qr-modal="1"]')) return;
+  const loaded = ctx.loaded;
+  if (!loaded) {
+    ctx.toast('Open a concert program first.', 'info');
+    return;
+  }
+
+  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-operator-qr-modal': '1' },
+    el('span', { class: 'muted' }, 'Checking Live Concert Cloud Relay configuration…'),
+  );
+  let close: () => void = () => {};
+  let lastPrepared: RelayRoomPrepared | null = null;
+  let revealed = false;
+  let busy = false;
+
+  const renderOperatorView = () => {
+    const project = ctx.loaded!.project;
+    const countdownText = formatLocalUpcomingCountdown(project.eventDate, project.eventTime);
+
+    if (!revealed) {
+      slot.replaceChildren(
+        el('section', {
+          class: 'card col',
+          style: 'background:var(--surface-2);border:2px solid var(--accent);gap:14px;align-items:center;text-align:center;padding:24px 20px',
+          'data-operator-privacy-curtain': '1',
+        },
+          el('span', { class: 'badge err' }, '🔒 PRIVATE — KEEP OFF CONCERT HALL PROJECTOR'),
+          el('strong', { style: 'font-family:var(--font-serif);font-size:1.3em' }, 'Dad’s Private Operator Phone Remote Is Shielded'),
+          el('p', { class: 'muted', style: 'margin:0;max-width:520px;line-height:1.55' },
+            'Before revealing Dad’s QR code and private 6-digit Operator PIN, make sure the audience hall projector is blanked or disconnected so guests cannot photograph your concert controls. (Use the separate “Audience QR” button to share with guests safely!)',
+          ),
+          ...(countdownText ? [el('span', { class: 'badge' }, `${project.title} · ${countdownText}`)] : []),
+          el('button', {
+            type: 'button',
+            class: 'btn primary',
+            'data-operator-reveal-btn': '1',
+            'data-tip': 'Confirm the audience projector is off/hidden and reveal Dad’s private Operator Phone Remote QR code and 6-digit PIN.',
+            onclick: () => {
+              revealed = true;
+              renderOperatorView();
+            },
+          }, 'Reveal Dad’s QR & 6-Digit PIN'),
+        ),
+      );
+      return;
+    }
+
+    if (!lastPrepared) {
+      slot.replaceChildren(
+        el('div', { class: 'card col', style: 'background:var(--surface-2);gap:10px;align-items:center;text-align:center' },
+          el('span', { class: 'muted' }, 'Connecting to your Cloud Relay server to prepare Dad’s Operator QR & PIN…'),
+        ),
+      );
+      return;
+    }
+
+    const prep = lastPrepared;
+    const opQrHost = el('div', {
+      style: 'width:220px;height:220px;margin:4px auto;background:#fff;padding:10px;border-radius:14px;border:2px solid var(--accent)',
+      'data-relay-operator-qr': '1',
+    });
+    opQrHost.innerHTML = prep.operatorQrSvg;
+
+    const runRotate = async (extra: { regenerateOperatorPin?: boolean; regenerateBoth?: boolean }) => {
+      if (busy || !ctx.loaded) return;
+      busy = true;
+      try {
+        const res = await ctx.bridge.prepareRelayRoom(ctx.loaded.dir, ctx.loaded.project, extra);
+        ctx.loaded = res.state;
+        lastPrepared = res.prepared;
+        opts?.onPrepared?.(res.prepared);
+        ctx.toast(
+          extra.regenerateBoth
+            ? `Regenerated BOTH codes (New PIN ${res.prepared.operatorPin} + Guest Code ${res.prepared.guestCode}) — older phones disconnected!`
+            : `Generated new 6-digit Operator PIN (${res.prepared.operatorPin}) — older operator phone disconnected!`,
+          'ok',
+        );
+        ctx.render();
+        renderOperatorView();
+      } catch (e: any) {
+        ctx.toast(e?.message || 'Could not regenerate Operator PIN.', 'err');
+      } finally {
+        busy = false;
+      }
+    };
+
+    slot.replaceChildren(
+      el('section', { class: 'card col', style: 'background:var(--surface-2);border:2px solid var(--accent);gap:10px;align-items:center;text-align:center' },
+        el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:8px' },
+          el('span', { class: 'badge err' }, 'PRIVATE — DAD / OPERATOR ONLY'),
+          el('span', { class: 'badge' }, '1 Active Operator Phone (Seamless Takeover)'),
+          ...(countdownText ? [el('span', { class: 'badge' }, countdownText)] : []),
+        ),
+        el('strong', { style: 'font-family:var(--font-serif);font-size:1.18em' }, 'Full 1:1 Concert Mode Phone Remote'),
+        opQrHost,
+        el('div', { style: 'padding:8px 22px;border-radius:12px;background:var(--surface);border:2px solid var(--accent)' },
+          el('div', { class: 'muted', style: 'font-size:0.84em;text-transform:uppercase;letter-spacing:0.1em' }, 'Private 6-Digit Operator PIN'),
+          el('strong', { style: 'font-size:1.9em;letter-spacing:0.18em;color:var(--ink)', 'data-relay-operator-pin': '1' }, `${prep.operatorPin.slice(0, 3)}-${prep.operatorPin.slice(3)}`),
+        ),
+        el('div', { class: 'muted', style: 'font-size:0.85em;word-break:break-all', 'data-relay-operator-url': '1' }, prep.operatorUrl),
+        el('span', { class: 'muted', style: 'font-size:0.86em;max-width:520px' }, 'Controls PLAY, PAUSE, Black Screen, Full Screen, Side Card, Next/Prev, Speaking Notes & Jump over mobile data. Only 1 Operator phone is active at a time (if Dad’s battery dies, a backup phone with this PIN takes over cleanly).'),
+        el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:8px;margin-top:4px' },
+          el('button', {
+            type: 'button',
+            class: 'btn sm primary',
+            'data-relay-rotate-pin': '1',
+            'data-tip': 'Generate a brand-new 6-digit Operator PIN and immediately disconnect any phone using the previous PIN.',
+            onclick: () => void runRotate({ regenerateOperatorPin: true }),
+          }, 'Regenerate Operator PIN'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-relay-rotate-both': '1',
+            'data-tip': 'Generate fresh random codes for BOTH Dad’s Operator Remote and Audience Guests at once.',
+            onclick: () => void runRotate({ regenerateBoth: true }),
+          }, 'Regenerate Both Codes'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-operator-copy-link': '1',
+            'data-tip': 'Copy Dad’s private Operator Remote link and 6-digit PIN to clipboard.',
+            onclick: async () => {
+              await ctx.bridge.writeClipboardText(`${prep.operatorUrl}\nOperator PIN: ${prep.operatorPin}`);
+              ctx.toast('Copied private Operator Remote link & 6-digit PIN.', 'ok');
+            },
+          }, 'Copy Private Link & PIN'),
+          el('button', {
+            type: 'button',
+            class: 'btn sm',
+            'data-tip': 'Immediately re-hide Dad’s QR code and 6-digit PIN behind the projector-safety curtain.',
+            onclick: () => {
+              revealed = false;
+              renderOperatorView();
+            },
+          }, 'Hide Again'),
+        ),
+      ),
+    );
+  };
+
+  void ctx.bridge.getRelayConfig().then(async (cfg) => {
+    if (!cfg.relayUrl || !cfg.hasAdminSecret) {
+      slot.replaceChildren(renderRelayNotConfiguredPanel(ctx, close));
+      return;
+    }
+    renderOperatorView();
+    try {
+      const res = await ctx.bridge.prepareRelayRoom(loaded.dir, loaded.project);
+      ctx.loaded = res.state;
+      lastPrepared = res.prepared;
+      opts?.onPrepared?.(res.prepared);
+      ctx.render();
+      if (revealed) renderOperatorView();
+    } catch (e: any) {
+      ctx.toast(e?.message || 'Could not reach Concert Relay server.', 'err');
+    }
+  });
+
+  const closeBtn = el('button', {
+    type: 'button',
+    class: 'btn primary',
+    'data-tip': 'Close Dad’s Private Operator Remote dialog.',
+    onclick: () => close(),
+  }, 'Done');
+  close = showModal(`Private Dad Operator Remote — ${loaded.project.title}`, slot, [closeBtn]);
+}
+
+/** Backward-compatible alias opening the projector-safe Audience Live Cards QR dialog. */
+export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void }): void {
+  showAudienceQrModal(ctx, opts ? { onPrepared: () => opts.onPrepared?.() } : undefined);
 }

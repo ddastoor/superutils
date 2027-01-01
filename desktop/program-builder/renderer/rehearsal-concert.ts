@@ -8,10 +8,11 @@
 // 1-tap Rewind 5s & Resume, Wait-for-Spacebar toggle, live Video Side-Card & Title Bar toggles,
 // USB slide clicker keys, prevent-display-sleep, and Internet Cloud Concert Relay (Dad's Operator Remote + Audience Live Cards)!
 import { getBuildingBlockSourceIds, supportsOnScreenDisplayCards, type ProgramItem } from '../../../src/lib/program';
-import { formatFriendlyDate, type RelayLiveStatus } from '../../../src/lib/program-desktop';
+import { formatFriendlyDate, type RelayLiveStatus, type RelayRoomPrepared } from '../../../src/lib/program-desktop';
 import {
   computeCardSlideSchedule,
   computeContiguousSerialPlan,
+  fitDisplayCardDocument,
   fmtMinSec,
   renderDisplayCardDocument,
 } from '../../../src/lib/program-notes';
@@ -63,6 +64,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   let relayStatus: RelayLiveStatus = { state: 'disconnected', audienceCount: 0, maxAudience: project.relayRoom?.maxAudience || 50, operatorCount: 0 };
   let relayStateSeq = 0;
+  let showLobbyAudienceQr = false;
+  let lobbyPreparedQr: RelayRoomPrepared | null = null;
   let lastPublicRelayStage: {
     stageMode: 'waiting' | 'lobby' | 'card' | 'title' | 'slide' | 'curtain' | 'blackout';
     kicker: string;
@@ -471,6 +474,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     videoSideCardIdx = clamped;
     const html = buildSideCardHtmlFromList(it, activeVideoSideCards, clamped);
     if (instant) {
+      videoSideIframes[0].onload = () => {
+        try { fitDisplayCardDocument(videoSideIframes?.[0]?.contentDocument); } catch { /* ignore */ }
+      };
       videoSideIframes[0].srcdoc = html;
       videoSideIframes[0].classList.add('is-front');
       videoSideIframes[1].classList.remove('is-front');
@@ -482,6 +488,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       back.onload = () => {
         back.onload = null;
         if (!videoSideIframes || videoSideIframes[nextBuf] !== back) return;
+        try { fitDisplayCardDocument(back.contentDocument); } catch { /* ignore */ }
         back.classList.add('is-front');
         front.classList.remove('is-front');
         videoSideFrontIdx = nextBuf;
@@ -734,51 +741,120 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       ),
     );
 
+    const toggleLobbyQr = async () => {
+      if (showLobbyAudienceQr) {
+        showLobbyAudienceQr = false;
+        renderLobbyStageContent();
+        syncExternalDisplays();
+        return;
+      }
+      if (!lobbyPreparedQr) {
+        try {
+          const res = await ctx.bridge.prepareRelayRoom(dir, ctx.loaded?.project || project);
+          if (ctx.loaded) ctx.loaded = res.state;
+          project.relayRoom = res.state.project.relayRoom;
+          lobbyPreparedQr = res.prepared;
+        } catch (e: any) {
+          ctx.toast(e?.message || 'Configure your Cloud Concert Relay in Settings first to display the Audience QR.', 'err');
+          return;
+        }
+      }
+      showLobbyAudienceQr = true;
+      renderLobbyStageContent();
+      syncExternalDisplays();
+    };
+
+    const lobbyQrCard = showLobbyAudienceQr && lobbyPreparedQr
+      ? (() => {
+          const qrHost = el('div', {
+            style: 'width:210px;height:210px;background:#fff;padding:10px;border-radius:14px;border:2px solid #e3b863;margin:0 auto',
+            'data-lobby-audience-qr': '1',
+          });
+          qrHost.innerHTML = lobbyPreparedQr!.audienceQrSvg;
+          return el(
+            'div',
+            {
+              style: 'display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 22px;border-radius:18px;background:rgba(38,26,18,0.92);border:2px solid #e3b863;flex-shrink:0',
+              'data-lobby-audience-qr-panel': '1',
+            },
+            el('div', { style: 'font-size:0.8em;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f3c778' }, 'Scan for Live Concert Cards'),
+            qrHost,
+            el('div', { style: 'font-size:0.78em;letter-spacing:0.1em;text-transform:uppercase;color:#d6c4ae' }, 'Guest Access Code'),
+            el('strong', { style: 'font-size:1.85em;letter-spacing:0.2em;color:#fff8ec', 'data-lobby-audience-code': '1' }, lobbyPreparedQr!.guestCode),
+            el('div', { style: 'font-size:0.8em;color:#d6c4ae' }, 'Silent cards only — zero video/audio'),
+          );
+        })()
+      : null;
+
+    const mainWelcomeCol = el(
+      'div',
+      { style: `text-align:${lobbyQrCard ? 'left' : 'center'};max-width:${lobbyQrCard ? '560px' : '880px'};display:flex;flex-direction:column;align-items:${lobbyQrCard ? 'flex-start' : 'center'};gap:12px` },
+      el('div', { style: 'color:#e3b863;text-transform:uppercase;letter-spacing:0.14em;font-weight:700' }, 'Welcome · Concert Lobby Screen'),
+      cov && el('img', { src: cov, style: `max-height:${lobbyQrCard ? '150px' : '220px'};border-radius:14px;border:2px solid #c99d52` }),
+      el('h1', { style: 'font-family:var(--font-serif);font-size:2.2em;margin:0;color:#fff8ec' }, project.title),
+      project.notes?.subtitle && el('p', { style: 'font-style:italic;font-size:1.15em;color:#e6d4ba;margin:0' }, project.notes.subtitle),
+      el(
+        'p',
+        { style: 'color:#d4bfa4;margin:0' },
+        [
+          project.eventDate ? formatFriendlyDate(project.eventDate) : '',
+          project.venue || '',
+          project.notes?.presenterName ? `Presented by ${project.notes.presenterName}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+      el(
+        'div',
+        { class: 'row', style: `justify-content:${lobbyQrCard ? 'flex-start' : 'center'};flex-wrap:wrap;margin-top:4px` },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'concert-btn gold lg',
+            'data-tip': 'Fade out lobby music and begin playing Segment 01 of tonight’s concert.',
+            onclick: () => goTo(0, true),
+          },
+          '▶ Begin Program (Segment 01)',
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'concert-btn lg',
+            'data-tip': 'Play a gentle stereo test chime and display 4 golden corner markers to verify hall speakers and projector framing before starting.',
+            onclick: startSoundCheck,
+          },
+          svgIcon('speaker'),
+          'Sound & Screen Check',
+        ),
+        opts.mode === 'concert' && el(
+          'button',
+          {
+            type: 'button',
+            class: `concert-btn lg ${showLobbyAudienceQr ? 'is-active' : ''}`,
+            'data-lobby-qr-toggle': '1',
+            'data-tip': showLobbyAudienceQr
+              ? 'Hide the Audience QR code from the Welcome Lobby Screen.'
+              : 'Project ONLY the Audience Live Cards QR & Access Code right on the Welcome Lobby Screen so arriving guests can scan straight off the big screen (zero Dad PIN shown!).',
+            onclick: () => void toggleLobbyQr(),
+          },
+          showLobbyAudienceQr ? 'Hide Lobby QR' : 'Show Audience QR on Lobby Screen',
+        ),
+      ),
+      lobbyMusicBar,
+    );
+
     stageContentHost.replaceChildren(
       el(
         'div',
-        { style: 'text-align:center;padding:30px;max-width:880px;display:flex;flex-direction:column;align-items:center;gap:14px' },
-        el('div', { style: 'color:#e3b863;text-transform:uppercase;letter-spacing:0.14em;font-weight:700' }, 'Welcome · Concert Lobby Screen'),
-        cov && el('img', { src: cov, style: 'max-height:220px;border-radius:14px;border:2px solid #c99d52' }),
-        el('h1', { style: 'font-family:var(--font-serif);font-size:2.3em;margin:0;color:#fff8ec' }, project.title),
-        project.notes?.subtitle && el('p', { style: 'font-style:italic;font-size:1.18em;color:#e6d4ba;margin:0' }, project.notes.subtitle),
-        el(
-          'p',
-          { style: 'color:#d4bfa4;margin:0' },
-          [
-            project.eventDate ? formatFriendlyDate(project.eventDate) : '',
-            project.venue || '',
-            project.notes?.presenterName ? `Presented by ${project.notes.presenterName}` : '',
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        ),
-        el(
-          'div',
-          { class: 'row', style: 'justify-content:center;margin-top:6px' },
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'concert-btn gold lg',
-              'data-tip': 'Fade out lobby music and begin playing Segment 01 of tonight’s concert.',
-              onclick: () => goTo(0, true),
-            },
-            '▶ Begin Program (Segment 01)',
-          ),
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'concert-btn lg',
-              'data-tip': 'Play a gentle stereo test chime and display 4 golden corner markers to verify hall speakers and projector framing before starting.',
-              onclick: startSoundCheck,
-            },
-            svgIcon('speaker'),
-            'Sound & Screen Check',
-          ),
-        ),
-        lobbyMusicBar,
+        {
+          style: lobbyQrCard
+            ? 'display:flex;align-items:center;justify-content:center;gap:32px;padding:24px 30px;width:100%;max-width:1060px;flex-wrap:wrap'
+            : 'text-align:center;padding:30px;max-width:880px;display:flex;flex-direction:column;align-items:center;gap:14px',
+        },
+        mainWelcomeCol,
+        lobbyQrCard,
       ),
     );
   }
@@ -953,7 +1029,16 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     mediaEl = m;
 
     if (useLiveManualCards) {
-      const ifr = el('iframe', { sandbox: 'allow-same-origin', srcdoc: buildCardHtml(it, cardIndex, false) }) as HTMLIFrameElement;
+      const ifr = el('iframe', { sandbox: 'allow-same-origin' }) as HTMLIFrameElement;
+      const fitLive = () => {
+        try { fitDisplayCardDocument(ifr.contentDocument); } catch { /* ignore */ }
+      };
+      ifr.onload = fitLive;
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(fitLive);
+        ro.observe(ifr);
+      }
+      ifr.srcdoc = buildCardHtml(it, cardIndex, false);
       activeCardIframe = ifr;
       hasHeldStageVisual = true;
       audioSlot.replaceChildren(m);
@@ -1380,10 +1465,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       type: 'button',
       class: 'concert-btn',
       hidden: opts.mode !== 'concert',
+      'data-concert-audience-qr-btn': '1',
       'data-concert-relay-btn': '1',
-      'data-tip': 'Open the Cloud Relay QR Codes for Dad’s private Operator Phone Remote (6-digit PIN) and Audience Live Concert Cards (no hall Wi-Fi needed).',
-      onclick: () => ctx.openRelayQrModal({
-        onPrepared: () => {
+      'data-tip': 'Projector-safe! Open ONLY the Audience Live Concert Cards QR & Guest Access Code (zero Dad PIN ever shown!).',
+      onclick: () => ctx.openAudienceQrModal({
+        onPrepared: (prep) => {
+          lobbyPreparedQr = prep;
           if (!cleanedUp && ctx.loaded && relayStatus.state !== 'connected') {
             void ctx.bridge.connectRelayHost(dir, ctx.loaded.project).then((st) => {
               if (cleanedUp) return;
@@ -1396,7 +1483,33 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         },
       }),
     },
-    'Relay QRs',
+    'Audience QR',
+  ) as HTMLButtonElement;
+
+  const btnDadRemote = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn',
+      hidden: opts.mode !== 'concert',
+      'data-concert-operator-qr-btn': '1',
+      'data-tip': 'Private! Open Dad’s Operator Phone Remote QR & 6-digit PIN (opens behind a projector-safety privacy curtain until you click Reveal).',
+      onclick: () => ctx.openOperatorRemoteModal({
+        onPrepared: (prep) => {
+          lobbyPreparedQr = prep;
+          if (!cleanedUp && ctx.loaded && relayStatus.state !== 'connected') {
+            void ctx.bridge.connectRelayHost(dir, ctx.loaded.project).then((st) => {
+              if (cleanedUp) return;
+              relayStatus = st;
+              updateRelayHeaderPill();
+              updateControlsInPlace();
+              syncExternalDisplays();
+            }).catch(() => {});
+          }
+        },
+      }),
+    },
+    'Dad Remote',
   ) as HTMLButtonElement;
 
   const btnEditSeg = el(
@@ -1433,7 +1546,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     'div',
     { class: 'concert-controls' },
     el('div', { class: 'concert-btn-group' }, btnPrev, btnPlay, btnPause, btnBack5, btnNext, btnPrevCard, btnNextCard, clockEl),
-    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnSideCard, btnBlackout, btnFullScreen, btnRemote, btnEditSeg, btnExit),
+    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnSideCard, btnBlackout, btnFullScreen, btnRemote, btnDadRemote, btnEditSeg, btnExit),
   );
 
   function updateClockInPlace(): void {
@@ -1544,20 +1657,30 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         : 'Enter full screen and hide the Operator Notes sidebar without interrupting playback (key F).',
     );
 
-    // Cloud Relay QRs button
+    // Projector-Safe Audience QR button + Separate Private Dad Remote button
     btnRemote.hidden = !(opts.mode === 'concert' && !fullScreenMode);
     if (!btnRemote.hidden) {
       const connected = relayStatus.state === 'connected';
       const remLabel = connected
-        ? `Relay QRs (${relayStatus.audienceCount}/${relayStatus.maxAudience})`
+        ? `Audience QR (${relayStatus.audienceCount}/${relayStatus.maxAudience})`
         : relayStatus.state === 'reconnecting'
-          ? 'Relay: Reconnecting…'
-          : 'Relay QRs';
+          ? 'Audience QR (Reconnecting…)'
+          : 'Audience QR';
       btnRemote.classList.toggle('is-active', connected);
       setButtonTipAndText(
         btnRemote,
         remLabel,
-        'Open the Live Concert Cloud Relay QR Codes for Dad’s private Operator Phone Remote and Audience Live Concert Cards (works over SIM mobile data).',
+        'Projector-safe! Open ONLY the Audience Live Concert Cards QR & Guest Access Code (copy PNG for WhatsApp or show on screen — zero Dad PIN!).',
+      );
+    }
+    btnDadRemote.hidden = !(opts.mode === 'concert' && !fullScreenMode);
+    if (!btnDadRemote.hidden) {
+      const hasOp = relayStatus.operatorCount > 0;
+      btnDadRemote.classList.toggle('is-active', hasOp);
+      setButtonTipAndText(
+        btnDadRemote,
+        hasOp ? 'Dad Remote ✓' : 'Dad Remote',
+        'Private! Open Dad’s Operator Phone Remote QR & 6-digit PIN (opens behind a projector-safety curtain until you click Reveal).',
       );
     }
 
@@ -1778,6 +1901,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
           .filter(Boolean)
           .join(' · '),
         imageUrl: cov,
+        lobbyAudienceQr: showLobbyAudienceQr && lobbyPreparedQr
+          ? { audienceQrSvg: lobbyPreparedQr.audienceQrSvg, guestCode: lobbyPreparedQr.guestCode }
+          : null,
       });
     } else if (curIndex >= items.length) {
       void ctx.bridge.sendStageState({

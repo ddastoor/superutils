@@ -10,7 +10,7 @@ import {
   type CardThemeId,
   type DisplayCard,
 } from '../../../src/lib/program-desktop';
-import { fmtMinSec, renderDisplayCardDocument } from '../../../src/lib/program-notes';
+import { fitDisplayCardDocument, fmtMinSec, renderDisplayCardDocument } from '../../../src/lib/program-notes';
 import { el, type AppCtx } from './app-ctx';
 
 function makeDefaultCard(item: ProgramItem, idx: number): DisplayCard {
@@ -237,7 +237,10 @@ export function renderDisplayCardsSection(
     }
 
     // Headline + Photo buttons
-    const previewIframe = el('iframe', { sandbox: 'allow-same-origin' });
+    const previewIframe = el('iframe', { sandbox: 'allow-same-origin' }) as HTMLIFrameElement;
+    previewIframe.onload = () => {
+      try { fitDisplayCardDocument(previewIframe.contentDocument); } catch { /* ignore */ }
+    };
     const updatePreview = () => {
       const live = getLiveItem();
       const lc = getLiveCard(card.id, card);

@@ -430,6 +430,7 @@ export interface RelayTestResult {
   activeRooms?: number;
   memoryMb?: number;
   uptimeSec?: number;
+  protocolVersion?: number;
 }
 
 export interface RelayRoomPrepared {
@@ -442,6 +443,9 @@ export interface RelayRoomPrepared {
   operatorQrSvg: string;
   operatorPin: string;
   maxAudience: number;
+  lockedNewJoins: boolean;
+  audienceCount: number;
+  operatorCount: number;
   expiresAt: string;
   uploadedAssetsCount: number;
   uploadedAssetsBytes: number;
@@ -1351,11 +1355,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '07_rehearsal_concert_mode',
     number: 5,
-    rev: 8,
+    rev: 9,
     category: 'core',
     title: 'Rehearsal Mode, Concert Mode, Side Cards & Cloud Relay Remote',
-    summary: 'Previewing in Rehearsal Mode, running Concert Mode with raised tactile console buttons, seamless Full Screen, visual Black Screen curtain without pausing audio, clean bottom-bar Side Card: On / Off (C) toggle (zero video overlap), Quiet Pause screen-hold, Sound Check, Lobby Music, and the SIM-ready Cloud Relay for Dad’s Operator Remote & Live Audience Concert Cards.',
-    durationLabel: '1:31',
+    summary: 'Previewing in Rehearsal Mode, auto-maximized concert-hall Display Card fonts, raised tactile console buttons, seamless Full Screen, visual Black Screen curtain without pausing audio, clean bottom-bar Side Card: On / Off (C) toggle, Quiet Pause screen-hold, Sound Check, Lobby Music, projector-safe Audience QR (with Lobby Screen QR & WhatsApp PNG copy), and shielded private Dad Remote with past/future concert protection.',
+    durationLabel: '1:36',
     fileName: '07_rehearsal_concert_mode.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
   },
@@ -2733,6 +2737,7 @@ function computeSingleSegmentFingerprints(
   const cardSpec = hasDisplayCards
     ? {
         rawHash,
+        renderEngine: 'card-autofit-v2',
         side: Boolean(item.showVideoSideCard),
         adv: item.cardAdvanceMode || 'auto',
         title: (item.title || '').trim(),
@@ -3337,8 +3342,12 @@ export interface DesktopBridge {
       operatorPin?: string;
       regenerateOperatorPin?: boolean;
       regenerateGuestCode?: boolean;
+      regenerateBoth?: boolean;
+      lockedNewJoins?: boolean;
     },
   ): Promise<{ prepared: RelayRoomPrepared; state: LoadedProjectState }>;
+  concludeRelayRoom(dir: string, project: ProgramProject): Promise<{ concluded: boolean; state: LoadedProjectState }>;
+  setRelayJoinLock(dir: string, project: ProgramProject, lockedNewJoins: boolean): Promise<{ lockedNewJoins: boolean; state: LoadedProjectState }>;
   endRelayRoom(dir: string, project: ProgramProject): Promise<{ deleted: boolean; state: LoadedProjectState }>;
   connectRelayHost(dir: string, project: ProgramProject): Promise<RelayLiveStatus>;
   disconnectRelayHost(): Promise<void>;
@@ -3346,6 +3355,8 @@ export interface DesktopBridge {
   onRelayStatus(cb: (status: RelayLiveStatus) => void): () => void;
   onRelayCommand(cb: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number }) => void): () => void;
   ackRelayCommand(cmdId: string, ok: boolean, error?: string): Promise<void>;
+  copyPngDataUrlToClipboard(pngDataUrl: string): Promise<{ ok: boolean; width: number; height: number }>;
+  savePngDataUrlImage(pngDataUrl: string, suggestedName: string): Promise<string | null>;
   saveQrSvgImage(svgMarkup: string, suggestedName: string): Promise<string | null>;
   printAudienceRelayFlyer(
     dir: string,

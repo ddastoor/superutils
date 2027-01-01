@@ -15,7 +15,14 @@ import {
 import http from 'node:http';
 import { join } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
-import { renderAudiencePage, renderLandingPage, renderNotFoundPage, renderOperatorPage } from './mobile-pages.js';
+import {
+  renderAudienceConcludedPage,
+  renderAudiencePage,
+  renderLandingPage,
+  renderNotFoundPage,
+  renderOperatorConcludedPage,
+  renderOperatorPage,
+} from './mobile-pages.js';
 import {
   ASSET_HASH_RE,
   clampMaxAudience,
@@ -32,6 +39,7 @@ import {
 import {
   ALLOWED_OPERATOR_COMMANDS,
   type AudienceLiveState,
+  type ConcludedRoomRecord,
   type HostStatePush,
   type OperatorLiveState,
   type OperatorSegmentEntry,
@@ -72,6 +80,7 @@ interface AuthedSocket extends WebSocket {
   relayRole?: 'host' | 'operator' | 'guest';
   relayRoomId?: string;
   relayTokenVersion?: number;
+  relayClientId?: string;
 }
 
 interface LiveRoomState {
@@ -81,8 +90,12 @@ interface LiveRoomState {
   hostSocket: AuthedSocket | null;
   operators: Set<AuthedSocket>;
   guests: Set<AuthedSocket>;
+  guestsByClient: Map<string, AuthedSocket>;
   lastHostPush: HostStatePush | null;
 }
+
+const CONCLUDED_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
 interface AuthFailBucket {
   count: number;
@@ -136,7 +149,9 @@ export function createRelayServer(opts: RelayServerOptions) {
   const adminSecret = opts.adminSecret.trim();
   const dataDir = opts.dataDir;
   const roomsRoot = join(dataDir, 'rooms');
+  const concludedRoot = join(dataDir, 'concluded');
   mkdirSync(roomsRoot, { recursive: true });
+  mkdirSync(concludedRoot, { recursive: true });
 
   const nowFn = opts.nowFn || (() => Date.now());
   const heartbeatMs = Math.max(500, opts.heartbeatMs ?? 25_000);
@@ -149,6 +164,7 @@ export function createRelayServer(opts: RelayServerOptions) {
 
   const startedAt = nowFn();
   const rooms = new Map<string, LiveRoomState>();
+  const concludedRooms = new Map<string, ConcludedRoomRecord>();
   const authFails = new Map<string, AuthFailBucket>();
   const ipReqCounts = new Map<string, { count: number; resetAt: number }>();
 
@@ -238,10 +254,32 @@ export function createRelayServer(opts: RelayServerOptions) {
           hostSocket: null,
           operators: new Set(),
           guests: new Set(),
+          guestsByClient: new Map(),
           lastHostPush: null,
         });
       } catch {
         // Ignore corrupted room folder safely
+      }
+    }
+
+    // Load 90-day concluded concert tombstones (zero PINs/assets)
+    concludedRooms.clear();
+    if (existsSync(concludedRoot)) {
+      const now = nowFn();
+      for (const f of readdirSync(concludedRoot)) {
+        const m = f.match(/^([a-z0-9][a-z0-9_-]{3,47})\.json$/);
+        if (!m) continue;
+        const fp = join(concludedRoot, f);
+        try {
+          const rec = JSON.parse(readFileSync(fp, 'utf8')) as ConcludedRoomRecord;
+          if (!rec || rec.roomId !== m[1]) continue;
+          const purgeMs = Date.parse(rec.purgeAt);
+          if (Number.isFinite(purgeMs) && purgeMs <= now) {
+            rmSync(fp, { force: true });
+            continue;
+          }
+          concludedRooms.set(rec.roomId, rec);
+        } catch { /* ignore corrupted tombstone */ }
       }
     }
   }
@@ -326,6 +364,7 @@ export function createRelayServer(opts: RelayServerOptions) {
       audienceCount: room.guests.size,
       maxAudience: room.record.maxAudience,
       operatorCount: room.operators.size,
+      lockedNewJoins: Boolean(room.record.lockedNewJoins),
     };
   }
 
@@ -419,6 +458,51 @@ export function createRelayServer(opts: RelayServerOptions) {
     };
   }
 
+  function concludeRoomInternal(roomId: string): ConcludedRoomRecord | null {
+    const existingTomb = concludedRooms.get(roomId);
+    const room = rooms.get(roomId);
+    if (!room) return existingTomb || null;
+    const now = nowFn();
+    const rec = room.record;
+    const tomb: ConcludedRoomRecord = {
+      roomId: rec.roomId,
+      programTitle: rec.programTitle,
+      subtitle: rec.subtitle,
+      eventDate: rec.eventDate,
+      eventTime: rec.eventTime,
+      venue: rec.venue,
+      presenterName: rec.presenterName,
+      concludedAt: new Date(now).toISOString(),
+      purgeAt: new Date(now + CONCLUDED_RETENTION_MS).toISOString(),
+    };
+    mkdirSync(concludedRoot, { recursive: true });
+    atomicWriteJson(join(concludedRoot, `${roomId}.json`), tomb);
+    concludedRooms.set(roomId, tomb);
+
+    const farewell = `Thank you for attending ${rec.programTitle || 'this concert'}! This concert has now concluded.`;
+    for (const s of [...room.guests, ...room.operators, ...(room.hostSocket ? [room.hostSocket] : [])]) {
+      try {
+        safeSend(s, {
+          type: 'roomConcluded',
+          programTitle: tomb.programTitle,
+          eventDate: tomb.eventDate,
+          venue: tomb.venue,
+          message: farewell,
+        });
+        s.close(4010, 'Concert concluded');
+      } catch { /* ignore */ }
+    }
+    room.guests.clear();
+    room.guestsByClient.clear();
+    room.operators.clear();
+    room.hostSocket = null;
+    rooms.delete(roomId);
+
+    const dir = join(roomsRoot, roomId);
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    return tomb;
+  }
+
   function deleteRoomInternal(roomId: string): boolean {
     const room = rooms.get(roomId);
     if (room) {
@@ -429,33 +513,74 @@ export function createRelayServer(opts: RelayServerOptions) {
         } catch { /* ignore */ }
       }
       room.guests.clear();
+      room.guestsByClient.clear();
       room.operators.clear();
       room.hostSocket = null;
       rooms.delete(roomId);
     }
+    let existed = Boolean(room);
     const dir = join(roomsRoot, roomId);
     if (existsSync(dir)) {
       rmSync(dir, { recursive: true, force: true });
-      return true;
+      existed = true;
     }
-    return Boolean(room);
+    if (concludedRooms.delete(roomId)) existed = true;
+    const tombPath = join(concludedRoot, `${roomId}.json`);
+    if (existsSync(tombPath)) {
+      rmSync(tombPath, { force: true });
+      existed = true;
+    }
+    return existed;
   }
 
   function sweepExpiredRooms(): number {
     const now = nowFn();
-    let removed = 0;
+    let transitioned = 0;
     for (const [id, room] of [...rooms.entries()]) {
       const exp = Date.parse(room.record.expiresAt);
       if (Number.isFinite(exp) && exp < now) {
-        deleteRoomInternal(id);
-        removed++;
+        concludeRoomInternal(id);
+        transitioned++;
+      }
+    }
+    // Purge 90-day-old concluded tombstones
+    for (const [id, tomb] of [...concludedRooms.entries()]) {
+      const purgeMs = Date.parse(tomb.purgeAt);
+      if (Number.isFinite(purgeMs) && purgeMs <= now) {
+        concludedRooms.delete(id);
+        const fp = join(concludedRoot, `${id}.json`);
+        if (existsSync(fp)) rmSync(fp, { force: true });
       }
     }
     // Also clean stale lockout buckets
     for (const [k, b] of [...authFails.entries()]) {
       if (b.lockedUntil <= now && now - b.firstAt > authLockoutMs) authFails.delete(k);
     }
-    return removed;
+    return transitioned;
+  }
+
+  function resolveLiveOrConcluded(roomId: string): { room?: LiveRoomState; concluded?: ConcludedRoomRecord } {
+    const room = rooms.get(roomId);
+    if (room) {
+      const exp = Date.parse(room.record.expiresAt);
+      if (Number.isFinite(exp) && exp < nowFn()) {
+        const tomb = concludeRoomInternal(roomId);
+        return tomb ? { concluded: tomb } : {};
+      }
+      return { room };
+    }
+    const tomb = concludedRooms.get(roomId);
+    if (tomb) {
+      const purgeMs = Date.parse(tomb.purgeAt);
+      if (Number.isFinite(purgeMs) && purgeMs <= nowFn()) {
+        concludedRooms.delete(roomId);
+        const fp = join(concludedRoot, `${roomId}.json`);
+        if (existsSync(fp)) rmSync(fp, { force: true });
+        return {};
+      }
+      return { concluded: tomb };
+    }
+    return {};
   }
 
   // ---- HTTP Helpers & Security Headers ----
@@ -624,9 +749,13 @@ export function createRelayServer(opts: RelayServerOptions) {
       // ---- Mobile Web Pages (/a/:roomId Audience, /r/:roomId Operator) ----
       const audMatch = pathname.match(/^\/a\/([a-z0-9][a-z0-9_-]{3,47})$/);
       if (method === 'GET' && audMatch) {
-        const room = rooms.get(audMatch[1]);
+        const { room, concluded } = resolveLiveOrConcluded(audMatch[1]);
         const nonce = randomBytes(16).toString('base64');
-        if (!room || Date.parse(room.record.expiresAt) < nowFn()) {
+        if (concluded) {
+          sendHtml(res, 410, renderAudienceConcludedPage(concluded, nonce), nonce);
+          return;
+        }
+        if (!room) {
           sendHtml(res, 404, renderNotFoundPage(nonce), nonce);
           return;
         }
@@ -636,9 +765,13 @@ export function createRelayServer(opts: RelayServerOptions) {
 
       const opMatch = pathname.match(/^\/r\/([a-z0-9][a-z0-9_-]{3,47})$/);
       if (method === 'GET' && opMatch) {
-        const room = rooms.get(opMatch[1]);
+        const { room, concluded } = resolveLiveOrConcluded(opMatch[1]);
         const nonce = randomBytes(16).toString('base64');
-        if (!room || Date.parse(room.record.expiresAt) < nowFn()) {
+        if (concluded) {
+          sendHtml(res, 410, renderOperatorConcludedPage(concluded, nonce), nonce);
+          return;
+        }
+        if (!room) {
           sendHtml(res, 404, renderNotFoundPage(nonce), nonce);
           return;
         }
@@ -698,16 +831,26 @@ export function createRelayServer(opts: RelayServerOptions) {
         }
         const body = await readJsonBody(req, 4096);
         const roomId = typeof body.roomId === 'string' ? body.roomId.trim() : '';
-        const room = ROOM_ID_RE.test(roomId) ? rooms.get(roomId) : undefined;
+        const clientId = typeof body.clientId === 'string' && CLIENT_ID_RE.test(body.clientId.trim()) ? body.clientId.trim() : '';
+        const resolved = ROOM_ID_RE.test(roomId) ? resolveLiveOrConcluded(roomId) : {};
+        if (resolved.concluded) {
+          const c = resolved.concluded;
+          sendJson(res, 410, {
+            ok: false,
+            code: 'CONCERT_CONCLUDED',
+            error: `This concert (${c.programTitle}${c.eventDate ? ` — ${c.eventDate}` : ''}) has already concluded. Please check with the concert host for tonight’s QR code.`,
+          });
+          return;
+        }
+        const room = resolved.room;
         const provided = role === 'guest'
           ? normalizeGuestCode(body.code || body.pin || '')
           : normalizeOperatorPin(body.pin || body.code || '');
         const expected = room
           ? (role === 'guest' ? room.record.guestCode : room.record.operatorPin)
           : '';
-        const expired = room ? Date.parse(room.record.expiresAt) < nowFn() : true;
 
-        if (!room || expired || !provided || !safeEqual(provided, expected)) {
+        if (!room || !provided || !safeEqual(provided, expected)) {
           const fail = recordAuthFailure(ip, role);
           sendJson(
             res,
@@ -723,7 +866,17 @@ export function createRelayServer(opts: RelayServerOptions) {
           return;
         }
 
-        if (role === 'guest' && room.guests.size >= room.record.maxAudience) {
+        if (role === 'guest' && room.record.lockedNewJoins && !(clientId && room.guestsByClient.has(clientId))) {
+          sendJson(res, 423, {
+            ok: false,
+            code: 'JOINS_LOCKED',
+            error: 'New guest joins are currently locked by the concert host.',
+          });
+          return;
+        }
+
+        const isExistingSeat = Boolean(role === 'guest' && clientId && room.guestsByClient.has(clientId));
+        if (role === 'guest' && !isExistingSeat && room.guests.size >= room.record.maxAudience) {
           sendJson(res, 429, {
             ok: false,
             code: 'ROOM_FULL',
@@ -796,9 +949,11 @@ export function createRelayServer(opts: RelayServerOptions) {
           }
           sendJson(res, 200, {
             ok: true,
-            version: '1.0.0',
+            version: '2.0.0',
+            protocolVersion: 2,
             uptimeSec: Math.round((nowFn() - startedAt) / 1000),
             activeRooms: rooms.size,
+            concludedRooms: concludedRooms.size,
             totalHosts,
             totalOperators,
             totalGuests,
@@ -815,6 +970,14 @@ export function createRelayServer(opts: RelayServerOptions) {
             : `show_${randomBytes(6).toString('hex')}`;
           if (!ROOM_ID_RE.test(rawRoomId)) {
             sendJson(res, 400, { ok: false, error: 'Invalid roomId format.' });
+            return;
+          }
+          if (concludedRooms.has(rawRoomId)) {
+            sendJson(res, 410, {
+              ok: false,
+              code: 'CONCERT_CONCLUDED',
+              error: 'This concert room was already marked concluded. Please reserve a fresh room for a new concert.',
+            });
             return;
           }
           const existing = rooms.get(rawRoomId);
@@ -845,6 +1008,9 @@ export function createRelayServer(opts: RelayServerOptions) {
 
           const guestChanged = Boolean(existing && !safeEqual(existing.record.guestCode, guestCode));
           const opChanged = Boolean(existing && !safeEqual(existing.record.operatorPin, operatorPin));
+          const lockedNewJoins = typeof body.lockedNewJoins === 'boolean'
+            ? body.lockedNewJoins
+            : Boolean(existing?.record.lockedNewJoins);
 
           const rec: RelayRoomRecord = {
             roomId: rawRoomId,
@@ -859,6 +1025,7 @@ export function createRelayServer(opts: RelayServerOptions) {
             operatorPin,
             guestTokenVersion: (existing?.record.guestTokenVersion || 1) + (guestChanged ? 1 : 0),
             operatorTokenVersion: (existing?.record.operatorTokenVersion || 1) + (opChanged ? 1 : 0),
+            lockedNewJoins,
             createdAt: existing?.record.createdAt || nowIso,
             updatedAt: nowIso,
             expiresAt: requestedExp,
@@ -891,16 +1058,51 @@ export function createRelayServer(opts: RelayServerOptions) {
               hostSocket: null,
               operators: new Set(),
               guests: new Set(),
+              guestsByClient: new Map(),
               lastHostPush: null,
             });
           }
 
+          const liveRoom = rooms.get(rawRoomId);
           sendJson(res, 200, {
             ok: true,
             room: rec,
             audiencePath: `/a/${rec.roomId}`,
             operatorPath: `/r/${rec.roomId}`,
-            existingAssetHashes: [...(rooms.get(rawRoomId)?.assets.keys() || [])],
+            audienceCount: liveRoom?.guests.size || 0,
+            operatorCount: liveRoom?.operators.size || 0,
+            lockedNewJoins: Boolean(rec.lockedNewJoins),
+            existingAssetHashes: [...(liveRoom?.assets.keys() || [])],
+          });
+          return;
+        }
+
+        // POST /api/admin/rooms/:roomId/conclude (Mark Concert Concluded -> 90-day tombstone, wipe photos & PINs!)
+        const concludeMatch = pathname.match(/^\/api\/admin\/rooms\/([a-z0-9][a-z0-9_-]{3,47})\/conclude$/);
+        if (method === 'POST' && concludeMatch) {
+          const tomb = concludeRoomInternal(concludeMatch[1]);
+          sendJson(res, tomb ? 200 : 404, tomb ? { ok: true, concluded: tomb } : { ok: false, error: 'Room not found.' });
+          return;
+        }
+
+        // PATCH /api/admin/rooms/:roomId/lock (Toggle Lock New Guest Joins while keeping seated guests live!)
+        const lockMatch = pathname.match(/^\/api\/admin\/rooms\/([a-z0-9][a-z0-9_-]{3,47})\/lock$/);
+        if (method === 'PATCH' && lockMatch) {
+          const room = rooms.get(lockMatch[1]);
+          if (!room) {
+            sendJson(res, 404, { ok: false, error: 'Room not found.' });
+            return;
+          }
+          const body = await readJsonBody(req, 2048);
+          room.record.lockedNewJoins = Boolean(body.lockedNewJoins);
+          room.record.updatedAt = new Date(nowFn()).toISOString();
+          atomicWriteJson(join(roomsRoot, room.record.roomId, 'room.json'), room.record);
+          broadcastRoomState(room, false);
+          sendJson(res, 200, {
+            ok: true,
+            lockedNewJoins: room.record.lockedNewJoins,
+            audienceCount: room.guests.size,
+            operatorCount: room.operators.size,
           });
           return;
         }
@@ -1026,8 +1228,22 @@ export function createRelayServer(opts: RelayServerOptions) {
           return;
         }
         const roomId = typeof msg.roomId === 'string' ? msg.roomId.trim() : '';
-        const room = ROOM_ID_RE.test(roomId) ? rooms.get(roomId) : undefined;
-        if (!room || Date.parse(room.record.expiresAt) < nowFn()) {
+        const clientId = typeof msg.clientId === 'string' && CLIENT_ID_RE.test(msg.clientId.trim()) ? msg.clientId.trim() : '';
+        const resolved = ROOM_ID_RE.test(roomId) ? resolveLiveOrConcluded(roomId) : {};
+        if (resolved.concluded) {
+          const c = resolved.concluded;
+          safeSend(ws, {
+            type: 'roomConcluded',
+            programTitle: c.programTitle,
+            eventDate: c.eventDate,
+            venue: c.venue,
+            message: `Thank you for attending ${c.programTitle}! This concert has now concluded.`,
+          });
+          ws.close(4010, 'Concert concluded');
+          return;
+        }
+        const room = resolved.room;
+        if (!room) {
           safeSend(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: 'Concert room was not found or has expired.' });
           ws.close(4004, 'Room not found');
           return;
@@ -1073,9 +1289,22 @@ export function createRelayServer(opts: RelayServerOptions) {
             return;
           }
           clearTimeout(authTimer);
+          // Strict 1 active Operator phone with seamless takeover: replace any previous Operator socket cleanly!
+          for (const prevOp of [...room.operators]) {
+            if (prevOp === ws) continue;
+            room.operators.delete(prevOp);
+            try {
+              safeSend(prevOp, {
+                type: 'operatorReplaced',
+                message: 'Another Operator phone just took over control of this concert.',
+              });
+              prevOp.close(4011, 'Operator replaced');
+            } catch { /* ignore */ }
+          }
           ws.relayRole = 'operator';
           ws.relayRoomId = roomId;
           ws.relayTokenVersion = tok.v;
+          ws.relayClientId = clientId || undefined;
           room.operators.add(ws);
           safeSend(ws, { type: 'authed', role: 'operator', roomId });
           notifyHostCounts(room);
@@ -1088,6 +1317,15 @@ export function createRelayServer(opts: RelayServerOptions) {
             safeSend(ws, { type: 'error', code: 'CODE_ROTATED', message: 'Concert code was updated. Please re-enter the new code.' });
             ws.close(4003, 'Code rotated');
             return;
+          }
+          // Per-device seat deduplication: refreshing or opening a 2nd tab on the same phone replaces its own seat cleanly!
+          if (clientId) {
+            const prevGuest = room.guestsByClient.get(clientId);
+            if (prevGuest && prevGuest !== ws) {
+              room.guests.delete(prevGuest);
+              room.guestsByClient.delete(clientId);
+              try { prevGuest.close(4012, 'Replaced by newer tab'); } catch { /* ignore */ }
+            }
           }
           if (room.guests.size >= room.record.maxAudience) {
             safeSend(ws, {
@@ -1102,7 +1340,9 @@ export function createRelayServer(opts: RelayServerOptions) {
           ws.relayRole = 'guest';
           ws.relayRoomId = roomId;
           ws.relayTokenVersion = tok.v;
+          ws.relayClientId = clientId || undefined;
           room.guests.add(ws);
+          if (clientId) room.guestsByClient.set(clientId, ws);
           safeSend(ws, { type: 'authed', role: 'guest', roomId });
           safeSend(ws, { type: 'state', state: buildAudienceState(room) });
           notifyHostCounts(room);
@@ -1192,6 +1432,9 @@ export function createRelayServer(opts: RelayServerOptions) {
         broadcastRoomState(room, false);
       } else if (ws.relayRole === 'guest') {
         room.guests.delete(ws);
+        if (ws.relayClientId && room.guestsByClient.get(ws.relayClientId) === ws) {
+          room.guestsByClient.delete(ws.relayClientId);
+        }
         notifyHostCounts(room);
         broadcastRoomState(room, false);
       }

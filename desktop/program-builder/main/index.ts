@@ -67,6 +67,7 @@ import {
   buildProgramOrderTxt,
   computeCardSlideSchedule,
   computeContiguousSerialPlan,
+  FIT_DISPLAY_CARD_SCRIPT_SOURCE,
   renderAttendanceSheetHtml,
   renderDisplayCardDocument,
   renderPresenterCueSheetHtml,
@@ -431,6 +432,7 @@ async function captureHtmlWindowToPng(
             setTimeout(res, 3000);
           });
         }));
+        try { ${FIT_DISPLAY_CARD_SCRIPT_SOURCE}; } catch {}
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       })()
     `).catch(() => {});
@@ -3013,6 +3015,16 @@ function registerIpcHandlers(): void {
     const state = saveExistingProject(dir, project, 'Reserved Live Concert Relay QRs');
     return { prepared, state };
   });
+  ipcMain.handle('pb:concludeRelayRoom', async (_e, dir: string, project: ProgramProject) => {
+    const concluded = await concertRelay.concludeRoom(project);
+    const state = saveExistingProject(dir, project, 'Marked Live Concert Relay Room Concluded');
+    return { concluded, state };
+  });
+  ipcMain.handle('pb:setRelayJoinLock', async (_e, dir: string, project: ProgramProject, lockedNewJoins: boolean) => {
+    const locked = await concertRelay.setJoinLock(project, Boolean(lockedNewJoins));
+    const state = saveExistingProject(dir, project, locked ? 'Locked New Guest Joins' : 'Unlocked New Guest Joins');
+    return { lockedNewJoins: locked, state };
+  });
   ipcMain.handle('pb:endRelayRoom', async (_e, dir: string, project: ProgramProject) => {
     const deleted = await concertRelay.endRoom(project);
     const state = saveExistingProject(dir, project, 'Ended Live Concert Relay Room');
@@ -3029,6 +3041,29 @@ function registerIpcHandlers(): void {
   ipcMain.handle('pb:pushRelayLiveState', (_e, payload: any) => { concertRelay.pushLiveState(payload); });
   ipcMain.handle('pb:ackRelayCommand', (_e, cmdId: string, ok: boolean, error?: string) => {
     concertRelay.ackCommand(cmdId, ok, error);
+  });
+  ipcMain.handle('pb:copyPngDataUrlToClipboard', (_e, pngDataUrl: string) => {
+    const raw = String(pngDataUrl || '');
+    if (!raw.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG image payload.');
+    const img = nativeImage.createFromDataURL(raw);
+    if (img.isEmpty()) throw new Error('Could not build PNG image for clipboard.');
+    clipboard.writeImage(img);
+    const sz = img.getSize();
+    return { ok: true, width: sz.width, height: sz.height };
+  });
+  ipcMain.handle('pb:savePngDataUrlImage', async (_e, pngDataUrl: string, suggestedName: string) => {
+    const raw = String(pngDataUrl || '');
+    const prefix = 'data:image/png;base64,';
+    if (!raw.startsWith(prefix)) throw new Error('Invalid PNG image payload.');
+    const safeName = `${safeFileStem(suggestedName || 'Audience_Concert_QR')}.png`;
+    const picked = await dialog.showSaveDialog(mainWin!, {
+      title: 'Save Audience QR Poster Image (.png)',
+      defaultPath: safeName,
+      filters: [{ name: 'PNG Image (WhatsApp / Email Ready)', extensions: ['png'] }],
+    });
+    if (picked.canceled || !picked.filePath) return null;
+    atomicWriteFile(picked.filePath, Buffer.from(raw.slice(prefix.length), 'base64'));
+    return picked.filePath;
   });
   ipcMain.handle('pb:saveQrSvgImage', async (_e, svgMarkup: string, suggestedName: string) => {
     const safeName = `${safeFileStem(suggestedName || 'Audience_Concert_QR')}.svg`;

@@ -138,8 +138,8 @@ export function renderAttendanceTab(ctx: AppCtx): TabViewParts {
           type: 'button',
           class: project.relayRoom ? 'btn ok sm' : 'btn',
           'data-att-relay-btn': '1',
-          'data-tip': 'Reserve or view the Audience Live Concert Cards QR + Access Code (so guests can follow Composer Cards live on their phones with zero video/audio) and Dad’s private Operator Remote QR.',
-          onclick: () => ctx.openRelayQrModal(),
+          'data-tip': 'Projector-safe! Open ONLY the Audience Live Concert Cards QR + Access Code (copy PNG poster directly to WhatsApp or print Door Flyer — never shows Dad’s private PIN).',
+          onclick: () => ctx.openAudienceQrModal(),
         }, project.relayRoom ? `Live Cards QR Ready (Code ${project.relayRoom.guestCode})…` : 'Prepare Live Audience QR…'),
         el('button', {
           type: 'button',

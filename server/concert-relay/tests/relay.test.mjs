@@ -487,13 +487,15 @@ try {
     await waitClose(retryWs);
   });
 
-  await test('11. Expired rooms are swept cleanly and explicit DELETE cleans up room + assets', async () => {
+  await test('11. Expired rooms transition into 90-day Concluded tombstones (HTTP 410) and purge after 90 days', async () => {
     await fetch(`${baseUrl}/api/admin/rooms`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${ADMIN_SECRET}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         roomId: 'short_room_01',
-        programTitle: 'Short Show',
+        programTitle: 'Short Autumn Recital',
+        eventDate: '2026-10-15',
+        venue: 'NCPA Mumbai',
         guestCode: '2222',
         operatorPin: '888888',
         expiresAt: new Date(fakeNow + 10_000).toISOString(),
@@ -502,14 +504,236 @@ try {
     fakeNow += 20_000;
     const swept = relay.sweepExpiredRooms();
     assert.equal(swept, 1);
-    assert.equal((await fetch(`${baseUrl}/a/short_room_01`)).status, 404);
 
+    const aud410 = await fetch(`${baseUrl}/a/short_room_01`);
+    assert.equal(aud410.status, 410);
+    const aud410Html = await aud410.text();
+    assert.match(aud410Html, /This Concert Has Concluded/);
+    assert.match(aud410Html, /Short Autumn Recital/);
+    assert.doesNotMatch(aud410Html, /codeInput/);
+
+    const op410 = await fetch(`${baseUrl}/r/short_room_01`);
+    assert.equal(op410.status, 410);
+    const op410Html = await op410.text();
+    assert.match(op410Html, /Past Concert QR Scanned/);
+    assert.match(op410Html, /Short Autumn Recital Is Over/);
+    assert.doesNotMatch(op410Html, /pinInput/);
+
+    // Explicit DELETE removes active room cleanly
     const del = await fetch(`${baseUrl}/api/admin/rooms/beethoven_01`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
     });
     assert.equal(del.status, 200);
     assert.equal((await fetch(`${baseUrl}/a/beethoven_01`)).status, 404);
+
+    // Advance 91 days -> tombstone purges cleanly to 404
+    fakeNow += 91 * 24 * 60 * 60 * 1000;
+    relay.sweepExpiredRooms();
+    assert.equal((await fetch(`${baseUrl}/a/short_room_01`)).status, 404);
+  });
+
+  await test('12. Explicit POST /conclude broadcasts roomConcluded, wipes photos & PINs, persists across restart & blocks auth with 410', async () => {
+    await fetch(`${baseUrl}/api/admin/rooms`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: 'chopin_gala_02',
+        programTitle: 'Chopin Evening Gala',
+        eventDate: '2027-02-14',
+        eventTime: '6:30 PM',
+        venue: 'Tata Theatre Mumbai',
+        guestCode: '3456',
+        operatorPin: '654321',
+        maxAudience: 5,
+      }),
+    });
+    const gAuth = await (await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'chopin_gala_02', code: '3456', clientId: 'guest_device_1' }),
+    })).json();
+    const gWs = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    gWs.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: 'chopin_gala_02', sessionToken: gAuth.sessionToken, clientId: 'guest_device_1' }));
+    await gWs.nextMsg();
+    await gWs.nextMsg();
+
+    const closeP = waitClose(gWs);
+    const conclRes = await fetch(`${baseUrl}/api/admin/rooms/chopin_gala_02/conclude`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
+    });
+    assert.equal(conclRes.status, 200);
+    const conclMsg = await gWs.nextMsg();
+    assert.equal(conclMsg.type, 'roomConcluded');
+    assert.match(conclMsg.message, /Chopin Evening Gala/);
+    assert.equal(await closeP, 4010);
+
+    // Auth endpoints return HTTP 410 CONCERT_CONCLUDED
+    const authAfter = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'chopin_gala_02', code: '3456' }),
+    });
+    assert.equal(authAfter.status, 410);
+    assert.equal((await authAfter.json()).code, 'CONCERT_CONCLUDED');
+
+    // Persists tombstone across full server restart!
+    await relay.stop();
+    relay = createRelayServer({
+      dataDir: tempDir,
+      adminSecret: ADMIN_SECRET,
+      host: '127.0.0.1',
+      port: 0,
+      nowFn: () => fakeNow,
+      authLockoutMs: 5000,
+    });
+    const restarted = await relay.start();
+    port = restarted.port;
+    baseUrl = restarted.url;
+    wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+    const afterRestart = await fetch(`${baseUrl}/a/chopin_gala_02`);
+    assert.equal(afterRestart.status, 410);
+    assert.match(await afterRestart.text(), /Chopin Evening Gala/);
+  });
+
+  await test('13. Future concert pages include local-calendar countdown & protocolVersion v2 health check', async () => {
+    const h = await (await fetch(`${baseUrl}/api/admin/health`, {
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
+    })).json();
+    assert.equal(h.protocolVersion, 2);
+
+    await fetch(`${baseUrl}/api/admin/rooms`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: 'future_mozart_03',
+        programTitle: 'Mozart Spring Serenade',
+        eventDate: '2027-06-20',
+        eventTime: '7:00 PM',
+        venue: 'NCPA Mumbai',
+        guestCode: '7777',
+        operatorPin: '777888',
+        maxAudience: 2,
+      }),
+    });
+    const audHtml = await (await fetch(`${baseUrl}/a/future_mozart_03`)).text();
+    const opHtml = await (await fetch(`${baseUrl}/r/future_mozart_03`)).text();
+    assert.match(audHtml, /"eventDateIso":"2027-06-20"/);
+    assert.match(audHtml, /computeConcertCountdown/);
+    assert.match(opHtml, /"eventDateIso":"2027-06-20"/);
+    assert.match(opHtml, /Rehearsal Preview Ready/);
+  });
+
+  await test('14. Strict 1-active-Operator seamless takeover kicks 1st phone with 4011 & operatorReplaced', async () => {
+    const opAuth1 = await (await fetch(`${baseUrl}/api/auth/operator`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', pin: '777888', clientId: 'dad_phone_a' }),
+    })).json();
+    const opWs1 = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    opWs1.send(JSON.stringify({ type: 'auth', role: 'operator', roomId: 'future_mozart_03', sessionToken: opAuth1.sessionToken, clientId: 'dad_phone_a' }));
+    assert.equal((await opWs1.nextMsg()).type, 'authed');
+    await opWs1.nextMsg();
+
+    const op1CloseP = waitClose(opWs1);
+    const opWs2 = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    opWs2.send(JSON.stringify({ type: 'auth', role: 'operator', roomId: 'future_mozart_03', sessionToken: opAuth1.sessionToken, clientId: 'dad_phone_b' }));
+    assert.equal((await opWs2.nextMsg()).type, 'authed');
+    const st2 = await opWs2.nextMsg();
+    assert.equal(st2.state.operatorCount, 1);
+
+    const replacedMsg = await opWs1.nextMsg();
+    assert.equal(replacedMsg.type, 'operatorReplaced');
+    assert.equal(await op1CloseP, 4011);
+
+    opWs2.close();
+    await waitClose(opWs2);
+  });
+
+  await test('15. Per-device Guest seat deduplication prevents 1 guest refreshing from eating 2 seats', async () => {
+    // maxAudience is 2 for future_mozart_03! Seat guest A + guest B -> fill to 2/2.
+    const gA = await (await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'phone_alpha_01' }),
+    })).json();
+    const gB = await (await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'phone_beta_02' }),
+    })).json();
+    const wsA1 = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    wsA1.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: 'future_mozart_03', sessionToken: gA.sessionToken, clientId: 'phone_alpha_01' }));
+    await wsA1.nextMsg(); await wsA1.nextMsg();
+
+    const wsB = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    wsB.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: 'future_mozart_03', sessionToken: gB.sessionToken, clientId: 'phone_beta_02' }));
+    await wsB.nextMsg(); await wsB.nextMsg();
+
+    // Same device phone_alpha_01 opens a 2nd tab -> MUST succeed & close tab 1 with 4012 (stays 2/2)!
+    const wsA1Close = waitClose(wsA1);
+    const wsA2 = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    wsA2.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: 'future_mozart_03', sessionToken: gA.sessionToken, clientId: 'phone_alpha_01' }));
+    assert.equal((await wsA2.nextMsg()).type, 'authed');
+    assert.equal(await wsA1Close, 4012);
+    assert.equal(relay.stats().guests, 2);
+
+    wsA2.close(); wsB.close();
+    await Promise.all([waitClose(wsA2), waitClose(wsB)]);
+  });
+
+  await test('16. Lock New Guest Joins blocks new guests (HTTP 423) while keeping seated guests live', async () => {
+    const seatedAuth = await (await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'seated_vip_01' }),
+    })).json();
+    const seatedWs = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    seatedWs.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: 'future_mozart_03', sessionToken: seatedAuth.sessionToken, clientId: 'seated_vip_01' }));
+    await seatedWs.nextMsg(); await seatedWs.nextMsg();
+
+    const lockRes = await fetch(`${baseUrl}/api/admin/rooms/future_mozart_03/lock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lockedNewJoins: true }),
+    });
+    assert.equal(lockRes.status, 200);
+    assert.equal((await lockRes.json()).lockedNewJoins, true);
+
+    // Brand-new guest gets HTTP 423 JOINS_LOCKED
+    const blocked = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'newcomer_99' }),
+    });
+    assert.equal(blocked.status, 423);
+    assert.equal((await blocked.json()).code, 'JOINS_LOCKED');
+
+    // Already-seated guest can still reconnect cleanly!
+    const seatedRe = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'seated_vip_01' }),
+    });
+    assert.equal(seatedRe.status, 200);
+
+    // Unlock allows newcomer again!
+    await fetch(`${baseUrl}/api/admin/rooms/future_mozart_03/lock`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${ADMIN_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lockedNewJoins: false }),
+    });
+    const allowed = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'newcomer_99' }),
+    });
+    assert.equal(allowed.status, 200);
+
+    seatedWs.close();
+    await waitClose(seatedWs);
   });
 
   console.log(`\nALL ${passed}/${passed} CONCERT RELAY SECURITY & RESILIENCE TESTS PASSED ✓`);

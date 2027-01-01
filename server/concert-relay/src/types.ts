@@ -55,9 +55,23 @@ export interface RelayRoomRecord {
   operatorPin: string;
   guestTokenVersion: number;
   operatorTokenVersion: number;
+  lockedNewJoins?: boolean;
   createdAt: string;
   updatedAt: string;
   expiresAt: string;
+}
+
+/** Minimal 90-day tombstone retained after a concert ends (ZERO photos, ZERO PINs/codes). */
+export interface ConcludedRoomRecord {
+  roomId: string;
+  programTitle: string;
+  subtitle: string;
+  eventDate: string;
+  eventTime: string;
+  venue: string;
+  presenterName: string;
+  concludedAt: string;
+  purgeAt: string;
 }
 
 /** Structured public Concert Card pushed by Mom's laptop (ZERO video/audio URLs). */
@@ -143,6 +157,7 @@ export interface OperatorLiveState extends AudienceLiveState {
   audienceCount: number;
   maxAudience: number;
   operatorCount: number;
+  lockedNewJoins?: boolean;
 }
 
 /** Full state message sent from Mom's laptop Host socket to the Relay server. */

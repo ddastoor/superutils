@@ -250,6 +250,7 @@ export interface RelayRoomReservation {
   relayOrigin: string;
   createdAt: string;
   expiresAt: string;
+  lockedNewJoins?: boolean;
   /** Mapping of local project-relative image key (e.g. `card_images/beethoven.jpg` or `notes_images/cover.jpg`) -> uploaded SHA-256 assetHash on the relay. */
   uploadedAssets?: Record<string, string>;
 }
@@ -1693,6 +1694,7 @@ export function parseProject(jsonText: string): { project: ProgramProject; scrip
               relayOrigin: typeof p.relayRoom.relayOrigin === 'string' ? p.relayRoom.relayOrigin.trim().slice(0, 200) : '',
               createdAt: typeof p.relayRoom.createdAt === 'string' ? p.relayRoom.createdAt.slice(0, 40) : '',
               expiresAt: typeof p.relayRoom.expiresAt === 'string' ? p.relayRoom.expiresAt.slice(0, 40) : '',
+              ...(typeof p.relayRoom.lockedNewJoins === 'boolean' ? { lockedNewJoins: p.relayRoom.lockedNewJoins } : {}),
               ...(p.relayRoom.uploadedAssets && typeof p.relayRoom.uploadedAssets === 'object'
                 ? {
                     uploadedAssets: Object.fromEntries(

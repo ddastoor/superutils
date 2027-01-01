@@ -200,12 +200,17 @@ export class ConcertRelayClient {
       if (!res.ok || !data?.ok) {
         return { ok: false, message: data?.error || `Relay returned HTTP ${res.status}.` };
       }
+      const protoVer = Number(data.protocolVersion) || 1;
+      const upgradeHint = protoVer < 2
+        ? ' · Relay VM update available (run git pull + rebuild on VM for v2 Concluded/Lock features)'
+        : '';
       return {
         ok: true,
-        message: `Connected ✓ (${data.activeRooms ?? 0} active room${data.activeRooms === 1 ? '' : 's'}, ${data.memoryMb ?? 0} MB RAM)`,
+        message: `Connected ✓ (${data.activeRooms ?? 0} active room${data.activeRooms === 1 ? '' : 's'}, ${data.memoryMb ?? 0} MB RAM)${upgradeHint}`,
         activeRooms: Number(data.activeRooms) || 0,
         memoryMb: Number(data.memoryMb) || 0,
         uptimeSec: Number(data.uptimeSec) || 0,
+        protocolVersion: protoVer,
       };
     } catch (e: any) {
       const msg = e?.name === 'AbortError'
@@ -228,6 +233,8 @@ export class ConcertRelayClient {
       operatorPin?: string;
       regenerateOperatorPin?: boolean;
       regenerateGuestCode?: boolean;
+      regenerateBoth?: boolean;
+      lockedNewJoins?: boolean;
     },
   ): Promise<RelayRoomPrepared> {
     const cfg = this.getConfig();
@@ -241,21 +248,26 @@ export class ConcertRelayClient {
     const origin = normalizeRelayOrigin(cfg.relayUrl);
     const existing = project.relayRoom;
     const sameOrigin = existing?.relayOrigin === origin;
-    const roomId = (sameOrigin && existing?.roomId) ? existing.roomId : generateRoomId();
+    let roomId = (sameOrigin && existing?.roomId) ? existing.roomId : generateRoomId();
 
     const maxAudience = Math.max(
       5,
       Math.min(200, Math.round(Number(opts?.maxAudience ?? existing?.maxAudience ?? cfg.defaultMaxAudience) || 50)),
     );
-    let guestCode = opts?.regenerateGuestCode
+    const rotGuest = Boolean(opts?.regenerateBoth || opts?.regenerateGuestCode);
+    const rotOp = Boolean(opts?.regenerateBoth || opts?.regenerateOperatorPin);
+    let guestCode = rotGuest
       ? generateGuestCode()
       : String(opts?.guestCode ?? existing?.guestCode ?? generateGuestCode()).trim().toUpperCase().replace(/[\s-]+/g, '');
-    let operatorPin = opts?.regenerateOperatorPin
+    let operatorPin = rotOp
       ? generateOperatorPin()
       : String(opts?.operatorPin ?? existing?.operatorPin ?? generateOperatorPin()).trim().replace(/[\s-]+/g, '');
     if (guestCode.length < 4) guestCode = generateGuestCode();
     if (operatorPin.length < 6) operatorPin = generateOperatorPin();
-    if (guestCode === operatorPin) operatorPin = generateOperatorPin();
+    while (guestCode === operatorPin) operatorPin = generateOperatorPin();
+    const lockedNewJoins = typeof opts?.lockedNewJoins === 'boolean'
+      ? opts.lockedNewJoins
+      : Boolean(existing?.lockedNewJoins);
 
     // Expire automatically 24 hours after the concert date (or 14 days from now if concert date is blank/past)
     const eventMs = project.eventDate ? Date.parse(`${project.eventDate}T23:59:59Z`) : NaN;
@@ -265,27 +277,41 @@ export class ConcertRelayClient {
       : Date.now() + 14 * 24 * 60 * 60 * 1000;
     const expiresAt = new Date(Math.max(minExpMs, defaultExpMs)).toISOString();
 
-    const res = await fetchWithTimeout(`${origin}/api/admin/rooms`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${secret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        roomId,
-        programTitle: project.title || 'Music Concert',
-        subtitle: project.notes?.subtitle || '',
-        eventDate: project.eventDate || '',
-        eventTime: project.eventTime || '',
-        venue: project.venue || '',
-        presenterName: project.notes?.presenterName || '',
-        maxAudience,
-        guestCode,
-        operatorPin,
-        expiresAt,
-      }),
-    }, 12_000);
-    const created = await res.json().catch(() => ({}));
+    const postRoom = async (targetRoomId: string) => {
+      const r = await fetchWithTimeout(`${origin}/api/admin/rooms`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          roomId: targetRoomId,
+          programTitle: project.title || 'Music Concert',
+          subtitle: project.notes?.subtitle || '',
+          eventDate: project.eventDate || '',
+          eventTime: project.eventTime || '',
+          venue: project.venue || '',
+          presenterName: project.notes?.presenterName || '',
+          maxAudience,
+          guestCode,
+          operatorPin,
+          lockedNewJoins,
+          expiresAt,
+        }),
+      }, 12_000);
+      const data = await r.json().catch(() => ({}));
+      return { res: r, data };
+    };
+
+    let { res, data: created } = await postRoom(roomId);
+    // If an old stored roomId was already marked Concluded on the server, mint a brand-new roomId + fresh codes automatically!
+    if (res.status === 410 || created?.code === 'CONCERT_CONCLUDED') {
+      roomId = generateRoomId();
+      guestCode = generateGuestCode();
+      operatorPin = generateOperatorPin();
+      while (guestCode === operatorPin) operatorPin = generateOperatorPin();
+      ({ res, data: created } = await postRoom(roomId));
+    }
     if (!res.ok || !created?.ok) {
       throw new Error(created?.error || `Could not reserve relay room (HTTP ${res.status}).`);
     }
@@ -339,6 +365,7 @@ export class ConcertRelayClient {
       relayOrigin: origin,
       createdAt: created.room?.createdAt || existing?.createdAt || new Date().toISOString(),
       expiresAt: created.room?.expiresAt || expiresAt,
+      lockedNewJoins: Boolean(created.lockedNewJoins ?? lockedNewJoins),
       uploadedAssets: uploadedAssetMap,
     };
     project.relayRoom = reservation;
@@ -356,12 +383,72 @@ export class ConcertRelayClient {
       operatorQrSvg: makeQrSvg(operatorUrl),
       operatorPin,
       maxAudience,
+      lockedNewJoins: Boolean(reservation.lockedNewJoins),
+      audienceCount: Number(created.audienceCount) || 0,
+      operatorCount: Number(created.operatorCount) || 0,
       expiresAt: reservation.expiresAt,
       uploadedAssetsCount,
       uploadedAssetsBytes,
       uploadedAssetMap,
       whatsappInviteText: formatWhatsAppMessage(project, 'invite', { includeRelayCards: true }),
     };
+  }
+
+  /** Marks this concert Concluded on the relay (broadcasts farewell, wipes photos/PINs, keeps 90-day HTTP 410 tombstone). */
+  async concludeRoom(project: ProgramProject): Promise<boolean> {
+    const room = project.relayRoom;
+    if (this.activeRoomId && room?.roomId === this.activeRoomId) {
+      this.disconnectHost();
+    }
+    let concluded = false;
+    if (room?.roomId) {
+      const cfg = this.getConfig();
+      const origin = room.relayOrigin || cfg.relayUrl;
+      const secret = this.readAdminSecret();
+      if (origin && secret) {
+        try {
+          const res = await fetchWithTimeout(`${normalizeRelayOrigin(origin)}/api/admin/rooms/${encodeURIComponent(room.roomId)}/conclude`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${secret}` },
+          }, 8000);
+          concluded = res.ok;
+          // Graceful fallback if cloud VM hasn't updated to v2 yet
+          if (res.status === 404) {
+            const delRes = await fetchWithTimeout(`${normalizeRelayOrigin(origin)}/api/admin/rooms/${encodeURIComponent(room.roomId)}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${secret}` },
+            }, 8000);
+            concluded = delRes.ok;
+          }
+        } catch { /* clear locally even if server unreachable */ }
+      }
+    }
+    delete project.relayRoom;
+    return concluded;
+  }
+
+  /** Toggles Lock New Guest Joins on the relay (blocks new logins with HTTP 423 while keeping seated guests live). */
+  async setJoinLock(project: ProgramProject, lockedNewJoins: boolean): Promise<boolean> {
+    const room = project.relayRoom;
+    if (!room?.roomId) throw new Error('Prepare the Audience QR room first before locking new joins.');
+    const cfg = this.getConfig();
+    const origin = normalizeRelayOrigin(room.relayOrigin || cfg.relayUrl);
+    const secret = this.readAdminSecret();
+    if (!origin || !secret) throw new Error('Configure your Concert Relay in Settings first.');
+    const res = await fetchWithTimeout(`${origin}/api/admin/rooms/${encodeURIComponent(room.roomId)}/lock`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ lockedNewJoins: Boolean(lockedNewJoins) }),
+    }, 8000);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'Could not update Lock New Guest Joins (make sure your cloud relay VM is updated to v2).');
+    }
+    room.lockedNewJoins = Boolean(data.lockedNewJoins);
+    return room.lockedNewJoins;
   }
 
   async endRoom(project: ProgramProject): Promise<boolean> {

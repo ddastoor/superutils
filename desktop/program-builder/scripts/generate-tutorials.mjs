@@ -980,16 +980,16 @@ try {
       await win.waitForTimeout(260);
     }
 
-    // Beat 4: Private Est. Finish Clock & Cloud Relay QRs (Operator Remote + Live Audience Cards)
+    // Beat 4: Private Est. Finish Clock, Projector-Safe Audience QR & Shielded Dad Remote
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 4: Finish Clock & Cloud Relay QRs',
-      caption: 'Your private operator bar tracks Estimated Finish Time & speaking notes, and Relay QRs shares Live Audience Cards & Dad’s Operator Phone Remote over mobile data!',
-      spotlightSelector: '[data-concert-relay-btn="1"]',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 4: Finish Clock, Projector-Safe Audience QR & Dad Remote',
+      caption: 'Audience QR is 100% projector-safe (copy a PNG poster straight to WhatsApp or show on the Lobby Screen!), while Dad Remote stays shielded behind a private curtain!',
+      spotlightSelector: '[data-concert-audience-qr-btn="1"]',
       scrollIntoView: false,
       captionBottom: 132,
     });
-    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes. Click Relay QRs—or prepare codes days ahead from the Show menu—to share Live Audience Concert Cards with up to fifty guests and run every concert control from your own private Operator Phone Remote over mobile data, even with no Wi-Fi in the concert hall.' });
+    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes. Audience QR is completely projector-safe—copy a crisp PNG poster straight to WhatsApp, project it on the Welcome Lobby Screen, lock new joins, or mark the concert concluded so old scans say the concert is over. Dad Remote is a separate private button that stays shielded behind a privacy curtain until you click Reveal.' });
 
     await win.keyboard.press('Escape');
     await win.waitForTimeout(260);
