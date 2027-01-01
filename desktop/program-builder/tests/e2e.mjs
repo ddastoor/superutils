@@ -2157,7 +2157,7 @@ try {
       `Video segment with 2 side cards built cleanly & fast in ${(vidBuildMs / 1000).toFixed(2)}s -> Ready ✓`,
     );
 
-    // Open Concert Mode and jump to Rachmaninov Concerto Live -> verify live sliding right-hand side-card slideshow + 'Hide Card ›' / '‹ Side Card' edge pill!
+    // Open Concert Mode and jump to Rachmaninov Concerto Live -> verify live sliding right-hand side-card slideshow + clean bottom-bar 'Side Card: On (C)' / 'Side Card: Off (C)' button (ZERO floating pill over video)!
     await win.getByRole('button', { name: '▶ Concert Mode' }).click();
     await win.waitForTimeout(250);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
@@ -2165,17 +2165,28 @@ try {
     }
     await win.waitForSelector('.stage-overlay', { timeout: 8000 });
     await win.locator('.stage-side-notes button').last().click();
-    await win.waitForSelector('[data-sidecard-edge-toggle="1"]', { timeout: 8000 });
+    await win.waitForSelector('[data-concert-sidecard-btn="1"]:not([hidden])', { timeout: 8000 });
     await win.waitForTimeout(450);
 
     const openSnap = await win.evaluate(() => {
       const v = document.querySelector('[data-video-sidecard-split="1"] video');
       const pane = document.querySelector('[data-video-sidecard-pane="1"]');
-      const btn = document.querySelector('[data-sidecard-edge-toggle="1"]');
+      const btn = document.querySelector('[data-concert-sidecard-btn="1"]');
       const frontIfr = document.querySelector('.stage-sidecard-iframe.is-front');
+      const floatingCount = document.querySelectorAll('.stage-sidecard-tab, [data-sidecard-edge-toggle]').length;
+      const vRect = v?.getBoundingClientRect();
+      const bRect = btn?.getBoundingClientRect();
+      const overlapsVideo = Boolean(
+        vRect && bRect
+          && bRect.left < vRect.right && bRect.right > vRect.left
+          && bRect.top < vRect.bottom && bRect.bottom > vRect.top,
+      );
       window.__v31Video = v;
       return {
         btnText: (btn?.textContent || '').trim(),
+        floatingCount,
+        overlapsVideo,
+        inConsoleBar: Boolean(btn?.closest('.concert-controls')),
         paneW: pane ? Math.round(pane.getBoundingClientRect().width) : 0,
         card1Html: frontIfr ? frontIfr.getAttribute('srcdoc') || '' : '',
         paused: v ? v.paused : true,
@@ -2183,20 +2194,27 @@ try {
       };
     });
     ok(
-      openSnap.btnText === 'Hide Card ›' && openSnap.paneW > 180 && openSnap.card1Html.includes('Evgeny Kissin — Pianist') && openSnap.card1Html.includes('Card 1 of 2') && !openSnap.paused,
-      `Concert Mode opens video side-card slideshow live (pane=${openSnap.paneW}px, "${openSnap.btnText}", Card 1 of 2 playing live)`,
+      openSnap.floatingCount === 0
+        && openSnap.inConsoleBar
+        && !openSnap.overlapsVideo
+        && openSnap.btnText === 'Side Card: On (C)'
+        && openSnap.paneW > 180
+        && openSnap.card1Html.includes('Evgeny Kissin — Pianist')
+        && openSnap.card1Html.includes('Card 1 of 2')
+        && !openSnap.paused,
+      `Concert Mode opens video side-card slideshow with clean bottom-bar "${openSnap.btnText}" (zero floating video pill, zero overlap, pane=${openSnap.paneW}px, Card 1 of 2 playing live)`,
     );
     await win.screenshot({ path: join(shotsDir, 'desktop-v1031-video-sidecard-open.png') });
     ok(existsSync(join(shotsDir, 'desktop-v1031-video-sidecard-open.png')), 'captured desktop-v1031-video-sidecard-open.png');
 
-    // Click 'Hide Card ›' edge pill while playing -> right pane slides smoothly to 0px, pill becomes '‹ Side Card', <video> NEVER reloads or pauses!
-    await win.locator('[data-sidecard-edge-toggle="1"]').click();
+    // Click 'Side Card: On (C)' bottom-bar button while playing -> right pane slides smoothly to 0px, label becomes 'Side Card: Off (C)', <video> NEVER reloads or pauses!
+    await win.locator('[data-concert-sidecard-btn="1"]').click();
     await win.waitForTimeout(420);
     const collapsedSnap = await win.evaluate(() => {
       const v = document.querySelector('[data-video-sidecard-split="1"] video');
       const split = document.querySelector('[data-video-sidecard-split="1"]');
       const pane = document.querySelector('[data-video-sidecard-pane="1"]');
-      const btn = document.querySelector('[data-sidecard-edge-toggle="1"]');
+      const btn = document.querySelector('[data-concert-sidecard-btn="1"]');
       return {
         collapsed: split?.classList.contains('is-collapsed') === true,
         paneW: pane ? Math.round(pane.getBoundingClientRect().width) : -1,
@@ -2207,17 +2225,17 @@ try {
       };
     });
     ok(
-      collapsedSnap.collapsed && collapsedSnap.paneW === 0 && collapsedSnap.btnText === '‹ Side Card' && collapsedSnap.sameNode && !collapsedSnap.paused && collapsedSnap.t > openSnap.t,
-      `clicking "Hide Card ›" smoothly collapsed side card to 0px with ZERO video reload or pause (${openSnap.t.toFixed(2)}s -> ${collapsedSnap.t.toFixed(2)}s)`,
+      collapsedSnap.collapsed && collapsedSnap.paneW === 0 && collapsedSnap.btnText === 'Side Card: Off (C)' && collapsedSnap.sameNode && !collapsedSnap.paused && collapsedSnap.t > openSnap.t,
+      `clicking "Side Card: On (C)" smoothly collapsed side card to 0px with ZERO video reload or pause (${openSnap.t.toFixed(2)}s -> ${collapsedSnap.t.toFixed(2)}s)`,
     );
     await win.screenshot({ path: join(shotsDir, 'desktop-v1031-video-sidecard-collapsed.png') });
     ok(existsSync(join(shotsDir, 'desktop-v1031-video-sidecard-collapsed.png')), 'captured desktop-v1031-video-sidecard-collapsed.png');
 
-    // Enter Full Screen -> edge pill '‹ Side Card' MUST stay visible & click expands side card smoothly in Full Screen!
+    // Enter Full Screen -> bottom-bar 'Side Card: Off (C)' MUST stay visible & click expands side card smoothly in Full Screen (zero overlap)!
     await win.locator('[data-concert-fullscreen-btn="1"]').click();
     await win.waitForTimeout(260);
-    ok(await win.locator('[data-sidecard-edge-toggle="1"]').isVisible(), '"‹ Side Card" edge pill stays visible and accessible in Full Screen');
-    await win.locator('[data-sidecard-edge-toggle="1"]').click();
+    ok(await win.locator('[data-concert-sidecard-btn="1"]').isVisible(), '"Side Card: Off (C)" stays visible in Full Screen bottom console bar');
+    await win.locator('[data-concert-sidecard-btn="1"]').click();
     await win.waitForTimeout(420);
 
     // Seek video cleanly past halfway (t=6.5s) -> verify evenly-spread slideshow automatically crossfades to Card 2 of 2!
@@ -2373,6 +2391,46 @@ try {
         (await win.locator('button:has-text("Phone Remote (QR)")').count()) === 0
           && (await win.locator('[data-concert-relay-btn="1"]').isVisible()),
         'Concert Mode replaced legacy LAN Phone Remote with live Internet Cloud Relay (Relay Live ✓)',
+      );
+
+      // 4b. v1.0.33 regression: clicking 'Relay QRs (0/50)' INSIDE Concert Mode MUST paint the modal ON TOP of .stage-overlay (z-index > 300) AND isolate Concert Mode hotkeys!
+      await win.locator('[data-concert-relay-btn="1"]').click();
+      await win.waitForSelector('[data-relay-qr-modal="1"] [data-relay-audience-qr="1"] svg', { timeout: 10000 });
+      const modalStackCheck = await win.evaluate(() => {
+        const modal = document.querySelector('.modal-backdrop .modal');
+        const backdrop = document.querySelector('.modal-backdrop');
+        const stage = document.querySelector('.stage-overlay');
+        if (!modal || !backdrop || !stage) return { ok: false, reason: 'missing elements' };
+        const r = modal.getBoundingClientRect();
+        const hit = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+        const backdropZ = Number(getComputedStyle(backdrop).zIndex) || 0;
+        const stageZ = Number(getComputedStyle(stage).zIndex) || 0;
+        return {
+          ok: Boolean(hit && hit.closest('.modal-backdrop')) && backdropZ > stageZ,
+          backdropZ,
+          stageZ,
+          hitTag: hit?.tagName || '',
+        };
+      });
+      ok(
+        modalStackCheck.ok,
+        `clicking "Relay QRs" inside Concert Mode renders modal cleanly ABOVE .stage-overlay (z=${modalStackCheck.backdropZ} > ${modalStackCheck.stageZ}, elementFromPoint inside modal)`,
+      );
+      await win.screenshot({ path: join(shotsDir, '22_concert_mode_relay_qrs_modal.png') });
+      ok(existsSync(join(shotsDir, '22_concert_mode_relay_qrs_modal.png')), 'captured 22_concert_mode_relay_qrs_modal.png');
+
+      // Pressing Space while Relay QRs modal is open MUST NOT start Concert Mode playback; Escape MUST close ONLY the modal (not Concert Mode)!
+      await win.keyboard.press('Space');
+      await win.waitForTimeout(200);
+      ok(
+        (await win.locator('[data-concert-pause-btn="1"]').getAttribute('aria-pressed')) === 'true',
+        'Spacebar while Relay QRs modal is open does NOT trigger Concert Mode playback',
+      );
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(200);
+      ok(
+        (await win.locator('.modal-backdrop').count()) === 0 && (await win.locator('.stage-overlay').isVisible()),
+        'Escape closes ONLY the Relay QRs modal while keeping Concert Mode open seamlessly',
       );
 
       // 5. Open REAL Playwright mobile browser contexts (390x844) for BOTH Audience Guest AND Dad Operator Remote!

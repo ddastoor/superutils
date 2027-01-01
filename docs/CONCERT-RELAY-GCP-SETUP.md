@@ -119,21 +119,82 @@ This blocks 100% of internet SSH bots at Google's network edge before packets re
    - `default-allow-http` (`tcp:80`)
    - `default-allow-https` (`tcp:443`)
 
+*(CLI alternative from any laptop with `gcloud` configured:)*
+```bash
+gcloud compute firewall-rules update default-allow-ssh --source-ranges=35.235.240.0/20
+```
+
 ---
 
-## Part C — Manual OS Hardening, Relay Install & Automatic HTTPS (Run in Browser SSH)
+## Part C — OOM-Proof OS Hardening (`e2-micro` 1 GB RAM), Relay Install & Automatic HTTPS
 
-Open **Compute Engine → VM instances** (https://console.cloud.google.com/compute/instances) and click **`SSH`** next to `concert-relay`. Run each numbered block one at a time:
+Open **Compute Engine → VM instances** (https://console.cloud.google.com/compute/instances) and click **`SSH`** next to `concert-relay` (or run `gcloud compute ssh concert-relay --zone=us-west1-a --tunnel-through-iap` from your Linux terminal). Run each numbered block one at a time:
 
-### 1. Update Ubuntu, Enable Automatic Daily Security Patches & Install Node 22 + Core Tools
+### 0. Create a Persistent 2 GB Swap File, Tune Kernel Memory, Trim Optional Telemetry & Cap Logs (CRITICAL on 1 GB RAM!)
 ```bash
-sudo apt-get update && sudo apt-get full-upgrade -y
-sudo apt-get install -y nodejs npm ufw fail2ban unattended-upgrades ca-certificates curl gnupg git debian-keyring debian-archive-keyring apt-transport-https
-sudo dpkg-reconfigure -plow unattended-upgrades
-```
-*(Select **Yes** to enable automatic security updates. On Ubuntu 26.04 LTS, `nodejs` installs Node 22 LTS directly from Ubuntu's official repository! If running Ubuntu 24.04 LTS, install Node 22 via `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs`.)*
+# 1. Persistent 2 GB swapfile (prevents OOM freezes during apt/npm/runtime) & kernel memory tuning
+if [ ! -f /swapfile ]; then
+  sudo fallocate -l 2G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+  sudo swapon /swapfile
+fi
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
 
-### 2. Enable Host Firewall (`UFW`) & `Fail2Ban`
+sudo tee /etc/sysctl.d/99-e2micro.conf >/dev/null <<'EOF'
+vm.swappiness=10
+vm.vfs_cache_pressure=50
+vm.dirty_background_ratio=5
+vm.dirty_ratio=10
+vm.min_free_kbytes=32768
+kernel.panic=10
+kernel.panic_on_oom=0
+EOF
+sudo sysctl --system
+
+# 2. Disable optional telemetry/bloat (NEVER disable google-guest-agent — required for IAP SSH!)
+for svc in google-osconfig-agent google-cloud-ops-agent stackdriver-agent snapd.socket snapd snapd.seeded apport ModemManager multipathd udisks2; do
+  sudo systemctl disable --now "$svc" 2>/dev/null || true
+done
+sudo systemctl mask google-osconfig-agent google-cloud-ops-agent 2>/dev/null || true
+command -v pro >/dev/null && sudo pro config set apt_news=false 2>/dev/null || true
+
+# 3. Cap systemd-journald logs (max 20M RAM, 50M disk, 14 days)
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/99-e2micro.conf >/dev/null <<'EOF'
+[Journal]
+SystemMaxUse=50M
+RuntimeMaxUse=20M
+MaxRetentionSec=14day
+EOF
+sudo systemctl restart systemd-journald
+sudo journalctl --vacuum-size=50M
+```
+
+### 1. Update Ubuntu, Enable Automatic Daily Security Patches (3:30 AM Mumbai IST Reboots) & Install Node 22 + Core Tools
+```bash
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get full-upgrade -y \
+  -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y \
+  nodejs npm ufw fail2ban unattended-upgrades ca-certificates curl gnupg git \
+  debian-keyring debian-archive-keyring apt-transport-https
+
+sudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+EOF
+sudo tee /etc/apt/apt.conf.d/51e2micro-upgrades >/dev/null <<'EOF'
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "22:00";
+EOF
+```
+*(On Ubuntu 26.04 LTS, `nodejs` installs Node 22 LTS directly from Ubuntu's official repository! `22:00` UTC = **3:30 AM Mumbai IST**, so kernel security reboots never interrupt an evening concert. If running Ubuntu 24.04 LTS, install Node 22 via `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs`.)*
+
+### 2. Enable Host Firewall (`UFW`) & Memory-Capped `Fail2Ban`
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
@@ -142,29 +203,55 @@ sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 sudo ufw --force enable
 sudo ufw status verbose
+
+sudo mkdir -p /etc/systemd/system/fail2ban.service.d
+sudo tee /etc/systemd/system/fail2ban.service.d/99-e2micro.conf >/dev/null <<'EOF'
+[Service]
+OOMScoreAdjust=200
+MemoryMax=128M
+EOF
+sudo systemctl daemon-reload
 sudo systemctl enable --now fail2ban
+sudo systemctl restart fail2ban
 ```
 
-### 3. Install Latest Official Caddy (`v2.10+` for Let's Encrypt IP-Address Auto-HTTPS)
+### 3. Install Latest Official Caddy (`v2.10+` for Let's Encrypt IP-Address Auto-HTTPS) & OOM Shield
 ```bash
-curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
-sudo apt-get update && sudo apt-get install -y caddy
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update
+sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y caddy
+
+sudo mkdir -p /etc/systemd/system/caddy.service.d
+sudo tee /etc/systemd/system/caddy.service.d/99-e2micro.conf >/dev/null <<'EOF'
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+OOMScoreAdjust=-500
+MemoryHigh=192M
+MemoryMax=256M
+Restart=always
+RestartSec=3
+EOF
+sudo systemctl daemon-reload
 node -v && npm -v && caddy version
 ```
 
 ### 4. Create the Unprivileged `concert-relay` System User & Directories
 ```bash
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin concert-relay
+id -u concert-relay >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin concert-relay
 sudo mkdir -p /opt/concert-relay /var/lib/concert-relay /etc/concert-relay
 sudo chown -R concert-relay:concert-relay /var/lib/concert-relay
 ```
 
-### 5. Clone, Build & Test the Relay Server + Generate Your 256-Bit Admin Secret
+### 5. Clone, Low-RAM Build & Test the Relay Server + Generate Your 256-Bit Admin Secret
 ```bash
 sudo git clone --depth 1 https://github.com/ddastoor/superutils.git /opt/concert-relay/repo
 cd /opt/concert-relay/repo/server/concert-relay
-sudo npm ci && sudo npm run build && sudo npm test
+sudo env NODE_OPTIONS="--max-old-space-size=512" npm ci --no-audit --no-fund
+sudo env NODE_OPTIONS="--max-old-space-size=512" npm run build
+sudo npm test
 ```
 Verify you see **`ALL 11/11 CONCERT RELAY SECURITY & RESILIENCE TESTS PASSED ✓`**, then generate your private 256-bit Admin Secret:
 ```bash
@@ -176,23 +263,29 @@ echo "=== COPY & SAVE THIS ADMIN SECRET FOR PROGRAM BUILDER SETTINGS ==="
 echo "$ADMIN_SECRET"
 ```
 
-### 6. Install the Sandboxed `systemd` Service
+### 6. Install the Sandboxed, OOM-Protected `systemd` Service
 ```bash
 sudo tee /etc/systemd/system/concert-relay.service >/dev/null <<'EOF'
 [Unit]
 Description=Program Builder Concert Relay Server
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=concert-relay
 Group=concert-relay
+Environment=NODE_OPTIONS=--max-old-space-size=320
 EnvironmentFile=/etc/concert-relay/env
 WorkingDirectory=/opt/concert-relay/repo/server/concert-relay
 ExecStart=/usr/bin/node dist/index.js
 Restart=always
 RestartSec=3
+OOMScoreAdjust=-500
+MemoryHigh=384M
+MemoryMax=512M
+CPUQuota=80%
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -206,8 +299,6 @@ RestrictRealtime=true
 RestrictNamespaces=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 ReadWritePaths=/var/lib/concert-relay
-MemoryMax=512M
-CPUQuota=80%
 
 [Install]
 WantedBy=multi-user.target
@@ -219,32 +310,35 @@ sudo systemctl status concert-relay --no-pager
 ```
 
 ### 7. Configure Caddy Automatic HTTPS for Your Static IPv4
-Replace **`<YOUR-STATIC-IP>`** (e.g. `34.xx.yy.zz`) and **`<YOUR-EMAIL>`** before running:
+Replace **`<YOUR-STATIC-IP>`** (e.g. `136.67.232.36`) and **`<YOUR-EMAIL>`** before running.
+> **Important (`default_sni`):** Browsers and `curl` never send an SNI hostname for raw IPv4 addresses (RFC 6066), and inside GCP the VM's NIC only sees its private NAT IP (`10.138.0.x`). Setting `default_sni <YOUR-STATIC-IP>` ensures Caddy always serves your Let's Encrypt IP certificate cleanly!
 ```bash
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
 {
-    email <YOUR-EMAIL>
+	email <YOUR-EMAIL>
+	default_sni <YOUR-STATIC-IP>
 }
 
 https://<YOUR-STATIC-IP> {
-    tls {
-        issuer acme {
-            profile shortlived
-        }
-    }
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "no-referrer"
-        -Server
-    }
-    reverse_proxy 127.0.0.1:8787
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:8787
 }
 EOF
 
 sudo caddy validate --config /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+sudo systemctl enable --now caddy
+sudo systemctl restart caddy
 ```
 *(Wait ~15–20 seconds while Caddy automatically obtains your free Let's Encrypt short-lived IP certificate and schedules automatic renewal every ~4 days.)*
 

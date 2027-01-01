@@ -968,12 +968,12 @@ try {
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
       lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Tactile Controls, Full Screen, Black Screen & Side Cards',
-      caption: 'Toggle ⤢ Full Screen, ■ Black Screen, or the Hide Card › / ‹ Side Card edge tab on videos anytime — playback never pauses or stutters!',
+      caption: 'Toggle ⤢ Full Screen, ■ Black Screen, or Side Card: On / Off (C) cleanly from the bottom bar — zero overlays over the video!',
       spotlightSelector: '[data-concert-blackout-btn="1"]',
       scrollIntoView: false,
       captionBottom: 88,
     });
-    beats.push({ png: p3, narration: 'Every concert control is a solid tactile console button at the bottom. Toggle Full Screen or the pure pitch-black Black Screen curtain anytime and your music keeps playing seamlessly without pausing—on videos with right-hand side cards, click the Hide Card or Side Card edge tab anytime to slide the card pane in or out smoothly, and Quiet Pauses hold the previous screen cleanly.' });
+    beats.push({ png: p3, narration: 'Every concert control sits cleanly in the raised console bar at the bottom, never covering your video. Toggle Full Screen, the pure pitch-black Black Screen curtain, or Side Card On and Off anytime and your music and video keep playing seamlessly without pausing, while Quiet Pauses hold the previous screen cleanly.' });
 
     if (await win.locator('[data-concert-fullscreen-btn="1"]').isVisible().catch(() => false)) {
       await win.locator('[data-concert-fullscreen-btn="1"]').click();

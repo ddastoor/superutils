@@ -51,7 +51,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   // Live collapsible Right-Hand Video Side-Card Slideshow state (ZERO video reload or stutter when toggled!)
   let videoSplitEl: HTMLElement | null = null;
   let videoSidePaneEl: HTMLElement | null = null;
-  let videoSideToggleBtn: HTMLButtonElement | null = null;
   let videoSideIframes: [HTMLIFrameElement, HTMLIFrameElement] | null = null;
   let videoSideFrontIdx: 0 | 1 = 0;
   let videoSideCardIdx = 0;
@@ -428,7 +427,6 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     }
     videoSplitEl = null;
     videoSidePaneEl = null;
-    videoSideToggleBtn = null;
     videoSideIframes = null;
     videoSideFrontIdx = 0;
     videoSideCardIdx = 0;
@@ -494,20 +492,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   };
 
   const updateVideoSideToggleUi = () => {
-    if (!videoSplitEl || !videoSideToggleBtn) return;
-    videoSplitEl.classList.toggle('is-collapsed', !showSideCardLive);
+    if (videoSplitEl) videoSplitEl.classList.toggle('is-collapsed', !showSideCardLive);
     if (videoSidePaneEl) videoSidePaneEl.setAttribute('aria-hidden', String(!showSideCardLive));
-    videoSideToggleBtn.setAttribute('aria-expanded', String(showSideCardLive));
-    videoSideToggleBtn.setAttribute('aria-pressed', String(showSideCardLive));
-    const wantLabel = showSideCardLive ? 'Hide Card ›' : '‹ Side Card';
-    const wantTip = showSideCardLive
-      ? 'Slide the right-hand video side card out of view so the video fills the full width — audio and video keep playing seamlessly (key C).'
-      : 'Slide the right-hand video side-card slideshow smoothly back into view without interrupting playback (key C).';
-    if (videoSideToggleBtn.textContent !== wantLabel) videoSideToggleBtn.textContent = wantLabel;
-    if (videoSideToggleBtn.getAttribute('data-tip') !== wantTip) {
-      videoSideToggleBtn.setAttribute('data-tip', wantTip);
-      refreshTooltipForElement(videoSideToggleBtn);
-    }
+    updateControlsInPlace();
     if (showSideCardLive) {
       window.requestAnimationFrame(() => syncVideoSideCardScale());
     }
@@ -984,31 +971,14 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         'data-video-sidecard-pane': '1',
         'aria-hidden': String(!showSideCardLive),
       }, ifrA, ifrB);
-      const edgeToggleBtn = el(
-        'button',
-        {
-          type: 'button',
-          class: 'stage-sidecard-tab',
-          'data-sidecard-edge-toggle': '1',
-          'aria-expanded': String(showSideCardLive),
-          'aria-pressed': String(showSideCardLive),
-          'data-tip': showSideCardLive
-            ? 'Slide the right-hand video side card out of view so the video fills the full width — audio and video keep playing seamlessly (key C).'
-            : 'Slide the right-hand video side-card slideshow smoothly back into view without interrupting playback (key C).',
-          onclick: toggleVideoSideCardLive,
-        },
-        showSideCardLive ? 'Hide Card ›' : '‹ Side Card',
-      ) as HTMLButtonElement;
       const splitWrap = el(
         'div',
         { class: `stage-video-split${showSideCardLive ? '' : ' is-collapsed'}`, 'data-video-sidecard-split': '1' },
         vidPane,
-        edgeToggleBtn,
         sidePane,
       );
       videoSplitEl = splitWrap;
       videoSidePaneEl = sidePane;
-      videoSideToggleBtn = edgeToggleBtn;
       videoSideIframes = [ifrA, ifrB];
       audioSlot.replaceChildren();
       stageContentHost.replaceChildren(splitWrap);
@@ -1362,6 +1332,21 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     'Title Bar: On',
   ) as HTMLButtonElement;
 
+  const btnSideCard = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn',
+      hidden: true,
+      'data-concert-sidecard-btn': '1',
+      'aria-expanded': 'true',
+      'aria-pressed': 'true',
+      'data-tip': 'Slide the right-hand video side-card slideshow cleanly in or out from the bottom bar without covering the video or interrupting playback (key C).',
+      onclick: toggleVideoSideCardLive,
+    },
+    'Side Card: On (C)',
+  ) as HTMLButtonElement;
+
   const btnBlackout = el(
     'button',
     {
@@ -1448,7 +1433,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     'div',
     { class: 'concert-controls' },
     el('div', { class: 'concert-btn-group' }, btnPrev, btnPlay, btnPause, btnBack5, btnNext, btnPrevCard, btnNextCard, clockEl),
-    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnBlackout, btnFullScreen, btnRemote, btnEditSeg, btnExit),
+    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnSideCard, btnBlackout, btnFullScreen, btnRemote, btnEditSeg, btnExit),
   );
 
   function updateClockInPlace(): void {
@@ -1504,7 +1489,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     btnPrevCard.hidden = !hasManualCards;
     btnNextCard.hidden = !hasManualCards;
 
-    // Optional video title bar & side card toggles
+    // Optional video title bar & side card toggles (stay cleanly in bottom bar in BOTH Normal & Full Screen — zero pixels over the video!)
     btnTitleBar.hidden = !(it?.kind === 'mp4');
     if (!btnTitleBar.hidden) {
       btnTitleBar.classList.toggle('is-active', showVideoTitleBar);
@@ -1513,6 +1498,21 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         btnTitleBar,
         showVideoTitleBar ? 'Title Bar: On' : 'Title Bar: Off',
         'Show or hide the slim segment name & composer bar above the playing video without interrupting playback.',
+      );
+    }
+
+    const hasSideCards = Boolean(it?.kind === 'mp4' && activeVideoSideCards.length > 0 && videoSplitEl);
+    btnSideCard.hidden = !hasSideCards;
+    if (!btnSideCard.hidden) {
+      btnSideCard.classList.toggle('is-active', showSideCardLive);
+      btnSideCard.setAttribute('aria-expanded', String(showSideCardLive));
+      btnSideCard.setAttribute('aria-pressed', String(showSideCardLive));
+      setButtonTipAndText(
+        btnSideCard,
+        showSideCardLive ? 'Side Card: On (C)' : 'Side Card: Off (C)',
+        showSideCardLive
+          ? 'Hide the right-hand video side-card slideshow so the video fills the full width — audio and video keep playing seamlessly (key C).'
+          : 'Slide the right-hand video side-card slideshow smoothly back into view without interrupting playback (key C).',
       );
     }
 
@@ -1839,11 +1839,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   // ---- Keyboard & USB Slide Clicker Bindings ----
   const onKeyDown = (e: KeyboardEvent) => {
+    // When a modal (e.g. Live Relay QRs) is open above Concert Mode, let the modal own Escape & all keys!
+    if (hasOpenModal()) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
     if (e.key === 'Escape') {
-      if (hasOpenModal()) return; // Let topmost modal handle Escape first without exiting Concert Mode!
       e.preventDefault();
       // Pressing Esc while in Full Screen cleanly exits Full Screen without kicking you out of Concert Mode!
       if (fullScreenMode) {

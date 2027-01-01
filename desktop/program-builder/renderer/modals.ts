@@ -99,6 +99,7 @@ export function positionPopoverMenu(pop: HTMLElement | null, anchor: HTMLElement
 
 export function showModal(title: string, body: HTMLElement, footerButtons: HTMLElement[], onClose?: () => void): () => void {
   ensureModalEscHandler();
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let closed = false;
   const entry = { backdrop: null as unknown as HTMLElement, close: () => {} };
   const close = () => {
@@ -108,31 +109,34 @@ export function showModal(title: string, body: HTMLElement, footerButtons: HTMLE
     if (idx >= 0) modalStack.splice(idx, 1);
     hideTooltipNow();
     backdrop.remove();
+    if (prevFocus && prevFocus.isConnected) {
+      try { prevFocus.focus({ preventScroll: true }); } catch { /* ignore */ }
+    }
     onClose?.();
   };
+  const modalEl = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
+    el('div', { class: 'modal-head' },
+      el('h2', null, title),
+      el('button', {
+        type: 'button',
+        class: 'oak-btn',
+        style: 'min-height:36px;padding:4px 12px',
+        'data-tip': 'Close this window (you can also press Escape or click outside this box).',
+        onclick: close,
+      }, '✕ Close'),
+    ),
+    el('div', { class: 'modal-body' }, body),
+    footerButtons.length ? el('div', { class: 'modal-foot' }, ...footerButtons) : null,
+  );
   const backdrop = el('div', {
     class: 'modal-backdrop',
     onclick: (e: MouseEvent) => { if (e.target === backdrop) close(); },
-  },
-    el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-      el('div', { class: 'modal-head' },
-        el('h2', null, title),
-        el('button', {
-          type: 'button',
-          class: 'oak-btn',
-          style: 'min-height:36px;padding:4px 12px',
-          'data-tip': 'Close this window (you can also press Escape or click outside this box).',
-          onclick: close,
-        }, '✕ Close'),
-      ),
-      el('div', { class: 'modal-body' }, body),
-      footerButtons.length ? el('div', { class: 'modal-foot' }, ...footerButtons) : null,
-    ),
-  );
+  }, modalEl);
   entry.backdrop = backdrop;
   entry.close = close;
   modalStack.push(entry);
   document.body.append(backdrop);
+  modalEl.focus({ preventScroll: true });
   return close;
 }
 
@@ -2589,6 +2593,7 @@ export function showJoinSegmentsModal(
 // ------------------------------------------------------------------ 13. Live Concert Cloud Relay QRs (Audience Live Cards + Dad's Private Operator Remote)
 
 export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void }): void {
+  if (document.querySelector('[data-relay-qr-modal="1"]')) return;
   const loaded = ctx.loaded;
   if (!loaded) {
     ctx.toast('Open a concert program first.', 'info');

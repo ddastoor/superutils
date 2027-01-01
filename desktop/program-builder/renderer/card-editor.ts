@@ -80,7 +80,7 @@ export function renderDisplayCardsSection(
     const toggleRow = el('label', {
       class: 'row',
       style: 'cursor:pointer;font-weight:700',
-      'data-tip': 'Start with the colorful right-hand side-card slideshow open in Concert Mode (you can slide it in or out anytime via the Hide Card / Side Card edge tab, and choose whether to bake it on Movie/USB export).',
+      'data-tip': 'Start with the colorful right-hand side-card slideshow open in Concert Mode (you can toggle it cleanly anytime via the Side Card: On / Off (C) button in the Concert Mode bottom bar, and choose whether to bake it on Movie/USB export).',
     },
       el('input', {
         type: 'checkbox',
