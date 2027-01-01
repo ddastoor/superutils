@@ -128,6 +128,195 @@ const win = await app.firstWindow();
 await win.setViewportSize({ width: 1280, height: 720 });
 await win.waitForSelector('.oak-header', { timeout: 15000 });
 
+// =========================================================================
+// Studio Animated Cursor, Golden Click Ripple & Tactile Click Audio Assets
+// =========================================================================
+const assetsDir = join(workRoot, 'studio_assets');
+mkdirSync(assetsDir, { recursive: true });
+const cursorPngPath = join(assetsDir, 'cursor.png');
+const rippleMovPath = join(assetsDir, 'ripple.mov');
+const clickWavPath = join(assetsDir, 'click.wav');
+
+// 1. Synthesize warm, subtle 28ms tactile click sound (44.1 kHz stereo 16-bit PCM WAV)
+{
+  const sr = 44100;
+  const durSec = 0.028;
+  const n = Math.round(sr * durSec);
+  const dataBytes = n * 4; // stereo 16-bit
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);  // PCM
+  buf.writeUInt16LE(2, 22);  // stereo
+  buf.writeUInt32LE(sr, 24);
+  buf.writeUInt32LE(sr * 4, 28);
+  buf.writeUInt16LE(4, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataBytes, 40);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const env = t < 0.0018 ? (t / 0.0018) : Math.exp(-(t - 0.0018) / 0.0052);
+    const wave = 0.56 * Math.sin(2 * Math.PI * 1120 * t)
+      + 0.34 * Math.sin(2 * Math.PI * 2480 * t)
+      + 0.10 * Math.sin(2 * Math.PI * 3950 * t);
+    const s = Math.max(-1, Math.min(1, wave * env * 0.72));
+    const v = Math.round(s * 32767);
+    buf.writeInt16LE(v, 44 + i * 4);
+    buf.writeInt16LE(v, 44 + i * 4 + 2);
+  }
+  writeFileSync(clickWavPath, buf);
+}
+
+// 2. Render crisp high-contrast 48x48 cursor.png (hotspot 6,4) & 12-frame 128x128 golden click ripple PNGs via Canvas
+{
+  const sprites = await win.evaluate(() => {
+    // Cursor 48x48 (tip hotspot at 6, 4)
+    const cc = document.createElement('canvas');
+    cc.width = 48; cc.height = 48;
+    const cctx = cc.getContext('2d');
+    cctx.save();
+    cctx.shadowColor = 'rgba(0,0,0,0.48)';
+    cctx.shadowBlur = 4;
+    cctx.shadowOffsetX = 2;
+    cctx.shadowOffsetY = 3;
+    cctx.beginPath();
+    cctx.moveTo(6, 4);
+    cctx.lineTo(6, 36);
+    cctx.lineTo(14.5, 28.5);
+    cctx.lineTo(20.5, 41);
+    cctx.lineTo(26, 38.2);
+    cctx.lineTo(20, 26);
+    cctx.lineTo(31.5, 26);
+    cctx.closePath();
+    cctx.fillStyle = '#fffdf8';
+    cctx.fill();
+    cctx.shadowColor = 'transparent';
+    cctx.lineWidth = 2.6;
+    cctx.lineJoin = 'round';
+    cctx.strokeStyle = '#1f1209';
+    cctx.stroke();
+    cctx.restore();
+    const cursorB64 = cc.toDataURL('image/png').split(',')[1];
+
+    // 12-frame expanding antique-gold click ripple (128x128, centered at 64, 64)
+    const ripples = [];
+    for (let i = 0; i < 12; i++) {
+      const u = i / 11;
+      const rc = document.createElement('canvas');
+      rc.width = 128; rc.height = 128;
+      const rctx = rc.getContext('2d');
+      const alpha = Math.pow(1 - u, 1.25);
+      // Warm soft burst
+      const innerR = 8 + u * 28;
+      rctx.beginPath();
+      rctx.arc(64, 64, innerR, 0, Math.PI * 2);
+      rctx.fillStyle = `rgba(255, 232, 163, ${(Math.pow(1 - u, 2) * 0.36).toFixed(3)})`;
+      rctx.fill();
+      // Expanding antique-gold ring
+      const outerR = 12 + u * 44;
+      rctx.beginPath();
+      rctx.arc(64, 64, outerR, 0, Math.PI * 2);
+      rctx.lineWidth = Math.max(1.5, 5.2 * (1 - 0.52 * u));
+      rctx.strokeStyle = `rgba(244, 193, 82, ${(alpha * 0.96).toFixed(3)})`;
+      rctx.stroke();
+      // Secondary crisp halo
+      if (u > 0.12) {
+        const u2 = (u - 0.12) / 0.88;
+        rctx.beginPath();
+        rctx.arc(64, 64, 10 + u2 * 32, 0, Math.PI * 2);
+        rctx.lineWidth = 2.2 * (1 - 0.5 * u2);
+        rctx.strokeStyle = `rgba(255, 245, 210, ${(Math.pow(1 - u2, 1.4) * 0.78).toFixed(3)})`;
+        rctx.stroke();
+      }
+      ripples.push(rc.toDataURL('image/png').split(',')[1]);
+    }
+    return { cursorB64, ripples };
+  });
+
+  writeFileSync(cursorPngPath, Buffer.from(sprites.cursorB64, 'base64'));
+  const ripDir = join(assetsDir, 'ripples');
+  mkdirSync(ripDir, { recursive: true });
+  for (let i = 0; i < sprites.ripples.length; i++) {
+    writeFileSync(join(ripDir, `r_${String(i).padStart(2, '0')}.png`), Buffer.from(sprites.ripples[i], 'base64'));
+  }
+  execFileSync(ffmpegBin, [
+    '-y',
+    '-framerate', '24',
+    '-i', join(ripDir, 'r_%02d.png'),
+    '-c:v', 'png',
+    '-pix_fmt', 'rgba',
+    rippleMovPath,
+  ], { stdio: 'ignore' });
+}
+
+// Per-beat animation metadata keyed by output PNG path + smooth continuous cursor tracking across beats
+const beatMetaByPng = new Map();
+let lastCursorPos = { x: 220, y: 500 };
+
+function computeTargetPointFromBox(box) {
+  if (!box || box.width < 4 || box.height < 4) return null;
+  // Aim directly at center for buttons/tabs/inputs; upper focal zone for giant cards/panels so text stays legible
+  const tx = box.width <= 380
+    ? Math.round(box.x + box.width * 0.5)
+    : Math.round(box.x + Math.min(box.width * 0.42, 190));
+  const ty = box.height <= 96
+    ? Math.round(box.y + box.height * 0.5)
+    : Math.round(box.y + Math.min(box.height * 0.28, 42));
+  return {
+    x: Math.max(48, Math.min(1232, tx)),
+    y: Math.max(24, Math.min(706, ty)),
+  };
+}
+
+/** Captures a clean pre-click frame + measures the exact click button point for live menu/popover open transitions! */
+async function captureBeforeClick(outPng, { selector, index = 0, lessonLabel, stepLabel, caption, captionBottom = 12, scrollTopZero = false }) {
+  await clearOverlay();
+  await win.mouse.move(1, 1).catch(() => {});
+  await win.evaluate((resetScroll) => {
+    (document.activeElement)?.blur?.();
+    const st = document.createElement('style');
+    st.id = 'pb-tut-clean-style';
+    st.textContent = '#pb-tooltip, .pb-tooltip, .toast-wrap, .toast { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }';
+    document.head.append(st);
+    if (resetScroll) {
+      const mainEl = document.querySelector('main.main-area');
+      if (mainEl) mainEl.scrollTop = 0;
+    }
+  }, scrollTopZero);
+  await win.waitForTimeout(60);
+
+  const box = await win.evaluate(({ sel, idx }) => {
+    const t = document.querySelectorAll(sel)[idx];
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    return r.width > 4 && r.height > 4 ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
+  }, { sel: selector, idx: index }).catch(() => null);
+
+  await win.evaluate(({ lessonLabel, stepLabel, caption, captionBottom }) => {
+    const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const wrap = document.createElement('div');
+    wrap.id = 'pb-tut-overlay';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:999998;pointer-events:none;font-family:"Noto Sans",sans-serif;';
+    wrap.innerHTML = `
+      <div style="position:fixed;top:12px;right:16px;padding:7px 15px;border-radius:999px;background:rgba(43,25,14,0.94);border:2px solid #d4a652;color:#fae0a2;font-size:15px;font-weight:800;letter-spacing:0.03em;box-shadow:0 6px 18px rgba(0,0,0,0.35);">
+        ${esc(lessonLabel)} · ${esc(stepLabel)}
+      </div>
+      <div style="position:fixed;left:36px;right:36px;bottom:${captionBottom}px;padding:11px 22px;border-radius:14px;background:rgba(32,19,11,0.93);border:2px solid #d4a652;color:#fffaf0;font-size:19px;line-height:1.35;font-weight:600;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.48);">
+        ${esc(caption)}
+      </div>
+    `;
+    document.body.append(wrap);
+  }, { lessonLabel, stepLabel, caption, captionBottom });
+
+  await win.waitForTimeout(60);
+  await win.screenshot({ path: outPng });
+  await clearOverlay();
+  return { png: outPng, target: computeTargetPointFromBox(box) };
+}
+
 async function openTopMenu(menuId) {
   await win.locator(`[data-top-menu-btn="${menuId}"]`).click();
   await win.waitForSelector(`[data-top-menu-pop="${menuId}"]`, { timeout: 5000 });
@@ -178,6 +367,9 @@ async function clearOverlay() {
 }
 
 async function captureTitleCard(outPng, { kicker, title, subtitle, footer }) {
+  if (!/Complete/i.test(String(kicker || ''))) {
+    lastCursorPos = { x: 220, y: 500 };
+  }
   await clearOverlay();
   await win.evaluate(({ kicker, title, subtitle, footer }) => {
     const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -197,7 +389,7 @@ async function captureTitleCard(outPng, { kicker, title, subtitle, footer }) {
   await clearOverlay();
 }
 
-async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true, scrollTopZero = false, captionBottom = 12 }) {
+async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotlightSelector, spotlightIndex = 0, scrollIntoView = true, scrollTopZero = false, captionBottom = 12, beforeClick = null }) {
   await clearOverlay();
   // Move cursor to neutral top-left corner, blur inputs, and hide any stray tooltips or transient toasts!
   await win.mouse.move(1, 1).catch(() => {});
@@ -307,6 +499,23 @@ async function captureLiveBeat(outPng, { lessonLabel, stepLabel, caption, spotli
   await win.waitForTimeout(70);
   await win.screenshot({ path: outPng });
   await clearOverlay();
+
+  // Record deterministic animated cursor glide + golden click ripple target for FFmpeg compositor
+  const targetPt = beforeClick?.target || computeTargetPointFromBox(box);
+  if (targetPt) {
+    let sx = lastCursorPos.x;
+    let sy = lastCursorPos.y;
+    // If previous position is almost identical to target, nudge start point gently so cursor always shows a clear approach
+    if (Math.hypot(targetPt.x - sx, targetPt.y - sy) < 60) {
+      sx = targetPt.x > 640 ? Math.max(80, targetPt.x - 190) : Math.min(1180, targetPt.x + 190);
+      sy = targetPt.y > 360 ? Math.max(70, targetPt.y - 120) : Math.min(580, targetPt.y + 120);
+    }
+    beatMetaByPng.set(outPng, {
+      beforePng: beforeClick?.png || null,
+      cursor: { sx: Math.round(sx), sy: Math.round(sy), tx: targetPt.x, ty: targetPt.y, clickAtSec: 1.38 },
+    });
+    lastCursorPos = { x: targetPt.x, y: targetPt.y };
+  }
 }
 
 async function buildLessonMp4(lessonId, lessonNum, title, isCore, beats) {
@@ -325,22 +534,91 @@ async function buildLessonMp4(lessonId, lessonNum, title, isCore, beats) {
     const b = beats[i];
     const audio = await synthAnanyaMp3(b.narration);
     const padTail = i === 0 || i === beats.length - 1 ? 0.55 : 0.65;
-    const totalDur = Math.max(2.8, Number((audio.durationSec + padTail).toFixed(2)));
+    const totalDur = Math.max(3.0, Number((audio.durationSec + padTail).toFixed(2)));
     const segMp4 = join(lessonWork, `seg_${String(i).padStart(2, '0')}.mp4`);
+    const meta = beatMetaByPng.get(b.png);
+    const fadeOutStart = Math.max(0.25, totalDur - 0.25).toFixed(2);
 
-    execFileSync(ffmpegBin, [
-      '-y',
-      '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', b.png,
-      '-i', audio.path,
-      '-filter_complex',
-      `[0:v]scale=1280:720,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st=${Math.max(0.25, totalDur - 0.25).toFixed(2)}:d=0.25[v];`
-      + `[1:a]adelay=200|200,apad=whole_dur=${totalDur},aresample=44100,aformat=channel_layouts=stereo[a]`,
-      '-map', '[v]', '-map', '[a]',
-      '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '24', '-r', '24', '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
-      '-shortest',
-      segMp4,
-    ], { stdio: 'ignore' });
+    if (meta?.cursor) {
+      const { sx, sy, tx, ty, clickAtSec } = meta.cursor;
+      const x0 = sx - 6;
+      const y0 = sy - 4;
+      const x1 = tx - 6;
+      const y1 = ty - 4;
+      const rx = tx - 64;
+      const ry = ty - 64;
+      const clickMs = Math.round(clickAtSec * 1000);
+      const ripStart = clickAtSec.toFixed(2);
+      const ripEnd = (clickAtSec + 0.50).toFixed(2);
+      const pressEnd = (clickAtSec + 0.11).toFixed(2);
+      const swapAt = (clickAtSec + 0.06).toFixed(2);
+      // Cubic smoothstep ease-in-out (0.35s -> 1.25s = 0.90s calm glide) + gentle natural arc + 2px click press dip
+      const pExpr = 'clip((t-0.35)/0.90,0,1)';
+      const eExpr = `(${pExpr}*${pExpr}*(3-2*${pExpr}))`;
+      const xExpr = `${x0}+(${x1 - x0})*${eExpr}`;
+      const yExpr = `${y0}+(${y1 - y0})*${eExpr}-26*sin(PI*${pExpr})+2*between(t,${ripStart},${pressEnd})`;
+
+      if (meta.beforePng && existsSync(meta.beforePng)) {
+        execFileSync(ffmpegBin, [
+          '-y',
+          '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', meta.beforePng,
+          '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', b.png,
+          '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', cursorPngPath,
+          '-itsoffset', ripStart, '-i', rippleMovPath,
+          '-i', audio.path,
+          '-i', clickWavPath,
+          '-filter_complex',
+          `[0:v]scale=1280:720,format=yuva420p[pre];`
+          + `[1:v]scale=1280:720,format=yuva420p,fade=t=in:st=${swapAt}:d=0.14:alpha=1[post];`
+          + `[pre][post]overlay=0:0:shortest=1[base];`
+          + `[base][3:v]overlay=x=${rx}:y=${ry}:eof_action=pass:enable='between(t,${ripStart},${ripEnd})'[r1];`
+          + `[r1][2:v]overlay=x='${xExpr}':y='${yExpr}':shortest=1,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st=${fadeOutStart}:d=0.25[v];`
+          + `[4:a]adelay=200|200,apad=whole_dur=${totalDur},aresample=44100,aformat=channel_layouts=stereo[voice];`
+          + `[5:a]volume=0.26,adelay=${clickMs}|${clickMs},aresample=44100,aformat=channel_layouts=stereo[clk];`
+          + `[voice][clk]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`,
+          '-map', '[v]', '-map', '[a]',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-r', '24', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+          '-t', String(totalDur),
+          segMp4,
+        ], { stdio: 'ignore' });
+      } else {
+        execFileSync(ffmpegBin, [
+          '-y',
+          '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', b.png,
+          '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', cursorPngPath,
+          '-itsoffset', ripStart, '-i', rippleMovPath,
+          '-i', audio.path,
+          '-i', clickWavPath,
+          '-filter_complex',
+          `[0:v]scale=1280:720,format=yuv420p[base];`
+          + `[base][2:v]overlay=x=${rx}:y=${ry}:eof_action=pass:enable='between(t,${ripStart},${ripEnd})'[r1];`
+          + `[r1][1:v]overlay=x='${xExpr}':y='${yExpr}':shortest=1,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st=${fadeOutStart}:d=0.25[v];`
+          + `[3:a]adelay=200|200,apad=whole_dur=${totalDur},aresample=44100,aformat=channel_layouts=stereo[voice];`
+          + `[4:a]volume=0.26,adelay=${clickMs}|${clickMs},aresample=44100,aformat=channel_layouts=stereo[clk];`
+          + `[voice][clk]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`,
+          '-map', '[v]', '-map', '[a]',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-r', '24', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+          '-t', String(totalDur),
+          segMp4,
+        ], { stdio: 'ignore' });
+      }
+    } else {
+      execFileSync(ffmpegBin, [
+        '-y',
+        '-loop', '1', '-framerate', '24', '-t', String(totalDur), '-i', b.png,
+        '-i', audio.path,
+        '-filter_complex',
+        `[0:v]scale=1280:720,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st=${fadeOutStart}:d=0.25[v];`
+        + `[1:a]adelay=200|200,apad=whole_dur=${totalDur},aresample=44100,aformat=channel_layouts=stereo[a]`,
+        '-map', '[v]', '-map', '[a]',
+        '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast', '-crf', '24', '-r', '24', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+        '-shortest',
+        segMp4,
+      ], { stdio: 'ignore' });
+    }
     segFiles.push(segMp4);
   }
 
@@ -569,7 +847,14 @@ try {
     });
     beats.push({ png: p1b, narration: 'Each new concert opens as a spacious blank slate with a slim File, Show, View, and Help menu bar at the very top so you get maximum room to work. Simply click Insert Segment Here right on the canvas whenever you want to add a piece.' });
 
-    // Beat 3: Opened "+ Insert Segment Here" Bar (4 Calm Groups + Reuse from Past Show…)
+    // Beat 3: Opened "+ Insert Segment Here" Bar (Live click-to-open transition!)
+    const preCore1Insert = await captureBeforeClick(join(lDir, '02_pre.png'), {
+      selector: '[data-insert-trigger]',
+      lessonLabel: 'Core Guide 1',
+      stepLabel: 'Step 3 of 6: + Insert Segment Here',
+      caption: 'Clicking + Insert Segment Here opens 4 calm menus (+ Audio, + Video, + Audio → Visual, + Pause / Stage) plus Reuse from Past Show!',
+      scrollTopZero: true,
+    });
     await win.locator('[data-insert-trigger]').first().click();
     await win.waitForSelector('[data-insert-slot-open="1"]', { timeout: 5000 });
     await win.waitForTimeout(160);
@@ -580,6 +865,7 @@ try {
       spotlightSelector: '[data-insert-slot-open="1"]',
       scrollIntoView: false,
       scrollTopZero: true,
+      beforeClick: preCore1Insert,
     });
     beats.push({ png: p2, narration: 'Clicking Insert Segment Here right at the spot you want opens four calm menus—Audio, Video, Audio to Visual, and Pause or Stage—plus Reuse from Past Show. Each segment creates one clean clip, so nothing ever feels crowded.' });
 
@@ -622,7 +908,14 @@ try {
     });
     beats.push({ png: p4, narration: 'Across the slim top bar, four tabs hold your entire evening: Audio and Video, Program Notes, Attendance, and Settings. The top right tracks whether your whole project is Ready or Needs Build, just like a smart checklist.' });
 
-    // Beat 6: Help Menu -> 33 Guided Video Tutorials + Big Pale-Yellow Tooltips!
+    // Beat 6: Help Menu -> 33 Guided Video Tutorials + Big Pale-Yellow Tooltips (Live click-to-open!)
+    const preCore1Help = await captureBeforeClick(join(lDir, '05_pre.png'), {
+      selector: '[data-top-menu-btn="help"]',
+      lessonLabel: 'Core Guide 1',
+      stepLabel: 'Step 6 of 6: Help Menu & 33 Guides',
+      caption: 'Rest your mouse on ANY button for a large pale-yellow help tip! Open Help ▾ anytime to browse all 33 short narrated guides.',
+      scrollTopZero: true,
+    });
     await openTopMenu('help');
     await win.waitForTimeout(160);
     const p5 = join(lDir, '05.png');
@@ -632,6 +925,7 @@ try {
       spotlightSelector: '[data-top-menu-pop="help"] [data-tutorials-btn="1"]',
       scrollIntoView: false,
       scrollTopZero: true,
+      beforeClick: preCore1Help,
     });
     beats.push({ png: p5, narration: 'If you ever wonder what any button does, rest your mouse over it for a large pale-yellow explanation, or open the Help menu at the top anytime to watch any of our thirty-three short narrated guides.' });
     await win.keyboard.press('Escape');
@@ -960,9 +1254,16 @@ try {
     });
     beats.push({ png: p2, narration: 'On concert evening, Concert Mode opens on this welcoming Lobby Screen. Click Sound and Screen Check to chime left and right hall speakers, and optionally play soft lobby music that fades out smoothly when you begin.' });
 
-    // Beat 3: Master Volume (80% start, 5% steps), Talk-Over Duck (20%), Clickable Seek Bar & Stage Tools ▾!
+    // Beat 3: Master Volume (80% start, 5% steps), Talk-Over Duck (20%), Clickable Seek Bar & Stage Tools ▾ (Live click-to-open!)
     await win.getByRole('button', { name: '▶ Begin Program (Segment 01)' }).click();
     await win.waitForTimeout(450);
+    const preCore5Tools = await captureBeforeClick(join(lDir, '03a_pre.png'), {
+      selector: '[data-concert-tools-btn="1"]',
+      lessonLabel: 'Core Guide 5',
+      stepLabel: 'Step 3 of 5: Volume, Talk-Over Duck & Stage Tools',
+      caption: 'Use 🔉 − / 🔊 80% / 🔊 + for smooth 5% volume steps, 🎙️ Talk Over (D) to glide music to 20% while speaking, click the seek bar, or open Stage Tools ▾ for +10s, Restart 0:00 & Live Hall Notices!',
+      captionBottom: 515,
+    });
     await win.locator('[data-concert-tools-btn="1"]').click();
     await win.waitForTimeout(260);
     const p3a = join(lDir, '03a.png');
@@ -971,7 +1272,8 @@ try {
       caption: 'Use 🔉 − / 🔊 80% / 🔊 + for smooth 5% volume steps, 🎙️ Talk Over (D) to glide music to 20% while speaking, click the seek bar, or open Stage Tools ▾ for +10s, Restart 0:00 & Live Hall Notices!',
       spotlightSelector: '[data-concert-volume-group="1"]',
       scrollIntoView: false,
-      captionBottom: 152,
+      captionBottom: 515,
+      beforeClick: preCore5Tools,
     });
     beats.push({ png: p3a, narration: 'Your console bar starts calmly at eighty percent volume with smooth five-percent up, down, and Mute buttons, plus a one-click Talk Over button that softly glides music down to twenty percent while you speak. Click anywhere on the golden seek bar to jump, or open Stage Tools for Forward ten seconds, Restart at zero, and one-tap Live Hall Notices for the projector and all audience phones.' });
     await win.locator('[data-concert-tools-btn="1"]').click();
@@ -1037,6 +1339,12 @@ try {
     });
     beats.push({ png: p0, narration: 'Core Guide 6: Delivering and exporting your finished show to another laptop, to one long MP4 movie or USB disk, syncing with Google Drive, and staying effortlessly updated.' });
 
+    const preCore6Deliver = await captureBeforeClick(join(lDir, '01_pre.png'), {
+      selector: '[data-deliver-btn="1"]',
+      lessonLabel: 'Core Guide 6',
+      stepLabel: 'Step 1 of 4: Build Project & Deliver / Export',
+      caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (One-File .zip), Any Laptop or TV (One Long .mp4 Movie or USB Disk), and Your Audience!',
+    });
     await win.getByRole('button', { name: 'Deliver / Export ▾' }).click();
     await win.waitForTimeout(220);
     const p1 = join(lDir, '01.png');
@@ -1045,6 +1353,7 @@ try {
       caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (One-File .zip), Any Laptop or TV (One Long .mp4 Movie or USB Disk), and Your Audience!',
       spotlightSelector: '[data-deliver-menu-pop="1"]',
       scrollIntoView: false,
+      beforeClick: preCore6Deliver,
     });
     beats.push({ png: p1, narration: 'Once your project is built and ready, open Deliver and Export at the top right. Everything is neatly grouped: export a One-File Concert Package zip for another laptop running Program Builder, export one long MP4 movie or numbered USB files for any laptop or TV without the app installed, or save an Audience Take-Home Pack.' });
 
@@ -1081,6 +1390,12 @@ try {
     await win.locator('.modal button:has-text("Close")').click();
     await win.waitForTimeout(180);
 
+    const preCore6Help = await captureBeforeClick(join(lDir, '04_pre.png'), {
+      selector: '[data-top-menu-btn="help"]',
+      lessonLabel: 'Core Guide 6',
+      stepLabel: 'Step 4 of 5: Menus, Fast Cloud Sync & Updates',
+      caption: 'Sign in with Google once in Settings to auto-sync all concerts cleanly across Linux & Windows (with automatic retry & resume), or check Help ▾ for Updates!',
+    });
     await openTopMenu('help');
     await win.waitForTimeout(160);
     const p4 = join(lDir, '04.png');
@@ -1089,6 +1404,7 @@ try {
       caption: 'Sign in with Google once in Settings to auto-sync all concerts cleanly across Linux & Windows (with automatic retry & resume), or check Help ▾ for Updates!',
       spotlightSelector: '[data-top-menu-pop="help"] [data-about-btn="1"]',
       scrollIntoView: false,
+      beforeClick: preCore6Help,
     });
     beats.push({ png: p4, narration: 'Use the slim top menus anytime: File for My Programs and fast Google Drive Cloud Sync—which starts syncing automatically the moment you sign in on a new computer, resumes cleanly after Wi-Fi drops, and opens your newest concert automatically—Show for Pre-Show Check and Volume Balance, View for text size and dark oak theme, and Help for all thirty-three video tutorials and one-click app updates.' });
     await win.keyboard.press('Escape');
