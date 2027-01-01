@@ -615,6 +615,19 @@ export function renderSettingsTab(ctx: AppCtx): HTMLElement {
               }
             }
             ctx.toast(`Synced! ${res.uploaded} uploaded, ${res.downloaded} downloaded, ${res.skipped} up to date.`, 'ok');
+            if ((res.downloaded > 0 || res.newProjectsPulled.length > 0)) {
+              try {
+                if (ctx.loaded) {
+                  ctx.loaded = await ctx.bridge.openProject(ctx.loaded.dir);
+                } else {
+                  const all = await ctx.bridge.listProjects();
+                  if (all.length > 0) {
+                    ctx.loaded = await ctx.bridge.openProject(all[0].dir);
+                    ctx.activeItemId = ctx.loaded.project.items[0]?.id || null;
+                  }
+                }
+              } catch { /* non-fatal */ }
+            }
             void ctx.refreshGDriveHeaderState();
             ctx.render();
           } catch (e: any) { ctx.toast(e?.message || 'Google Drive sync failed.', 'err'); }

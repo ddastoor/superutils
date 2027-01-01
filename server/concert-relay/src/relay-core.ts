@@ -373,6 +373,7 @@ export function createRelayServer(opts: RelayServerOptions) {
       slideSubtitle: p.slideSubtitle || '',
       ...(p.coverAssetHash ? { coverAssetHash: p.coverAssetHash } : {}),
       card: p.card || null,
+      ...(p.hallNotice ? { hallNotice: p.hallNotice } : {}),
       hostConnected: Boolean(room.hostSocket && room.hostSocket.readyState === WebSocket.OPEN),
     };
   }
@@ -407,6 +408,9 @@ export function createRelayServer(opts: RelayServerOptions) {
       speakingNotes: p?.speakingNotes || '',
       nextItemTitle: p?.nextItemTitle || '',
       pauseCueBanner: p?.pauseCueBanner || '',
+      volumePct: p?.volumePct ?? 80,
+      muted: Boolean(p?.muted),
+      ducked: Boolean(p?.ducked),
       segments: p?.segments || [],
       audienceCount: room.guests.size,
       maxAudience: room.record.maxAudience,
@@ -501,6 +505,10 @@ export function createRelayServer(opts: RelayServerOptions) {
       speakingNotes: clipStr(raw.speakingNotes, 4000),
       nextItemTitle: clipStr(raw.nextItemTitle, 140),
       pauseCueBanner: clipStr(raw.pauseCueBanner, 220),
+      volumePct: Math.max(0, Math.min(100, Math.round(raw.volumePct === undefined ? 80 : Number(raw.volumePct) || 0))),
+      muted: Boolean(raw.muted),
+      ducked: Boolean(raw.ducked),
+      hallNotice: clipStr(raw.hallNotice, 120),
       segments,
     };
   }
@@ -1452,11 +1460,15 @@ export function createRelayServer(opts: RelayServerOptions) {
             return;
           }
           const index = Number.isInteger(Number(msg.index)) ? Number(msg.index) : undefined;
+          const noticeText = action === 'notice' && typeof msg.noticeText === 'string'
+            ? clipStr(msg.noticeText, 120)
+            : undefined;
           safeSend(room.hostSocket, {
             type: 'cmd',
             cmdId,
             action,
             ...(index !== undefined ? { index } : {}),
+            ...(noticeText !== undefined ? { noticeText } : {}),
           });
           return;
         }

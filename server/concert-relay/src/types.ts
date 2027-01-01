@@ -8,8 +8,15 @@ export type RelayCommandAction =
   | 'pause'
   | 'toggle'
   | 'back5'
+  | 'fwd10'
+  | 'restart'
   | 'prev'
   | 'next'
+  | 'volUp'
+  | 'volDown'
+  | 'mute'
+  | 'duck'
+  | 'notice'
   | 'blackout'
   | 'fullscreen'
   | 'titleBar'
@@ -27,8 +34,15 @@ export const ALLOWED_OPERATOR_COMMANDS: ReadonlySet<RelayCommandAction> = new Se
   'pause',
   'toggle',
   'back5',
+  'fwd10',
+  'restart',
   'prev',
   'next',
+  'volUp',
+  'volDown',
+  'mute',
+  'duck',
+  'notice',
   'blackout',
   'fullscreen',
   'titleBar',
@@ -116,6 +130,8 @@ export interface AudienceLiveState {
   slideSubtitle: string;
   coverAssetHash?: string;
   card?: PublicConcertCard | null;
+  /** Optional plain-text hall announcement banner (e.g. "Tea Break — 10 Min"); strictly sanitized <= 120 chars. */
+  hallNotice?: string;
   hostConnected: boolean;
 }
 
@@ -153,6 +169,9 @@ export interface OperatorLiveState extends AudienceLiveState {
   speakingNotes: string;
   nextItemTitle: string;
   pauseCueBanner: string;
+  volumePct: number;
+  muted: boolean;
+  ducked: boolean;
   segments: OperatorSegmentEntry[];
   audienceCount: number;
   maxAudience: number;
@@ -197,5 +216,9 @@ export interface HostStatePush {
   speakingNotes?: string;
   nextItemTitle?: string;
   pauseCueBanner?: string;
+  volumePct?: number;
+  muted?: boolean;
+  ducked?: boolean;
+  hallNotice?: string;
   segments?: OperatorSegmentEntry[];
 }

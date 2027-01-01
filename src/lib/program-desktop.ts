@@ -406,8 +406,15 @@ export type RelayCommandAction =
   | 'pause'
   | 'toggle'
   | 'back5'
+  | 'fwd10'
+  | 'restart'
   | 'prev'
   | 'next'
+  | 'volUp'
+  | 'volDown'
+  | 'mute'
+  | 'duck'
+  | 'notice'
   | 'blackout'
   | 'fullscreen'
   | 'titleBar'
@@ -1394,11 +1401,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '07_rehearsal_concert_mode',
     number: 5,
-    rev: 9,
+    rev: 10,
     category: 'core',
     title: 'Rehearsal Mode, Concert Mode, Side Cards & Cloud Relay Remote',
-    summary: 'Previewing in Rehearsal Mode, auto-maximized concert-hall Display Card fonts, raised tactile console buttons, seamless Full Screen, visual Black Screen curtain without pausing audio, clean bottom-bar Side Card: On / Off (C) toggle, Quiet Pause screen-hold, Sound Check, Lobby Music, projector-safe Audience QR (with Lobby Screen QR & WhatsApp PNG copy), and shielded private Dad Remote with past/future concert protection.',
-    durationLabel: '1:36',
+    summary: 'Previewing in Rehearsal Mode, auto-maximized concert-hall Display Card fonts, raised tactile console buttons, live Master Volume (− / 80% Mute / +) & Talk-Over Duck (20%), clickable seek bar, Stage Tools (+10s, Restart 0:00 & Live Hall Notices synced to Projector & Audience phones), seamless Full Screen, visual Black Screen curtain without pausing audio, Side Card: On / Off (C), projector-safe Audience QR, and shielded private Dad Remote.',
+    durationLabel: '2:02',
     fileName: '07_rehearsal_concert_mode.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}07_rehearsal_concert_mode.mp4`,
   },
@@ -3398,7 +3405,7 @@ export interface DesktopBridge {
   disconnectRelayHost(): Promise<void>;
   pushRelayLiveState(payload: any): Promise<void>;
   onRelayStatus(cb: (status: RelayLiveStatus) => void): () => void;
-  onRelayCommand(cb: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number }) => void): () => void;
+  onRelayCommand(cb: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number; noticeText?: string }) => void): () => void;
   ackRelayCommand(cmdId: string, ok: boolean, error?: string): Promise<void>;
   copyPngDataUrlToClipboard(pngDataUrl: string): Promise<{ ok: boolean; width: number; height: number }>;
   savePngDataUrlImage(pngDataUrl: string, suggestedName: string): Promise<string | null>;

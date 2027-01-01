@@ -62,6 +62,69 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   let playbackGen = 0;
   let fadingToPause = false;
 
+  // Unified Master Volume (starts at 80%, 5% steps), Mute, Talk-Over Duck (20%), & Live Hall Notice
+  let masterVolumePct = 80;
+  let masterMuted = false;
+  let talkDuckActive = false;
+  let hallNoticeText = '';
+  let stageToolsOpen = false;
+  let volumeRampGen = 0;
+  let soundCheckMasterGain: GainNode | null = null;
+
+  const HALL_NOTICE_PRESETS: Array<{ label: string; text: string }> = [
+    { label: '🔇 Silence Phones', text: '🔇 Please Silence Mobile Phones' },
+    { label: '☕ Tea Break (10m)', text: '☕ Tea & Coffee Break — Resuming in 10 Minutes' },
+    { label: '♪ Intermission', text: '♪ Brief Intermission — Please Return Soon' },
+    { label: '★ Encore!', text: '★ Special Encore Coming Up!' },
+  ];
+
+  const effectiveMasterGain = (): number =>
+    masterMuted ? 0 : Math.max(0, Math.min(1, (masterVolumePct / 100) * (talkDuckActive ? 0.2 : 1)));
+
+  const applyLobbyVolume = (): void => {
+    if (!lobbyAudioEl) return;
+    lobbyAudioEl.volume = Math.max(0, Math.min(1, lobbyMusicVol * effectiveMasterGain()));
+  };
+
+  const applySoundCheckGain = (rampSec = 0.05): void => {
+    if (!soundCheckCtx || !soundCheckMasterGain) return;
+    try {
+      const now = soundCheckCtx.currentTime;
+      soundCheckMasterGain.gain.cancelScheduledValues(now);
+      soundCheckMasterGain.gain.setTargetAtTime(effectiveMasterGain(), now, Math.max(0.012, rampSec / 3));
+    } catch { /* ignore */ }
+  };
+
+  const applyMasterVolumeSmooth = (rampMs = 50): void => {
+    applyLobbyVolume();
+    applySoundCheckGain(rampMs / 1000);
+    const m = mediaEl;
+    if (!m || fadingToPause) return;
+    const target = effectiveMasterGain();
+    const myGen = ++volumeRampGen;
+    if (rampMs <= 0 || m.paused) {
+      m.volume = target;
+      return;
+    }
+    const startVol = m.volume;
+    if (Math.abs(startVol - target) < 0.002) {
+      m.volume = target;
+      return;
+    }
+    const steps = rampMs >= 200 ? 12 : 4;
+    const stepMs = Math.max(12, Math.round(rampMs / steps));
+    void (async () => {
+      for (let i = 1; i <= steps; i++) {
+        if (cleanedUp || myGen !== volumeRampGen || mediaEl !== m || fadingToPause) return;
+        m.volume = Math.max(0, Math.min(1, startVol + ((target - startVol) * i) / steps));
+        await new Promise((r) => setTimeout(r, stepMs));
+      }
+      if (!cleanedUp && myGen === volumeRampGen && mediaEl === m && !fadingToPause) {
+        m.volume = target;
+      }
+    })();
+  };
+
   let relayStatus: RelayLiveStatus = { state: 'disconnected', audienceCount: 0, maxAudience: project.relayRoom?.maxAudience || 50, operatorCount: 0 };
   let relayStateSeq = 0;
   let showLobbyAudienceQr = false;
@@ -155,23 +218,25 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   });
 
   // ---- Smooth, Race-Free Audio Fade Engine ----
-  const fadeAudio = async (m: HTMLMediaElement, targetVol: number, ms: number, gen: number): Promise<boolean> => {
+  const fadeAudio = async (m: HTMLMediaElement, targetVolFn: () => number, ms: number, gen: number): Promise<boolean> => {
     const startVol = m.volume;
     const steps = 10;
     const stepMs = Math.max(12, Math.round(ms / steps));
     for (let i = 1; i <= steps; i++) {
       if (cleanedUp || gen !== playbackGen || mediaEl !== m) return false;
-      m.volume = Math.max(0, Math.min(1, startVol + ((targetVol - startVol) * i) / steps));
+      const curTarget = targetVolFn();
+      m.volume = Math.max(0, Math.min(1, startVol + ((curTarget - startVol) * i) / steps));
       await new Promise((r) => setTimeout(r, stepMs));
     }
     if (cleanedUp || gen !== playbackGen || mediaEl !== m) return false;
-    m.volume = Math.max(0, Math.min(1, targetVol));
+    m.volume = Math.max(0, Math.min(1, targetVolFn()));
     return true;
   };
 
   const smoothPause = async (): Promise<void> => {
     const m = mediaEl;
     const gen = ++playbackGen;
+    ++volumeRampGen;
     if (!m) {
       playing = false;
       fadingToPause = false;
@@ -189,10 +254,10 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     fadingToPause = true;
     updateAllUI();
     syncExternalDisplays();
-    const completed = await fadeAudio(m, 0.02, 240, gen);
+    const completed = await fadeAudio(m, () => Math.min(m.volume, 0.02), 240, gen);
     if (!completed || cleanedUp || gen !== playbackGen || mediaEl !== m) return;
     m.pause();
-    m.volume = 1;
+    m.volume = effectiveMasterGain();
     fadingToPause = false;
     updateAllUI();
     syncExternalDisplays();
@@ -201,6 +266,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   const smoothPlay = async (): Promise<void> => {
     const m = mediaEl;
     const gen = ++playbackGen;
+    ++volumeRampGen;
     fadingToPause = false;
     pauseCueBanner = '';
     if (!m) {
@@ -214,12 +280,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     syncExternalDisplays();
 
     if (m.paused) {
-      m.volume = 0.08;
+      const targetNow = effectiveMasterGain();
+      m.volume = targetNow > 0 ? Math.min(targetNow, 0.08) : 0;
       try {
         await m.play();
       } catch {
         if (gen === playbackGen && mediaEl === m) {
-          m.volume = 1;
+          m.volume = effectiveMasterGain();
           playing = false;
           updateAllUI();
           syncExternalDisplays();
@@ -228,9 +295,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       }
     }
     if (cleanedUp || gen !== playbackGen || mediaEl !== m) return;
-    const completed = await fadeAudio(m, 1, 220, gen);
+    const completed = await fadeAudio(m, effectiveMasterGain, 220, gen);
     if (completed && gen === playbackGen && mediaEl === m) {
-      m.volume = 1;
+      m.volume = effectiveMasterGain();
     }
   };
 
@@ -267,6 +334,97 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     void smoothPlay();
   };
 
+  const forward10AndKeep = () => {
+    if (!mediaEl) return;
+    const dur = Number.isFinite(mediaEl.duration) && mediaEl.duration > 0 ? mediaEl.duration : 0;
+    const nextT = (mediaEl.currentTime || 0) + 10;
+    mediaEl.currentTime = dur > 0 ? Math.min(Math.max(0, dur - 0.5), nextT) : nextT;
+    updateClockInPlace();
+    updateSideNotesClocksOnly();
+    syncExternalDisplays();
+  };
+
+  const restartTrackFromZero = () => {
+    if (!mediaEl) return;
+    mediaEl.currentTime = 0;
+    cardIndex = 0;
+    const it = items[curIndex];
+    if (activeCardIframe && it) {
+      activeCardIframe.srcdoc = buildCardHtml(it, 0, false);
+    }
+    if (activeVideoSideCards.length > 0 && it) {
+      setVideoSideCardSlide(it, 0, true);
+    }
+    void smoothPlay();
+    updateClockInPlace();
+    updateSideNotesClocksOnly();
+    syncExternalDisplays();
+  };
+
+  const seekToFraction = (frac: number) => {
+    if (!mediaEl) return;
+    const dur = Number.isFinite(mediaEl.duration) && mediaEl.duration > 0 ? mediaEl.duration : 0;
+    if (dur <= 0) return;
+    mediaEl.currentTime = Math.max(0, Math.min(0.995, frac)) * dur;
+    updateClockInPlace();
+    updateSideNotesClocksOnly();
+    syncExternalDisplays();
+  };
+
+  const stepVolume = (deltaPct: number) => {
+    if (masterMuted) {
+      masterMuted = false;
+      if (deltaPct < 0 || masterVolumePct < 100) {
+        masterVolumePct = Math.max(0, Math.min(100, Math.round((masterVolumePct + deltaPct) / 5) * 5));
+      }
+    } else {
+      masterVolumePct = Math.max(0, Math.min(100, Math.round((masterVolumePct + deltaPct) / 5) * 5));
+    }
+    applyMasterVolumeSmooth(50);
+    updateControlsInPlace();
+    syncExternalDisplays();
+  };
+
+  const toggleMute = () => {
+    masterMuted = !masterMuted;
+    if (!masterMuted && masterVolumePct === 0) masterVolumePct = 50;
+    applyMasterVolumeSmooth(50);
+    updateControlsInPlace();
+    syncExternalDisplays();
+  };
+
+  const toggleTalkDuck = () => {
+    talkDuckActive = !talkDuckActive;
+    applyMasterVolumeSmooth(350);
+    updateControlsInPlace();
+    syncExternalDisplays();
+  };
+
+  const setStageToolsOpen = (open: boolean) => {
+    stageToolsOpen = Boolean(open);
+    stageToolsPop.hidden = !stageToolsOpen;
+    btnStageTools.classList.toggle('is-active', stageToolsOpen || Boolean(hallNoticeText));
+    btnStageTools.setAttribute('aria-expanded', String(stageToolsOpen));
+  };
+
+  const setHallNotice = (text: string) => {
+    const cleaned = String(text || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+    hallNoticeText = cleaned;
+    hallNoticeTextEl.textContent = cleaned;
+    hallNoticeBanner.hidden = !cleaned;
+    if (!cleaned) {
+      customNoticeInput.value = '';
+    } else if (!HALL_NOTICE_PRESETS.some((p) => p.text === cleaned)) {
+      customNoticeInput.value = cleaned;
+    }
+    updateToolsPopoverState();
+    updateControlsInPlace();
+    if (dualScreenActive) {
+      void ctx.bridge.sendStageState({ mode: 'notice-toggle', hallNotice: hallNoticeText });
+    }
+    syncExternalDisplays();
+  };
+
   // ---- Pure Visual-Only Black Screen Curtain (NEVER pauses audio or destroys media!) ----
   const setBlackout = (active: boolean) => {
     blackout = Boolean(active);
@@ -295,6 +453,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   const stopSoundCheck = (refresh = true) => {
     soundCheckActive = false;
     if (soundCheckTimer) { window.clearTimeout(soundCheckTimer); soundCheckTimer = null; }
+    soundCheckMasterGain = null;
     if (soundCheckCtx) { try { void soundCheckCtx.close(); } catch { /* ignore */ } soundCheckCtx = null; }
     soundCheckLayer.hidden = true;
     if (refresh) {
@@ -313,6 +472,10 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       if (AC) {
         const ac: AudioContext = new AC();
         soundCheckCtx = ac;
+        const masterGain = ac.createGain();
+        masterGain.gain.setValueAtTime(effectiveMasterGain(), ac.currentTime);
+        masterGain.connect(ac.destination);
+        soundCheckMasterGain = masterGain;
         const notes: Array<[number, number, number]> = [
           [523.25, 0.05, -0.7], // C5 Left
           [659.25, 0.75, 0.7],  // E5 Right
@@ -334,9 +497,9 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
             const p = ac.createStereoPanner();
             p.pan.value = pan;
             gain.connect(p);
-            p.connect(ac.destination);
+            p.connect(masterGain);
           } else {
-            gain.connect(ac.destination);
+            gain.connect(masterGain);
           }
           osc.start(t0);
           osc.stop(t0 + 1.45);
@@ -365,7 +528,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     } else if (lobbyAudioEl.src !== url) {
       lobbyAudioEl.src = url;
     }
-    lobbyAudioEl.volume = Math.max(0.05, Math.min(1, lobbyMusicVol));
+    applyLobbyVolume();
     void lobbyAudioEl.play().catch(() => {});
     lobbyMusicPlaying = true;
     if (curIndex === -1) renderLobbyStageContent();
@@ -538,10 +701,12 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     if (cleanedUp) return;
     cleanedUp = true;
     ++playbackGen;
+    ++volumeRampGen;
     if (tickTimer) { window.clearInterval(tickTimer); tickTimer = null; }
     stopSoundCheck(false);
     stopLobbyMusicImmediate();
     window.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('pointerdown', onDocPointerDown);
     offRelayStatus?.();
     offRelayCmd?.();
     offFullScreenChange?.();
@@ -610,6 +775,32 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     ),
   );
 
+  // Layer 3.5: Persistent Live Hall Notice Banner (below Black Screen curtain so blackout hides it cleanly!)
+  const hallNoticeTextEl = el('span', { class: 'concert-hall-notice-text' });
+  const hallNoticeBanner = el(
+    'div',
+    {
+      class: 'concert-hall-notice',
+      'data-concert-hall-notice': '1',
+      role: 'status',
+      'aria-live': 'polite',
+      hidden: true,
+    },
+    hallNoticeTextEl,
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'concert-hall-notice-dismiss',
+        'data-concert-hall-notice-clear': '1',
+        'aria-label': 'Clear Live Hall Notice',
+        'data-tip': 'Clear this Live Hall Notice from the projector and all audience phones.',
+        onclick: () => setHallNotice(''),
+      },
+      '✕',
+    ),
+  );
+
   // Layer 4: Pure Pitch-Black Visual Curtain (#000000, ZERO text on stage so mirrored projectors look truly black!)
   const blackoutCurtain = el('div', {
     class: 'stage-blackout-curtain',
@@ -624,6 +815,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     stageContentHost,
     audioSlot,
     soundCheckLayer,
+    hallNoticeBanner,
     blackoutCurtain,
   );
 
@@ -716,7 +908,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
             oninput: (e: Event) => {
               lobbyMusicVol = Number((e.target as HTMLInputElement).value) || 0.25;
               project.lobbyMusicVolume = lobbyMusicVol;
-              if (lobbyAudioEl) lobbyAudioEl.volume = lobbyMusicVol;
+              applyLobbyVolume();
             },
           }),
         ),
@@ -989,6 +1181,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         preload: 'auto',
         'data-media-url': pauseUrl,
       }) as HTMLAudioElement;
+      a.volume = effectiveMasterGain();
       bindMediaEvents(a, it, false);
       mediaEl = a;
       audioSlot.replaceChildren(a);
@@ -1025,6 +1218,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       'data-media-url': mediaUrl,
       style: isVid ? 'width:100%;height:100%;object-fit:contain;background:#000;display:block' : 'display:none',
     }) as HTMLMediaElement;
+    m.volume = effectiveMasterGain();
     bindMediaEvents(m, it, useLiveManualCards);
     mediaEl = m;
 
@@ -1381,6 +1575,237 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
   const clockEl = el('span', { class: 'concert-clock', 'data-concert-clock': '1', hidden: true }, '0:00 / 0:00');
 
+  // Compact Tactile Master Volume Cluster (🔉 − | 🔊 80% Mute | 🔊 +) & Talk-Over Duck (20%)
+  const btnVolDown = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn concert-vol-step',
+      'data-concert-vol-down': '1',
+      'aria-label': 'Volume down 5 percent',
+      'data-tip': 'Lower master concert volume by 5% smoothly (keys − or Down Arrow).',
+      onclick: () => stepVolume(-5),
+    },
+    '🔉 −',
+  ) as HTMLButtonElement;
+
+  const btnMute = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn concert-vol-readout',
+      'data-concert-mute-btn': '1',
+      'aria-pressed': 'false',
+      'data-tip': 'Mute or unmute all concert sound immediately (key M). Current master level: 80%.',
+      onclick: toggleMute,
+    },
+    '🔊 80%',
+  ) as HTMLButtonElement;
+
+  const btnVolUp = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn concert-vol-step',
+      'data-concert-vol-up': '1',
+      'aria-label': 'Volume up 5 percent',
+      'data-tip': 'Raise master concert volume by 5% smoothly (keys + or Up Arrow).',
+      onclick: () => stepVolume(5),
+    },
+    '🔊 +',
+  ) as HTMLButtonElement;
+
+  const volGroup = el(
+    'div',
+    { class: 'concert-vol-group', 'data-concert-volume-group': '1' },
+    btnVolDown,
+    btnMute,
+    btnVolUp,
+  );
+
+  const btnDuck = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn duck',
+      'data-concert-duck-btn': '1',
+      'aria-pressed': 'false',
+      'data-tip': 'Smoothly glide music down to 20% volume so you can speak into the microphone over the piece — click again (or press D) to glide smoothly back up.',
+      onclick: toggleTalkDuck,
+    },
+    '🎙️ Talk Over (D)',
+  ) as HTMLButtonElement;
+
+  // Slim Clickable Seek Progress Bar along the top of the console bar
+  const seekFillEl = el('div', { class: 'concert-seek-fill', 'data-concert-seek-fill': '1' });
+  const seekTrackEl = el(
+    'div',
+    {
+      class: 'concert-seek-track',
+      'data-concert-seek-bar': '1',
+      role: 'slider',
+      tabindex: '0',
+      'aria-label': 'Seek position in current piece',
+      'aria-valuemin': '0',
+      'aria-valuemax': '100',
+      'aria-valuenow': '0',
+      'data-tip': 'Click anywhere on this timeline bar to jump smoothly to that spot in the current piece.',
+    },
+    seekFillEl,
+  );
+  const seekFromClientX = (clientX: number) => {
+    const rect = seekTrackEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    seekToFraction((clientX - rect.left) / rect.width);
+  };
+  seekTrackEl.addEventListener('pointerdown', (ev: PointerEvent) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    seekFromClientX(ev.clientX);
+    const onMove = (mv: PointerEvent) => seekFromClientX(mv.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  seekTrackEl.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); ev.stopPropagation(); forward10AndKeep(); }
+    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); ev.stopPropagation(); rewind5AndResume(); }
+  });
+  const seekWrap = el('div', { class: 'concert-seek-wrap', hidden: true }, seekTrackEl);
+
+  // Neatly tucked Stage Tools ▾ Popover (+10s, Restart 0:00, 4 Live Hall Notice Presets + Custom Notice + Clear)
+  const btnFwd10 = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn sm',
+      'data-concert-fwd10-btn': '1',
+      'data-tip': 'Jump forward 10 seconds to skip long applause or quiet video intros (Shift+Right Arrow).',
+      onclick: () => forward10AndKeep(),
+    },
+    '⏩ Forward +10s',
+  ) as HTMLButtonElement;
+
+  const btnRestartTrack = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn sm',
+      'data-concert-restart-btn': '1',
+      'data-tip': 'Restart the current piece cleanly from 0:00 and play immediately (Shift+R).',
+      onclick: () => { restartTrackFromZero(); setStageToolsOpen(false); },
+    },
+    '⏮ Restart 0:00',
+  ) as HTMLButtonElement;
+
+  const noticePresetButtons: HTMLButtonElement[] = HALL_NOTICE_PRESETS.map((preset) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'concert-btn sm concert-notice-preset-btn',
+        'data-concert-notice-preset': preset.text,
+        'aria-pressed': 'false',
+        'data-tip': `Toggle "${preset.text}" live across the projector and all audience phones without pausing the music.`,
+        onclick: () => setHallNotice(hallNoticeText === preset.text ? '' : preset.text),
+      },
+      preset.label,
+    ) as HTMLButtonElement,
+  );
+
+  const customNoticeInput = el('input', {
+    type: 'text',
+    class: 'concert-notice-input',
+    maxlength: '120',
+    placeholder: 'Custom 1-line hall notice…',
+    'aria-label': 'Custom Live Hall Notice text',
+    'data-concert-notice-input': '1',
+    'data-tip': 'Type any short hall announcement (up to 120 characters) to display across the projector and all audience phones.',
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        setHallNotice(customNoticeInput.value);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setStageToolsOpen(false);
+      }
+    },
+  }) as HTMLInputElement;
+
+  const btnSendCustomNotice = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn sm gold',
+      'data-concert-notice-send': '1',
+      'data-tip': 'Show your custom hall notice immediately across the projector and all audience phones.',
+      onclick: () => setHallNotice(customNoticeInput.value),
+    },
+    'Show',
+  ) as HTMLButtonElement;
+
+  const btnClearNoticePop = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn sm',
+      'data-concert-notice-clear': '1',
+      'data-tip': 'Clear the active Live Hall Notice from the projector and all audience phones.',
+      onclick: () => setHallNotice(''),
+    },
+    '✕ Clear Active Notice',
+  ) as HTMLButtonElement;
+
+  const stageToolsPop = el(
+    'div',
+    { class: 'concert-tools-pop', 'data-concert-tools-pop': '1', hidden: true },
+    el('div', { class: 'concert-tools-heading' }, 'Seek & Track Jump'),
+    el('div', { class: 'concert-tools-grid2' }, btnFwd10, btnRestartTrack),
+    el('div', { class: 'concert-tools-heading' }, 'Live Hall Notice (Projector & Audience)'),
+    el('div', { class: 'concert-tools-grid2' }, ...noticePresetButtons),
+    el('div', { class: 'concert-tools-custom-row' }, customNoticeInput, btnSendCustomNotice),
+    btnClearNoticePop,
+  );
+
+  const btnStageTools = el(
+    'button',
+    {
+      type: 'button',
+      class: 'concert-btn',
+      'data-concert-tools-btn': '1',
+      'aria-expanded': 'false',
+      'data-tip': 'Open Stage Tools: Forward +10s, Restart Piece (0:00), and 1-tap Live Hall Notices for the projector & audience phones.',
+      onclick: () => setStageToolsOpen(!stageToolsOpen),
+    },
+    'Stage Tools ▾',
+  ) as HTMLButtonElement;
+
+  const stageToolsWrap = el('div', { class: 'concert-tools-wrap' }, btnStageTools, stageToolsPop);
+
+  const onDocPointerDown = (ev: PointerEvent) => {
+    if (!stageToolsOpen) return;
+    if (stageToolsWrap.contains(ev.target as Node)) return;
+    setStageToolsOpen(false);
+  };
+  document.addEventListener('pointerdown', onDocPointerDown);
+
+  function updateToolsPopoverState(): void {
+    const hasMedia = Boolean(mediaEl);
+    btnFwd10.disabled = !hasMedia;
+    btnRestartTrack.disabled = !hasMedia;
+    btnClearNoticePop.hidden = !hallNoticeText;
+    for (const b of noticePresetButtons) {
+      const txt = b.getAttribute('data-concert-notice-preset') || '';
+      const active = Boolean(txt && txt === hallNoticeText);
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', String(active));
+    }
+  }
+
   const waitCheckbox = el('input', {
     type: 'checkbox',
     checked: waitBetween,
@@ -1545,8 +1970,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
   const controlBar = el(
     'div',
     { class: 'concert-controls' },
-    el('div', { class: 'concert-btn-group' }, btnPrev, btnPlay, btnPause, btnBack5, btnNext, btnPrevCard, btnNextCard, clockEl),
-    el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnSideCard, btnBlackout, btnFullScreen, btnRemote, btnDadRemote, btnEditSeg, btnExit),
+    seekWrap,
+    el(
+      'div',
+      { class: 'concert-controls-rows' },
+      el('div', { class: 'concert-btn-group' }, btnPrev, btnPlay, btnPause, btnBack5, btnNext, btnPrevCard, btnNextCard, clockEl, volGroup, btnDuck),
+      el('div', { class: 'concert-btn-group' }, waitLabel, btnTitleBar, btnSideCard, btnBlackout, btnFullScreen, stageToolsWrap, btnRemote, btnDadRemote, btnEditSeg, btnExit),
+    ),
   );
 
   function updateClockInPlace(): void {
@@ -1556,9 +1986,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       (mediaEl && Number.isFinite(mediaEl.duration) && mediaEl.duration > 0 ? mediaEl.duration : 0) ||
       (it ? loaded.built[it.id]?.durationSec || 0 : 0);
     clockEl.hidden = !(curDur > 0);
+    seekWrap.hidden = !(curDur > 0 && Boolean(mediaEl));
     if (curDur > 0) {
       const nextText = `${fmtMinSec(curElapsed)} / ${fmtMinSec(curDur)}`;
       if (clockEl.textContent !== nextText) clockEl.textContent = nextText;
+      const pct = Math.max(0, Math.min(100, (curElapsed / curDur) * 100));
+      seekFillEl.style.width = `${pct.toFixed(1)}%`;
+      seekTrackEl.setAttribute('aria-valuenow', String(Math.round(pct)));
     }
   }
 
@@ -1581,6 +2015,8 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     btnPlay.setAttribute('aria-pressed', String(!isPausedState));
     const wantPlayLabel = isAutoStop ? 'CONTINUE' : 'PLAY';
     if (playLabelSpan.textContent !== wantPlayLabel) playLabelSpan.textContent = wantPlayLabel;
+    btnPrev.textContent = fullScreenMode ? '⏮ Prev' : '⏮ Previous';
+    btnBack5.textContent = fullScreenMode ? '↺ -5s (R)' : '↺ Back 5s (R)';
     const playTip = isAutoStop
       ? 'Continue past this Concert Auto-Pause and start playing the next segment right away (Spacebar).'
       : curIndex === -1
@@ -1651,7 +2087,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
     btnFullScreen.setAttribute('aria-pressed', String(fullScreenMode));
     setButtonTipAndText(
       btnFullScreen,
-      fullScreenMode ? '⤡ Exit Full Screen (Esc)' : '⤢ Full Screen (F)',
+      fullScreenMode ? '⤡ Exit Full Screen' : '⤢ Full Screen (F)',
       fullScreenMode
         ? 'Exit full screen and restore your Operator Notes sidebar without interrupting playback (or press Escape once).'
         : 'Enter full screen and hide the Operator Notes sidebar without interrupting playback (key F).',
@@ -1686,6 +2122,43 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
     // Rehearsal Edit button
     btnEditSeg.hidden = !(opts.mode === 'rehearsal' && Boolean(it));
+
+    // Master Volume Cluster & Talk-Over Duck (20%)
+    btnMute.classList.toggle('is-muted', masterMuted);
+    btnMute.setAttribute('aria-pressed', String(masterMuted));
+    setButtonTipAndText(
+      btnMute,
+      masterMuted ? '🔇 MUTED' : `🔊 ${masterVolumePct}%`,
+      masterMuted
+        ? `All concert sound is currently MUTED — click (or press M) to restore volume to ${masterVolumePct}%.`
+        : `Mute all concert sound immediately (key M). Current master level: ${masterVolumePct}%.`,
+    );
+    btnVolDown.disabled = !masterMuted && masterVolumePct <= 0;
+    btnVolUp.disabled = !masterMuted && masterVolumePct >= 100;
+
+    btnDuck.classList.toggle('is-ducked', talkDuckActive);
+    btnDuck.setAttribute('aria-pressed', String(talkDuckActive));
+    setButtonTipAndText(
+      btnDuck,
+      talkDuckActive
+        ? (fullScreenMode ? '🎙️ 20%' : '🎙️ Talking (20%)')
+        : (fullScreenMode ? '🎙️ Talk (D)' : '🎙️ Talk Over (D)'),
+      talkDuckActive
+        ? 'Music is softly ducked to 20% for speaking — click again (or press D) to glide smoothly back to full volume.'
+        : 'Smoothly glide music down to 20% volume so you can speak into the microphone over the piece — click again (or press D) to glide smoothly back up.',
+    );
+
+    btnStageTools.classList.toggle('is-active', stageToolsOpen || Boolean(hallNoticeText));
+    setButtonTipAndText(
+      btnStageTools,
+      hallNoticeText
+        ? (fullScreenMode ? 'Tools • Notice ▾' : 'Stage Tools • Notice ▾')
+        : (fullScreenMode ? 'Tools ▾' : 'Stage Tools ▾'),
+      hallNoticeText
+        ? `Live Hall Notice active ("${hallNoticeText}") — click to clear or open Seek (+10s / Restart) tools.`
+        : 'Open Stage Tools: Forward +10s, Restart Piece (0:00), and 1-tap Live Hall Notices for the projector & audience phones.',
+    );
+    updateToolsPopoverState();
 
     updateClockInPlace();
   }
@@ -1867,6 +2340,10 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         speakingNotes: it?.speakingNotes || '',
         nextItemTitle: nextIt?.title || '',
         pauseCueBanner,
+        volumePct: masterVolumePct,
+        muted: masterMuted,
+        ducked: talkDuckActive,
+        hallNotice: hallNoticeText,
         segments: items.map((seg, si) => ({
           index: si,
           serial: serialPlan.get(seg.id)?.serialLabel || (seg.kind === 'stop' ? 'PAUSE' : 'SLIDE'),
@@ -1876,12 +2353,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       });
     }
 
-    // Sync Dual-Screen Projector Window if active (blackout is always an independent persistent curtain layer!)
+    // Sync Dual-Screen Projector Window if active (blackout & hallNotice are independent persistent layers!)
     if (!dualScreenActive) return;
     if (soundCheckActive) {
       void ctx.bridge.sendStageState({
         mode: 'sound-check',
         blackout,
+        hallNotice: hallNoticeText,
         title: 'Testing Hall Speakers & Projector Framing',
         subtitle: 'Confirm all 4 golden corners are visible and the concert chime fills the hall.',
       });
@@ -1890,6 +2368,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       void ctx.bridge.sendStageState({
         mode: 'lobby',
         blackout,
+        hallNotice: hallNoticeText,
         kicker: 'Welcome to Tonight’s Program',
         title: project.title,
         subtitle: project.notes?.subtitle || 'Program begins shortly — please take your seats',
@@ -1909,6 +2388,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       void ctx.bridge.sendStageState({
         mode: 'curtain',
         blackout,
+        hallNotice: hallNoticeText,
         kicker: 'Thank You for Attending',
         title: project.title,
         subtitle: ctx.settings.nextProgramTeaser || 'We hope you enjoyed this evening of music.',
@@ -1916,23 +2396,24 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       });
     } else if (it?.kind === 'pause') {
       // Quiet Pause (todo.md #50): hold the previous segment visual silently on projector too!
-      void ctx.bridge.sendStageState({ mode: 'hold', blackout });
+      void ctx.bridge.sendStageState({ mode: 'hold', blackout, hallNotice: hallNoticeText });
     } else if (it?.kind === 'stop') {
       void ctx.bridge.sendStageState({
         mode: 'slide',
         blackout,
+        hallNotice: hallNoticeText,
         kicker: 'Brief Pause',
         title: it.slideSubtitle?.trim() || project.title,
         subtitle: 'Program will resume shortly',
       });
     } else if (it?.kind === 'slide') {
-      void ctx.bridge.sendStageState({ mode: 'slide', blackout, kicker: 'Intermission / Live Talk', title: it.title, subtitle: it.slideSubtitle || '' });
+      void ctx.bridge.sendStageState({ mode: 'slide', blackout, hallNotice: hallNoticeText, kicker: 'Intermission / Live Talk', title: it.title, subtitle: it.slideSubtitle || '' });
     } else if (it && loaded.built[it.id]) {
       const b = loaded.built[it.id];
       const isBakedVid = /\.mp4$/i.test(b.diskFile);
       const useLiveManualCards = it.kind === 'mp3' && (it.displayCards?.length || 0) > 0 && it.cardAdvanceMode === 'manual' && b.rawFile;
       if (useLiveManualCards) {
-        void ctx.bridge.sendStageState({ mode: 'card-html', blackout, html: buildCardHtml(it, cardIndex, false) });
+        void ctx.bridge.sendStageState({ mode: 'card-html', blackout, hallNotice: hallNoticeText, html: buildCardHtml(it, cardIndex, false) });
       } else if (isBakedVid) {
         const sideCards = getRenderableSideCards(it);
         const useRaw = it.kind === 'mp4' && sideCards.length > 0 && b.rawFile;
@@ -1942,6 +2423,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         void ctx.bridge.sendStageState({
           mode: 'video',
           blackout,
+          hallNotice: hallNoticeText,
           videoUrl: vUrl,
           playing,
           timeSec: elapsed,
@@ -1955,6 +2437,7 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
         void ctx.bridge.sendStageState({
           mode: 'mp3-title',
           blackout,
+          hallNotice: hallNoticeText,
           kicker: `${spec?.serialLabel || ''} · ${project.title}`,
           title: it.title,
           subtitle: it.artist || '',
@@ -1972,6 +2455,10 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
 
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (stageToolsOpen) {
+        setStageToolsOpen(false);
+        return;
+      }
       // Pressing Esc while in Full Screen cleanly exits Full Screen without kicking you out of Concert Mode!
       if (fullScreenMode) {
         setFullScreen(false);
@@ -1982,8 +2469,14 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       return;
     }
     if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlayPause(); return; }
+    if (e.key === 'ArrowRight' && e.shiftKey) { e.preventDefault(); forward10AndKeep(); return; }
     if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); goTo(curIndex + 1, !waitBetween); return; }
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goTo(curIndex - 1, true); return; }
+    if (e.key === '+' || e.key === '=' || e.key === 'ArrowUp') { e.preventDefault(); stepVolume(5); return; }
+    if (e.key === '-' || e.key === '_' || e.key === 'ArrowDown') { e.preventDefault(); stepVolume(-5); return; }
+    if (e.key.toLowerCase() === 'm') { e.preventDefault(); toggleMute(); return; }
+    if (e.key.toLowerCase() === 'd') { e.preventDefault(); toggleTalkDuck(); return; }
+    if (e.key.toLowerCase() === 'r' && e.shiftKey) { e.preventDefault(); restartTrackFromZero(); return; }
     if (e.key.toLowerCase() === 'r') { e.preventDefault(); rewind5AndResume(); return; }
     if (e.key.toLowerCase() === 'b') { e.preventDefault(); toggleBlackout(); return; }
     if (e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFullScreen(); return; }
@@ -2034,6 +2527,13 @@ export function mountStageOverlay(ctx: AppCtx, opts: StageControllerOpts): HTMLE
       else if (a === 'pause') pressPause();
       else if (a === 'toggle') togglePlayPause();
       else if (a === 'back5') rewind5AndResume();
+      else if (a === 'fwd10') forward10AndKeep();
+      else if (a === 'restart') restartTrackFromZero();
+      else if (a === 'volUp') stepVolume(5);
+      else if (a === 'volDown') stepVolume(-5);
+      else if (a === 'mute') toggleMute();
+      else if (a === 'duck') toggleTalkDuck();
+      else if (a === 'notice') setHallNotice(cmd.noticeText || '');
       else if (a === 'next') goTo(curIndex + 1, !waitBetween);
       else if (a === 'prev') goTo(curIndex - 1, true);
       else if (a === 'nextCard') stepCard(1);

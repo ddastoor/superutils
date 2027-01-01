@@ -1208,7 +1208,7 @@ try {
     const m = document.querySelector('.stage-overlay audio, .stage-overlay video');
     return { paused: m ? m.paused : true, vol: m ? m.volume : 0, playPressed: document.querySelector('[data-concert-play-btn="1"]')?.getAttribute('aria-pressed') };
   });
-  ok(!afterRace.paused && afterRace.vol > 0.9 && afterRace.playPressed === 'true', `rapid mid-fade PAUSE -> PLAY stayed playing cleanly at vol=${afterRace.vol.toFixed(2)} (zero fade race!)`);
+  ok(!afterRace.paused && Math.abs(afterRace.vol - 0.8) < 0.04 && afterRace.playPressed === 'true', `rapid mid-fade PAUSE -> PLAY stayed playing cleanly at master 80% vol=${afterRace.vol.toFixed(2)} (zero fade race!)`);
 
   // Jump to Segment 03 (baked MP4 with Display Card) -> stays in Normal View; toggling Title Bar never destroys <video>!
   if (existsSync(localPiperOnnx)) {
@@ -2419,7 +2419,7 @@ try {
       ok(copiedCmd === 'relay-ctl update', `Copy Update Command copied "${copiedCmd}" to OS clipboard`);
 
       // Now simulate VM caught up to latest version -> badge switches to green "Up to date" and update bar disappears!
-      mockRelayLatestPayload = { version: '2.2.0', protocolVersion: 2, commit: 'local', shortCommit: 'local' };
+      mockRelayLatestPayload = { version: '2.3.0', protocolVersion: 2, commit: 'local', shortCommit: 'local' };
       await win.locator('[data-relay-test-btn="1"]').click();
       await win.waitForFunction(
         () => (document.querySelector('[data-relay-status-badge="1"]')?.textContent || '').includes('Up to date'),
@@ -2778,6 +2778,185 @@ try {
         { timeout: 6000 },
       );
 
+      // 5b. v1.0.37: Master Volume (starts at 80%, 5% steps, Mute), Talk-Over Duck (20%), Clickable Seek Bar, Stage Tools ▾ (+10s, Restart 0:00, Live Hall Notices), 1024px zero-overflow & Dad/Audience Mobile Remote Sync!
+      // Jump cleanly to the 14s Christmas Carols Two-Slide so we have ample 14s headroom for smooth fades, seek, +10s & restart!
+      await opPage.locator('#jumpList button:has-text("Christmas Carols Two-Slide")').first().click();
+      await win.waitForFunction(() => {
+        const m = document.querySelector('.stage-overlay video, .stage-overlay audio');
+        return Boolean(m && Number.isFinite(m.duration) && m.duration >= 12 && Math.abs(m.volume - 0.8) < 0.03);
+      }, undefined, { timeout: 6000 });
+      const initVol = await win.evaluate(() => {
+        const m = document.querySelector('.stage-overlay video, .stage-overlay audio');
+        return {
+          label: (document.querySelector('[data-concert-mute-btn="1"]')?.textContent || '').trim(),
+          vol: m ? Number(m.volume.toFixed(3)) : -1,
+        };
+      });
+      ok(
+        initVol.label === '🔊 80%' && Math.abs(initVol.vol - 0.8) < 0.04,
+        `Concert Mode starts at master 80% (${initVol.label}, mediaEl.volume=${initVol.vol})`,
+      );
+      await assertAllVisibleButtonsHaveTooltips(win, 'Concert Mode v1.0.37 Console Bar (Volume + Talk Over + Stage Tools)');
+
+      // Step Vol + -> 85%, Vol - -> 80%, Keyboard ArrowDown -> 75%, ArrowUp -> 80%
+      await win.locator('[data-concert-vol-up="1"]').click();
+      await win.waitForTimeout(120);
+      ok((await win.locator('[data-concert-mute-btn="1"]').innerText()).trim() === '🔊 85%', 'Vol + stepped master volume cleanly to 85%');
+      await win.locator('[data-concert-vol-down="1"]').click();
+      await win.locator('[data-concert-vol-down="1"]').click();
+      await win.waitForTimeout(140);
+      ok((await win.locator('[data-concert-mute-btn="1"]').innerText()).trim() === '🔊 75%', 'Vol − stepped master volume cleanly to 75%');
+      await win.keyboard.press('ArrowUp');
+      await win.waitForTimeout(120);
+      ok((await win.locator('[data-concert-mute-btn="1"]').innerText()).trim() === '🔊 80%', 'Keyboard ArrowUp stepped master volume back to 80%');
+
+      // Talk-Over Duck (20% of master -> 0.80 * 0.20 = 0.16 over 350ms!) & restore via shortcut D
+      await win.locator('[data-concert-duck-btn="1"]').click();
+      await win.waitForTimeout(480);
+      const duckedSnap = await win.evaluate(() => {
+        const m = document.querySelector('.stage-overlay video, .stage-overlay audio');
+        return {
+          text: (document.querySelector('[data-concert-duck-btn="1"]')?.textContent || '').trim(),
+          vol: m ? Number(m.volume.toFixed(3)) : -1,
+        };
+      });
+      ok(
+        duckedSnap.text.includes('Talking (20%)') && Math.abs(duckedSnap.vol - 0.16) < 0.04,
+        `Talk-Over Duck smoothly glided volume to 20% of master (${duckedSnap.text}, mediaEl.volume=${duckedSnap.vol})`,
+      );
+      await win.keyboard.press('d');
+      await win.waitForTimeout(480);
+      const unduckedVol = await win.evaluate(() => document.querySelector('.stage-overlay video, .stage-overlay audio')?.volume ?? -1);
+      ok(Math.abs(unduckedVol - 0.8) < 0.04, `Pressing D restored smooth master volume (${unduckedVol.toFixed(2)})`);
+
+      // Mute (M) -> 0 -> unmute (M) -> 0.80, then test persistence at 70% across Pause->Resume & track switch!
+      await win.keyboard.press('m');
+      await win.waitForTimeout(130);
+      const mutedSnap = await win.evaluate(() => ({
+        text: (document.querySelector('[data-concert-mute-btn="1"]')?.textContent || '').trim(),
+        vol: document.querySelector('.stage-overlay video, .stage-overlay audio')?.volume ?? -1,
+      }));
+      ok(mutedSnap.text === '🔇 MUTED' && mutedSnap.vol === 0, 'Mute (M) silenced audio cleanly to 0');
+      await win.keyboard.press('m');
+      await win.waitForTimeout(130);
+      await win.locator('[data-concert-vol-down="1"]').click();
+      await win.locator('[data-concert-vol-down="1"]').click();
+      await win.waitForTimeout(130); // now 70%
+      await win.locator('[data-concert-pause-btn="1"]').click();
+      await win.waitForTimeout(320);
+      await win.locator('[data-concert-play-btn="1"]').click();
+      await win.waitForTimeout(360);
+      const afterResumeVol = await win.evaluate(() => document.querySelector('.stage-overlay video, .stage-overlay audio')?.volume ?? -1);
+      ok(Math.abs(afterResumeVol - 0.7) < 0.04, `Master volume persisted at 70% across Pause -> Resume (${afterResumeVol.toFixed(2)}, never jumped to 1.0!)`);
+
+      // Clickable Seek Progress Bar -> click at ~50% width -> jumps currentTime cleanly!
+      const seekRect = await win.locator('[data-concert-seek-bar="1"]').boundingBox();
+      ok(Boolean(seekRect && seekRect.width > 120), 'Clickable seek progress bar is visible across top of console bar');
+      await win.mouse.click(seekRect.x + seekRect.width * 0.5, seekRect.y + seekRect.height / 2);
+      await win.waitForTimeout(180);
+      const afterSeekT = await win.evaluate(() => {
+        const m = document.querySelector('.stage-overlay video, .stage-overlay audio');
+        return m ? { t: m.currentTime, dur: m.duration } : { t: -1, dur: 0 };
+      });
+      ok(
+        afterSeekT.dur > 0 && Math.abs(afterSeekT.t - afterSeekT.dur * 0.5) < 1.8,
+        `Clickable seek bar jumped cleanly to ~50% (${afterSeekT.t.toFixed(1)}s / ${afterSeekT.dur.toFixed(1)}s)`,
+      );
+
+      // Open Stage Tools ▾ popover -> verify tooltips, toggle '📵 Silence Phones' -> verify synced Live Hall Notice on Mom + Audience + Dad!
+      await win.locator('[data-concert-tools-btn="1"]').click();
+      await win.waitForSelector('[data-concert-tools-pop="1"]:not([hidden])', { timeout: 4000 });
+      await assertAllVisibleButtonsHaveTooltips(win, 'Stage Tools ▾ Popover');
+      await win.locator('[data-concert-notice-preset*="Silence Mobile Phones"]').click();
+      await win.waitForSelector('[data-concert-hall-notice="1"]:not([hidden])', { timeout: 4000 });
+      await audPage.waitForFunction(
+        () => (document.querySelector('[data-aud-hall-notice="1"]')?.textContent || '').includes('Silence Mobile Phones'),
+        undefined,
+        { timeout: 6000 },
+      );
+      await opPage.waitForFunction(
+        () => (document.querySelector('#opNoticeText')?.textContent || '').includes('Silence Mobile Phones'),
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Live Hall Notice synced immediately across Concert Mode, Dad Remote & Audience Phone without pausing music');
+      await win.screenshot({ path: join(shotsDir, '25_concert_volume_tools.png') });
+      await audPage.screenshot({ path: join(shotsDir, '27_audience_hall_notice.png') });
+
+      // Pressing Escape closes ONLY Stage Tools ▾ popover (keeps Concert Mode open!)
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(180);
+      ok(
+        (await win.locator('[data-concert-tools-pop="1"]').isHidden()) && (await win.locator('.stage-overlay').isVisible()),
+        'Escape dismissed ONLY Stage Tools ▾ popover while keeping Concert Mode open',
+      );
+
+      // Verify 1024x768 Concert Mode layout geometry (zero horizontal overflow or clipped console buttons!)
+      await win.setViewportSize({ width: 1024, height: 768 });
+      await win.waitForTimeout(220);
+      await assertCleanGeometry(win, 'Concert Mode v1.0.37 Console Bar at 1024x768');
+      await win.setViewportSize({ width: 1400, height: 900 });
+      await win.waitForTimeout(200);
+
+      // Dad's Mobile Phone Remote: rapid Vol + taps (120ms throttle), Talk-Over Duck, Countdown Bar, Seek (+10s / Restart 0:00) & Tea Break Hall Notice!
+      await opPage.waitForFunction(
+        () => (document.querySelector('#btnMute')?.textContent || '').includes('70%'),
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(
+        (await opPage.locator('#pieceProgWrap').isVisible()) && (await opPage.locator('#pieceRem').innerText()).includes('left'),
+        'Dad Phone Remote displays live piece countdown bar & remaining time badge',
+      );
+      await opPage.click('#btnVolUp');
+      await opPage.waitForTimeout(160);
+      await opPage.click('#btnVolUp');
+      await win.waitForFunction(
+        () => (document.querySelector('[data-concert-mute-btn="1"]')?.textContent || '').trim() === '🔊 80%',
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Dad Phone Remote rapid Vol + taps synced Mom’s Concert Mode smoothly 70% -> 80%');
+
+      await opPage.click('#btnDuck');
+      await win.waitForFunction(
+        () => (document.querySelector('[data-concert-duck-btn="1"]')?.textContent || '').includes('Talking (20%)'),
+        undefined,
+        { timeout: 6000 },
+      );
+      await opPage.locator('#toolsPanel summary').click();
+      await opPage.waitForTimeout(200);
+      await opPage.screenshot({ path: join(shotsDir, '26_dad_remote_volume_controls.png') });
+      await opPage.click('#btnRestart');
+      await win.waitForFunction(
+        () => (document.querySelector('.stage-overlay video, .stage-overlay audio')?.currentTime ?? 99) < 2.0,
+        undefined,
+        { timeout: 6000 },
+      );
+      await opPage.waitForTimeout(480);
+      await opPage.click('#btnFwd10');
+      await win.waitForTimeout(200);
+      await opPage.locator('[data-op-notice*="Tea & Coffee Break"]').click();
+      await audPage.waitForFunction(
+        () => (document.querySelector('[data-aud-hall-notice="1"]')?.textContent || '').includes('Tea & Coffee Break'),
+        undefined,
+        { timeout: 6000 },
+      );
+      await opPage.click('#btnClearNoticeTop');
+      await audPage.waitForFunction(
+        () => document.querySelector('[data-aud-hall-notice="1"]')?.classList.contains('hidden') === true,
+        undefined,
+        { timeout: 6000 },
+      );
+      await opPage.waitForTimeout(480);
+      await opPage.click('#btnDuck'); // turn Talk-Over Duck back off cleanly
+      await win.waitForFunction(
+        () => (document.querySelector('[data-concert-duck-btn="1"]')?.textContent || '').includes('Talk Over'),
+        undefined,
+        { timeout: 6000 },
+      );
+      ok(true, 'Dad Phone Remote Talk-Over Duck, Restart 0:00, Forward +10s & Tea Break Hall Notice synced end-to-end across Laptop + Audience Phone!');
+
       // 6. v1.0.34: Live 'Lock New Guest Joins' blocks 2nd brand-new mobile guest while keeping seated guest connected + 'End Concert (Mark Concluded)' flips mobile phones to Concluded & stale scans return HTTP 410!
       await win.locator('[data-concert-audience-qr-btn="1"]').click();
       await win.waitForSelector('[data-relay-lock-joins="1"]', { timeout: 8000 });
@@ -2824,6 +3003,25 @@ try {
       await win.waitForTimeout(260);
       await audCtx.close();
       await opCtx.close();
+
+      // 7. v1.0.37: Verify Rehearsal Mode shares the exact same Volume (80%), Talk Over (D), Seek Bar & Stage Tools ▾ controls!
+      await win.locator('[data-top-menu-btn="show"]').click();
+      await win.waitForSelector('[data-menu-item="rehearse"]', { timeout: 4000 });
+      await win.locator('[data-menu-item="rehearse"]').click();
+      await win.waitForTimeout(250);
+      if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+        await win.locator('[data-guard-continue-anyway="1"]').click();
+      }
+      await win.waitForSelector('.stage-overlay [data-concert-volume-group="1"]', { timeout: 8000 });
+      ok(
+        (await win.locator('[data-concert-mute-btn="1"]').innerText()).trim() === '🔊 80%'
+          && (await win.locator('[data-concert-duck-btn="1"]').isVisible())
+          && (await win.locator('[data-concert-tools-btn="1"]').isVisible()),
+        'Rehearsal Mode renders identical Volume (80%), Talk Over (D) & Stage Tools ▾ console controls',
+      );
+      await assertAllVisibleButtonsHaveTooltips(win, 'Rehearsal Mode v1.0.37 Console Bar');
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(220);
     } finally {
       if (mobileBrowser) await mobileBrowser.close();
       await relaySrv.stop();

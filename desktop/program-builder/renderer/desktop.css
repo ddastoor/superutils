@@ -1272,6 +1272,44 @@ body.oak-dark .yt-clip-row.is-invalid {
   background: radial-gradient(circle at 50% 45%, #3a2315 0%, #160e09 80%);
 }
 .stage-soundcheck-layer[hidden] { display: none !important; }
+.concert-hall-notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  max-width: min(860px, calc(100% - 36px));
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(62, 39, 25, 0.96) 0%, rgba(33, 19, 11, 0.96) 100%);
+  border: 2px solid #f3c778;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  color: #fff8ec;
+  font-weight: 800;
+  font-size: 1.05em;
+  line-height: 1.25;
+}
+.concert-hall-notice[hidden] { display: none !important; }
+.concert-hall-notice-text { text-align: center; }
+.concert-hall-notice-dismiss {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(243, 199, 120, 0.65);
+  background: rgba(255, 248, 232, 0.12);
+  color: #fff8ec;
+  font-weight: 800;
+  font-size: 0.86em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.concert-hall-notice-dismiss:hover { background: rgba(243, 199, 120, 0.28); }
 .stage-blackout-curtain {
   position: absolute; inset: 0; z-index: 30;
   background: #000000;
@@ -1295,18 +1333,87 @@ body.oak-dark .yt-clip-row.is-invalid {
   border: none;
   border-radius: 0;
 }
+.stage-overlay.full-stage .concert-controls {
+  padding: 5px 10px 7px;
+  gap: 5px;
+}
+.stage-overlay.full-stage .concert-controls-rows,
+.stage-overlay.full-stage .concert-btn-group {
+  gap: 4px;
+}
+.stage-overlay.full-stage .concert-btn {
+  min-height: 36px;
+  padding: 4px 7px;
+  font-size: 0.8em;
+  gap: 4px;
+}
+.stage-overlay.full-stage .concert-big-play,
+.stage-overlay.full-stage .concert-big-pause {
+  min-height: 38px;
+  min-width: 78px;
+  padding: 4px 10px;
+  font-size: 0.88em;
+}
+.stage-overlay.full-stage .concert-clock {
+  min-width: 72px;
+  padding: 4px 6px;
+  font-size: 0.8em;
+}
+.stage-overlay.full-stage .concert-vol-group .concert-btn {
+  min-height: 36px;
+  padding: 4px 6px;
+}
+.stage-overlay.full-stage .concert-vol-group .concert-vol-readout {
+  min-width: 64px;
+}
 
 /* Tactile Hardware-Style Concert Console Bar */
 .concert-controls {
   background: linear-gradient(180deg, #2b1a10 0%, #1b1009 100%);
   border-top: 2px solid var(--oak-brass);
-  padding: 10px 14px;
+  padding: 7px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+}
+.concert-controls-rows {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+  width: 100%;
+}
+.concert-seek-wrap {
+  width: 100%;
+  padding: 2px 0;
+}
+.concert-seek-wrap[hidden] { display: none !important; }
+.concert-seek-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 248, 232, 0.16);
+  border: 1px solid rgba(201, 157, 82, 0.45);
+  cursor: pointer;
+  overflow: hidden;
+  transition: height 0.12s ease, border-color 0.12s ease;
+}
+.concert-seek-track:hover,
+.concert-seek-track:focus-visible {
+  height: 13px;
+  border-color: #f4cc7b;
+  outline: none;
+}
+.concert-seek-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c99742 0%, #f6ce7c 100%);
+  pointer-events: none;
+  transition: width 0.2s linear;
 }
 .concert-btn-group {
   display: flex;
@@ -1314,6 +1421,113 @@ body.oak-dark .yt-clip-row.is-invalid {
   gap: 8px;
   flex-wrap: wrap;
 }
+.concert-vol-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border-radius: 10px;
+}
+.concert-vol-group .concert-btn {
+  border-radius: 0;
+  min-height: 44px;
+  padding: 7px 10px;
+}
+.concert-vol-group .concert-vol-step:first-child {
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+  border-right-width: 1px;
+}
+.concert-vol-group .concert-vol-readout {
+  min-width: 88px;
+  font-variant-numeric: tabular-nums;
+  border-left-width: 1px;
+  border-right-width: 1px;
+}
+.concert-vol-group .concert-vol-step:last-child {
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+  border-left-width: 1px;
+}
+.concert-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+.concert-btn.is-muted {
+  background: linear-gradient(180deg, #982c3a 0%, #751f2b 58%, #58161f 100%);
+  border-color: #f4a4ae;
+  color: #fff5f6;
+  font-weight: 800;
+}
+.concert-btn.duck.is-ducked {
+  background: linear-gradient(180deg, #f3be49 0%, #d4901d 58%, #b2720f 100%);
+  border-color: #fff4cf;
+  color: #1a1005;
+  font-weight: 800;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 0 4px rgba(243, 190, 73, 0.5),
+    0 3px 0 #523204;
+}
+.concert-tools-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.concert-tools-pop {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  z-index: 120;
+  width: min(370px, calc(100vw - 28px));
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #2d1c12 0%, #1d110a 100%);
+  border: 2px solid #e3b863;
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.concert-tools-pop[hidden] { display: none !important; }
+.concert-tools-heading {
+  font-size: 0.78em;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3c778;
+  padding-top: 2px;
+}
+.concert-tools-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.concert-tools-grid2 .concert-btn {
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+}
+.concert-tools-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.concert-notice-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #b9904f;
+  background: #140c07;
+  color: #fff8ec;
+  font-family: var(--font-ui);
+  font-size: 0.88em;
+}
+.concert-notice-input::placeholder { color: #b8a38b; }
+.concert-notice-input:focus { outline: 2px solid #f3c778; border-color: #f3c778; }
 .concert-clock {
   color: #f4cc7b;
   font-weight: 800;

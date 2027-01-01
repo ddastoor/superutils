@@ -915,8 +915,8 @@ try {
     await captureTitleCard(p0, {
       kicker: 'Core Guide 5 of 6 · Show Time',
       title: 'Rehearsal Mode, Concert Mode & Big Controls',
-      subtitle: 'Practice calmly at home, test hall speakers, play soft lobby music, and run the evening with Big PLAY & Big PAUSE.',
-      footer: 'Tactile Console · Seamless Full Screen · Side Cards · Cloud Relay QRs',
+      subtitle: 'Practice calmly at home, run the evening with Big PLAY & PAUSE, adjust Volume & Talk-Over Duck, and broadcast Live Hall Notices.',
+      footer: 'Master Volume & Talk Over · Seek & Stage Tools · Side Cards · Cloud Relay Remote',
     });
     beats.push({ png: p0, narration: 'Core Guide 5: Rehearsal Mode and Concert Mode—everything you need for a smooth, joyful concert evening.' });
 
@@ -933,11 +933,11 @@ try {
     await win.waitForTimeout(300);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 1 of 4: Rehearsal Mode',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 1 of 5: Rehearsal Mode',
       caption: 'At home, open Show ▾ → Rehearse Show to preview every piece with your private notes beside it. Click Edit This Segment anytime!',
       spotlightSelector: 'button:has-text("Edit This Segment")',
       scrollIntoView: false,
-      captionBottom: 132,
+      captionBottom: 152,
     });
     beats.push({ png: p1, narration: 'Before concert day, open the Show menu and click Rehearse Show to preview your program at home. If you spot a tweak, click Edit This Segment to jump straight to that exact card.' });
     await win.getByRole('button', { name: 'Exit Rehearsal' }).click();
@@ -953,25 +953,40 @@ try {
     await win.waitForTimeout(300);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 2 of 4: Concert Lobby',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 2 of 5: Concert Lobby',
       caption: 'Concert Mode opens on a warm Welcome Screen! Run Sound & Screen Check before guests arrive, and play optional Soft Lobby Music.',
       spotlightSelector: 'button:has-text("Sound & Screen Check")',
       scrollIntoView: false,
     });
     beats.push({ png: p2, narration: 'On concert evening, Concert Mode opens on this welcoming Lobby Screen. Click Sound and Screen Check to chime left and right hall speakers, and optionally play soft lobby music that fades out smoothly when you begin.' });
 
-    // Beat 3: Tactile Console Buttons, Seamless Full Screen & Pure Black Screen Curtain!
+    // Beat 3: Master Volume (80% start, 5% steps), Talk-Over Duck (20%), Clickable Seek Bar & Stage Tools ▾!
     await win.getByRole('button', { name: '▶ Begin Program (Segment 01)' }).click();
     await win.waitForTimeout(450);
+    await win.locator('[data-concert-tools-btn="1"]').click();
+    await win.waitForTimeout(260);
+    const p3a = join(lDir, '03a.png');
+    await captureLiveBeat(p3a, {
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 5: Volume, Talk-Over Duck & Stage Tools',
+      caption: 'Use 🔉 − / 🔊 80% / 🔊 + for smooth 5% volume steps, 🎙️ Talk Over (D) to glide music to 20% while speaking, click the seek bar, or open Stage Tools ▾ for +10s, Restart 0:00 & Live Hall Notices!',
+      spotlightSelector: '[data-concert-volume-group="1"]',
+      scrollIntoView: false,
+      captionBottom: 152,
+    });
+    beats.push({ png: p3a, narration: 'Your console bar starts calmly at eighty percent volume with smooth five-percent up, down, and Mute buttons, plus a one-click Talk Over button that softly glides music down to twenty percent while you speak. Click anywhere on the golden seek bar to jump, or open Stage Tools for Forward ten seconds, Restart at zero, and one-tap Live Hall Notices for the projector and all audience phones.' });
+    await win.locator('[data-concert-tools-btn="1"]').click();
+    await win.waitForTimeout(200);
+
+    // Beat 4: Tactile Console Buttons, Seamless Full Screen & Pure Black Screen Curtain!
     await win.locator('[data-concert-fullscreen-btn="1"]').click();
     await win.waitForTimeout(350);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 3 of 4: Tactile Controls, Full Screen, Black Screen & Side Cards',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 5: Full Screen, Black Screen & Side Cards',
       caption: 'Toggle ⤢ Full Screen, ■ Black Screen, or Side Card: On / Off (C) cleanly from the bottom bar — zero overlays over the video!',
       spotlightSelector: '[data-concert-blackout-btn="1"]',
       scrollIntoView: false,
-      captionBottom: 88,
+      captionBottom: 120,
     });
     beats.push({ png: p3, narration: 'Every concert control sits cleanly in the raised console bar at the bottom, never covering your video. Toggle Full Screen, the pure pitch-black Black Screen curtain, or Side Card On and Off anytime and your music and video keep playing seamlessly without pausing, while Quiet Pauses hold the previous screen cleanly.' });
 
@@ -980,16 +995,16 @@ try {
       await win.waitForTimeout(260);
     }
 
-    // Beat 4: Private Est. Finish Clock, Projector-Safe Audience QR & Shielded Dad Remote
+    // Beat 5: Private Est. Finish Clock, Projector-Safe Audience QR & Shielded Dad Remote
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 5', stepLabel: 'Step 4 of 4: Finish Clock, Projector-Safe Audience QR & Dad Remote',
-      caption: 'Audience QR is 100% projector-safe (copy a PNG poster straight to WhatsApp or show on the Lobby Screen!), while Dad Remote stays shielded behind a private curtain!',
+      lessonLabel: 'Core Guide 5', stepLabel: 'Step 5 of 5: Finish Clock, Projector-Safe Audience QR & Dad Remote',
+      caption: 'Audience QR is 100% projector-safe! Dad Remote mirrors Volume, Talk Over, Hall Notices, Screen Wake Lock, Countdown Bar & A−/A+ Speaking Notes on your phone.',
       spotlightSelector: '[data-concert-audience-qr-btn="1"]',
       scrollIntoView: false,
-      captionBottom: 132,
+      captionBottom: 152,
     });
-    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes. Audience QR is completely projector-safe—copy a crisp PNG poster straight to WhatsApp, project it on the Welcome Lobby Screen, lock new joins, or mark the concert concluded so old scans say the concert is over. Dad Remote is a separate private button that stays shielded behind a privacy curtain until you click Reveal.' });
+    beats.push({ png: p4, narration: 'Your private side panel tracks your Estimated Finish Time and speaking notes. Audience QR is completely projector-safe—copy a crisp PNG poster straight to WhatsApp or project it on the Welcome Lobby Screen. Dad Remote stays shielded behind a privacy curtain and gives you full volume, Talk Over, Seek, Hall Notices, Screen Wake Lock, a live piece countdown bar, and resizable speaking notes right in your hand.' });
 
     await win.keyboard.press('Escape');
     await win.waitForTimeout(260);

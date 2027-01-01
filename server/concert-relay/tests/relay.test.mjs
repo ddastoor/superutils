@@ -752,6 +752,125 @@ try {
     assert.equal(typeof ah.builtAt, 'string');
   });
 
+  await test('18. v2.3.0 Volume, Talk-Over Duck, Seek & Hall Notice commands enforce strict Operator/Audience isolation', async () => {
+    const audHtml = await (await fetch(`${baseUrl}/a/future_mozart_03`)).text();
+    const opHtml = await (await fetch(`${baseUrl}/r/future_mozart_03`)).text();
+    assert.match(audHtml, /data-aud-hall-notice="1"/);
+    assert.match(opHtml, /id="btnVolDown"/);
+    assert.match(opHtml, /id="btnMute"/);
+    assert.match(opHtml, /id="btnVolUp"/);
+    assert.match(opHtml, /id="btnDuck"/);
+    assert.match(opHtml, /data-op-tools-drawer="1"/);
+    assert.match(opHtml, /id="pillWake"/);
+    assert.match(opHtml, /id="pieceProgFill"/);
+    assert.match(opHtml, /id="btnNotesLarger"/);
+
+    const hostWs = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    hostWs.send(JSON.stringify({ type: 'auth', role: 'host', roomId: 'future_mozart_03', adminSecret: ADMIN_SECRET }));
+    assert.equal((await hostWs.nextMsg()).type, 'authed');
+
+    const opAuth = await (await fetch(`${baseUrl}/api/auth/operator`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', pin: '777888', clientId: 'dad_v23_op' }),
+    })).json();
+    const opWs = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    opWs.send(JSON.stringify({ type: 'auth', role: 'operator', roomId: 'future_mozart_03', sessionToken: opAuth.sessionToken, clientId: 'dad_v23_op' }));
+    assert.equal((await opWs.nextMsg()).type, 'authed');
+    await opWs.nextMsg();
+
+    const gAuth = await (await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'future_mozart_03', code: '7777', clientId: 'aud_v23_g1' }),
+    })).json();
+    const gWs = await connectWs(wsUrl, { Origin: `http://127.0.0.1:${port}` });
+    gWs.send(JSON.stringify({ type: 'auth', role: 'guest', roomId: 'future_mozart_03', sessionToken: gAuth.sessionToken, clientId: 'aud_v23_g1' }));
+    assert.equal((await gWs.nextMsg()).type, 'authed');
+    await gWs.nextMsg();
+
+    // Host pushes volumePct=75, muted=false, ducked=true, hallNotice + private speakingNotes
+    hostWs.send(JSON.stringify({
+      type: 'state',
+      state: {
+        stateSeq: 101,
+        stageMode: 'title',
+        blackout: false,
+        itemTitle: 'Symphony No. 40',
+        currentIndex: 0,
+        totalItems: 3,
+        playing: true,
+        volumePct: 75,
+        muted: false,
+        ducked: true,
+        hallNotice: '☕ Tea & Coffee Break — Resuming in 10 Minutes',
+        speakingNotes: 'SECRET DAD NOTE',
+      },
+    }));
+
+    const waitState = async (ws) => {
+      for (let i = 0; i < 6; i++) {
+        const m = await ws.nextMsg();
+        if (m.type === 'state' && m.state?.stateSeq === 101) return m.state;
+      }
+      throw new Error('did not receive stateSeq 101');
+    };
+    const [opSt, gSt] = await Promise.all([waitState(opWs), waitState(gWs)]);
+    assert.equal(opSt.volumePct, 75);
+    assert.equal(opSt.muted, false);
+    assert.equal(opSt.ducked, true);
+    assert.equal(opSt.hallNotice, '☕ Tea & Coffee Break — Resuming in 10 Minutes');
+    assert.equal(opSt.speakingNotes, 'SECRET DAD NOTE');
+
+    // Audience gets ONLY hallNotice — NEVER volumePct, muted, ducked, or speakingNotes!
+    assert.equal(gSt.hallNotice, '☕ Tea & Coffee Break — Resuming in 10 Minutes');
+    assert.equal('volumePct' in gSt, false);
+    assert.equal('muted' in gSt, false);
+    assert.equal('ducked' in gSt, false);
+    assert.equal('speakingNotes' in gSt, false);
+
+    // Operator sends all 7 new commands -> Host receives every one cleanly
+    const newCmds = [
+      { action: 'volUp' },
+      { action: 'volDown' },
+      { action: 'mute' },
+      { action: 'duck' },
+      { action: 'fwd10' },
+      { action: 'restart' },
+      { action: 'notice', noticeText: '🔇 Please Silence Mobile Phones' },
+    ];
+    for (let i = 0; i < newCmds.length; i++) {
+      const c = newCmds[i];
+      opWs.send(JSON.stringify({ type: 'cmd', cmdId: `v23_${i}`, ...c }));
+      let got = null;
+      for (let k = 0; k < 5; k++) {
+        const m = await hostWs.nextMsg();
+        if (m.type === 'cmd') { got = m; break; }
+      }
+      assert.ok(got, `Host should receive ${c.action}`);
+      assert.equal(got.action, c.action);
+      if (c.noticeText) assert.equal(got.noticeText, c.noticeText);
+    }
+
+    // Guest attempting Operator commands MUST be rejected silently (never forwarded to Host!)
+    gWs.send(JSON.stringify({ type: 'cmd', cmdId: 'evil_vol', action: 'volUp' }));
+    gWs.send(JSON.stringify({ type: 'cmd', cmdId: 'evil_notice', action: 'notice', noticeText: 'HACKED' }));
+    opWs.send(JSON.stringify({ type: 'cmd', cmdId: 'sentinel_duck', action: 'duck' }));
+    let sentinel = null;
+    for (let k = 0; k < 5; k++) {
+      const m = await hostWs.nextMsg();
+      if (m.type === 'cmd') {
+        assert.notEqual(m.cmdId, 'evil_vol');
+        assert.notEqual(m.cmdId, 'evil_notice');
+        if (m.cmdId === 'sentinel_duck') { sentinel = m; break; }
+      }
+    }
+    assert.ok(sentinel, 'Host received only Operator sentinel command while rejecting Guest commands');
+
+    hostWs.close(); opWs.close(); gWs.close();
+    await Promise.all([waitClose(hostWs), waitClose(opWs), waitClose(gWs)]);
+  });
+
   console.log(`\nALL ${passed}/${passed} CONCERT RELAY SECURITY & RESILIENCE TESTS PASSED ✓`);
 } finally {
   await relay.stop();

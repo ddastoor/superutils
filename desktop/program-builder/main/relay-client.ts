@@ -34,7 +34,7 @@ export interface RelayClientDeps {
   secretCodec: SecretCodec;
   compressImage?: (filePath: string) => Buffer | null;
   onStatus: (status: RelayLiveStatus) => void;
-  onCommand: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number }) => void;
+  onCommand: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number; noticeText?: string }) => void;
 }
 
 export function makeQrSvg(text: string): string {
@@ -811,6 +811,7 @@ export class ConcertRelayClient {
           cmdId: typeof msg.cmdId === 'string' ? msg.cmdId : undefined,
           action: msg.action as RelayCommandAction,
           index: Number.isInteger(Number(msg.index)) ? Number(msg.index) : undefined,
+          ...(typeof msg.noticeText === 'string' ? { noticeText: msg.noticeText } : {}),
         });
       } else if (msg.type === 'error') {
         this.emitStatus({ lastError: String(msg.message || 'Relay error') });

@@ -209,6 +209,8 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
   .waiting-badge{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:10px 16px;border-radius:999px;background:rgba(227,184,99,0.14);border:1px solid rgba(227,184,99,0.45);color:#f3c778;font-weight:700;font-size:0.92em}
   .countdown-pill{display:inline-block;margin:0 0 14px;padding:8px 14px;border-radius:999px;background:rgba(227,184,99,0.16);border:1px solid rgba(227,184,99,0.55);color:#f5d08a;font-weight:800;font-size:0.9rem;line-height:1.35}
   .countdown-pill.hidden{display:none}
+  .hall-notice-bar{width:calc(100% - 24px);max-width:760px;margin:10px auto 0;padding:11px 16px;border-radius:14px;background:linear-gradient(135deg,#4f2e12,#2f1b0d);border:1.5px solid #e3b863;color:#fff7e6;text-align:center;font-weight:800;font-size:calc(0.98rem * var(--scale));letter-spacing:0.01em;box-shadow:0 8px 24px rgba(0,0,0,0.45);flex-shrink:0}
+  .hall-notice-bar.hidden{display:none}
   .card-frame.short-boost .c-body{font-size:1.18em;line-height:1.58}
   .blackout-screen{position:fixed;inset:0;background:#000;z-index:20;display:none;align-items:center;justify-content:center;padding:24px;text-align:center}
   .blackout-screen.on{display:flex}
@@ -240,6 +242,7 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
         <button type="button" class="mini-btn" id="btnWake" aria-pressed="false">Screen Awake</button>
       </div>
     </header>
+    <div class="hall-notice-bar hidden" id="audNoticeBanner" data-aud-hall-notice="1" role="status" aria-live="polite"></div>
     <main class="stage-main">
       <article class="card-frame theme-oak" id="cardFrame" data-audience-card="1" aria-live="polite"></article>
     </main>
@@ -263,6 +266,7 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
   const errMsg = document.getElementById('errMsg');
   const connDot = document.getElementById('connDot');
   const connText = document.getElementById('connText');
+  const audNoticeBanner = document.getElementById('audNoticeBanner');
   const cardFrame = document.getElementById('cardFrame');
   const blackoutScreen = document.getElementById('blackoutScreen');
   const btnFontDown = document.getElementById('btnFontDown');
@@ -400,6 +404,10 @@ export function renderAudiencePage(room: RelayRoomRecord, nonce: string): string
     const isBlack = Boolean(st.blackout || st.stageMode === 'blackout');
     blackoutScreen.classList.toggle('on', isBlack);
     blackoutScreen.setAttribute('aria-hidden', String(!isBlack));
+
+    const noticeStr = typeof st.hallNotice === 'string' ? st.hallNotice.trim() : '';
+    audNoticeBanner.textContent = noticeStr;
+    audNoticeBanner.classList.toggle('hidden', !noticeStr);
 
     const sig = JSON.stringify({
       m: st.stageMode,
@@ -700,8 +708,13 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   .now{font-size:clamp(1.2rem,1rem + 1.5vw,1.5rem);font-weight:800;margin:4px 0 3px;line-height:1.22}
   .sub{font-size:0.92rem;color:#d6c4ae;font-weight:600}
   .eta{font-size:0.9rem;color:#f3c778;font-weight:700;margin-top:4px}
+  .prog-track{height:6px;border-radius:999px;background:#3a2a1f;overflow:hidden;margin-top:8px}
+  .prog-fill{height:100%;width:0%;background:linear-gradient(90deg,#c99d52,#f5d08a);transition:width 0.35s linear}
+  .prog-meta{display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:#d6c4ae;font-weight:700;margin-top:4px}
   .cue{margin-top:8px;background:#3a2815;border:1px solid #c99d52;border-radius:10px;padding:8px 10px;font-size:0.88rem;color:#fde6b0;display:none}
   .cue.show{display:block}
+  .notice-pill-active{margin-top:8px;background:#4f2e12;border:1.5px solid #e3b863;border-radius:10px;padding:8px 10px;font-size:0.86rem;color:#fff7e6;font-weight:800;display:none;justify-content:space-between;align-items:center;gap:8px}
+  .notice-pill-active.show{display:flex}
 
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
@@ -714,13 +727,21 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   button.ctrl.pause.active{background:#945819;box-shadow:0 0 0 3px rgba(243,199,120,0.4)}
   button.ctrl.black.active{background:#090909;border-color:#f3c778;color:#f3c778}
   button.ctrl.on{background:#4f3320;border-color:#f3c778;color:#fde6b0}
+  button.ctrl.duck.active{background:#8b4a10;border-color:#f8cf7a;color:#fff8e6;box-shadow:0 0 0 3px rgba(243,199,120,0.35)}
+  button.ctrl.muted{background:#7d1f2a;border-color:#f08a96;color:#fff0f2}
   button.ctrl.danger{background:#6b1e28;border-color:#c95b67}
   button.ctrl.sm{min-height:46px;padding:10px 8px;font-size:0.9rem}
+  .pill-btn{cursor:pointer;font-family:inherit;touch-action:manipulation}
   .hidden{display:none!important}
 
   .notes{background:#261b14;border:1.5px solid #594333;border-left:4px solid #e3b863;border-radius:14px;padding:12px 14px}
-  .notes h3{margin:0 0 6px;font-size:0.8rem;text-transform:uppercase;color:#e3b863;letter-spacing:0.08em}
-  .notes p{margin:0;font-size:1.06rem;line-height:1.5;white-space:pre-wrap}
+  .notes-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+  .notes h3{margin:0;font-size:0.8rem;text-transform:uppercase;color:#e3b863;letter-spacing:0.08em}
+  .notes-sz{display:flex;gap:6px}
+  .notes-sz button{background:#38261b;border:1px solid #8a6c48;color:#fff8ee;border-radius:8px;padding:4px 10px;font-size:0.82rem;font-weight:800;cursor:pointer;touch-action:manipulation}
+  .notes p{margin:0;font-size:var(--notes-size, 1.08rem);line-height:1.5;white-space:pre-wrap}
+  .drawer-stack{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .drawer-label{font-size:0.78rem;text-transform:uppercase;letter-spacing:0.08em;color:#e3b863;font-weight:800;margin-top:4px}
   .next{text-align:center;font-size:0.92rem;color:#d6c4ae;font-weight:700}
 
   details.panel{background:#241913;border:1.5px solid #594333;border-radius:14px;padding:10px 12px}
@@ -767,6 +788,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     <div class="status-strip">
       <span class="pill" id="pillHost">Laptop SIM: Checking…</span>
       <span class="pill" id="pillAudience" data-op-audience-count="1">Audience: 0 / ${room.maxAudience}</span>
+      <button type="button" class="pill pill-btn" id="pillWake" data-op-wake-btn="1" aria-pressed="false">☀ Screen Awake</button>
     </div>
 
     <div class="banner-amber hidden" id="opLiveCountdown"></div>
@@ -781,8 +803,14 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
       <div class="prog" id="prog">${escHtml(room.programTitle)}</div>
       <div class="now" id="now" data-op-now="1">Connecting to Concert Mode…</div>
       <div class="sub" id="sub"></div>
+      <div class="prog-track" id="pieceProgWrap" style="display:none"><div class="prog-fill" id="pieceProgFill"></div></div>
+      <div class="prog-meta" id="pieceProgMeta" style="display:none"><span id="pieceElapsed">0:00</span><span id="pieceRem" data-op-piece-rem="1">-0:00 left</span></div>
       <div class="eta" id="eta"></div>
       <div class="cue" id="cue"></div>
+      <div class="notice-pill-active" id="opNoticeBar" data-op-active-notice="1">
+        <span id="opNoticeText"></span>
+        <button type="button" class="ctrl sm" id="btnClearNoticeTop" style="min-height:32px;padding:4px 10px;font-size:0.8rem">Clear</button>
+      </div>
     </section>
 
     <div class="grid2">
@@ -796,9 +824,16 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
       <button type="button" class="ctrl" id="btnNext" data-op-cmd="next">Next ⏭</button>
     </div>
 
-    <div class="grid2">
-      <button type="button" class="ctrl black" id="btnBlackout" data-op-cmd="blackout">■ Black Screen</button>
-      <button type="button" class="ctrl" id="btnFullscreen" data-op-cmd="fullscreen">⤢ Full Screen</button>
+    <div class="grid3" data-op-volume-row="1">
+      <button type="button" class="ctrl sm" id="btnVolDown" data-op-cmd="volDown">🔉 Vol −</button>
+      <button type="button" class="ctrl sm" id="btnMute" data-op-cmd="mute" data-op-volume-label="1">🔊 80%</button>
+      <button type="button" class="ctrl sm" id="btnVolUp" data-op-cmd="volUp">🔊 Vol +</button>
+    </div>
+
+    <div class="grid3">
+      <button type="button" class="ctrl sm duck" id="btnDuck" data-op-cmd="duck">🎙️ Talk Over</button>
+      <button type="button" class="ctrl sm black" id="btnBlackout" data-op-cmd="blackout">■ Black</button>
+      <button type="button" class="ctrl sm" id="btnFullscreen" data-op-cmd="fullscreen">⤢ Full Screen</button>
     </div>
 
     <div class="grid2">
@@ -816,11 +851,35 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     </div>
 
     <section class="notes hidden" id="notesBox" data-op-notes="1">
-      <h3>My Private Speaking Notes</h3>
+      <div class="notes-head">
+        <h3>My Private Speaking Notes</h3>
+        <div class="notes-sz">
+          <button type="button" id="btnNotesSmaller" data-op-notes-down="1" aria-label="Smaller speaking notes">A−</button>
+          <button type="button" id="btnNotesLarger" data-op-notes-up="1" aria-label="Larger speaking notes">A+</button>
+        </div>
+      </div>
       <p id="notesText"></p>
     </section>
 
     <div class="next" id="nextUp"></div>
+
+    <details class="panel" id="toolsPanel" data-op-tools-drawer="1">
+      <summary>Seek (+10s / Restart) &amp; Live Hall Notices</summary>
+      <div class="drawer-stack">
+        <div class="grid2">
+          <button type="button" class="ctrl sm" id="btnFwd10" data-op-cmd="fwd10">⏩ Forward +10s</button>
+          <button type="button" class="ctrl sm" id="btnRestart" data-op-cmd="restart">⏮ Restart 0:00</button>
+        </div>
+        <div class="drawer-label">Live Hall Notice (Projector &amp; Audience Phones)</div>
+        <div class="grid2">
+          <button type="button" class="ctrl sm" data-op-notice="🔇 Please Silence Mobile Phones">🔇 Silence Phones</button>
+          <button type="button" class="ctrl sm" data-op-notice="☕ Tea &amp; Coffee Break — Resuming in 10 Minutes">☕ Tea Break (10m)</button>
+          <button type="button" class="ctrl sm" data-op-notice="♪ Brief Intermission — Please Return Soon">♪ Intermission</button>
+          <button type="button" class="ctrl sm" data-op-notice="★ Special Encore Coming Up!">★ Encore!</button>
+        </div>
+        <button type="button" class="ctrl sm" id="btnClearNoticeDrawer" data-op-notice="">✕ Clear Hall Notice</button>
+      </div>
+    </details>
 
     <details class="panel" id="jumpPanel">
       <summary>Jump to Any Segment</summary>
@@ -849,18 +908,33 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   const errMsg = document.getElementById('errMsg');
   const pillHost = document.getElementById('pillHost');
   const pillAudience = document.getElementById('pillAudience');
+  const pillWake = document.getElementById('pillWake');
   const lockBar = document.getElementById('lockBar');
   const lockLabel = document.getElementById('lockLabel');
   const btnLock = document.getElementById('btnLock');
   const nowEl = document.getElementById('now');
   const subEl = document.getElementById('sub');
+  const pieceProgWrap = document.getElementById('pieceProgWrap');
+  const pieceProgFill = document.getElementById('pieceProgFill');
+  const pieceProgMeta = document.getElementById('pieceProgMeta');
+  const pieceElapsed = document.getElementById('pieceElapsed');
+  const pieceRem = document.getElementById('pieceRem');
   const etaEl = document.getElementById('eta');
   const cueEl = document.getElementById('cue');
+  const opNoticeBar = document.getElementById('opNoticeBar');
+  const opNoticeText = document.getElementById('opNoticeText');
+  const btnClearNoticeTop = document.getElementById('btnClearNoticeTop');
   const btnPlay = document.getElementById('btnPlay');
   const btnPause = document.getElementById('btnPause');
   const btnPrev = document.getElementById('btnPrev');
   const btnBack5 = document.getElementById('btnBack5');
   const btnNext = document.getElementById('btnNext');
+  const btnVolDown = document.getElementById('btnVolDown');
+  const btnMute = document.getElementById('btnMute');
+  const btnVolUp = document.getElementById('btnVolUp');
+  const btnDuck = document.getElementById('btnDuck');
+  const btnFwd10 = document.getElementById('btnFwd10');
+  const btnRestart = document.getElementById('btnRestart');
   const btnBlackout = document.getElementById('btnBlackout');
   const btnFullscreen = document.getElementById('btnFullscreen');
   const btnSideCard = document.getElementById('btnSideCard');
@@ -873,9 +947,12 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
   const btnExit = document.getElementById('btnExit');
   const notesBox = document.getElementById('notesBox');
   const notesText = document.getElementById('notesText');
+  const btnNotesSmaller = document.getElementById('btnNotesSmaller');
+  const btnNotesLarger = document.getElementById('btnNotesLarger');
   const nextUp = document.getElementById('nextUp');
   const jumpList = document.getElementById('jumpList');
   const toastEl = document.getElementById('toast');
+  const noticePresetBtns = Array.from(document.querySelectorAll('[data-op-notice]'));
 
   let clientId = '';
   try {
@@ -905,8 +982,15 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     pause: '⏸ Paused ✓',
     toggle: 'Playback Toggled ✓',
     back5: '↺ Rewound 5s ✓',
+    fwd10: '⏩ Forwarded +10s ✓',
+    restart: '⏮ Restarted at 0:00 ✓',
     prev: '⏮ Previous Piece ✓',
     next: 'Next Piece ⏭ ✓',
+    volUp: '🔊 Volume +5% ✓',
+    volDown: '🔉 Volume −5% ✓',
+    mute: '🔇 Mute Toggled ✓',
+    duck: '🎙️ Talk-Over Toggled ✓',
+    notice: 'Hall Notice Updated ✓',
     blackout: '■ Black Screen Toggled ✓',
     fullscreen: '⤢ Full Screen Toggled ✓',
     sideCard: 'Side Card Toggled ✓',
@@ -919,6 +1003,62 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     lobbyMusic: 'Lobby Music Toggled ✓',
     exit: 'Concert Mode Exited ✓',
   };
+
+  // Speaking Notes font size persistence (A- / A+)
+  const NOTES_SZ_KEY = 'pb_op_notes_rem';
+  let notesRem = 1.08;
+  try {
+    const savedSz = parseFloat(localStorage.getItem(NOTES_SZ_KEY) || '1.08');
+    if (savedSz >= 0.85 && savedSz <= 1.55) notesRem = savedSz;
+  } catch {}
+  function applyNotesSize(next) {
+    notesRem = Math.max(0.85, Math.min(1.55, Math.round(next * 100) / 100));
+    notesBox.style.setProperty('--notes-size', notesRem + 'rem');
+    try { localStorage.setItem(NOTES_SZ_KEY, String(notesRem)); } catch {}
+  }
+  applyNotesSize(notesRem);
+  btnNotesSmaller.addEventListener('click', () => applyNotesSize(notesRem - 0.12));
+  btnNotesLarger.addEventListener('click', () => applyNotesSize(notesRem + 0.12));
+
+  // Screen Wake Lock (keeps Dad's phone from locking mid-concert)
+  let wakeLock = null;
+  let wakeWanted = true;
+  async function requestOpWake() {
+    if (!wakeWanted || !('wakeLock' in navigator)) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      pillWake.className = 'pill pill-btn ok';
+      pillWake.setAttribute('aria-pressed', 'true');
+      pillWake.textContent = '☀ Awake ✓';
+      wakeLock.addEventListener('release', () => {
+        wakeLock = null;
+        if (!wakeWanted) {
+          pillWake.className = 'pill pill-btn';
+          pillWake.setAttribute('aria-pressed', 'false');
+          pillWake.textContent = '☀ Screen Awake';
+        }
+      });
+    } catch {}
+  }
+  pillWake.addEventListener('click', async () => {
+    if (wakeLock) {
+      wakeWanted = false;
+      try { await wakeLock.release(); } catch {}
+      wakeLock = null;
+      pillWake.className = 'pill pill-btn';
+      pillWake.setAttribute('aria-pressed', 'false');
+      pillWake.textContent = '☀ Screen Awake';
+    } else {
+      wakeWanted = true;
+      await requestOpWake();
+    }
+  });
+  if (!('wakeLock' in navigator)) pillWake.style.display = 'none';
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && app.classList.contains('active') && wakeWanted) {
+      requestOpWake();
+    }
+  });
 
   function computeUpcomingBanner() {
     if (!BOOT.eventDateIso || !/^\\d{4}-\\d{2}-\\d{2}$/.test(BOOT.eventDateIso)) return '';
@@ -953,7 +1093,9 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
 
-  const actionButtons = [btnPlay, btnPause, btnPrev, btnBack5, btnNext, btnBlackout, btnFullscreen, btnSideCard, btnTitleBar, btnPrevCard, btnNextCard, btnSoundCheck, btnLobbyMusic, btnWait, btnExit];
+  let lastVolTapAt = 0;
+  let lastActiveNotice = '';
+  const actionButtons = [btnPlay, btnPause, btnPrev, btnBack5, btnNext, btnVolDown, btnMute, btnVolUp, btnDuck, btnFwd10, btnRestart, btnBlackout, btnFullscreen, btnSideCard, btnTitleBar, btnPrevCard, btnNextCard, btnSoundCheck, btnLobbyMusic, btnWait, btnExit, btnClearNoticeTop, ...noticePresetBtns];
   function applyLockUi() {
     lockBar.classList.toggle('locked', locked);
     lockLabel.textContent = locked ? '🔒 Buttons Locked (Safe in Pocket)' : 'Controls Active';
@@ -965,12 +1107,16 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     applyLockUi();
   });
 
-  function sendCmd(action, index) {
+  function sendCmd(action, index, noticeText) {
     if (locked) return;
     const now = Date.now();
-    // 450ms per-button double-tap guard on Prev/Next/Card/Jump so shaky hands never double-fire the same button,
-    // while intentional taps on a different segment or opposite button respond immediately!
-    if (action === 'prev' || action === 'next' || action === 'prevCard' || action === 'nextCard' || action === 'jump') {
+    // Fast 120ms throttle for Volume Up/Down so Dad can tap 3-4 times smoothly
+    if (action === 'volUp' || action === 'volDown') {
+      if (now - lastVolTapAt < 120) return;
+      lastVolTapAt = now;
+    }
+    // 450ms per-button double-tap guard on Prev/Next/Card/Jump/Mute/Duck/Restart so shaky hands never double-fire!
+    if (action === 'prev' || action === 'next' || action === 'prevCard' || action === 'nextCard' || action === 'jump' || action === 'mute' || action === 'duck' || action === 'restart') {
       const tapKey = action + ':' + (index !== undefined ? index : '');
       if (tapKey === lastNavTapKey && now - lastNavTapAt < 450) return;
       lastNavTapKey = tapKey;
@@ -987,20 +1133,38 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
       exitArmedUntil = 0;
       btnExit.textContent = 'Exit Concert…';
     }
-    try { if (navigator.vibrate) navigator.vibrate(22); } catch {}
+    try { if (navigator.vibrate) navigator.vibrate(action === 'volUp' || action === 'volDown' ? 14 : 22); } catch {}
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       showToast('Reconnecting to relay — please tap again in a second.');
       connectWs();
       return;
     }
     const cmdId = 'op_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
-    pendingCmdLabels.set(cmdId, CMD_ACK_LABELS[action] || 'Command Sent ✓');
-    ws.send(JSON.stringify({ type: 'cmd', cmdId, action, ...(index !== undefined ? { index } : {}) }));
+    const ackLabel = action === 'notice'
+      ? (noticeText ? 'Hall Notice Shown ✓' : 'Hall Notice Cleared ✓')
+      : (CMD_ACK_LABELS[action] || 'Command Sent ✓');
+    pendingCmdLabels.set(cmdId, ackLabel);
+    ws.send(JSON.stringify({
+      type: 'cmd',
+      cmdId,
+      action,
+      ...(index !== undefined ? { index } : {}),
+      ...(noticeText !== undefined ? { noticeText } : {}),
+    }));
   }
 
   for (const btn of actionButtons) {
     const act = btn.getAttribute('data-op-cmd');
     if (act) btn.addEventListener('click', () => sendCmd(act));
+  }
+  btnClearNoticeTop.addEventListener('click', () => sendCmd('notice', undefined, ''));
+  for (const nb of noticePresetBtns) {
+    nb.addEventListener('click', () => {
+      const val = nb.getAttribute('data-op-notice') || '';
+      // Clicking an already-active preset toggles it off cleanly!
+      const nextVal = (val && val === lastActiveNotice) ? '' : val;
+      sendCmd('notice', undefined, nextVal);
+    });
   }
 
   function applyState(st) {
@@ -1013,8 +1177,38 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     nowEl.textContent = (st.serialLabel ? st.serialLabel + '. ' : '') + (st.itemTitle || 'Ready');
     const clockParts = [st.artist, st.durationSec > 0 ? (fmt(st.elapsedSec) + ' / ' + fmt(st.durationSec)) : ''].filter(Boolean);
     subEl.textContent = clockParts.join(' · ');
+    if (st.durationSec > 0) {
+      const pct = Math.max(0, Math.min(100, (st.elapsedSec / st.durationSec) * 100));
+      pieceProgWrap.style.display = 'block';
+      pieceProgMeta.style.display = 'flex';
+      pieceProgFill.style.width = pct.toFixed(1) + '%';
+      pieceElapsed.textContent = fmt(st.elapsedSec);
+      pieceRem.textContent = '-' + fmt(Math.max(0, st.durationSec - st.elapsedSec)) + ' left';
+    } else {
+      pieceProgWrap.style.display = 'none';
+      pieceProgMeta.style.display = 'none';
+    }
     etaEl.textContent = st.estimatedFinishLabel || '';
     etaEl.style.display = st.estimatedFinishLabel ? 'block' : 'none';
+
+    const noticeStr = typeof st.hallNotice === 'string' ? st.hallNotice.trim() : '';
+    lastActiveNotice = noticeStr;
+    opNoticeText.textContent = noticeStr;
+    opNoticeBar.classList.toggle('show', Boolean(noticeStr));
+    for (const nb of noticePresetBtns) {
+      const v = nb.getAttribute('data-op-notice') || '';
+      nb.classList.toggle('on', Boolean(v && v === noticeStr));
+    }
+
+    const volPct = Math.max(0, Math.min(100, Math.round(st.volumePct === undefined ? 80 : Number(st.volumePct))));
+    const isMuted = Boolean(st.muted);
+    const isDucked = Boolean(st.ducked);
+    btnMute.textContent = isMuted ? '🔇 MUTED' : ('🔊 ' + volPct + '%');
+    btnMute.classList.toggle('muted', isMuted);
+    btnVolDown.disabled = locked || (!isMuted && volPct <= 0);
+    btnVolUp.disabled = locked || (!isMuted && volPct >= 100);
+    btnDuck.textContent = isDucked ? '🎙️ Talking (20%)' : '🎙️ Talk Over';
+    btnDuck.classList.toggle('active', isDucked);
 
     if (st.pauseCueBanner) {
       cueEl.textContent = st.pauseCueBanner;
@@ -1097,6 +1291,7 @@ export function renderOperatorPage(room: RelayRoomRecord, nonce: string): string
     replacedBox.classList.remove('show');
     app.classList.add('active');
     applyLockUi();
+    requestOpWake();
     connectWs();
   }
 
