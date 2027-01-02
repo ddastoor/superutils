@@ -36,6 +36,7 @@ import {
   showModal,
   showMyProgramsModal,
   showOperatorRemoteModal,
+  showPortablePlayerExportModal,
   showPrintModal,
   showProjectGuardModal,
   showQuickGuideModal,
@@ -638,6 +639,12 @@ const ctx: AppCtx = {
       () => showUsbExportModal(ctx, mode),
     );
   },
+  openPortablePlayerExportModal: () => {
+    void ctx.ensureProjectReadyOrConfirm(
+      'Export Portable Concert Player (Zero-Install)',
+      () => showPortablePlayerExportModal(ctx),
+    );
+  },
   async exportConcertZipNow() {
     if (!ctx.loaded) return;
     await ctx.ensureProjectReadyOrConfirm('Export One-File Concert Package (.zip)', async () => {
@@ -1124,6 +1131,14 @@ function renderInner(): void {
           onclick: () => { openTopMenu = null; ctx.openConcertHandoffModal(); render(); },
         }, el('strong', null, 'Receive / Import Ready Show…'), el('span', null, 'Load from .zip, USB stick, folder, or Google Drive & verify 100% offline')),
         el('div', { class: 'seg-menu-subhead', 'data-deliver-group': 'any-laptop' }, 'For Any Laptop or TV (No App Needed)'),
+        el('button', {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          'data-deliver-item': 'portable-player',
+          'data-tip': 'Create a zero-install Portable Concert Player (Windows .exe and/or Linux .AppImage + concert/ folder) on USB, Local Folder, or Streaming .zip — launches straight into PBRELAY1 unlock and 1:1 Concert Mode with zero Settings or Editor.',
+          onclick: () => { openTopMenu = null; ctx.openPortablePlayerExportModal(); render(); },
+        }, el('strong', null, 'Export Portable Concert Player (Zero-Install)…'), el('span', null, 'Self-contained Concert Mode + Cloud Relay for any Windows/Linux laptop (USB, Folder, or .zip)')),
         el('button', {
           type: 'button',
           class: 'menu-item',

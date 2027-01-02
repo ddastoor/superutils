@@ -25,6 +25,7 @@ import { atomicWriteFile, DATA_DIR, loadSettings, saveSettings } from './project
 import {
   decryptRelaySetupPack,
   encryptRelaySetupPack,
+  extractRelaySetupToken,
   generateSpokenPassphrase,
 } from './relay-setup-pack';
 
@@ -33,6 +34,8 @@ export interface RelayClientDeps {
   defaultProjectsRoot: () => string;
   secretCodec: SecretCodec;
   compressImage?: (filePath: string) => Buffer | null;
+  /** When true (Portable Concert Player), keeps Relay URL, Admin Secret & maxAudience strictly in RAM — ZERO disk writes! */
+  ephemeralMemoryOnly?: boolean;
   onStatus: (status: RelayLiveStatus) => void;
   onCommand: (cmd: { cmdId?: string; action: RelayCommandAction; index?: number; noticeText?: string }) => void;
 }
@@ -115,6 +118,10 @@ export class ConcertRelayClient {
     maxAudience: 50,
     operatorCount: 0,
   };
+  // Strictly in-memory config/secrets used when deps.ephemeralMemoryOnly === true (Portable Concert Player)
+  private memRelayUrl = '';
+  private memAdminSecret = '';
+  private memDefaultMaxAudience = 50;
 
   constructor(deps: RelayClientDeps) {
     this.deps = deps;
@@ -128,7 +135,44 @@ export class ConcertRelayClient {
     return join(this.deps.userDataDir(), 'relay-setup-pass.enc');
   }
 
+  private cachedSetupPackPath(): string {
+    return join(this.deps.userDataDir(), 'relay-setup-pack.txt');
+  }
+
+  /** Returns the last imported/exported AES-256-GCM encrypted PBRELAY1.... ciphertext (never plaintext secrets). */
+  getCachedEncryptedSetupPack(): string | null {
+    if (this.deps.ephemeralMemoryOnly) return null;
+    const p = this.cachedSetupPackPath();
+    if (!existsSync(p)) return null;
+    try {
+      return extractRelaySetupToken(readFileSync(p, 'utf8')) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeCachedEncryptedSetupPack(rawToken: string): void {
+    if (this.deps.ephemeralMemoryOnly) return;
+    const token = extractRelaySetupToken(rawToken);
+    if (!token) return;
+    try {
+      mkdirSync(this.deps.userDataDir(), { recursive: true });
+      atomicWriteFile(this.cachedSetupPackPath(), `${token}\n`);
+    } catch { /* non-fatal */ }
+  }
+
+  /** Wipes all in-memory credentials (used on Portable Concert Player exit or manual reset). */
+  clearMemorySecrets(): void {
+    this.disconnectHost();
+    this.memRelayUrl = '';
+    this.memAdminSecret = '';
+    this.memDefaultMaxAudience = 50;
+    this.activeSecret = null;
+    this.activeOrigin = null;
+  }
+
   private readAdminSecret(): string {
+    if (this.deps.ephemeralMemoryOnly) return this.memAdminSecret;
     const p = this.secretFilePath();
     if (!existsSync(p)) return '';
     try {
@@ -139,8 +183,12 @@ export class ConcertRelayClient {
   }
 
   private writeAdminSecret(secret: string): void {
-    const p = this.secretFilePath();
     const clean = String(secret || '').trim();
+    if (this.deps.ephemeralMemoryOnly) {
+      this.memAdminSecret = clean;
+      return;
+    }
+    const p = this.secretFilePath();
     if (!clean) {
       if (existsSync(p)) rmSync(p, { force: true });
       return;
@@ -150,6 +198,7 @@ export class ConcertRelayClient {
   }
 
   private readSavedSetupPassphrase(): string {
+    if (this.deps.ephemeralMemoryOnly) return '';
     const p = this.setupPassFilePath();
     if (!existsSync(p)) return '';
     try {
@@ -160,6 +209,7 @@ export class ConcertRelayClient {
   }
 
   private writeSavedSetupPassphrase(passphrase: string): void {
+    if (this.deps.ephemeralMemoryOnly) return;
     const p = this.setupPassFilePath();
     const clean = String(passphrase || '').trim();
     if (!clean) {
@@ -176,6 +226,14 @@ export class ConcertRelayClient {
   }
 
   getConfig(): RelayConfigSummary {
+    if (this.deps.ephemeralMemoryOnly) {
+      return {
+        relayUrl: this.memRelayUrl,
+        hasAdminSecret: Boolean(this.memAdminSecret),
+        defaultMaxAudience: Math.max(5, Math.min(200, Math.round(Number(this.memDefaultMaxAudience) || 50))),
+        hasSavedSetupPassphrase: false,
+      };
+    }
     const s = loadSettings(this.deps.userDataDir(), this.deps.defaultProjectsRoot());
     return {
       relayUrl: (s.relayUrl || '').trim(),
@@ -219,12 +277,13 @@ export class ConcertRelayClient {
     if (opts?.rememberPassphrase) {
       this.writeSavedSetupPassphrase(pass);
     }
+    this.writeCachedEncryptedSetupPack(enc.payloadToken);
 
     const qrSvg = makeQrSvg(enc.payloadToken);
     const whatsappMessage = [
       'Program Builder — Encrypted Concert Relay Setup',
       '',
-      'Open Program Builder -> Settings -> 8. Live Concert Cloud Relay -> Import Encrypted Relay Setup, paste this whole message (or import the attached .pbrelay / QR image), and enter the spoken passcode I tell you over the phone:',
+      'Open Program Builder -> Settings -> 8. Live Concert Cloud Relay -> Import Encrypted Setup Pack (or launch your Portable Concert Player), paste this whole message (or just the PBRELAY1... code below / attach the .pbrelay or QR image), and enter the spoken passcode I tell you over the phone:',
       '',
       enc.payloadToken,
     ].join('\n');
@@ -246,14 +305,21 @@ export class ConcertRelayClient {
 
   async importSetupPack(rawInput: string, passphrase: string): Promise<RelaySetupImportResult> {
     const plain = decryptRelaySetupPack(rawInput, passphrase);
-    const settingsPatch: Record<string, any> = {
-      relayUrl: plain.relayUrl,
-      relayDefaultMaxAudience: plain.defaultMaxAudience,
-    };
-    if (plain.defaultVenue) settingsPatch.defaultVenue = plain.defaultVenue;
-    if (plain.defaultPresenterName) settingsPatch.defaultPresenterName = plain.defaultPresenterName;
-    saveSettings(this.deps.userDataDir(), this.deps.defaultProjectsRoot(), settingsPatch);
-    this.writeAdminSecret(plain.adminSecret);
+    if (this.deps.ephemeralMemoryOnly) {
+      this.memRelayUrl = normalizeRelayOrigin(plain.relayUrl);
+      this.memDefaultMaxAudience = Math.max(5, Math.min(200, Math.round(Number(plain.defaultMaxAudience) || 50)));
+      this.memAdminSecret = plain.adminSecret;
+    } else {
+      const settingsPatch: Record<string, any> = {
+        relayUrl: plain.relayUrl,
+        relayDefaultMaxAudience: plain.defaultMaxAudience,
+      };
+      if (plain.defaultVenue) settingsPatch.defaultVenue = plain.defaultVenue;
+      if (plain.defaultPresenterName) settingsPatch.defaultPresenterName = plain.defaultPresenterName;
+      saveSettings(this.deps.userDataDir(), this.deps.defaultProjectsRoot(), settingsPatch);
+      this.writeAdminSecret(plain.adminSecret);
+      this.writeCachedEncryptedSetupPack(rawInput);
+    }
 
     const testResult = await this.testConnection();
     const extras: string[] = [];
@@ -263,7 +329,9 @@ export class ConcertRelayClient {
     if (testResult.ok) {
       return {
         ok: true,
-        message: `Unlocked & connected ✓${extraNote}`,
+        message: this.deps.ephemeralMemoryOnly
+          ? `Unlocked in memory & connected ✓${extraNote}`
+          : `Unlocked & connected ✓${extraNote}`,
         relayUrl: plain.relayUrl,
         defaultMaxAudience: plain.defaultMaxAudience,
         appliedVenue: plain.defaultVenue,
@@ -273,7 +341,9 @@ export class ConcertRelayClient {
     }
     return {
       ok: true,
-      message: `Unlocked & saved${extraNote} — note: ${testResult.message}`,
+      message: this.deps.ephemeralMemoryOnly
+        ? `Unlocked in memory${extraNote} — note: ${testResult.message}`
+        : `Unlocked & saved${extraNote} — note: ${testResult.message}`,
       relayUrl: plain.relayUrl,
       defaultMaxAudience: plain.defaultMaxAudience,
       appliedVenue: plain.defaultVenue,
@@ -292,6 +362,17 @@ export class ConcertRelayClient {
     clearAdminSecret?: boolean;
     defaultMaxAudience?: number;
   }): RelayConfigSummary {
+    if (this.deps.ephemeralMemoryOnly) {
+      if (patch.relayUrl !== undefined) {
+        this.memRelayUrl = patch.relayUrl.trim() ? normalizeRelayOrigin(patch.relayUrl) : '';
+      }
+      if (patch.defaultMaxAudience !== undefined) {
+        this.memDefaultMaxAudience = Math.max(5, Math.min(200, Math.round(Number(patch.defaultMaxAudience) || 50)));
+      }
+      if (patch.clearAdminSecret) this.memAdminSecret = '';
+      else if (typeof patch.adminSecret === 'string' && patch.adminSecret.trim()) this.memAdminSecret = patch.adminSecret.trim();
+      return this.getConfig();
+    }
     const settingsPatch: Record<string, any> = {};
     if (patch.relayUrl !== undefined) {
       settingsPatch.relayUrl = patch.relayUrl.trim() ? normalizeRelayOrigin(patch.relayUrl) : '';

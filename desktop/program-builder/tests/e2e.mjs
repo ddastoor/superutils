@@ -268,7 +268,7 @@ try {
   ok((await win.locator('[data-deliver-btn="1"]').innerText()).trim() === 'Deliver / Export ▾', 'top button renamed cleanly to "Deliver / Export ▾"');
   await win.locator('[data-deliver-btn="1"]').click();
   await win.waitForSelector('[data-deliver-menu-pop="1"]', { timeout: 5000 });
-  await assertAllVisibleButtonsHaveTooltips(win, 'Deliver / Export Dropdown Menu (all 6 options)');
+  await assertAllVisibleButtonsHaveTooltips(win, 'Deliver / Export Dropdown Menu (all 7 options)');
 
   const deliverBox = await win.evaluate(() => {
     const p = document.querySelector('[data-deliver-menu-pop="1"]');
@@ -287,14 +287,14 @@ try {
     };
   });
   ok(
-    deliverBox.items === 6
+    deliverBox.items === 7
       && deliverBox.groups.join(',') === 'app,any-laptop,audience'
       && deliverBox.width <= 440
       && deliverBox.left >= 8
       && deliverBox.right <= deliverBox.vw - 8
       && deliverBox.bottom <= deliverBox.vh - 8
       && deliverBox.scrollable,
-    `Deliver / Export menu renders 3 clear groups (${deliverBox.groups.join(', ')}) + 6 items sleekly (width=${deliverBox.width}px <= 440px) & 100% inside compact 1024x660 viewport (${deliverBox.left}..${deliverBox.right}x, bottom=${deliverBox.bottom}/${deliverBox.vh})`,
+    `Deliver / Export menu renders 3 clear groups (${deliverBox.groups.join(', ')}) + 7 items sleekly (width=${deliverBox.width}px <= 440px) & 100% inside compact 1024x660 viewport (${deliverBox.left}..${deliverBox.right}x, bottom=${deliverBox.bottom}/${deliverBox.vh})`,
   );
 
   // Hover over Deliver menu .zip Concert Package item -> verify LARGE PALE YELLOW (#FFFBE6) BLACK-BORDERED custom tooltip appears after 300ms & stays visible!
@@ -3075,6 +3075,307 @@ try {
     } finally {
       await app2.close();
       updSrv.close();
+    }
+  }
+
+  // ------------------------------------------------------------------ 20. v1.0.41: Zero-Install Concert-Only Portable Electron Player (Deliver Export Modal + Real Portable Electron Launch + RAM-Only PBRELAY1 + 1:1 Concert Mode + Live Relay + Offline + Empty Fallback!)
+  {
+    const { chromium } = require('playwright');
+    const relayMod = await import(pathToFileURL(resolve(desktopRoot, '../../server/concert-relay/dist/relay-core.js')).href);
+    const portableRelayData = mkdtempSync(join(tmpdir(), 'pb-e2e-port-relay-'));
+    const portableSecret = 'babe1234567890abcdef1234567890abcdef1234567890abcdef1234567890cd';
+    const portableRelaySrv = relayMod.createRelayServer({
+      dataDir: portableRelayData,
+      adminSecret: portableSecret,
+      host: '127.0.0.1',
+      port: 0,
+    });
+    const startedPortRelay = await portableRelaySrv.start();
+
+    // Build an encrypted PBRELAY1 pack for the live local relay server via relay-setup-pack
+    const packSut = join(desktopRoot, 'dist-main', `__e2e_pack_sut_${process.pid}.mjs`);
+    const { build: esbuildRun } = await import('esbuild');
+    await esbuildRun({
+      entryPoints: [join(desktopRoot, 'main/relay-setup-pack.ts')],
+      outfile: packSut,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node22',
+    });
+    const packMod = await import(pathToFileURL(packSut).href);
+    const spokenPass = 'amber-violin-77';
+    const encPortablePack = packMod.encryptRelaySetupPack(
+      { relayUrl: startedPortRelay.url, adminSecret: portableSecret, defaultMaxAudience: 50 },
+      spokenPass,
+    );
+    rmSync(packSut, { force: true });
+
+    // Prepare mock MZ / ELF portable runtimes inside full Desktop's portable-player-cache/<version>/
+    const curAppVer = JSON.parse(readFileSync(join(desktopRoot, 'package.json'), 'utf8')).version;
+    const rtCacheVerDir = join(userData, 'portable-player-cache', curAppVer);
+    mkdirSync(rtCacheVerDir, { recursive: true });
+    writeFileSync(join(rtCacheVerDir, 'Concert-Player-Portable-Windows.exe'), Buffer.concat([Buffer.from([0x4d, 0x5a, 0x90, 0x00]), Buffer.alloc(1024, 0x57)]));
+    writeFileSync(join(rtCacheVerDir, 'Concert-Player-Portable-Linux.AppImage'), Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(1024, 0x4c)]));
+
+    const portableOutParent = join(sandbox, 'portable_e2e_out');
+    const portableZipOut = join(sandbox, 'portable_e2e_bundle.zip');
+    mkdirSync(portableOutParent, { recursive: true });
+
+    let mobileBrowser2 = null;
+    try {
+      // Part A: Full Desktop Deliver / Export ▾ -> Export Portable Concert Player (Zero-Install)… modal + tooltips + screenshot!
+      await win.locator('[data-deliver-btn="1"]').click();
+      await win.waitForSelector('[data-deliver-item="portable-player"]', { timeout: 5000 });
+      await win.locator('[data-deliver-item="portable-player"]').click();
+      await win.waitForTimeout(250);
+      if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+        await win.locator('[data-guard-continue-anyway="1"]').click();
+      }
+      await win.waitForSelector('[data-portable-export-modal="1"]', { timeout: 6000 });
+      await assertAllVisibleButtonsHaveTooltips(win, 'Portable Concert Player Export Modal');
+
+      // Toggle Folder destination + Both Windows & Linux + Pre-bundle custom PBRELAY1 pack
+      await win.locator('[data-portable-dest="folder"]').click();
+      await win.waitForTimeout(150);
+      const winCb = win.locator('[data-portable-os-win="1"]');
+      const linCb = win.locator('[data-portable-os-linux="1"]');
+      if (!(await winCb.isChecked())) await winCb.check();
+      if (!(await linCb.isChecked())) await linCb.check();
+      const preCb = win.locator('[data-portable-prebundle-relay="1"]');
+      if (!(await preCb.isChecked())) await preCb.check();
+      await win.waitForTimeout(120);
+      if (await win.locator('[data-portable-custom-relay-toggle="1"]').isVisible().catch(() => false)) {
+        await win.locator('[data-portable-custom-relay-toggle="1"]').click();
+        await win.waitForTimeout(100);
+      }
+      await win.locator('[data-portable-custom-relay-input="1"]').fill(encPortablePack.payloadToken);
+      await win.screenshot({ path: join(shotsDir, '28_portable_export_modal.png') });
+      await win.keyboard.press('Escape');
+      await win.waitForTimeout(200);
+
+      // Run real IPC export for BOTH Folder (Both OSes + Handouts + Pre-bundled PBRELAY1) & Streaming ZIP64!
+      const folderExp = await win.evaluate(
+        async ({ parentDir, token }) => {
+          const b = window.programDesktop;
+          const projs = await b.listProjects();
+          const cur = await b.openProject(projs[0].dir);
+          return await b.exportPortableConcertPlayer(cur.dir, cur.project, {
+            destination: 'folder',
+            targetOs: 'both',
+            targetPath: parentDir,
+            subfolderName: 'E2E_Portable_Show',
+            prebundleRelayPack: true,
+            customRelayPackRaw: token,
+            includePrintableHandouts: true,
+          });
+        },
+        { parentDir: portableOutParent, token: encPortablePack.payloadToken },
+      );
+      ok(
+        existsSync(join(folderExp.destPath, 'Play_Concert_Windows.exe'))
+          && existsSync(join(folderExp.destPath, 'Play_Concert_Linux.AppImage'))
+          && existsSync(join(folderExp.destPath, 'Launch_Linux.sh'))
+          && existsSync(join(folderExp.destPath, 'README_HOW_TO_START.txt'))
+          && existsSync(join(folderExp.destPath, 'concert', '_program_data', 'player-config.json'))
+          && existsSync(join(folderExp.destPath, 'Printable_Handouts', 'Program_Notes.pdf')),
+        `Full Desktop exported Portable Concert Player folder with Win+Linux launchers, shared concert/, pre-bundled PBRELAY1 & Printable_Handouts (${folderExp.copiedFiles} files)`,
+      );
+
+      // Verify Smart Incremental Re-Sync skips unchanged files on 2nd run
+      const folderExp2 = await win.evaluate(
+        async ({ parentDir, token }) => {
+          const b = window.programDesktop;
+          const projs = await b.listProjects();
+          const cur = await b.openProject(projs[0].dir);
+          return await b.exportPortableConcertPlayer(cur.dir, cur.project, {
+            destination: 'folder',
+            targetOs: 'both',
+            targetPath: parentDir,
+            subfolderName: 'E2E_Portable_Show',
+            prebundleRelayPack: true,
+            customRelayPackRaw: token,
+          });
+        },
+        { parentDir: portableOutParent, token: encPortablePack.payloadToken },
+      );
+      ok(folderExp2.skippedUnchangedFiles >= 2, `Portable folder incremental re-sync skipped ${folderExp2.skippedUnchangedFiles} unchanged file(s)`);
+
+      // Also verify Streaming ZIP64 export via IPC
+      const zipExp = await win.evaluate(
+        async ({ zipPath, token }) => {
+          const b = window.programDesktop;
+          const projs = await b.listProjects();
+          const cur = await b.openProject(projs[0].dir);
+          return await b.exportPortableConcertPlayer(cur.dir, cur.project, {
+            destination: 'zip',
+            targetOs: 'both',
+            targetPath: zipPath,
+            subfolderName: 'E2E_Portable_Show',
+            prebundleRelayPack: true,
+            customRelayPackRaw: token,
+          });
+        },
+        { zipPath: portableZipOut, token: encPortablePack.payloadToken },
+      );
+      ok(zipExp.destination === 'zip' && existsSync(portableZipOut) && statSync(portableZipOut).size > 2048, 'Streaming ZIP64 Portable Concert Player archive exported cleanly');
+
+      // Part B: Launch the REAL Concert-Only Portable Electron App (dist-player-main/index.cjs) against the exported concert!
+      const playerUserDir = join(sandbox, 'portable_player_ram_userdata');
+      mkdirSync(playerUserDir, { recursive: true });
+      const playerEntry = join(desktopRoot, 'dist-player-main', 'index.cjs');
+      const playerApp = await electron.launch({
+        executablePath: electronExe,
+        args: [playerEntry, `--concert=${join(folderExp.destPath, 'concert')}`, '--no-sandbox', '--disable-gpu-sandbox'],
+        env: {
+          ...process.env,
+          PB_PORTABLE_USER_DATA: playerUserDir,
+          PROGRAM_BUILDER_NO_SINGLE_LOCK: '1',
+        },
+      });
+      const pPageErrors = [];
+      try {
+        const pWin = await playerApp.firstWindow();
+        pWin.on('pageerror', (e) => pPageErrors.push(e.message));
+        await pWin.waitForSelector('[data-player-launch-screen="1"]', { timeout: 10000 });
+
+        // 1. Verify ZERO Settings button, ZERO Editor tabs, ZERO GDrive UI, ZERO Update banner & 100% tooltips!
+        const forbiddenUiCount = await pWin.evaluate(() => {
+          const text = document.body.innerText || '';
+          const hasSettingsTab = Boolean(document.querySelector('[role="tab"]'));
+          const hasUpdateBanner = Boolean(document.querySelector('[data-update-banner="1"]'));
+          const hasDeliverBtn = Boolean(document.querySelector('[data-deliver-btn="1"]'));
+          const hasGdrive = /Google Drive/i.test(text);
+          return Number(hasSettingsTab) + Number(hasUpdateBanner) + Number(hasDeliverBtn) + Number(hasGdrive);
+        });
+        ok(forbiddenUiCount === 0, 'Portable Concert Player launches with ZERO Settings tabs, ZERO Editor, ZERO GDrive, and ZERO Auto-Update banners');
+        await assertAllVisibleButtonsHaveTooltips(pWin, 'Portable Concert Player Launch Screen');
+        await pWin.screenshot({ path: join(shotsDir, '29_portable_player_launch_unlock.png') });
+
+        // 2. Wrong spoken passcode is cleanly rejected; right spoken passcode decrypts in RAM & jumps straight into 1:1 Concert Mode!
+        await pWin.locator('[data-player-passphrase="1"]').fill('wrong-pass-00');
+        await pWin.locator('[data-player-unlock-start="1"]').click();
+        await pWin.waitForSelector('[data-player-unlock-status="1"]', { timeout: 6000 });
+        ok(
+          (await pWin.locator('[data-player-unlock-status="1"]').innerText()).toLowerCase().includes('wrong')
+            || (await pWin.locator('[data-player-unlock-status="1"]').innerText()).toLowerCase().includes('passcode')
+            || (await pWin.locator('[data-player-unlock-status="1"]').innerText()).toLowerCase().includes('decrypt'),
+          'Wrong spoken passcode rejected cleanly on Portable Player launch screen',
+        );
+
+        await pWin.locator('[data-player-passphrase="1"]').fill(spokenPass);
+        await pWin.locator('[data-player-unlock-start="1"]').click();
+        await pWin.waitForSelector('.stage-overlay [data-concert-volume-group="1"]', { timeout: 12000 });
+        ok(true, 'Right spoken passcode unlocked PBRELAY1 in RAM & jumped straight into 1:1 Concert Mode');
+
+        // 3. Verify 1:1 Concert Mode controls (Volume 80% -> 85%, Talk Over Duck, Stage Tools, Live Hall Notice, Projector-Safe Audience QR & Dad Remote live command!)
+        ok((await pWin.locator('[data-concert-mute-btn="1"]').innerText()).trim() === '🔊 80%', 'Portable Concert Mode initializes Master Volume at safe 80%');
+        await pWin.locator('[data-concert-vol-up="1"]').click();
+        ok((await pWin.locator('[data-concert-mute-btn="1"]').innerText()).trim() === '🔊 85%', 'Portable Concert Mode Master Volume + steps to 85%');
+        await pWin.locator('[data-concert-tools-btn="1"]').click();
+        await pWin.waitForSelector('[data-concert-tools-pop="1"]:not([hidden])', { timeout: 4000 });
+        await pWin.locator('[data-concert-notice-preset]').first().click();
+        await pWin.waitForSelector('[data-concert-hall-notice="1"]:not([hidden])', { timeout: 4000 });
+        await assertAllVisibleButtonsHaveTooltips(pWin, 'Portable Concert Player Active Concert Mode');
+        await pWin.screenshot({ path: join(shotsDir, '30_portable_player_concert_mode.png') });
+
+        // Open Audience QR -> confirm projector-safe (ZERO Operator PIN in DOM!)
+        await pWin.locator('[data-concert-audience-qr-btn="1"]').click();
+        await pWin.waitForSelector('[data-audience-qr-modal="1"]', { timeout: 8000 });
+        ok(
+          (await pWin.locator('[data-relay-operator-pin="1"]').count()) === 0,
+          'Portable Concert Player Audience QR modal is 100% projector-safe (zero Operator PIN in DOM)',
+        );
+        await pWin.keyboard.press('Escape');
+        await pWin.waitForTimeout(200);
+
+        // Open Dad's Private Remote QR -> reveal PIN -> connect real mobile browser & send live remote Duck toggle!
+        await pWin.locator('[data-concert-operator-qr-btn="1"]').click();
+        await pWin.waitForSelector('[data-operator-reveal-btn="1"]', { timeout: 8000 });
+        await pWin.locator('[data-operator-reveal-btn="1"]').click();
+        await pWin.waitForSelector('[data-relay-operator-pin="1"]', { timeout: 8000 });
+        const pOpUrl = (await pWin.locator('[data-relay-operator-url="1"]').innerText()).trim();
+        const pOpPin = (await pWin.locator('[data-relay-operator-pin="1"]').innerText()).replace(/\D+/g, '');
+        await pWin.keyboard.press('Escape');
+        await pWin.waitForTimeout(200);
+
+        mobileBrowser2 = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+        const pOpCtx = await mobileBrowser2.newContext({ viewport: { width: 390, height: 844 } });
+        const pOpPage = await pOpCtx.newPage();
+        await pOpPage.goto(pOpUrl);
+        await pOpPage.waitForSelector('#pinInput', { timeout: 6000 });
+        await pOpPage.fill('#pinInput', pOpPin);
+        await pOpPage.click('#loginBtn');
+        await pOpPage.waitForSelector('[data-operator-live="1"].active', { timeout: 8000 });
+        await pOpPage.click('#btnDuck');
+        await pWin.waitForFunction(
+          () => (document.querySelector('[data-concert-duck-btn="1"]')?.textContent || '').includes('Talking (20%)'),
+          undefined,
+          { timeout: 6000 },
+        );
+        ok(true, 'Dad mobile Phone Remote toggled Talk-Over Duck live on Portable Concert Player over Cloud Relay!');
+        await pOpCtx.close();
+
+        // 4. Exit Concert -> unmounts .stage-overlay completely & returns cleanly to Calm Launch Control Summary!
+        await pWin.locator('[data-concert-exit-btn="1"]').click();
+        await pWin.waitForSelector('[data-player-summary-screen="1"]', { timeout: 6000 });
+        ok(
+          (await pWin.locator('.stage-overlay').count()) === 0
+            && (await pWin.locator('[data-player-resume="1"]').isVisible())
+            && (await pWin.locator('[data-player-audience-qr="1"]').isVisible())
+            && (await pWin.locator('[data-player-operator-qr="1"]').isVisible())
+            && (await pWin.locator('[data-player-quit="1"]').isVisible()),
+          'Exit Concert unmounted .stage-overlay cleanly & returned to Calm Control Summary screen with Resume, Audience QR, Dad Remote QR & Quit',
+        );
+        await assertAllVisibleButtonsHaveTooltips(pWin, 'Portable Concert Player Post-Exit Control Summary');
+        await pWin.screenshot({ path: join(shotsDir, '31_portable_player_summary.png') });
+
+        // 5. Verify STRICT RAM-ONLY security: ZERO secret/settings files written to PB_PORTABLE_USER_DATA!
+        for (const forbidden of ['relay-secret.enc', 'relay-setup-pass.enc', 'relay-setup-pack.txt', 'settings.json']) {
+          ok(!existsSync(join(playerUserDir, forbidden)), `RAM-only Portable Player wrote ZERO ${forbidden} file to disk`);
+        }
+        ok(pPageErrors.length === 0, `zero uncaught page errors in Portable Concert Player (${pPageErrors.join('; ')})`);
+      } finally {
+        await playerApp.close();
+      }
+
+      // Part C: Offline Mode Fallback ('Start Offline') + Standalone No-Concert Empty Fallback
+      const playerOfflineApp = await electron.launch({
+        executablePath: electronExe,
+        args: [playerEntry, `--concert=${join(folderExp.destPath, 'concert')}`, '--no-sandbox', '--disable-gpu-sandbox'],
+        env: { ...process.env, PB_PORTABLE_USER_DATA: join(sandbox, 'portable_offline_ud'), PROGRAM_BUILDER_NO_SINGLE_LOCK: '1' },
+      });
+      try {
+        const oWin = await playerOfflineApp.firstWindow();
+        await oWin.waitForSelector('[data-player-start-offline="1"]', { timeout: 10000 });
+        await oWin.locator('[data-player-start-offline="1"]').click();
+        await oWin.waitForSelector('.stage-overlay [data-concert-audience-qr-btn="1"]', { timeout: 8000 });
+        // Clicking Audience QR while Offline opens inline RAM-only PBRELAY1 import prompt (ZERO Settings link!)
+        await oWin.locator('[data-concert-audience-qr-btn="1"]').click();
+        await oWin.waitForSelector('[data-relay-not-cfg-import-btn="1"]', { timeout: 6000 });
+        ok(true, 'Start Offline entered Concert Mode immediately & Audience QR offers inline RAM-only PBRELAY1 unlock');
+      } finally {
+        await playerOfflineApp.close();
+      }
+
+      const emptyDir = join(sandbox, 'empty_standalone_dir');
+      mkdirSync(emptyDir, { recursive: true });
+      const playerEmptyApp = await electron.launch({
+        executablePath: electronExe,
+        args: [playerEntry, `--concert=${emptyDir}`, '--no-sandbox', '--disable-gpu-sandbox'],
+        env: { ...process.env, PB_PORTABLE_USER_DATA: join(sandbox, 'portable_empty_ud'), PROGRAM_BUILDER_NO_SINGLE_LOCK: '1' },
+      });
+      try {
+        const eWin = await playerEmptyApp.firstWindow();
+        await eWin.waitForSelector('[data-player-empty-screen="1"]', { timeout: 10000 });
+        ok(await eWin.locator('[data-player-pick-folder="1"]').isVisible(), 'Standalone launch with no concert/ shows friendly Choose Concert Folder screen');
+      } finally {
+        await playerEmptyApp.close();
+      }
+    } finally {
+      if (mobileBrowser2) await mobileBrowser2.close();
+      await portableRelaySrv.stop();
+      rmSync(portableRelayData, { recursive: true, force: true });
     }
   }
 

@@ -544,12 +544,104 @@ export interface WikiSearchResult {
   pageUrl: string;
 }
 
+export interface PortablePlayerRuntimeAssetInfo {
+  file: string;
+  sha256: string;
+  sizeBytes: number;
+}
+
 export interface AppUpdateInfo {
   currentVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
   downloadUrl: string;
   checkedOk?: boolean;
+  playerAssets?: {
+    win?: PortablePlayerRuntimeAssetInfo;
+    linux?: PortablePlayerRuntimeAssetInfo;
+  };
+}
+
+export type PortablePlayerTargetOs = 'win' | 'linux' | 'both';
+export type PortablePlayerDestination = 'usb' | 'folder' | 'zip';
+
+export interface PortablePlayerRuntimeSlotStatus {
+  cached: boolean;
+  cachedVersion?: string;
+  sizeBytes?: number;
+  path?: string;
+  isCurrentVersion: boolean;
+}
+
+export interface PortablePlayerRuntimeStatus {
+  appVersion: string;
+  win: PortablePlayerRuntimeSlotStatus;
+  linux: PortablePlayerRuntimeSlotStatus;
+  hasCachedRelaySetupPack: boolean;
+}
+
+export interface PortablePlayerConfig {
+  format: 'program-builder-portable-concert';
+  version: 1;
+  exportedAt: string;
+  exportedByAppVersion: string;
+  /** Pre-probed segment durations (seconds) keyed by ProgramItem.id so Portable Player needs zero ffprobe. */
+  durations: Record<string, number>;
+  defaultConcertWaitBetween: boolean;
+  nextProgramTeaser: string;
+  defaultMaxAudience: number;
+  /** Optional AES-256-GCM encrypted PBRELAY1.... ciphertext (never plaintext secrets or passcodes). */
+  prebundledRelayPack?: string;
+}
+
+export interface PortablePlayerExportEstimate {
+  concertMediaBytes: number;
+  concertFileCount: number;
+  runtimeBytes: number;
+  estimatedTotalBytes: number;
+  freeBytes?: number;
+  hasEnoughSpace?: boolean;
+}
+
+export interface PortablePlayerExportOpts {
+  destination: PortablePlayerDestination;
+  targetOs: PortablePlayerTargetOs;
+  /** For 'usb' or 'folder': destination parent folder / USB drive root. For 'zip': exact .zip output path. */
+  targetPath: string;
+  /** Optional subfolder inside targetPath ('folder' mode or USB dated subfolder). */
+  subfolderName?: string;
+  /** USB only: safely erase non-OS files on USB root before copying. */
+  wipeTargetFirst?: boolean;
+  /** Embed encrypted PBRELAY1.... ciphertext into concert/_program_data/player-config.json (spoken passcode still required at the hall). */
+  prebundleRelayPack?: boolean;
+  /** Optional explicit .pbrelay JSON or PBRELAY1.... text provided in the export modal. */
+  customRelayPackRaw?: string;
+  /** Include Printable_Handouts/ subfolder with Program Notes, Cue Sheet, Attendance & Audience Door Flyer PDFs. */
+  includePrintableHandouts?: boolean;
+}
+
+export interface PortablePlayerExportResult {
+  destination: PortablePlayerDestination;
+  destPath: string;
+  targetOs: PortablePlayerTargetOs;
+  copiedFiles: number;
+  skippedUnchangedFiles: number;
+  prunedStaleFiles: number;
+  totalBytes: number;
+  usedFallbackRuntimeVersion?: string;
+  prebundledRelayPack: boolean;
+  includedHandoutsCount: number;
+}
+
+export interface PortablePlayerInitState {
+  concertDir: string | null;
+  loaded: LoadedProjectState | null;
+  config: PortablePlayerConfig | null;
+  missingMediaFiles: string[];
+  totalMediaFiles: number;
+  writable: boolean;
+  relayConfig: RelayConfigSummary;
+  searchHint?: string;
 }
 
 export interface AboutReleaseAsset {
@@ -1413,11 +1505,11 @@ const CORE_TUTORIAL_ENTRIES: readonly TutorialVideoEntry[] = [
   {
     id: '08_usb_transfer_sync_updates',
     number: 6,
-    rev: 10,
+    rev: 11,
     category: 'core',
-    title: 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates',
-    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu (For Another Laptop .zip vs For Any Laptop/TV One Long .mp4 & USB), Single Concert Package (.zip) handoff, fast resilient Google Drive auto-sync right after sign-in, calm Normal-Mode Encrypted Relay Setup Import & Developer/Admin Mode, Tooltips, About & 1-click Updates.',
-    durationLabel: '2:04',
+    title: 'Deliver / Export, Portable Concert Player, Sync & Updates',
+    summary: 'Whole-Project Build DAG, grouped Deliver / Export menu, Zero-Install Portable Concert Player (Windows & Linux USB / Folder / Streaming ZIP64 with RAM-only PBRELAY1 unlock), Single Concert Package (.zip) handoff, One Long .mp4 Movie, fast resilient Google Drive auto-sync, calm Normal-Mode Encrypted Relay Setup Import & Developer/Admin Mode, Tooltips, About & 1-click Updates.',
+    durationLabel: '2:35',
     fileName: '08_usb_transfer_sync_updates.mp4',
     downloadUrl: `${TUTORIAL_RELEASE_BASE}08_usb_transfer_sync_updates.mp4`,
   },
@@ -3416,6 +3508,28 @@ export interface DesktopBridge {
     project: ProgramProject,
     prepared: Pick<RelayRoomPrepared, 'audienceUrl' | 'audienceQrSvg' | 'guestCode' | 'maxAudience'>,
   ): Promise<{ printed: boolean }>;
+
+  // Portable Concert-Only Electron Player delivery (zero-install USB / Folder / Streaming ZIP64)
+  getPortablePlayerRuntimeStatus(): Promise<PortablePlayerRuntimeStatus>;
+  estimatePortablePlayerExport(
+    dir: string,
+    project: ProgramProject,
+    opts: { targetOs: PortablePlayerTargetOs; targetPath?: string },
+  ): Promise<PortablePlayerExportEstimate>;
+  choosePortableZipSavePath(suggestedFileName: string): Promise<string | null>;
+  exportPortableConcertPlayer(
+    dir: string,
+    project: ProgramProject,
+    opts: PortablePlayerExportOpts,
+  ): Promise<PortablePlayerExportResult>;
+
+  // Portable Concert Player runtime-only hooks (present exclusively inside the Concert-Only Portable Electron build)
+  isPortablePlayer?: boolean;
+  playerInit?: () => Promise<PortablePlayerInitState>;
+  playerPickConcertFolder?: () => Promise<PortablePlayerInitState | null>;
+  playerClearMemoryRelay?: () => Promise<RelayConfigSummary>;
+  playerQuit?: () => Promise<void>;
+  onSecondInstance?: (cb: () => void) => () => void;
 
   // Built-in Narrated Tutorial Video Guides (cached locally for offline replay)
   listTutorials(): Promise<TutorialVideoStatus[]>;

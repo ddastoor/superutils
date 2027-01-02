@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["main/**/*.ts", "renderer/**/*.ts", "../../src/lib/program*.ts", "../../src/lib/voices.ts"]
+  "include": ["main/**/*.ts", "renderer/**/*.ts", "player-main/**/*.ts", "player-renderer/**/*.ts", "../../src/lib/program*.ts", "../../src/lib/voices.ts"]
 }

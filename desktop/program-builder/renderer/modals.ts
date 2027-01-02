@@ -18,6 +18,10 @@ import {
   type HandoffShowInfo,
   type PaperSize,
   type PastShowMatch,
+  type PortablePlayerDestination,
+  type PortablePlayerExportEstimate,
+  type PortablePlayerRuntimeStatus,
+  type PortablePlayerTargetOs,
   type PrinterOption,
   type ProjectBuildEval,
   type ProjectSummary,
@@ -3355,13 +3359,19 @@ export function showImportRelaySetupModal(
           }, statusText)]
         : []),
       el('div', { class: 'row-between', style: 'margin-top:4px;gap:10px' },
-        el('span', { class: 'muted', style: 'font-size:0.86em' }, 'Saved encrypted in your laptop’s Credential Vault — only needed once!'),
+        el('span', { class: 'muted', style: 'font-size:0.86em' },
+          ctx.isPortablePlayer
+            ? 'Kept strictly in memory for this concert — wiped automatically when you quit!'
+            : 'Saved encrypted in your laptop’s Credential Vault — only needed once!',
+        ),
         el('button', {
           type: 'button',
           class: 'btn ok',
           disabled: busy || decodingImg,
           'data-relay-import-submit': '1',
-          'data-tip': 'Decrypt the setup pack with your spoken passcode, save securely on this laptop, and verify the live relay connection.',
+          'data-tip': ctx.isPortablePlayer
+            ? 'Decrypt the setup pack with your spoken passcode into memory and connect to your Cloud Concert Relay.'
+            : 'Decrypt the setup pack with your spoken passcode, save securely on this laptop, and verify the live relay connection.',
           onclick: () => void doUnlock(),
         }, busy ? 'Unlocking & Testing…' : 'Unlock & Connect Relay'),
       ),
@@ -3872,4 +3882,540 @@ export function showOperatorRemoteModal(ctx: AppCtx, opts?: { onPrepared?: (prep
 /** Backward-compatible alias opening the projector-safe Audience Live Cards QR dialog. */
 export function showRelayQrsModal(ctx: AppCtx, opts?: { onPrepared?: () => void }): void {
   showAudienceQrModal(ctx, opts ? { onPrepared: () => opts.onPrepared?.() } : undefined);
+}
+
+function fmtBytesCompact(bytes?: number): string {
+  if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes >= 1024 ** 3) return `${(bytes / (1024 ** 3)).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+/**
+ * Unified "Export Portable Concert Player (Zero-Install Concert Mode)" delivery wizard:
+ * - Target OS: Windows (.exe), Linux (.AppImage), or Both (sharing ONE concert/ media folder).
+ * - Destination: USB Drive (auto-detect + safe wipe guard + smart incremental re-sync), Folder on This PC,
+ *   or Streaming ZIP64 (.zip supporting >4 GB concerts).
+ * - Optional Pre-bundled Encrypted PBRELAY1 ciphertext (spoken passcode still required at the hall!)
+ *   + Optional Printable_Handouts/ PDFs.
+ */
+export function showPortablePlayerExportModal(ctx: AppCtx): void {
+  const loaded = ctx.loaded;
+  if (!loaded) {
+    ctx.toast('Open a concert program first.', 'info');
+    return;
+  }
+  const project = loaded.project;
+  const defaultFolderName = `${project.eventDate || todayIsoDate()} - ${(project.title || 'Concert_Program').replace(/[<>:"/\\|?*]+/g, ' ').trim().slice(0, 48)} (Portable Player)`.trim();
+
+  let wantWin = true;
+  let wantLinux = ctx.bridge.platform === 'linux';
+  let destination: PortablePlayerDestination = 'usb';
+  let targetPath = '';
+  let subfolderName = defaultFolderName;
+  let useUsbSubfolder = true;
+  let wipeUsbFirst = false;
+  let prebundleRelay = false;
+  let showCustomRelayBox = false;
+  let customRelayRaw = '';
+  let includeHandouts = true;
+
+  let rtStatus: PortablePlayerRuntimeStatus | null = null;
+  let drives: RemovableDrive[] = [];
+  let usbSummary: UsbTargetSummary | null = null;
+  let estimate: PortablePlayerExportEstimate | null = null;
+  let busy = false;
+  let exportedDestPath = '';
+
+  const currentTargetOs = (): PortablePlayerTargetOs => {
+    if (wantWin && wantLinux) return 'both';
+    return wantLinux ? 'linux' : 'win';
+  };
+
+  const slot = el('div', { class: 'col', style: 'gap:12px', 'data-portable-export-modal': '1' });
+  const progSlot = el('div');
+
+  const refreshEstimate = async () => {
+    try {
+      estimate = await ctx.bridge.estimatePortablePlayerExport(loaded.dir, project, {
+        targetOs: currentTargetOs(),
+        targetPath: targetPath || undefined,
+      });
+    } catch {
+      estimate = null;
+    }
+    renderModalBody();
+  };
+
+  const selectDestinationPath = async (p: string) => {
+    targetPath = p;
+    if (destination === 'usb' && p) {
+      try {
+        usbSummary = await ctx.bridge.inspectUsbTarget(p, loaded.dir);
+        if (!usbSummary.canWipe) wipeUsbFirst = false;
+      } catch {
+        usbSummary = null;
+      }
+    } else {
+      usbSummary = null;
+    }
+    await refreshEstimate();
+  };
+
+  const renderModalBody = () => {
+    const winBadge = rtStatus?.win.cached
+      ? el('span', { class: 'badge ok', style: 'font-size:0.78em' }, `Cached offline ✓ (${fmtBytesCompact(rtStatus.win.sizeBytes)})`)
+      : el('span', { class: 'badge', style: 'font-size:0.78em' }, 'Downloads ~110 MB once & caches');
+    const linuxBadge = rtStatus?.linux.cached
+      ? el('span', { class: 'badge ok', style: 'font-size:0.78em' }, `Cached offline ✓ (${fmtBytesCompact(rtStatus.linux.sizeBytes)})`)
+      : el('span', { class: 'badge', style: 'font-size:0.78em' }, 'Downloads ~110 MB once & caches');
+
+    const spaceLine = estimate
+      ? el('div', {
+          class: `badge ${estimate.hasEnoughSpace === false ? 'err' : 'ok'}`,
+          style: 'white-space:normal;border-radius:8px;padding:7px 11px;align-self:stretch',
+          'data-portable-estimate-badge': '1',
+        },
+        `Estimated Bundle: ${fmtBytesCompact(estimate.estimatedTotalBytes)} `
+        + `(Player ${fmtBytesCompact(estimate.runtimeBytes)} + ${estimate.concertFileCount} concert files ${fmtBytesCompact(estimate.concertMediaBytes)})`
+        + (estimate.freeBytes !== undefined
+          ? `  •  Free space at destination: ${fmtBytesCompact(estimate.freeBytes)}${estimate.hasEnoughSpace === false ? ' ⚠ Not enough space!' : ' ✓'}`
+          : ''),
+      )
+      : null;
+
+    const usbDriveChips = destination === 'usb'
+      ? el('div', { class: 'col', style: 'gap:6px' },
+          drives.length > 0
+            ? el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
+                el('strong', { style: 'font-size:0.88em' }, 'Detected USB Drives:'),
+                ...drives.map((d) =>
+                  el('button', {
+                    type: 'button',
+                    class: `btn sm ${targetPath === d.path ? 'primary' : ''}`,
+                    'data-portable-drive-chip': d.path,
+                    'data-tip': `Select USB drive "${d.label}" (${d.path}) as the Portable Concert Player destination.`,
+                    onclick: () => void selectDestinationPath(d.path),
+                  }, d.label),
+                ),
+              )
+            : el('span', { class: 'muted', style: 'font-size:0.88em' }, 'No removable USB drive detected automatically — plug in a USB stick or click "Choose USB / Drive…" below.'),
+        )
+      : null;
+
+    const destPathInput = el('input', {
+      type: 'text',
+      class: 'input',
+      style: 'flex:1;min-width:220px',
+      value: targetPath,
+      readonly: true,
+      placeholder: destination === 'zip'
+        ? 'Click "Choose .zip File Location…" to pick where to save'
+        : destination === 'usb'
+          ? 'Select a USB drive above or click "Choose USB / Drive…"'
+          : 'Click "Choose Parent Folder…" on this computer',
+      'data-portable-target-path': '1',
+      'data-tip': 'Selected destination path for the Portable Concert Player bundle.',
+    });
+
+    const browseBtn = el('button', {
+      type: 'button',
+      class: 'btn primary',
+      'data-portable-browse-btn': '1',
+      'data-tip': destination === 'zip'
+        ? 'Choose where to save the streaming ZIP64 Portable Concert Player archive (.zip).'
+        : destination === 'usb'
+          ? 'Browse to select your plugged-in USB stick.'
+          : 'Choose the parent folder on your hard disk where the Portable Concert folder will be created.',
+      onclick: async () => {
+        if (destination === 'zip') {
+          const p = await ctx.bridge.choosePortableZipSavePath(`${defaultFolderName}.zip`);
+          if (p) await selectDestinationPath(p);
+        } else {
+          const p = await ctx.bridge.chooseExportFolder();
+          if (p) await selectDestinationPath(p);
+        }
+      },
+    }, destination === 'zip' ? 'Choose .zip Location…' : destination === 'usb' ? 'Choose USB / Drive…' : 'Choose Parent Folder…');
+
+    const subInput = el('input', {
+      type: 'text',
+      class: 'input',
+      style: 'flex:1;min-width:200px',
+      value: subfolderName,
+      'data-portable-subfolder': '1',
+      'data-tip': 'Folder name created for this Portable Concert Player bundle (keeps the launchers and concert/ folder neatly together).',
+      oninput: (e: Event) => { subfolderName = (e.target as HTMLInputElement).value; },
+    });
+
+    const usbExtraControls = destination === 'usb'
+      ? el('div', { class: 'col', style: 'gap:8px;padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--border)' },
+          el('div', { class: 'row', style: 'gap:12px;flex-wrap:wrap' },
+            el('label', {
+              class: 'row',
+              style: 'cursor:pointer;font-weight:700',
+              'data-tip': 'Creates a neat dated subfolder on the USB drive (recommended — supports instant smart re-sync on updates!).',
+            },
+              el('input', {
+                type: 'radio',
+                name: 'pb_portable_usb_place',
+                checked: useUsbSubfolder,
+                onchange: () => { useUsbSubfolder = true; renderModalBody(); },
+              }),
+              'Put in a dated folder on USB (Recommended)',
+            ),
+            el('label', {
+              class: 'row',
+              style: 'cursor:pointer',
+              'data-tip': 'Places Play_Concert launchers and concert/ directly in the USB root directory.',
+            },
+              el('input', {
+                type: 'radio',
+                name: 'pb_portable_usb_place',
+                checked: !useUsbSubfolder,
+                onchange: () => { useUsbSubfolder = false; renderModalBody(); },
+              }),
+              'Put directly in USB root',
+            ),
+          ),
+          useUsbSubfolder && el('div', { class: 'row', style: 'gap:8px' },
+            el('strong', { style: 'font-size:0.88em' }, 'USB Folder Name:'),
+            subInput,
+          ),
+          el('label', {
+            class: 'row',
+            style: 'cursor:pointer;font-size:0.9em',
+            'data-tip': 'Optional: permanently erase old non-system files on the USB drive first before copying this concert (safe guard blocks system/home folders and asks for confirmation).',
+          },
+            el('input', {
+              type: 'checkbox',
+              'data-portable-usb-wipe': '1',
+              checked: wipeUsbFirst,
+              disabled: usbSummary ? !usbSummary.canWipe : false,
+              onchange: (e: Event) => { wipeUsbFirst = (e.target as HTMLInputElement).checked; renderModalBody(); },
+            }),
+            'Clear existing files on USB drive first (unchecked = smart incremental sync skips unchanged videos!)',
+          ),
+          usbSummary && !usbSummary.canWipe && el('span', { class: 'muted', style: 'font-size:0.84em;color:var(--warn)' }, usbSummary.wipeBlockedReason || 'Erase disabled for safety.'),
+        )
+      : destination === 'folder'
+        ? el('div', { class: 'row', style: 'gap:8px' },
+            el('strong', { style: 'font-size:0.9em' }, 'New Folder Name:'),
+            subInput,
+          )
+        : el('span', { class: 'muted', style: 'font-size:0.88em' }, 'Uses streaming ZIP64 — smoothly archives 3–6+ GB concerts with <4 MB RAM and preserves Linux executable permissions.');
+
+    const relayFileIn = el('input', {
+      type: 'file',
+      accept: '.pbrelay,.json,.txt',
+      style: 'display:none',
+      onchange: (e: Event) => {
+        const f = (e.target as HTMLInputElement).files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          customRelayRaw = String(r.result || '').trim();
+          renderModalBody();
+        };
+        r.readAsText(f);
+      },
+    }) as HTMLInputElement;
+
+    slot.replaceChildren(
+      el('p', { class: 'muted', style: 'margin:0;line-height:1.45' },
+        'Creates a zero-install, Concert-Mode-only Electron app for Windows and/or Linux. Just double-click at the concert hall — zero Editor, zero Settings, 1:1 Cloud Relay & Dual-Screen Projector parity, and RAM-only Relay security.',
+      ),
+
+      // Step 1: Target OS
+      el('div', { class: 'col', style: 'gap:8px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)' },
+        el('strong', null, '1. Target Laptop OS (Shares ONE concert/ folder — zero duplicate videos!)'),
+        el('div', { class: 'col', style: 'gap:6px' },
+          el('label', {
+            class: 'row-between',
+            style: 'cursor:pointer;gap:8px;flex-wrap:wrap',
+            'data-tip': 'Include Play_Concert_Windows.exe — zero-install portable player for any Windows 10/11 laptop.',
+          },
+            el('span', { class: 'row', style: 'gap:8px;font-weight:700' },
+              el('input', {
+                type: 'checkbox',
+                'data-portable-os-win': '1',
+                checked: wantWin,
+                onchange: (e: Event) => {
+                  const next = (e.target as HTMLInputElement).checked;
+                  if (!next && !wantLinux) {
+                    (e.target as HTMLInputElement).checked = true;
+                    ctx.toast('Select at least one target OS (Windows or Linux).', 'info');
+                    return;
+                  }
+                  wantWin = next;
+                  void refreshEstimate();
+                },
+              }),
+              'Windows (Play_Concert_Windows.exe)',
+            ),
+            winBadge,
+          ),
+          el('label', {
+            class: 'row-between',
+            style: 'cursor:pointer;gap:8px;flex-wrap:wrap',
+            'data-tip': 'Include Play_Concert_Linux.AppImage + Launch_Linux.sh (handles FAT32/noexec USB drives automatically on Ubuntu/Kubuntu).',
+          },
+            el('span', { class: 'row', style: 'gap:8px;font-weight:700' },
+              el('input', {
+                type: 'checkbox',
+                'data-portable-os-linux': '1',
+                checked: wantLinux,
+                onchange: (e: Event) => {
+                  const next = (e.target as HTMLInputElement).checked;
+                  if (!next && !wantWin) {
+                    (e.target as HTMLInputElement).checked = true;
+                    ctx.toast('Select at least one target OS (Windows or Linux).', 'info');
+                    return;
+                  }
+                  wantLinux = next;
+                  void refreshEstimate();
+                },
+              }),
+              'Linux (Play_Concert_Linux.AppImage + Launch_Linux.sh)',
+            ),
+            linuxBadge,
+          ),
+        ),
+      ),
+
+      // Step 2: Delivery Destination
+      el('div', { class: 'col', style: 'gap:8px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)' },
+        el('strong', null, '2. Where to Save / Deliver'),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+          ...([
+            ['usb', 'USB Drive', 'Copy directly onto a plugged-in USB stick (with smart incremental sync so repeat updates take seconds!).'],
+            ['folder', 'Folder on This PC', 'Create a ready-to-run portable concert folder on your hard drive (great for testing or copying later).'],
+            ['zip', 'Portable .zip (ZIP64)', 'Pack everything into a single streaming ZIP64 archive (handles 3–6+ GB shows smoothly).'],
+          ] as const).map(([id, label, tip]) =>
+            el('button', {
+              type: 'button',
+              class: `btn sm ${destination === id ? 'primary' : ''}`,
+              'data-portable-dest': id,
+              'data-tip': tip,
+              onclick: () => {
+                if (destination === id) return;
+                destination = id;
+                targetPath = '';
+                usbSummary = null;
+                void refreshEstimate();
+              },
+            }, label),
+          ),
+        ),
+        usbDriveChips,
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, destPathInput, browseBtn),
+        usbExtraControls,
+        spaceLine,
+      ),
+
+      // Step 3: Concert Hall Options
+      el('div', { class: 'col', style: 'gap:8px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)' },
+        el('strong', null, '3. Cloud Relay & Printable Handouts'),
+        el('label', {
+          class: 'row',
+          style: 'cursor:pointer;font-weight:700',
+          'data-tip': 'Safely embeds ONLY the AES-256-GCM encrypted PBRELAY1 ciphertext inside concert/ so at the hall Mom/Dad only types the spoken family passcode (zero plaintext secrets stored!).',
+        },
+          el('input', {
+            type: 'checkbox',
+            'data-portable-prebundle-relay': '1',
+            checked: prebundleRelay,
+            onchange: (e: Event) => {
+              prebundleRelay = (e.target as HTMLInputElement).checked;
+              if (prebundleRelay && !rtStatus?.hasCachedRelaySetupPack) showCustomRelayBox = true;
+              renderModalBody();
+            },
+          }),
+          'Pre-bundle Encrypted Cloud Relay Setup (at the hall, only enter the spoken passcode)',
+        ),
+        prebundleRelay && el('div', { class: 'col', style: 'gap:6px;padding-left:24px' },
+          rtStatus?.hasCachedRelaySetupPack && !showCustomRelayBox
+            ? el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap' },
+                el('span', { class: 'muted', style: 'font-size:0.86em;color:var(--ok)' }, '✓ Using your cached encrypted PBRELAY1 setup pack (safe ciphertext only).'),
+                el('button', {
+                  type: 'button',
+                  class: 'btn sm',
+                  'data-portable-custom-relay-toggle': '1',
+                  'data-tip': 'Choose a different .pbrelay file or paste a newer PBRELAY1 code for this export.',
+                  onclick: () => { showCustomRelayBox = true; renderModalBody(); },
+                }, 'Use Different .pbrelay / Code…'),
+              )
+            : el('div', { class: 'col', style: 'gap:6px' },
+                el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+                  el('button', {
+                    type: 'button',
+                    class: 'btn sm',
+                    'data-portable-pick-pbrelay': '1',
+                    'data-tip': 'Select an encrypted .pbrelay file to embed safely inside this concert.',
+                    onclick: () => relayFileIn.click(),
+                  }, 'Choose .pbrelay File…'),
+                  relayFileIn,
+                  rtStatus?.hasCachedRelaySetupPack && el('button', {
+                    type: 'button',
+                    class: 'btn sm',
+                    'data-tip': 'Use your previously imported encrypted PBRELAY1 pack.',
+                    onclick: () => { showCustomRelayBox = false; customRelayRaw = ''; renderModalBody(); },
+                  }, 'Use Cached Pack'),
+                ),
+                el('textarea', {
+                  class: 'input',
+                  rows: 2,
+                  style: 'width:100%;font-family:monospace;font-size:0.82em',
+                  placeholder: 'Paste PBRELAY1.… or the WhatsApp setup message here',
+                  value: customRelayRaw,
+                  'data-portable-custom-relay-input': '1',
+                  'data-tip': 'Paste the encrypted PBRELAY1 setup code (safe ciphertext — spoken passcode is never stored).',
+                  oninput: (e: Event) => { customRelayRaw = (e.target as HTMLTextAreaElement).value; },
+                }),
+              ),
+        ),
+        el('label', {
+          class: 'row',
+          style: 'cursor:pointer',
+          'data-tip': 'Includes Printable_Handouts/ with fresh Program_Notes.pdf & .docx, Presenter_Cue_Sheet.pdf, Attendance_Sheet.pdf, and Audience Door Flyer PDF (if QR reserved).',
+        },
+          el('input', {
+            type: 'checkbox',
+            'data-portable-include-handouts': '1',
+            checked: includeHandouts,
+            onchange: (e: Event) => { includeHandouts = (e.target as HTMLInputElement).checked; },
+          }),
+          'Include Printable_Handouts/ PDFs (Program Notes, Cue Sheet, Attendance & Door Flyer)',
+        ),
+      ),
+
+      progSlot,
+      exportedDestPath && el('div', {
+        class: 'row-between',
+        style: 'gap:8px;padding:10px 12px;border-radius:10px;background:var(--ok-bg,rgba(34,139,34,0.1));border:1.5px solid var(--ok)',
+        'data-portable-done-banner': '1',
+      },
+        el('strong', { style: 'font-size:0.92em' }, `✓ Ready at: ${exportedDestPath}`),
+        el('button', {
+          type: 'button',
+          class: 'btn sm ok',
+          'data-portable-open-dest': '1',
+          'data-tip': 'Open the exported Portable Concert Player folder in your system file manager.',
+          onclick: () => void ctx.bridge.openProjectFolderInOs(
+            destination === 'zip' ? exportedDestPath.replace(/[\\/][^\\/]+$/, '') : exportedDestPath,
+          ),
+        }, 'Open Folder'),
+      ),
+    );
+  };
+
+  const exportBtn = el('button', {
+    type: 'button',
+    class: 'btn ok',
+    'data-portable-export-submit': '1',
+    'data-tip': 'Download/verify any uncached Portable Concert Player runtime and export the complete zero-install bundle now.',
+    onclick: async () => {
+      if (busy) return;
+      if (!targetPath) {
+        ctx.toast(
+          destination === 'zip'
+            ? 'Please click "Choose .zip Location…" first.'
+            : destination === 'usb'
+              ? 'Please select a USB drive first.'
+              : 'Please click "Choose Parent Folder…" first.',
+          'err',
+        );
+        return;
+      }
+      if (destination === 'usb' && wipeUsbFirst) {
+        const fresh = await ctx.bridge.inspectUsbTarget(targetPath, loaded.dir);
+        usbSummary = fresh;
+        if (!fresh.canWipe) {
+          ctx.toast(fresh.wipeBlockedReason || 'For safety, erasing this location is blocked.', 'err');
+          renderModalBody();
+          return;
+        }
+        if (fresh.fileCount + fresh.folderCount > 0) {
+          const confirmed = await ctx.confirm(
+            'Erase Existing Files on USB Drive First?',
+            `Permanently delete ${fresh.fileCount} file(s) and ${fresh.folderCount} folder(s) from:\n${targetPath}\n\nProceed and export Portable Concert Player for "${project.title}"?`,
+            'Yes, Erase USB & Export',
+            true,
+          );
+          if (!confirmed) return;
+        }
+      }
+
+      busy = true;
+      exportBtn.disabled = true;
+      exportedDestPath = '';
+      progSlot.replaceChildren(
+        renderInlineProgress({
+          jobId: 'portable_ui',
+          kind: 'usb',
+          title: 'Preparing Portable Concert Player…',
+          detail: targetPath,
+          pct: 0,
+          cancellable: true,
+        }, () => ctx.cancelActiveJob()),
+      );
+      try {
+        await ctx.saveProjectNow();
+        const chosenSub = destination === 'folder'
+          ? (subfolderName.trim() || defaultFolderName)
+          : destination === 'usb'
+            ? (useUsbSubfolder ? (subfolderName.trim() || defaultFolderName) : '')
+            : (subfolderName.trim() || defaultFolderName);
+        const res = await ctx.bridge.exportPortableConcertPlayer(loaded.dir, ctx.loaded?.project || project, {
+          destination,
+          targetOs: currentTargetOs(),
+          targetPath,
+          subfolderName: chosenSub,
+          wipeTargetFirst: destination === 'usb' && wipeUsbFirst,
+          prebundleRelayPack: prebundleRelay,
+          customRelayPackRaw: showCustomRelayBox ? customRelayRaw : undefined,
+          includePrintableHandouts: includeHandouts,
+        });
+        exportedDestPath = res.destPath;
+        ctx.loaded = await ctx.bridge.openProject(loaded.dir);
+        const skipNote = res.skippedUnchangedFiles > 0 ? ` (${res.skippedUnchangedFiles} unchanged skipped)` : '';
+        const fbNote = res.usedFallbackRuntimeVersion ? ` · used cached v${res.usedFallbackRuntimeVersion} offline` : '';
+        ctx.toast(`Portable Concert Player exported ✓${skipNote}${fbNote}`, 'ok');
+        ctx.render();
+        renderModalBody();
+      } catch (e: any) {
+        ctx.toast(e?.message || 'Portable Concert Player export failed.', 'err');
+      } finally {
+        busy = false;
+        exportBtn.disabled = false;
+        progSlot.replaceChildren();
+      }
+    },
+  }, 'Export Portable Concert Player Now') as HTMLButtonElement;
+
+  const cancelBtn = el('button', {
+    type: 'button',
+    class: 'btn',
+    'data-tip': 'Close this Portable Concert Player export dialog.',
+    onclick: () => close(),
+  }, 'Close');
+
+  renderModalBody();
+  const close = showModal(`Export Portable Concert Player — ${project.title}`, slot, [cancelBtn, exportBtn]);
+
+  // Load runtime cache status, detected USB drives & initial size estimate asynchronously
+  void Promise.all([
+    ctx.bridge.getPortablePlayerRuntimeStatus().catch(() => null),
+    ctx.bridge.listRemovableDrives().catch(() => []),
+  ]).then(async ([st, drv]) => {
+    rtStatus = st;
+    drives = drv || [];
+    if (st?.hasCachedRelaySetupPack) prebundleRelay = true;
+    if (drives.length === 1 && !targetPath) {
+      await selectDestinationPath(drives[0].path);
+    } else {
+      await refreshEstimate();
+    }
+  });
 }

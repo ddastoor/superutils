@@ -1,0 +1,48 @@
+appId: io.github.ddastoor.programbuilder.player
+productName: Concert Player
+copyright: Copyright © 2026 Program Builder
+directories:
+  output: release-player
+  buildResources: build
+extraMetadata:
+  name: program-builder-concert-player
+  productName: Concert Player
+  main: dist-player-main/index.cjs
+files:
+  - dist-player-main/**/*
+  - dist-player-renderer/**/*
+  - build/icon.ico
+  - build/icon.png
+  - package.json
+  - "!node_modules/**/*"
+asar: true
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Concert-Player-Portable-Windows.exe
+portable:
+  artifactName: Concert-Player-Portable-Windows.exe
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  category: AudioVideo
+  icon: build/icon.png
+  artifactName: Concert-Player-Portable-Linux.${ext}
+  maintainer: ddastoor <ddastoor@users.noreply.github.com>
+  synopsis: Zero-Install Concert Mode & Cloud Relay Player for Program Builder
+  desktop:
+    entry:
+      Name: Concert Player
+      GenericName: Zero-Install Concert Mode Player
+      StartupWMClass: program-builder-concert-player
+      StartupNotify: "true"
+      Comment: Slimmed-down zero-install Concert Mode & Cloud Relay player for Program Builder
+      Categories: AudioVideo;Audio;Music;
+  executableArgs:
+    - --class=program-builder-concert-player
+    - --ozone-platform-hint=auto

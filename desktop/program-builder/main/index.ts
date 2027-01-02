@@ -123,7 +123,13 @@ import {
   LINUX_DESKTOP_ID,
   syncLinuxDesktopIntegration,
 } from './linux-desktop';
-import { ConcertRelayClient, renderAudienceDoorFlyerHtml } from './relay-client';
+import { ConcertRelayClient, makeQrSvg, renderAudienceDoorFlyerHtml } from './relay-client';
+import {
+  estimatePortablePlayerExport,
+  exportPortableConcertBundle,
+  getPortableRuntimeStatus,
+  type HandoutExportItem,
+} from './portable-export';
 import { ALLOWED_UPDATE_PREFIX, checkLatestAppUpdate, DEFAULT_LATEST_JSON_URL, downloadAndStageAppUpdate, selectUpdateDownloadUrl } from './updater';
 import {
   ensureNodeRuntimeShim,
@@ -2935,6 +2941,107 @@ function registerIpcHandlers(): void {
       return out;
     } finally {
       finishJob(jobId);
+    }
+  });
+
+  ipcMain.handle('pb:getPortablePlayerRuntimeStatus', () => {
+    return getPortableRuntimeStatus(
+      userDataDir(),
+      app.getVersion(),
+      Boolean(concertRelay.getCachedEncryptedSetupPack()),
+    );
+  });
+
+  ipcMain.handle('pb:estimatePortablePlayerExport', (_e, dir: string, project: ProgramProject, opts: { targetOs: any; targetPath?: string }) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const durations = collectDurationsMap(dir, project);
+    return estimatePortablePlayerExport(
+      dir,
+      project,
+      settings,
+      durations,
+      userDataDir(),
+      app.getVersion(),
+      { targetOs: opts?.targetOs || 'win', targetPath: opts?.targetPath },
+    );
+  });
+
+  ipcMain.handle('pb:choosePortableZipSavePath', async (_e, suggestedFileName: string) => {
+    const cleanName = `${safeFileStem(String(suggestedFileName || 'Portable_Concert_Player').replace(/\.zip$/i, ''), 'Portable_Concert_Player', 64)}.zip`;
+    const res = await dialog.showSaveDialog(mainWin!, {
+      title: 'Save Portable Concert Player Archive (.zip)',
+      defaultPath: join(app.getPath('desktop') || defaultProjectsRoot(), cleanName),
+      filters: [{ name: 'Portable Concert Player (.zip)', extensions: ['zip'] }],
+    });
+    return res.canceled || !res.filePath ? null : res.filePath;
+  });
+
+  ipcMain.handle('pb:exportPortableConcertPlayer', async (_e, dir: string, project: ProgramProject, opts: any) => {
+    const settings = loadSettings(userDataDir(), defaultProjectsRoot());
+    const { jobId, controller } = newJob();
+    updateSleepBlocker();
+    try {
+      const durations = collectDurationsMap(dir, project);
+      const handouts: HandoutExportItem[] = [];
+      if (opts?.includePrintableHandouts) {
+        emitProgress({ jobId, kind: 'usb', title: 'Preparing Printable Handouts…', detail: 'Generating Program Notes, Cue Sheet & Attendance PDFs', pct: 3, cancellable: true });
+        try {
+          const imgs = new Map<string, Uint8Array>();
+          const imgDir = join(dir, DATA_DIR, 'notes_images');
+          if (existsSync(imgDir)) {
+            for (const f of readdirSync(imgDir)) {
+              try { imgs.set(f, new Uint8Array(readFileSync(join(imgDir, f)))); } catch { /* ignore */ }
+            }
+          }
+          const docxBytes = buildProgramNotesDocx(project, { durations, images: imgs });
+          handouts.push({ fileName: 'Program_Notes.docx', bytes: docxBytes });
+          const handoutDoc = buildPrintableHtmlForKind(dir, project, 'handout');
+          handouts.push({ fileName: 'Program_Notes.pdf', bytes: await renderHtmlToPdfBytes(handoutDoc.html, handoutDoc.paperSize, handoutDoc.isBooklet) });
+          const cueDoc = buildPrintableHtmlForKind(dir, project, 'cue-sheet');
+          handouts.push({ fileName: 'Presenter_Cue_Sheet.pdf', bytes: await renderHtmlToPdfBytes(cueDoc.html, cueDoc.paperSize, cueDoc.isBooklet) });
+          const attDoc = buildPrintableHtmlForKind(dir, project, 'attendance');
+          handouts.push({ fileName: 'Attendance_Sheet.pdf', bytes: await renderHtmlToPdfBytes(attDoc.html, attDoc.paperSize, attDoc.isBooklet) });
+          if (project.relayRoom?.roomId && project.relayRoom.relayOrigin) {
+            const audienceUrl = `${project.relayRoom.relayOrigin}/a/${project.relayRoom.roomId}`;
+            const flyerHtml = renderAudienceDoorFlyerHtml(project, {
+              audienceUrl,
+              audienceQrSvg: makeQrSvg(audienceUrl),
+              guestCode: project.relayRoom.guestCode,
+              maxAudience: project.relayRoom.maxAudience,
+            });
+            handouts.push({ fileName: 'Audience_Live_Cards_QR_Flyer.pdf', bytes: await renderHtmlToPdfBytes(flyerHtml, 'A4', false) });
+          }
+        } catch { /* non-fatal handout generation fallback */ }
+      }
+
+      const out = await exportPortableConcertBundle({
+        dir,
+        project,
+        settings,
+        durations,
+        userDataDir: userDataDir(),
+        appVersion: app.getVersion(),
+        opts,
+        cachedRelayPackToken: concertRelay.getCachedEncryptedSetupPack(),
+        handouts,
+        emit: emitProgress,
+        jobId,
+        signal: controller.signal,
+        fetchImpl: (url, init) => net.fetch(url, init as any) as any,
+        extraBlockedDirs: [app.getPath('home'), app.getPath('desktop'), app.getPath('documents'), app.getPath('downloads'), userDataDir()],
+        _testLatestJsonUrl: (process.env.PB_DESKTOP_LATEST_URL || '').trim() || undefined,
+      });
+
+      project.lastDeliveredHash = computeProjectFingerprint(project, {
+        pronunciationEnabled: settings.pronunciationEnabled,
+        pronunciationRules: settings.pronunciationRules,
+      });
+      project.lastDeliveredAt = new Date().toISOString();
+      atomicWriteFile(projectJsonPath(dir), serializeProject(project));
+      return out;
+    } finally {
+      finishJob(jobId);
+      updateSleepBlocker();
     }
   });
 

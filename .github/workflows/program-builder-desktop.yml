@@ -39,24 +39,25 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop/program-builder
         run: npm install --no-audit --no-fund
-      - name: Build desktop renderer & main process
+      - name: Build desktop renderer & main process (+ Portable Concert Player)
         working-directory: desktop/program-builder
         env:
           PB_GDRIVE_CLIENT_ID: ${{ secrets.PB_GDRIVE_CLIENT_ID }}
           PB_GDRIVE_CLIENT_SECRET: ${{ secrets.PB_GDRIVE_CLIENT_SECRET }}
-        run: npm run build
+        run: npm run build && npm run build:player
       - name: Run exhaustive desktop unit & mock-sync suite
         working-directory: desktop/program-builder
         run: npm run test:unit
-      - name: Package Linux AppImage & deb
+      - name: Package Linux AppImage, deb & Portable Concert Player AppImage
         working-directory: desktop/program-builder
-        run: npx electron-builder --linux AppImage --x64 --publish never && node scripts/pack-deb.mjs
+        run: npx electron-builder --linux AppImage --x64 --publish never && node scripts/pack-deb.mjs && npx electron-builder --config electron-builder-player.yml --linux AppImage --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-linux
           path: |
             desktop/program-builder/release/Program-Builder-Linux.AppImage
             desktop/program-builder/release/Program-Builder-Linux.deb
+            desktop/program-builder/release-player/Concert-Player-Portable-Linux.AppImage
 
   build-windows:
     runs-on: windows-latest
@@ -74,22 +75,24 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop/program-builder
         run: npm install --no-audit --no-fund
-      - name: Build desktop renderer & main process
+      - name: Build desktop renderer & main process (+ Portable Concert Player)
         working-directory: desktop/program-builder
         env:
           PB_GDRIVE_CLIENT_ID: ${{ secrets.PB_GDRIVE_CLIENT_ID }}
           PB_GDRIVE_CLIENT_SECRET: ${{ secrets.PB_GDRIVE_CLIENT_SECRET }}
-        run: npm run build
+        run: npm run build && npm run build:player
       - name: Run exhaustive desktop unit & mock-sync suite
         working-directory: desktop/program-builder
         run: npm run test:unit
-      - name: Package Windows NSIS custom-path installer (.exe)
+      - name: Package Windows NSIS installer (.exe) & Portable Concert Player (.exe)
         working-directory: desktop/program-builder
-        run: npx electron-builder --win nsis --x64 --publish never
+        run: npx electron-builder --win nsis --x64 --publish never && npx electron-builder --config electron-builder-player.yml --win portable --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows
-          path: desktop/program-builder/release/Program-Builder-Windows-Setup.exe
+          path: |
+            desktop/program-builder/release/Program-Builder-Windows-Setup.exe
+            desktop/program-builder/release-player/Concert-Player-Portable-Windows.exe
 
   publish-release:
     needs: [build-linux, build-windows]
@@ -105,12 +108,28 @@ jobs:
         run: |
           VERSION=$(node -p "require('./desktop/program-builder/package.json').version")
           cd release-assets
-          sha256sum Program-Builder-* > SHA256SUMS.txt
+          sha256sum Program-Builder-* Concert-Player-Portable-* > SHA256SUMS.txt
+          WIN_SHA=$(sha256sum Concert-Player-Portable-Windows.exe | awk '{print $1}')
+          WIN_SIZE=$(stat -c%s Concert-Player-Portable-Windows.exe)
+          LIN_SHA=$(sha256sum Concert-Player-Portable-Linux.AppImage | awk '{print $1}')
+          LIN_SIZE=$(stat -c%s Concert-Player-Portable-Linux.AppImage)
           cat > latest.json <<EOF
           {
             "version": "${VERSION}",
             "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "commit": "${GITHUB_SHA}"
+            "commit": "${GITHUB_SHA}",
+            "playerAssets": {
+              "win": {
+                "file": "Concert-Player-Portable-Windows.exe",
+                "sha256": "${WIN_SHA}",
+                "sizeBytes": ${WIN_SIZE}
+              },
+              "linux": {
+                "file": "Concert-Player-Portable-Linux.AppImage",
+                "sha256": "${LIN_SHA}",
+                "sizeBytes": ${LIN_SIZE}
+              }
+            }
           }
           EOF
           ls -lh
@@ -125,6 +144,7 @@ jobs:
           Dedicated zero-terminal concert & music program studio for Windows and Linux:
           - **Windows Installer (\`Program-Builder-Windows-Setup.exe\`):** Choose \`C:\\Program Files\\Program Builder\\\` or any custom folder; creates Desktop & Start Menu shortcuts. *(First run: click More info → Run anyway if Windows SmartScreen prompts for an unsigned installer.)*
           - **Linux (\`Program-Builder-Linux.AppImage\` & \`.deb\`):** Ready to run on Ubuntu/Debian and any x86_64 Linux desktop.
+          - **Zero-Install Portable Concert Player (\`Concert-Player-Portable-Windows.exe\` & \`Concert-Player-Portable-Linux.AppImage\`):** Automatically cached on-demand by **Deliver / Export ▾ → Export Portable Concert Player (Zero-Install)…** for USB, Local Folder, or Streaming ZIP64 (>4 GB) delivery — launches straight into RAM-only \`PBRELAY1\` unlock and 1:1 Concert Mode with zero Settings or Editor clutter.
           - **One-time automatic setup:** Downloads & verifies \`yt-dlp\`, \`ffmpeg\`/\`ffprobe\`, and the starter offline English studio voices with live progress bars.
           - **Full feature set:** Aged Oak Concert Hall theme, self-contained per-program folders with automatic \`01_\`/\`02_\` serial renumbering, Colorful Display Cards (auto-baked to universal MP4 for USB/VLC), embedded Word \`Program_Notes.docx\` editor with multi-copy print & Wikipedia portrait search, Attendance RSVP tracker & sign-in sheet, Rehearsal Mode, Single & Dual-Screen Concert Mode with Phone Remote, Whole-Show Movie export, and two-way Google Drive sync."
           if gh release view "$TAG" >/dev/null 2>&1; then

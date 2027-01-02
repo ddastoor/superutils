@@ -145,6 +145,10 @@ const bridge: DesktopBridge = {
   importReadyShowFromFolder: (sourceDir, mode) => ipcRenderer.invoke('pb:importReadyShowFromFolder', sourceDir, mode),
   exportWholeShowMovie: (dir, project, opts) => ipcRenderer.invoke('pb:exportWholeShowMovie', dir, project, opts),
   exportAudienceTakeHomePack: (dir, project) => ipcRenderer.invoke('pb:exportAudienceTakeHomePack', dir, project),
+  getPortablePlayerRuntimeStatus: () => ipcRenderer.invoke('pb:getPortablePlayerRuntimeStatus'),
+  estimatePortablePlayerExport: (dir, project, opts) => ipcRenderer.invoke('pb:estimatePortablePlayerExport', dir, project, opts),
+  choosePortableZipSavePath: (suggestedFileName) => ipcRenderer.invoke('pb:choosePortableZipSavePath', suggestedFileName),
+  exportPortableConcertPlayer: (dir, project, opts) => ipcRenderer.invoke('pb:exportPortableConcertPlayer', dir, project, opts),
 
   setKeepAwake: (active, reason) => ipcRenderer.invoke('pb:setKeepAwake', active, reason),
   setConcertFullScreen: (active) => ipcRenderer.invoke('pb:setConcertFullScreen', active),

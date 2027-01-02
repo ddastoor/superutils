@@ -37,6 +37,44 @@ if (process.argv.includes('--fonts-only')) {
   process.exit(0);
 }
 
+if (process.argv.includes('--player')) {
+  mkdirSync(join(root, 'dist-player-main'), { recursive: true });
+  mkdirSync(join(root, 'dist-player-renderer'), { recursive: true });
+  const stageSrc = join(root, 'renderer/stage.html');
+  if (existsSync(stageSrc)) {
+    copyFileSync(stageSrc, join(root, 'dist-player-renderer/stage.html'));
+  }
+  await Promise.all([
+    build({
+      entryPoints: [join(root, 'player-main/index.ts')],
+      outfile: join(root, 'dist-player-main/index.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node22',
+      external: ['electron'],
+      define: {
+        __PB_COMMIT_HASH__: JSON.stringify(commitHash),
+        __PB_COMMIT_SHORT__: JSON.stringify(commitShort),
+        __PB_BUILD_DATE__: JSON.stringify(buildDate),
+      },
+      sourcemap: false,
+    }),
+    build({
+      entryPoints: [join(root, 'player-main/preload.ts')],
+      outfile: join(root, 'dist-player-main/preload.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node22',
+      external: ['electron'],
+      sourcemap: false,
+    }),
+  ]);
+  console.log('Built dist-player-main/index.cjs, dist-player-main/preload.cjs & dist-player-renderer/stage.html');
+  process.exit(0);
+}
+
 mkdirSync(join(root, 'dist-main'), { recursive: true });
 
 await Promise.all([

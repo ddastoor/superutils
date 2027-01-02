@@ -18,7 +18,10 @@ wasm/subsync/target/
 __pycache__/
 desktop/program-builder/dist-main/
 desktop/program-builder/dist-renderer/
+desktop/program-builder/dist-player-main/
+desktop/program-builder/dist-player-renderer/
 desktop/program-builder/release/
+desktop/program-builder/release-player/
 desktop/program-builder/renderer/public/fonts/
 server/concert-relay/dist/
 server/concert-relay/release-dist/

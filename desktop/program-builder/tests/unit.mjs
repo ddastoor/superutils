@@ -31,6 +31,8 @@ await build({
       export * from './main/booklet-pdf.ts';
       export * from './main/relay-client.ts';
       export * from './main/relay-setup-pack.ts';
+      export * from './main/zip64-stream.ts';
+      export * from './main/portable-export.ts';
       export * from './main/updater.ts';
       export * from './main/gdrive-sync.ts';
       export * from './main/linux-desktop.ts';
@@ -3095,6 +3097,421 @@ try {
       assert.equal(offRes.updateAvailable, false);
     } finally {
       srv.close();
+    }
+  });
+
+  // ------------------------------------------------------------------ 38. v1.0.41: Streaming ZIP64 STORE Writer (Standard + Forced ZIP64 + Unix 0755 + Python zipfile Verification + Cancel Cleanup)
+  await test('38. v1.0.41 writeZip64StoreStream produces standard & ZIP64 archives verified by Python zipfile, preserves Unix 0755 & cleans up on cancel', async () => {
+    const zWork = join(sandbox, 'zip64_work');
+    mkdirSync(zWork, { recursive: true });
+    const binFile = join(zWork, 'sample.bin');
+    const binPayload = Buffer.alloc(16 * 1024);
+    for (let i = 0; i < binPayload.length; i++) binPayload[i] = (i * 31 + 7) & 0xff;
+    writeFileSync(binFile, binPayload);
+
+    const outZip64 = join(zWork, 'portable_test_zip64.zip');
+    const progCalls = [];
+    const res = await SUT.writeZip64StoreStream({
+      destZipPath: outZip64,
+      _zip64Threshold: 128, // force true ZIP64 local + central + EOCD + locator records!
+      entries: [
+        { zipPath: 'Concert/Play_Concert_Linux.AppImage', absPath: binFile, unixMode: 0o755 },
+        { zipPath: 'Concert/Launch_Linux.sh', bytes: Buffer.from('#!/bin/sh\necho hi\n', 'utf8'), unixMode: 0o755 },
+        { zipPath: 'Concert/concert/01_Café_Nocturne.txt', bytes: Buffer.from('Nocturne Op.9 No.2', 'utf8'), unixMode: 0o644 },
+      ],
+      onProgress: (p) => progCalls.push(p),
+    });
+
+    assert.equal(res.entryCount, 3);
+    assert.equal(res.usedZip64, true, 'forced ZIP64 threshold emitted true ZIP64 records');
+    assert.ok(progCalls.length >= 3, 'progress callback fired per entry');
+
+    // Verify ZIP64 EOCD (0x06064b50) and ZIP64 Locator (0x07064b50) signatures present in raw archive
+    const rawZip = readFileSync(outZip64);
+    assert.ok(rawZip.includes(Buffer.from([0x50, 0x4b, 0x06, 0x06])), 'ZIP64 End of Central Directory signature present');
+    assert.ok(rawZip.includes(Buffer.from([0x50, 0x4b, 0x06, 0x07])), 'ZIP64 EOCD Locator signature present');
+
+    // Validate archive integrity, UTF-8 names, exact payload bytes, and Unix 0755 permissions using real Python 3 zipfile!
+    const pyCheck = execFileSync(
+      'python3',
+      [
+        '-c',
+        `
+import zipfile, json, sys
+with zipfile.ZipFile(sys.argv[1], 'r') as zf:
+    bad = zf.testzip()
+    assert bad is None, f"CRC mismatch: {bad}"
+    names = zf.namelist()
+    out = {}
+    for info in zf.infolist():
+        out[info.filename] = {
+            "size": info.file_size,
+            "mode": (info.external_attr >> 16) & 0o777,
+        }
+    assert zf.read("Concert/concert/01_Café_Nocturne.txt").decode("utf-8") == "Nocturne Op.9 No.2"
+    print(json.dumps(out))
+        `,
+        outZip64,
+      ],
+      { encoding: 'utf8' },
+    );
+    const parsed = JSON.parse(pyCheck.trim());
+    assert.equal(parsed['Concert/Play_Concert_Linux.AppImage'].size, binPayload.length);
+    assert.equal(parsed['Concert/Play_Concert_Linux.AppImage'].mode, 0o755, 'Linux AppImage retained 0755 mode');
+    assert.equal(parsed['Concert/Launch_Linux.sh'].mode, 0o755, 'Launch_Linux.sh retained 0755 mode');
+    assert.equal(parsed['Concert/concert/01_Café_Nocturne.txt'].mode, 0o644);
+
+    // AbortSignal cancellation cleans up partial .tmp_* cleanly
+    const ac = new AbortController();
+    ac.abort();
+    const cancelZip = join(zWork, 'cancelled.zip');
+    await assert.rejects(
+      () => SUT.writeZip64StoreStream({
+        destZipPath: cancelZip,
+        entries: [{ zipPath: 'a.bin', absPath: binFile }],
+        signal: ac.signal,
+      }),
+      /cancelled/i,
+    );
+    assert.equal(existsSync(cancelZip), false);
+    assert.equal(readdirSync(zWork).filter((f) => f.includes('.tmp_')).length, 0, 'no stray .tmp_ left after cancel');
+  });
+
+  // ------------------------------------------------------------------ 39. v1.0.41: Portable Concert Player Runtime Cache, SHA-256 Guard, Folder/USB Incremental Sync, Secret Isolation & ZIP64 Export
+  await test('39. v1.0.41 Portable Concert Player runtime cache (SHA-256 + offline fallback), folder/USB incremental re-sync, strict secret exclusion & ZIP64 export', async () => {
+    const pWork = join(sandbox, 'portable_export_work');
+    const userData = join(pWork, 'userData');
+    const projsDir = join(pWork, 'projects');
+    mkdirSync(userData, { recursive: true });
+    mkdirSync(projsDir, { recursive: true });
+
+    // Create a realistic built concert project with MP3 + MP4 side-card raw_outputs + card image + cover + default lobby + decoy secrets
+    const settings = SUT.defaultDesktopSettings(projsDir);
+    settings.defaultConcertWaitBetween = true;
+    settings.nextProgramTeaser = 'Next Month: Evening with Chopin!';
+    const defaultLobbyFile = join(pWork, 'default_lobby.mp3');
+    writeFileSync(defaultLobbyFile, Buffer.from('ID3_LOBBY_MUSIC_BYTES'));
+    settings.lobbyMusicPath = defaultLobbyFile;
+
+    const created = SUT.createNewProject(settings, {
+      title: 'Beethoven Evening',
+      eventDate: '2027-02-14',
+      eventTime: '19:00',
+      venue: 'NCPA Recital Hall',
+    });
+    const proj = created.project;
+    const it1 = SUT.createItem('mp3', 1);
+    it1.title = 'Moonlight Opening';
+    it1.diskFile = '01_Moonlight_Opening.mp4';
+    it1.displayCards = [{ id: 'c1', headline: 'Beethoven', bodyHtml: '<p>Op. 27 No. 2</p>', imageFile: 'beethoven.jpg' }];
+    const it2 = SUT.createItem('mp4', 2);
+    it2.title = 'Emperor Concerto';
+    it2.diskFile = '02_Emperor_Concerto.mp4';
+    it2.showVideoSideCard = true;
+    it2.displayCards = [{ id: 'c2', headline: 'Emperor', bodyHtml: '<p>Piano Concerto No. 5</p>' }];
+    proj.items = [it1, it2];
+    proj.notes = { ...(proj.notes || {}), coverImageFile: 'cover.jpg' };
+    proj.relayRoom = {
+      roomId: 'show_pre123456',
+      guestCode: '4829',
+      operatorPin: '739412',
+      maxAudience: 60,
+      relayOrigin: 'https://136.67.232.36',
+      createdAt: '2027-01-02T00:00:00Z',
+      expiresAt: '2027-02-20T00:00:00Z',
+    };
+
+    writeFileSync(join(created.dir, '01_Moonlight_Opening.mp4'), Buffer.from('MP4_CARD_SLIDESHOW_ONE_DATA_1234567890'));
+    writeFileSync(join(created.dir, '02_Emperor_Concerto.mp4'), Buffer.from('MP4_TRACK_TWO_DATA_1234567890'));
+    mkdirSync(join(created.dir, '_program_data', 'raw_outputs'), { recursive: true });
+    mkdirSync(join(created.dir, '_program_data', 'card_images'), { recursive: true });
+    mkdirSync(join(created.dir, '_program_data', 'notes_images'), { recursive: true });
+    mkdirSync(join(created.dir, '_program_data', 'uploads'), { recursive: true });
+    writeFileSync(join(created.dir, '_program_data', 'raw_outputs', 'p1.mp3'), Buffer.from('RAW_MP3_AUDIO_P1'));
+    writeFileSync(join(created.dir, '_program_data', 'raw_outputs', 'p2.mp4'), Buffer.from('RAW_CLEAN_VIDEO_P2'));
+    writeFileSync(join(created.dir, '_program_data', 'card_images', 'beethoven.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]));
+    writeFileSync(join(created.dir, '_program_data', 'notes_images', 'cover.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7, 6]));
+    // Decoys that MUST NEVER be exported into portable concert/!
+    writeFileSync(join(created.dir, '_program_data', 'uploads', 'huge_raw_draft.mp4'), Buffer.from('MUST_NOT_COPY_DRAFT'));
+    writeFileSync(join(created.dir, '_program_data', 'relay-secret.enc'), Buffer.from('MUST_NOT_LEAK_SECRET'));
+    SUT.saveExistingProject(created.dir, proj);
+
+    // Mock GitHub Release server with valid MZ Windows stub & ELF Linux stub + exact SHA-256
+    const winStub = Buffer.concat([Buffer.from([0x4d, 0x5a, 0x90, 0x00]), Buffer.alloc(1024, 0x57)]);
+    const linStub = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(1024, 0x4c)]);
+    const winSha = createHash('sha256').update(winStub).digest('hex');
+    const linSha = createHash('sha256').update(linStub).digest('hex');
+    let serveTamperedWin = false;
+    let downloadHits = 0;
+
+    const relSrv = http.createServer((req, res) => {
+      const pathOnly = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      if (pathOnly === '/latest.json') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          version: '1.0.41',
+          playerAssets: {
+            win: { file: SUT.PORTABLE_WIN_ASSET_NAME, sha256: winSha, sizeBytes: winStub.length },
+            linux: { file: SUT.PORTABLE_LINUX_ASSET_NAME, sha256: linSha, sizeBytes: linStub.length },
+          },
+        }));
+        return;
+      }
+      if (pathOnly === `/${SUT.PORTABLE_WIN_ASSET_NAME}`) {
+        downloadHits++;
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+        res.end(serveTamperedWin ? Buffer.concat([winStub.subarray(0, 64), Buffer.alloc(960, 0x00)]) : winStub);
+        return;
+      }
+      if (pathOnly === `/${SUT.PORTABLE_LINUX_ASSET_NAME}`) {
+        downloadHits++;
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+        res.end(linStub);
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+    });
+    await new Promise((r) => relSrv.listen(0, '127.0.0.1', r));
+    const baseUrl = `http://127.0.0.1:${relSrv.address().port}/`;
+
+    const encPack = SUT.encryptRelaySetupPack(
+      { relayUrl: 'https://136.67.232.36', adminSecret: 'a'.repeat(64), defaultMaxAudience: 60 },
+      'golden-piano-42',
+    );
+    const durations = new Map([['p1', 185.5], ['p2', 412.25]]);
+
+    try {
+      // 1. Tampered Windows stub MUST be rejected by SHA-256 verification!
+      serveTamperedWin = true;
+      await assert.rejects(
+        () => SUT.ensurePortableRuntimes({
+          userDataDir: userData,
+          appVersion: '1.0.41',
+          targetOs: 'win',
+          emit: () => {},
+          jobId: 't_tamper',
+          latestJsonUrl: `${baseUrl}latest.json`,
+          releaseBaseUrl: baseUrl,
+          _testMinBytes: 64,
+        }),
+        /checksum|Failed to download/i,
+      );
+      serveTamperedWin = false;
+
+      // 2. First folder export ('both' OSes) downloads & caches BOTH stubs + exports shared concert/ + handouts + prebundled PBRELAY1
+      const exportParent = join(pWork, 'exports');
+      const r1 = await SUT.exportPortableConcertBundle({
+        dir: created.dir,
+        project: proj,
+        settings,
+        durations,
+        userDataDir: userData,
+        appVersion: '1.0.41',
+        opts: {
+          destination: 'folder',
+          targetOs: 'both',
+          targetPath: exportParent,
+          subfolderName: 'Beethoven_Portable',
+          prebundleRelayPack: true,
+          includePrintableHandouts: true,
+        },
+        cachedRelayPackToken: encPack.payloadToken,
+        handouts: [{ fileName: 'Program_Notes.pdf', bytes: Buffer.from('%PDF-1.4\nTEST') }],
+        emit: () => {},
+        jobId: 't_exp1',
+        _testLatestJsonUrl: `${baseUrl}latest.json`,
+        _testReleaseBaseUrl: baseUrl,
+        _testMinRuntimeBytes: 64,
+      });
+
+      assert.equal(r1.destination, 'folder');
+      assert.equal(r1.prebundledRelayPack, true);
+      assert.equal(r1.includedHandoutsCount, 1);
+      assert.equal(existsSync(join(r1.destPath, SUT.PORTABLE_WIN_LAUNCHER_NAME)), true);
+      assert.equal(existsSync(join(r1.destPath, SUT.PORTABLE_LINUX_LAUNCHER_NAME)), true);
+      assert.equal(existsSync(join(r1.destPath, SUT.PORTABLE_LINUX_HELPER_NAME)), true);
+      assert.equal(existsSync(join(r1.destPath, SUT.PORTABLE_README_NAME)), true);
+      assert.equal(existsSync(join(r1.destPath, 'Printable_Handouts', 'Program_Notes.pdf')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '01_Moonlight_Opening.mp4')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '02_Emperor_Concerto.mp4')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'raw_outputs', 'p1.mp3')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'raw_outputs', 'p2.mp4')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'card_images', 'beethoven.jpg')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'notes_images', 'cover.jpg')), true);
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'lobby_music_default.mp3')), true, 'bundled global default lobby music automatically');
+      // Strict exclusion checks: ZERO uploads drafts & ZERO relay-secret.enc!
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'uploads')), false, 'excluded raw uploads/ drafts');
+      assert.equal(existsSync(join(r1.destPath, 'concert', '_program_data', 'relay-secret.enc')), false, 'excluded relay-secret.enc');
+
+      // Inspect player-config.json & exported project.json (pre-probed durations + pre-reserved relayRoom + safe PBRELAY1 ciphertext only!)
+      const pCfg = JSON.parse(readFileSync(join(r1.destPath, 'concert', '_program_data', SUT.PLAYER_CONFIG_JSON), 'utf8'));
+      assert.equal(pCfg.durations.p1, 185.5);
+      assert.equal(pCfg.durations.p2, 412.25);
+      assert.equal(pCfg.defaultConcertWaitBetween, true);
+      assert.equal(pCfg.nextProgramTeaser, 'Next Month: Evening with Chopin!');
+      assert.equal(pCfg.prebundledRelayPack, encPack.payloadToken);
+      assert.equal(JSON.stringify(pCfg).includes('a'.repeat(64)), false, 'zero plaintext admin secret in player-config.json');
+      assert.equal(JSON.stringify(pCfg).includes('golden-piano-42'), false, 'zero spoken passcode in player-config.json');
+      const expProj = SUT.parseProject(readFileSync(join(r1.destPath, 'concert', '_program_data', SUT.PROJECT_JSON), 'utf8')).project;
+      assert.equal(expProj.relayRoom?.roomId, 'show_pre123456', 'preserved pre-reserved relayRoom intact');
+      assert.equal(expProj.relayRoom?.guestCode, '4829');
+      assert.equal(expProj.lobbyMusicFile, 'lobby_music_default.mp3');
+
+      // 3. Stop release HTTP server — verify 100% OFFLINE cache reuse + Smart Incremental Re-Sync + stale media pruning!
+      relSrv.close();
+      const hitsBeforeOffline = downloadHits;
+      writeFileSync(join(r1.destPath, 'concert', '99_Old_Deleted_Track.mp4'), Buffer.from('STALE'));
+      const r2 = await SUT.exportPortableConcertBundle({
+        dir: created.dir,
+        project: proj,
+        settings,
+        durations,
+        userDataDir: userData,
+        appVersion: '1.0.41',
+        opts: {
+          destination: 'folder',
+          targetOs: 'both',
+          targetPath: exportParent,
+          subfolderName: 'Beethoven_Portable',
+          prebundleRelayPack: true,
+        },
+        cachedRelayPackToken: encPack.payloadToken,
+        emit: () => {},
+        jobId: 't_exp2',
+        _testLatestJsonUrl: 'http://127.0.0.1:1/offline.json',
+        _testReleaseBaseUrl: 'http://127.0.0.1:1/',
+        _testMinRuntimeBytes: 64,
+      });
+      assert.equal(downloadHits, hitsBeforeOffline, 'second export used local cache 100% offline with zero HTTP calls');
+      assert.ok(r2.skippedUnchangedFiles >= 6, `incremental sync skipped unchanged launchers & media (skipped=${r2.skippedUnchangedFiles})`);
+      assert.equal(r2.prunedStaleFiles, 1, 'pruned stale 99_Old_Deleted_Track.mp4 cleanly');
+      assert.equal(existsSync(join(r1.destPath, 'concert', '99_Old_Deleted_Track.mp4')), false);
+
+      // 4. Offline fallback to older cached runtime (app upgraded to 1.0.42 while offline -> cleanly uses cached 1.0.41!)
+      const rFallback = await SUT.ensurePortableRuntimes({
+        userDataDir: userData,
+        appVersion: '1.0.42',
+        targetOs: 'win',
+        emit: () => {},
+        jobId: 't_fb',
+        latestJsonUrl: 'http://127.0.0.1:1/offline.json',
+        releaseBaseUrl: 'http://127.0.0.1:1/',
+        _testMinBytes: 64,
+      });
+      assert.equal(rFallback.usedFallbackVersion, '1.0.41', 'cleanly fell back to older cached runtime when offline');
+      assert.ok(rFallback.winPath && existsSync(rFallback.winPath));
+
+      // 5. Streaming ZIP64 Portable Export (verified with Python 3 zipfile!)
+      const zipDest = join(pWork, 'Beethoven_Portable_Bundle.zip');
+      const rZip = await SUT.exportPortableConcertBundle({
+        dir: created.dir,
+        project: proj,
+        settings,
+        durations,
+        userDataDir: userData,
+        appVersion: '1.0.41',
+        opts: {
+          destination: 'zip',
+          targetOs: 'both',
+          targetPath: zipDest,
+          subfolderName: 'Beethoven_Portable',
+          prebundleRelayPack: true,
+        },
+        cachedRelayPackToken: encPack.payloadToken,
+        emit: () => {},
+        jobId: 't_zip',
+        _testZip64Threshold: 256,
+        _testMinRuntimeBytes: 64,
+      });
+      assert.equal(rZip.destination, 'zip');
+      assert.equal(existsSync(zipDest), true);
+      const zipList = JSON.parse(execFileSync('python3', [
+        '-c',
+        'import zipfile, json, sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(json.dumps(z.namelist()))',
+        zipDest,
+      ], { encoding: 'utf8' }));
+      assert.ok(zipList.some((n) => n.endsWith('/Play_Concert_Windows.exe')));
+      assert.ok(zipList.some((n) => n.endsWith('/Play_Concert_Linux.AppImage')));
+      assert.ok(zipList.some((n) => n.endsWith('/Launch_Linux.sh')));
+      assert.ok(zipList.some((n) => n.endsWith('/concert/01_Moonlight_Opening.mp4')));
+      assert.ok(zipList.some((n) => n.endsWith('/concert/_program_data/player-config.json')));
+    } finally {
+      try { relSrv.close(); } catch { /* ignore */ }
+    }
+  });
+
+  // ------------------------------------------------------------------ 40. v1.0.41: RAM-Only Ephemeral ConcertRelayClient (Zero Disk Writes) + Normal-Mode PBRELAY1 Ciphertext Caching
+  await test('40. v1.0.41 ephemeralMemoryOnly ConcertRelayClient unlocks PBRELAY1 & connects strictly in RAM (zero userData files) + Normal-Mode ciphertext cache', async () => {
+    const relayMod = await import(pathToFileURL(resolve(desktopRoot, '../../server/concert-relay/dist/relay-core.js')).href);
+    const rData = mkdtempSync(join(tmpdir(), 'pb-unit-ramrelay-'));
+    const adminSecret = 'f00d1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab';
+    const srv = relayMod.createRelayServer({ dataDir: rData, adminSecret, host: '127.0.0.1', port: 0 });
+    const started = await srv.start();
+
+    const normalUserDir = join(sandbox, 'relay_normal_user');
+    const ramUserDir = join(sandbox, 'relay_ram_only_user');
+    mkdirSync(normalUserDir, { recursive: true });
+    mkdirSync(ramUserDir, { recursive: true });
+    const codec = { encrypt: (s) => `enc:${s}`, decrypt: (s) => s.replace(/^enc:/, '') };
+
+    try {
+      const enc = SUT.encryptRelaySetupPack(
+        { relayUrl: started.url, adminSecret, defaultMaxAudience: 45 },
+        'velvet-cello-99',
+      );
+
+      // 1. Normal Mode caches ONLY the encrypted PBRELAY1 ciphertext on import
+      const normalClient = new SUT.ConcertRelayClient({
+        userDataDir: () => normalUserDir,
+        defaultProjectsRoot: () => sandbox,
+        secretCodec: codec,
+        onStatus: () => {},
+        onCommand: () => {},
+      });
+      const impNorm = await normalClient.importSetupPack(`Hello!\n${enc.payloadToken}\nThanks`, 'velvet-cello-99');
+      assert.equal(impNorm.ok, true);
+      assert.equal(impNorm.testResult?.ok, true);
+      assert.equal(normalClient.getCachedEncryptedSetupPack(), enc.payloadToken, 'Normal Mode cached encrypted PBRELAY1 token');
+      const cachedFileTxt = readFileSync(join(normalUserDir, 'relay-setup-pack.txt'), 'utf8');
+      assert.equal(cachedFileTxt.includes(adminSecret), false, 'cached file contains ZERO plaintext admin secret');
+      assert.equal(cachedFileTxt.includes('velvet-cello-99'), false, 'cached file contains ZERO spoken passcode');
+
+      // 2. Portable Concert Player RAM-only client writes ZERO files into ramUserDir!
+      const ramClient = new SUT.ConcertRelayClient({
+        userDataDir: () => ramUserDir,
+        defaultProjectsRoot: () => sandbox,
+        secretCodec: codec,
+        ephemeralMemoryOnly: true,
+        onStatus: () => {},
+        onCommand: () => {},
+      });
+      assert.equal(ramClient.getConfig().hasAdminSecret, false);
+      const impRam = await ramClient.importSetupPack(enc.payloadToken, 'velvet-cello-99');
+      assert.equal(impRam.ok, true);
+      assert.equal(impRam.testResult?.ok, true);
+      assert.equal(ramClient.getConfig().hasAdminSecret, true);
+      assert.equal(ramClient.getConfig().relayUrl, started.url);
+      assert.equal(readdirSync(ramUserDir).length, 0, 'ephemeralMemoryOnly wrote ZERO files to userDataDir!');
+
+      const dummyProj = {
+        title: 'Portable RAM Test Concert',
+        os: 'linux',
+        largeText: false,
+        nextPanelNum: 2,
+        items: [],
+      };
+      const prep = await ramClient.prepareRoom(sandbox, dummyProj);
+      assert.ok(prep.roomId.startsWith('show_'));
+      assert.equal(readdirSync(ramUserDir).length, 0, 'prepareRoom wrote ZERO files to userDataDir!');
+
+      ramClient.clearMemorySecrets();
+      assert.equal(ramClient.getConfig().hasAdminSecret, false, 'clearMemorySecrets wiped RAM secret completely');
+      assert.equal(ramClient.getConfig().relayUrl, '');
+      assert.equal(readdirSync(ramUserDir).length, 0, 'still ZERO files in userDataDir after clear');
+    } finally {
+      await srv.stop();
+      rmSync(rData, { recursive: true, force: true });
     }
   });
 } finally {

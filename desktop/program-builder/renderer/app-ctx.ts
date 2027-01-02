@@ -48,6 +48,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
 export interface AppCtx {
   bridge: DesktopBridge;
+  /** True exclusively inside the zero-install Concert-Only Portable Electron Player (no Editor/Settings/GDrive). */
+  isPortablePlayer?: boolean;
   settings: DesktopSettings;
   loaded: LoadedProjectState | null;
   voices: VoiceStatusEntry[];
@@ -81,6 +83,7 @@ export interface AppCtx {
   }): void;
   openReuseModal(opts?: { insertAtIndex?: number }): void;
   openUsbExportModal(mode?: 'usb' | 'folder'): void;
+  openPortablePlayerExportModal(): void;
   exportConcertZipNow(): Promise<void>;
   openConcertHandoffModal(): void;
   openQuickGuideModal(initialLessonId?: string): void;

@@ -1,6 +1,6 @@
 {
   "name": "program-builder-desktop",
-  "version": "1.0.40",
+  "version": "1.0.41",
   "description": "Program Builder Desktop — Concert & Music Appreciation Program Studio for Windows and Linux",
   "author": "ddastoor",
   "homepage": "https://ddastoor.github.io/superutils/#/program",
@@ -10,9 +10,14 @@
     "build:renderer": "node scripts/build-main.mjs --fonts-only && vite build",
     "build:main": "node scripts/build-main.mjs",
     "build": "npm run build:renderer && npm run build:main",
+    "build:player-renderer": "node scripts/build-main.mjs --fonts-only && vite build --config vite.player.config.ts",
+    "build:player-main": "node scripts/build-main.mjs --player",
+    "build:player": "npm run build:player-renderer && npm run build:player-main",
     "start": "npm run build && electron .",
     "pack:linux": "npm run build && electron-builder --linux AppImage --x64 && node scripts/pack-deb.mjs",
     "pack:win": "npm run build && electron-builder --win nsis --x64",
+    "pack:player:linux": "npm run build:player && electron-builder --config electron-builder-player.yml --linux AppImage --x64 --publish never",
+    "pack:player:win": "npm run build:player && electron-builder --config electron-builder-player.yml --win portable --x64 --publish never",
     "test:unit": "node tests/unit.mjs",
     "test:e2e": "xvfb-run -a --server-args='-screen 0 1440x900x24' node tests/e2e.mjs",
     "test:e2e:voices": "xvfb-run -a --server-args='-screen 0 1440x900x24' node tests/e2e-voices.mjs"

@@ -1332,31 +1332,57 @@ try {
 
     const p0 = join(lDir, '00.png');
     await captureTitleCard(p0, {
-      kicker: 'Core Guide 6 of 6 · Deliver / Export, Sync & Updates',
-      title: 'Deliver / Export, Mom’s Laptop, One Movie & Updates',
-      subtitle: 'Pack a One-File Concert Package (.zip) for another laptop, export one long .mp4 movie or USB files for any laptop/TV, sync to Drive & update in 1 click.',
-      footer: 'One-File .zip · One Long .mp4 · USB Disk · Cloud Sync · About',
+      kicker: 'Core Guide 6 of 6 · Deliver / Export, Portable Player & Sync',
+      title: 'Deliver / Export, Portable Concert Player, Sync & Updates',
+      subtitle: 'Export a Zero-Install Portable Concert Player (Windows & Linux), pack a .zip handoff or One Long .mp4, sync to Drive & update in 1 click.',
+      footer: 'Portable Player · One-File .zip · One Long .mp4 · USB Disk · Cloud Sync',
     });
-    beats.push({ png: p0, narration: 'Core Guide 6: Delivering and exporting your finished show to another laptop, to one long MP4 movie or USB disk, syncing with Google Drive, and staying effortlessly updated.' });
+    beats.push({ png: p0, narration: 'Core Guide 6: Delivering and exporting your finished show—including the zero-install Portable Concert Player for any Windows or Linux laptop, one-file packages, USB disks, Google Drive sync, and one-click updates.' });
 
     const preCore6Deliver = await captureBeforeClick(join(lDir, '01_pre.png'), {
       selector: '[data-deliver-btn="1"]',
       lessonLabel: 'Core Guide 6',
-      stepLabel: 'Step 1 of 4: Build Project & Deliver / Export',
-      caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (One-File .zip), Any Laptop or TV (One Long .mp4 Movie or USB Disk), and Your Audience!',
+      stepLabel: 'Step 1 of 6: Build Project & Deliver / Export',
+      caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (.zip), Any Laptop or TV (Portable Concert Player, One Long .mp4, USB Disk), and Your Audience!',
     });
     await win.getByRole('button', { name: 'Deliver / Export ▾' }).click();
     await win.waitForTimeout(220);
     const p1 = join(lDir, '01.png');
     await captureLiveBeat(p1, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 1 of 4: Build Project & Deliver / Export',
-      caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (One-File .zip), Any Laptop or TV (One Long .mp4 Movie or USB Disk), and Your Audience!',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 1 of 6: Build Project & Deliver / Export',
+      caption: 'Deliver / Export ▾ is cleanly grouped for Another Laptop (.zip), Any Laptop or TV (Portable Concert Player, One Long .mp4, USB Disk), and Your Audience!',
       spotlightSelector: '[data-deliver-menu-pop="1"]',
       scrollIntoView: false,
       beforeClick: preCore6Deliver,
     });
-    beats.push({ png: p1, narration: 'Once your project is built and ready, open Deliver and Export at the top right. Everything is neatly grouped: export a One-File Concert Package zip for another laptop running Program Builder, export one long MP4 movie or numbered USB files for any laptop or TV without the app installed, or save an Audience Take-Home Pack.' });
+    beats.push({ png: p1, narration: 'Once your project is built and ready, open Deliver and Export at the top right. Everything is neatly grouped: export a One-File Concert Package zip for another laptop running Program Builder, export a zero-install Portable Concert Player, one long MP4 movie, or numbered USB files for any laptop or TV, or save an Audience Take-Home Pack.' });
 
+    const preCore6Portable = await captureBeforeClick(join(lDir, '01b_pre.png'), {
+      selector: '[data-deliver-item="portable-player"]',
+      lessonLabel: 'Core Guide 6',
+      stepLabel: 'Step 2 of 6: Zero-Install Portable Concert Player',
+      caption: 'Export a self-contained Concert-Mode-only Electron app for Windows & Linux (USB, Folder, or Streaming ZIP64) — launches straight into RAM-only PBRELAY1 unlock!',
+    });
+    await win.locator('[data-deliver-item="portable-player"]').click();
+    await win.waitForTimeout(220);
+    if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
+      await win.locator('[data-guard-continue-anyway="1"]').click();
+    }
+    await win.waitForSelector('[data-portable-export-modal="1"]', { timeout: 6000 });
+    await win.waitForTimeout(240);
+    const p1b = join(lDir, '01b.png');
+    await captureLiveBeat(p1b, {
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 2 of 6: Zero-Install Portable Concert Player',
+      caption: 'Pick Windows, Linux, or Both sharing ONE concert/ folder — export to USB (with smart re-sync), Folder, or >4 GB ZIP64, with zero Settings or Editor at the hall!',
+      spotlightSelector: '[data-portable-export-modal="1"]',
+      scrollIntoView: false,
+      beforeClick: preCore6Portable,
+    });
+    beats.push({ png: p1b, narration: 'With Export Portable Concert Player, choose Windows, Linux, or both sharing one concert media folder, and deliver directly to a USB stick with fast incremental re-sync, a local folder, or a streaming ZIP64 archive. At the concert hall, just double-click, type the spoken Relay passcode—or start offline—and run full Concert Mode with zero installation and zero passwords left on the laptop.' });
+    await win.locator('.modal button:has-text("Close")').first().click();
+    await win.waitForTimeout(180);
+
+    await win.getByRole('button', { name: 'Deliver / Export ▾' }).click();
     await win.locator('.menu-item:has-text("Send Numbered Files to USB Disk")').click();
     await win.waitForTimeout(220);
     if (await win.locator('[data-guard-continue-anyway="1"]').isVisible().catch(() => false)) {
@@ -1366,7 +1392,7 @@ try {
     await win.waitForTimeout(220);
     const p2 = join(lDir, '02.png');
     await captureLiveBeat(p2, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 2 of 4: Smart USB Options',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 3 of 6: Smart USB Options',
       caption: 'Choose a neat dated folder OR USB root, keep or safely erase existing USB files first, and include Notes or Attendance PDFs!',
       spotlightSelector: '[data-usb-folder-choice="1"]',
       scrollIntoView: false,
@@ -1381,7 +1407,7 @@ try {
     await win.waitForTimeout(250);
     const p3 = join(lDir, '03.png');
     await captureLiveBeat(p3, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 3 of 4: Second Laptop Handoff',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 6: Second Laptop Handoff',
       caption: 'On Mom’s concert laptop, click Receive / Import Ready Show to load your One-File Concert Package (.zip), USB stick, folder, or Google Drive — 100% offline!',
       spotlightSelector: '.modal button:has-text("Import One-File Concert Package")',
       scrollIntoView: false,
@@ -1393,14 +1419,14 @@ try {
     const preCore6Help = await captureBeforeClick(join(lDir, '04_pre.png'), {
       selector: '[data-top-menu-btn="help"]',
       lessonLabel: 'Core Guide 6',
-      stepLabel: 'Step 4 of 5: Menus, Fast Cloud Sync & Updates',
+      stepLabel: 'Step 5 of 6: Menus, Fast Cloud Sync & Updates',
       caption: 'Sign in with Google once in Settings to auto-sync all concerts cleanly across Linux & Windows (with automatic retry & resume), or check Help ▾ for Updates!',
     });
     await openTopMenu('help');
     await win.waitForTimeout(160);
     const p4 = join(lDir, '04.png');
     await captureLiveBeat(p4, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 4 of 5: Menus, Fast Cloud Sync & Updates',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 5 of 6: Menus, Fast Cloud Sync & Updates',
       caption: 'Sign in with Google once in Settings to auto-sync all concerts cleanly across Linux & Windows (with automatic retry & resume), or check Help ▾ for Updates!',
       spotlightSelector: '[data-top-menu-pop="help"] [data-about-btn="1"]',
       scrollIntoView: false,
@@ -1416,7 +1442,7 @@ try {
     await win.waitForTimeout(200);
     const p5 = join(lDir, '05.png');
     await captureLiveBeat(p5, {
-      lessonLabel: 'Core Guide 6', stepLabel: 'Step 5 of 5: Calm Encrypted Cloud Relay Setup',
+      lessonLabel: 'Core Guide 6', stepLabel: 'Step 6 of 6: Calm Encrypted Cloud Relay Setup',
       caption: 'In Normal Mode, connect Dad’s or Mom’s laptop in 1 click by dropping an encrypted .pbrelay file, QR image, or WhatsApp code + spoken passcode!',
       spotlightSelector: '[data-relay-settings-card="1"]',
       scrollIntoView: true,
@@ -1434,7 +1460,7 @@ try {
     });
     beats.push({ png: pEnd, narration: 'You are all set with the core workflow! Whenever you add any of the twenty-seven segment types, click the Watch Guide button right inside that card for a thirty-second tour. Wishing you many wonderful concerts!' });
 
-    manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 6, 'Deliver / Export, Mom’s Laptop, One Long Movie, Sync & Updates', true, beats));
+    manifest.push(await buildLessonMp4('08_usb_transfer_sync_updates', 6, 'Deliver / Export, Portable Concert Player, Sync & Updates', true, beats));
   }
 
   // =========================================================================
