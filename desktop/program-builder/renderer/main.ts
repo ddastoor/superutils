@@ -71,6 +71,9 @@ let updateBannerVersion: string | null = null;
 let updateBannerUrl = '';
 let updateInstalling = false;
 let updateErrorMsg = '';
+let dismissedUpdateVersion: string | null = null;
+let lastUpdateCheckAt = 0;
+let updateCheckInFlight = false;
 let projectBuildCancelled = false;
 let localCancelFn: (() => void) | null = null;
 let clearProgressTimer: number | null = null;
@@ -200,7 +203,7 @@ function buildUpdateSlotBar(): HTMLElement | null {
       type: 'button',
       class: 'btn sm',
       'data-tip': 'Dismiss this update reminder for now (you can check for updates anytime in Settings).',
-      onclick: () => { updateBannerVersion = null; syncProgressDom(ctx.activeJob); },
+      onclick: () => { dismissedUpdateVersion = updateBannerVersion; updateBannerVersion = null; syncProgressDom(ctx.activeJob); },
     }, 'Later'),
   );
 }
@@ -1656,10 +1659,35 @@ async function boot() {
     showSetupModal(ctx, toolStatus, () => render());
   }
 
-  // Gentle background update check + automatic startup Google Drive sync
-  void bridge.checkAppUpdate().then((u) => {
-    if (u.updateAvailable) { updateBannerVersion = u.latestVersion; updateBannerUrl = u.downloadUrl; syncProgressDom(ctx.activeJob); }
-  }).catch(() => {});
+  // Reliable launch-1 update detection: cache-busted fetch + automatic 6s retry if initial network wakes late + focus/online re-check!
+  const runBackgroundUpdateCheck = async (force = false, allowFollowUpRetry = false): Promise<void> => {
+    if (updateCheckInFlight || updateInstalling) return;
+    const now = Date.now();
+    if (!force && lastUpdateCheckAt > 0 && now - lastUpdateCheckAt < 10 * 60 * 1000) return;
+    updateCheckInFlight = true;
+    try {
+      const u = await bridge.checkAppUpdate();
+      if (u.checkedOk !== false) {
+        lastUpdateCheckAt = Date.now();
+      } else if (allowFollowUpRetry) {
+        window.setTimeout(() => { void runBackgroundUpdateCheck(true, false); }, 6000);
+      }
+      if (u.updateAvailable && u.latestVersion !== dismissedUpdateVersion) {
+        updateBannerVersion = u.latestVersion;
+        updateBannerUrl = u.downloadUrl;
+        syncProgressDom(ctx.activeJob);
+      }
+    } catch {
+      if (allowFollowUpRetry) {
+        window.setTimeout(() => { void runBackgroundUpdateCheck(true, false); }, 6000);
+      }
+    } finally {
+      updateCheckInFlight = false;
+    }
+  };
+  void runBackgroundUpdateCheck(true, true);
+  window.addEventListener('online', () => { void runBackgroundUpdateCheck(true, false); });
+  window.addEventListener('focus', () => { void runBackgroundUpdateCheck(false, false); });
 
   // Always sync header cloud button status & run automatic startup Google Drive sync when signed in
   void ctx.refreshGDriveHeaderState().then(() => {

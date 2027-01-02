@@ -3029,6 +3029,55 @@ try {
     }
   }
 
+  // ------------------------------------------------------------------ 19. v1.0.40: Real Launch-#1 Auto-Update Detection (Survives Chromium Disk Cache + Startup 503 Blip!)
+  {
+    let updHits = 0;
+    const updSrv = http.createServer((req, res) => {
+      updHits++;
+      if (updHits === 1) {
+        res.writeHead(503);
+        res.end('temporary blip');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' });
+      res.end(JSON.stringify({ version: '9.9.9', commit: 'fedcba9' }));
+    });
+    await new Promise((r) => updSrv.listen(0, '127.0.0.1', r));
+    const updUrl = `http://127.0.0.1:${updSrv.address().port}/latest.json`;
+    const updUser = join(sandbox, 'upd-launch1-user');
+    const updProjs = join(sandbox, 'upd-launch1-projs');
+    mkdirSync(updUser, { recursive: true });
+    mkdirSync(updProjs, { recursive: true });
+    const app2 = await electron.launch({
+      executablePath: electronExe,
+      args: [desktopRoot, '--no-sandbox', '--disable-gpu-sandbox'],
+      env: {
+        ...process.env,
+        PROGRAM_BUILDER_USER_DATA: updUser,
+        PROGRAM_BUILDER_PROJECTS_DIR: updProjs,
+        PROGRAM_BUILDER_NO_SINGLE_LOCK: '1',
+        PROGRAM_BUILDER_E2E: '1',
+        PROGRAM_BUILDER_E2E_READY: '1',
+        PB_DESKTOP_LATEST_URL: updUrl,
+      },
+    });
+    try {
+      const win2 = await app2.firstWindow();
+      await win2.waitForSelector('[data-update-banner="1"]', { timeout: 10000 });
+      const bannerTxt = (await win2.locator('[data-update-banner="1"]').innerText()).trim();
+      ok(
+        bannerTxt.includes('9.9.9') && updHits >= 2,
+        `Launch #1 automatically detected new version 9.9.9 on first startup despite transient 503 blip (hits=${updHits})`,
+      );
+      await win2.locator('[data-update-banner="1"] button:has-text("Later")').click();
+      await win2.waitForTimeout(150);
+      ok((await win2.locator('[data-update-banner="1"]').count()) === 0, 'Clicking Later dismissed update banner cleanly');
+    } finally {
+      await app2.close();
+      updSrv.close();
+    }
+  }
+
   // Final zero-errors audit
   ok(pageErrors.length === 0, `zero uncaught page errors (${pageErrors.join('; ')})`);
   ok(consoleErrors.length === 0, `zero browser console errors (${consoleErrors.join('; ')})`);

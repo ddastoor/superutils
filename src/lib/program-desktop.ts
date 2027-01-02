@@ -549,6 +549,7 @@ export interface AppUpdateInfo {
   latestVersion: string;
   updateAvailable: boolean;
   downloadUrl: string;
+  checkedOk?: boolean;
 }
 
 export interface AboutReleaseAsset {

@@ -124,7 +124,7 @@ import {
   syncLinuxDesktopIntegration,
 } from './linux-desktop';
 import { ConcertRelayClient, renderAudienceDoorFlyerHtml } from './relay-client';
-import { ALLOWED_UPDATE_PREFIX, downloadAndStageAppUpdate, selectUpdateDownloadUrl } from './updater';
+import { ALLOWED_UPDATE_PREFIX, checkLatestAppUpdate, DEFAULT_LATEST_JSON_URL, downloadAndStageAppUpdate, selectUpdateDownloadUrl } from './updater';
 import {
   ensureNodeRuntimeShim,
   getToolingStatus,
@@ -1168,32 +1168,25 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('pb:checkAppUpdate', async (): Promise<AppUpdateInfo> => {
     const cur = app.getVersion();
-    const downloadUrl = selectUpdateDownloadUrl(process.platform, process.execPath, process.env);
-    const isNewerSemver = (a: string, b: string): boolean => {
-      const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-      const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-        if ((pa[i] || 0) > (pb[i] || 0)) return true;
-        if ((pa[i] || 0) < (pb[i] || 0)) return false;
-      }
-      return false;
-    };
-    try {
-      let meta: { version?: string } | null = null;
-      try {
-        const resp = await net.fetch('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json', {
-          headers: { Accept: 'application/json', 'User-Agent': `ProgramBuilderDesktop/${cur}` },
+    const latestJsonUrl = String(process.env.PB_DESKTOP_LATEST_URL || DEFAULT_LATEST_JSON_URL).trim();
+    return checkLatestAppUpdate({
+      currentVersion: cur,
+      platform: process.platform,
+      execPath: process.execPath,
+      env: process.env,
+      latestJsonUrl,
+      fetchJsonImpl: async (url, headers, signal) => {
+        const resp = await net.fetch(url, {
+          headers,
+          cache: 'no-store',
+          redirect: 'follow',
+          signal,
         });
-        if (resp.ok) meta = await resp.json() as { version?: string };
-      } catch { /* fallback to Node https.get below */ }
-      if (!meta) {
-        meta = await fetchJson<{ version?: string }>('https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/latest.json');
-      }
-      const latest = String(meta?.version || cur);
-      return { currentVersion: cur, latestVersion: latest, updateAvailable: isNewerSemver(latest, cur), downloadUrl };
-    } catch {
-      return { currentVersion: cur, latestVersion: cur, updateAvailable: false, downloadUrl };
-    }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return (await resp.json()) as { version?: string };
+      },
+      fallbackFetchJsonImpl: (url, headers, signal) => fetchJson<{ version?: string }>(url, headers, signal),
+    });
   });
 
   ipcMain.handle('pb:getAboutInfo', async (_e, forceRefresh = false): Promise<AboutAppInfo> => {
@@ -1246,7 +1239,9 @@ function registerIpcHandlers(): void {
           headers: {
             Accept: 'application/vnd.github+json',
             'User-Agent': `ProgramBuilderDesktop/${app.getVersion()}`,
+            'Cache-Control': 'no-cache',
           },
+          cache: 'no-store',
           signal: ac.signal,
         });
         if (!resp.ok) throw new Error(`GitHub returned HTTP ${resp.status}`);

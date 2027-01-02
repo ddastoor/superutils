@@ -17,7 +17,7 @@ export interface DownloadProgress {
 
 export type FetchLike = (
   url: string,
-  init?: { headers?: Record<string, string>; signal?: AbortSignal; redirect?: 'follow' },
+  init?: { headers?: Record<string, string>; signal?: AbortSignal; redirect?: 'follow'; cache?: 'no-store' },
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -179,9 +179,10 @@ async function downloadFileWithFetch(opts: DownloadOptions, fetchImpl: FetchLike
   try {
     resetStall();
     const res = await fetchImpl(opts.url, {
-      headers: { 'User-Agent': USER_AGENT, ...(opts.headers || {}) },
+      headers: { 'User-Agent': USER_AGENT, 'Cache-Control': 'no-cache', Pragma: 'no-cache', ...(opts.headers || {}) },
       signal: localAc.signal,
       redirect: 'follow',
+      cache: 'no-store',
     });
     if (!res.ok) {
       throw new Error(`Server returned HTTP ${res.status}`);

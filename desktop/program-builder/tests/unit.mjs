@@ -3033,6 +3033,70 @@ try {
       mockDrive.close();
     }
   });
+
+  // ------------------------------------------------------------------ 37. v1.0.40: First-Launch Reliable Update Detection (Cache-Busting, no-store, Transient Retry & Fallback)
+  await test('37. v1.0.40 checkLatestAppUpdate bypasses Chromium/CDN cache, retries transient startup failures & detects new version on launch #1', async () => {
+    assert.equal(SUT.isNewerSemver('1.0.40', '1.0.39'), true);
+    assert.equal(SUT.isNewerSemver('1.0.39', '1.0.39'), false);
+    assert.equal(SUT.isNewerSemver('1.0.38', '1.0.39'), false);
+
+    const b1 = SUT.appendCacheBuster('https://example.com/latest.json', '1.0.40');
+    const b2 = SUT.appendCacheBuster('https://example.com/latest.json', '1.0.40');
+    assert.match(b1, /\?v=1\.0\.40&t=/);
+    assert.notEqual(b1, b2, 'every update check gets a unique cache-busting query string');
+
+    // Local HTTP server simulating: aggressive Cache-Control max-age + 2 transient startup 503 blips before returning 1.0.40!
+    let hits = 0;
+    const seenUrls = [];
+    const seenCacheHeaders = [];
+    const srv = http.createServer((req, res) => {
+      hits++;
+      seenUrls.push(req.url || '');
+      seenCacheHeaders.push(String(req.headers['cache-control'] || ''));
+      if (hits <= 2) {
+        res.writeHead(503);
+        res.end('temporary startup DNS/CDN blip');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=3600',
+      });
+      res.end(JSON.stringify({ version: '1.0.40', commit: 'abc1234' }));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${srv.address().port}/latest.json`;
+
+    try {
+      // Single first-launch call MUST survive primary fail + fallback retry and detect 1.0.40 immediately!
+      const res = await SUT.checkLatestAppUpdate({
+        currentVersion: '1.0.39',
+        latestJsonUrl: url,
+        maxAttempts: 3,
+        retryDelayMs: 5,
+        timeoutMs: 3000,
+      });
+      assert.equal(res.checkedOk, true);
+      assert.equal(res.updateAvailable, true);
+      assert.equal(res.latestVersion, '1.0.40');
+      assert.ok(seenUrls.every((u) => u.includes('?t=')), 'every attempt sent a fresh ?t= cache-buster');
+      assert.ok(seenCacheHeaders.every((h) => h.toLowerCase().includes('no-cache')), 'every attempt sent Cache-Control: no-cache');
+      assert.ok(hits >= 3, `recovered across transient blips cleanly (hits=${hits})`);
+
+      // Offline server cleanly returns checkedOk=false so renderer schedules 6s follow-up retry
+      const offRes = await SUT.checkLatestAppUpdate({
+        currentVersion: '1.0.39',
+        latestJsonUrl: 'http://127.0.0.1:1/unreachable.json',
+        maxAttempts: 1,
+        retryDelayMs: 1,
+        timeoutMs: 600,
+      });
+      assert.equal(offRes.checkedOk, false);
+      assert.equal(offRes.updateAvailable, false);
+    } finally {
+      srv.close();
+    }
+  });
 } finally {
   rmSync(sandbox, { recursive: true, force: true });
   rmSync(bundlePath, { force: true });

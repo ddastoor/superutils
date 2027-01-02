@@ -5,10 +5,109 @@
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { ProgressEvent } from '../../../src/lib/program-desktop';
-import { downloadFile, type FetchLike } from './downloader';
+import type { AppUpdateInfo, ProgressEvent } from '../../../src/lib/program-desktop';
+import { downloadFile, fetchJson, type FetchLike } from './downloader';
 
 export const ALLOWED_UPDATE_PREFIX = 'https://github.com/ddastoor/superutils/releases/download/program-builder-desktop/';
+export const DEFAULT_LATEST_JSON_URL = `${ALLOWED_UPDATE_PREFIX}latest.json`;
+
+export function isNewerSemver(a: string, b: string): boolean {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return true;
+    if ((pa[i] || 0) < (pb[i] || 0)) return false;
+  }
+  return false;
+}
+
+/** Appends a unique cache-busting query string so neither Chromium's disk cache nor GitHub's CDN serves a stale manifest/installer. */
+export function appendCacheBuster(url: string, tag?: string): string {
+  try {
+    const u = new URL(url);
+    if (tag) u.searchParams.set('v', tag);
+    u.searchParams.set('t', `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    return u.toString();
+  } catch {
+    const sep = url.includes('?') ? '&' : '?';
+    return `${url}${sep}t=${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+}
+
+export interface CheckAppUpdateOpts {
+  currentVersion: string;
+  platform?: NodeJS.Platform;
+  execPath?: string;
+  env?: NodeJS.ProcessEnv;
+  latestJsonUrl?: string;
+  /** Primary fetch transport (Electron `net.fetch` in production, or mock in unit tests). */
+  fetchJsonImpl?: (url: string, headers: Record<string, string>, signal: AbortSignal) => Promise<{ version?: string }>;
+  /** Fallback transport (Node `https.get` via `fetchJson` when `net.fetch` fails). */
+  fallbackFetchJsonImpl?: (url: string, headers: Record<string, string>, signal: AbortSignal) => Promise<{ version?: string }>;
+  maxAttempts?: number;
+  retryDelayMs?: number;
+  timeoutMs?: number;
+}
+
+/**
+ * Checks for a newer Program Builder Desktop version with strict cache bypass (`cache: 'no-store'`,
+ * `Cache-Control: no-cache`, unique `?t=` query), per-attempt timeout, net.fetch -> Node https fallback,
+ * and automatic exponential backoff retries so launch #1 NEVER misses a newly published release!
+ */
+export async function checkLatestAppUpdate(opts: CheckAppUpdateOpts): Promise<AppUpdateInfo> {
+  const cur = String(opts.currentVersion || '0.0.0');
+  const downloadUrl = selectUpdateDownloadUrl(opts.platform ?? process.platform, opts.execPath ?? process.execPath, opts.env ?? process.env);
+  const baseUrl = String(opts.latestJsonUrl || DEFAULT_LATEST_JSON_URL).trim();
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
+  const baseDelayMs = Math.max(0, opts.retryDelayMs ?? 900);
+  const timeoutMs = Math.max(500, opts.timeoutMs ?? 8000);
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'User-Agent': `ProgramBuilderDesktop/${cur}`,
+    'Cache-Control': 'no-cache, no-store, max-age=0',
+    Pragma: 'no-cache',
+  };
+
+  const primary = opts.fetchJsonImpl || (async (url, hdrs, signal) => {
+    const resp = await fetch(url, { headers: hdrs, cache: 'no-store', redirect: 'follow', signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return (await resp.json()) as { version?: string };
+  });
+  const fallback = opts.fallbackFetchJsonImpl || ((url, hdrs, signal) => fetchJson<{ version?: string }>(url, hdrs, signal));
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const freshUrl = appendCacheBuster(baseUrl);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      let meta: { version?: string } | null = null;
+      try {
+        meta = await primary(freshUrl, headers, ac.signal);
+      } catch {
+        // Fallback to direct Node HTTPS transport (bypasses Chromium disk cache completely!)
+        meta = await fallback(freshUrl, headers, ac.signal);
+      }
+      if (meta && typeof meta.version === 'string' && meta.version.trim()) {
+        const latest = meta.version.trim();
+        return {
+          currentVersion: cur,
+          latestVersion: latest,
+          updateAvailable: isNewerSemver(latest, cur),
+          downloadUrl,
+          checkedOk: true,
+        };
+      }
+    } catch {
+      // retry transient startup/DNS/TLS/CDN error below
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < maxAttempts - 1 && baseDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, baseDelayMs * (attempt + 1)));
+    }
+  }
+  return { currentVersion: cur, latestVersion: cur, updateAvailable: false, downloadUrl, checkedOk: false };
+}
 
 export interface UpdateInstallPlan {
   platform: 'windows' | 'linux-appimage' | 'linux-deb' | 'linux-download';
@@ -98,6 +197,8 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
     throw new Error('Blocked update download from an unrecognized URL.');
   }
   const ver = safeVersionTag(opts.latestVersion);
+  const fetchUrl = allowLocal ? url : appendCacheBuster(url, ver);
+  const pathnameLower = (() => { try { return new URL(url).pathname.toLowerCase(); } catch { return url.toLowerCase(); } })();
   const minBytes = allowLocal ? 64 : 5 * 1024 * 1024;
   const baseTmp = opts.tempDir || tmpdir();
 
@@ -130,7 +231,7 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
   if (opts.platform === 'win32') {
     const destPath = join(baseTmp, `Program-Builder-Windows-Setup-${ver}-${Date.now().toString(36)}.exe`);
     await downloadFile({
-      url,
+      url: fetchUrl,
       destPath,
       signal: opts.signal,
       fetchImpl: opts.fetchImpl,
@@ -164,7 +265,7 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
     const stagedPath = join(parent, `.${basename(rawAppImage)}.update-${Date.now()}.tmp`);
     try {
       await downloadFile({
-        url,
+        url: fetchUrl,
         destPath: stagedPath,
         signal: opts.signal,
         fetchImpl: opts.fetchImpl,
@@ -198,11 +299,11 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
   }
 
   // ---- Linux Debian Package (.deb) — validate archive header & hand off to pkexec apt-get / Software Center ----
-  if (url.toLowerCase().endsWith('.deb')) {
+  if (pathnameLower.endsWith('.deb')) {
     mkdirSync(opts.downloadsDir, { recursive: true });
     const destPath = join(opts.downloadsDir, `Program-Builder-Linux-${ver}.deb`);
     await downloadFile({
-      url,
+      url: fetchUrl,
       destPath,
       signal: opts.signal,
       fetchImpl: opts.fetchImpl,
@@ -235,7 +336,7 @@ export async function downloadAndStageAppUpdate(opts: PerformUpdateOpts): Promis
   const fileName = `Program-Builder-Linux-${ver}.AppImage`;
   const destPath = join(opts.downloadsDir, fileName);
   await downloadFile({
-    url,
+    url: fetchUrl,
     destPath,
     signal: opts.signal,
     fetchImpl: opts.fetchImpl,
