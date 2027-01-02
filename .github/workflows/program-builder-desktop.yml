@@ -107,6 +107,8 @@ jobs:
       - name: Generate SHA256SUMS.txt & latest.json
         run: |
           VERSION=$(node -p "require('./desktop/program-builder/package.json').version")
+          find release-assets -mindepth 2 -type f -exec mv -f {} release-assets/ \;
+          find release-assets -mindepth 1 -type d -empty -delete
           cd release-assets
           sha256sum Program-Builder-* Concert-Player-Portable-* > SHA256SUMS.txt
           WIN_SHA=$(sha256sum Concert-Player-Portable-Windows.exe | awk '{print $1}')
